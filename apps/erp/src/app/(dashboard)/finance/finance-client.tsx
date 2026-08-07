@@ -1,0 +1,423 @@
+"use client";
+
+import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
+import { Plus } from "lucide-react";
+import { DataTable, type Column } from "@/components/data-table";
+import { FormDialog } from "@/components/form-dialog";
+import { StatusBadge } from "@/components/status-badge";
+import { RoleGate } from "@/components/role-gate";
+import { fmtMoney, fmtDate } from "@/lib/format";
+import { ReceiptForm, SettlePayable } from "./finance-forms";
+import { createBankAccountAction, createCashBoxAction, createPayableAction, createTransactionAction } from "./actions";
+
+export interface AccountRow {
+  id: string;
+  name: string;
+  account_type: string | null;
+  account_no: string | null;
+  currency: string;
+}
+
+export interface TxnRow {
+  id: string;
+  created_at: string;
+  account: string | null;
+  note: string | null;
+  amount: number;
+  currency: string;
+  type: string;
+}
+
+export interface BoxRow {
+  id: string;
+  name: string;
+  balance: number;
+  currency: string;
+}
+
+export interface ReceivableRow {
+  id: string;
+  order_no: string | null;
+  currency: string;
+  total: number;
+  paid: number;
+  remaining: number;
+  status: string;
+}
+
+export interface PayableRow {
+  id: string;
+  description: string | null;
+  supplier: string | null;
+  amount: number;
+  currency: string;
+  due_date: string | null;
+  status: string;
+}
+
+const accountColumns: Column<AccountRow>[] = [
+  { key: "name", header: "Banco", sortValue: (a) => a.name, cell: (a) => <span className="font-medium">{a.name}</span> },
+  { key: "account_type", header: "Titular", cell: (a) => a.account_type || "-" },
+  { key: "account_no", header: "Número", cell: (a) => <span className="font-mono text-xs">{a.account_no || "-"}</span> },
+  { key: "currency", header: "Moneda", cell: (a) => <StatusBadge value={a.currency} variants={{ DOP: "default", USD: "info" }} /> }
+];
+
+const txnColumns: Column<TxnRow>[] = [
+  { key: "created_at", header: "Fecha", sortValue: (t) => t.created_at, cell: (t) => <span className="whitespace-nowrap text-xs">{fmtDate(t.created_at)}</span> },
+  { key: "account", header: "Cuenta", cell: (t) => t.account ?? "-" },
+  { key: "note", header: "Concepto", cell: (t) => <span className="max-w-[240px] truncate text-muted-foreground">{t.note || "-"}</span> },
+  {
+    key: "amount",
+    header: "Monto",
+    className: "text-right",
+    sortValue: (t) => t.amount,
+    cell: (t) => (
+      <span className={`font-medium ${t.type === "deposit" ? "text-success" : "text-destructive"}`}>
+        {t.type === "deposit" ? "+" : "-"}{fmtMoney(t.amount, t.currency)}
+      </span>
+    )
+  },
+  {
+    key: "type",
+    header: "Tipo",
+    sortValue: (t) => t.type,
+    cell: (t) => (
+      <StatusBadge
+        value={t.type}
+        variants={{ deposit: "success", withdrawal: "destructive" }}
+        labels={{ deposit: "Depósito", withdrawal: "Retiro" }}
+        fallback="outline"
+      />
+    )
+  }
+];
+
+const boxColumns: Column<BoxRow>[] = [
+  { key: "name", header: "Nombre", sortValue: (b) => b.name, cell: (b) => <span className="font-medium">{b.name}</span> },
+  { key: "balance", header: "Saldo", className: "text-right", sortValue: (b) => b.balance, cell: (b) => fmtMoney(b.balance, b.currency) },
+  { key: "currency", header: "Moneda", cell: (b) => <StatusBadge value={b.currency} variants={{ DOP: "default", USD: "info" }} /> }
+];
+
+const receivableColumns: Column<ReceivableRow>[] = [
+  { key: "order_no", header: "Orden", sortValue: (r) => r.order_no ?? "", cell: (r) => <span className="font-medium">{r.order_no ?? "-"}</span> },
+  { key: "total", header: "Total", className: "text-right", sortValue: (r) => r.total, cell: (r) => fmtMoney(r.total, r.currency) },
+  { key: "paid", header: "Pagado", className: "text-right", sortValue: (r) => r.paid, cell: (r) => <span className="text-success">{fmtMoney(r.paid, r.currency)}</span> },
+  { key: "remaining", header: "Pendiente", className: "text-right", sortValue: (r) => r.remaining, cell: (r) => <span className="text-destructive">{fmtMoney(r.remaining, r.currency)}</span> },
+  {
+    key: "status",
+    header: "Estado",
+    sortValue: (r) => r.status,
+    cell: (r) => (
+      <StatusBadge
+        value={r.status}
+        variants={{ paid: "success", defaulted: "destructive", pending: "warning" }}
+        labels={{ paid: "Pagada", defaulted: "Vencida", pending: "Pendiente" }}
+        fallback="outline"
+      />
+    )
+  },
+  {
+    key: "action",
+    header: "Cobrar",
+    cell: (r) =>
+      r.status !== "paid" ? (
+        <ReceiptForm receivableId={r.id} remaining={r.remaining} />
+      ) : (
+        <span className="text-xs text-muted-foreground">Liquidado</span>
+      )
+  }
+];
+
+const payableColumns: Column<PayableRow>[] = [
+  { key: "description", header: "Descripción", cell: (p) => <span className="max-w-[260px] truncate">{p.description}</span> },
+  { key: "supplier", header: "Proveedor", cell: (p) => <span className="text-muted-foreground">{p.supplier ?? "-"}</span> },
+  { key: "amount", header: "Monto", className: "text-right", sortValue: (p) => p.amount, cell: (p) => fmtMoney(p.amount, p.currency) },
+  { key: "due_date", header: "Vence", cell: (p) => (p.due_date ? fmtDate(p.due_date) : "-") },
+  {
+    key: "status",
+    header: "Estado",
+    sortValue: (p) => p.status,
+    cell: (p) => (
+      <StatusBadge
+        value={p.status}
+        variants={{ paid: "success", pending: "warning" }}
+        labels={{ paid: "Pagada", pending: "Pendiente" }}
+        fallback="outline"
+      />
+    )
+  },
+  {
+    key: "action",
+    header: "Acción",
+    cell: (p) =>
+      p.status !== "paid" ? (
+        <SettlePayable payableId={p.id} />
+      ) : (
+        <span className="text-xs text-muted-foreground">Pagado</span>
+      )
+  }
+];
+
+export function FinanceClient({
+  accounts,
+  txns,
+  boxes,
+  receivables,
+  payables,
+  accountOptions,
+  costCenters,
+  supplierOptions,
+  role
+}: {
+  accounts: AccountRow[];
+  txns: TxnRow[];
+  boxes: BoxRow[];
+  receivables: ReceivableRow[];
+  payables: PayableRow[];
+  accountOptions: { id: string; label: string }[];
+  costCenters: { id: string; name: string }[];
+  supplierOptions: { id: string; name: string }[];
+  role: string;
+}) {
+  return (
+    <Tabs defaultValue="accounts">
+      <TabsList>
+        <TabsTrigger value="accounts">Bancos</TabsTrigger>
+        <TabsTrigger value="transactions">Movimientos</TabsTrigger>
+        <TabsTrigger value="cashboxes">Cajas</TabsTrigger>
+        <TabsTrigger value="receivables">Por cobrar</TabsTrigger>
+        <TabsTrigger value="payables">Por pagar</TabsTrigger>
+      </TabsList>
+
+      <TabsContent value="accounts" className="space-y-4">
+        <DataTable
+          data={accounts}
+          columns={accountColumns}
+          searchKeys={["name", "account_no"]}
+          searchPlaceholder="Buscar cuenta…"
+          emptyTitle="Sin cuentas bancarias"
+          pageSize={10}
+          toolbar={
+            <RoleGate role={role} module="finance">
+              <FormDialog
+                title="Nueva cuenta bancaria"
+                action={createBankAccountAction}
+                submitLabel="Crear cuenta"
+                trigger={<Button><Plus /> Nueva cuenta</Button>}
+              >
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="grid gap-2">
+                      <Label htmlFor="ba-bank">Banco *</Label>
+                      <Input id="ba-bank" name="bank_name" required />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="ba-name">Titular</Label>
+                      <Input id="ba-name" name="account_name" />
+                    </div>
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="ba-number">Número de cuenta</Label>
+                    <Input id="ba-number" name="account_number" />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label>Moneda</Label>
+                    <Select name="currency" defaultValue="DOP">
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="DOP">DOP</SelectItem>
+                        <SelectItem value="USD">USD</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              </FormDialog>
+            </RoleGate>
+          }
+        />
+      </TabsContent>
+
+      <TabsContent value="transactions" className="space-y-4">
+        <DataTable
+          data={txns}
+          columns={txnColumns}
+          searchKeys={["account", "note", "type"]}
+          emptyTitle="Sin movimientos"
+          pageSize={10}
+          toolbar={
+            <RoleGate role={role} module="finance">
+              <FormDialog
+                title="Nuevo movimiento"
+                description="Registra un depósito o retiro bancario."
+                action={createTransactionAction}
+                submitLabel="Registrar movimiento"
+                trigger={<Button><Plus /> Nuevo movimiento</Button>}
+              >
+                <div className="space-y-3">
+                  <div className="grid gap-2">
+                    <Label>Cuenta *</Label>
+                    <Select name="account_id" required>
+                      <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
+                      <SelectContent>
+                        {accountOptions.map((a) => <SelectItem key={a.id} value={a.id}>{a.label}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="grid gap-2">
+                      <Label>Tipo</Label>
+                      <Select name="kind" defaultValue="deposit">
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="deposit">Depósito (entrada)</SelectItem>
+                          <SelectItem value="withdrawal">Retiro (salida)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="tx-amount">Monto *</Label>
+                      <Input id="tx-amount" name="amount" type="number" min={1} step="0.01" required />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="grid gap-2">
+                      <Label>Moneda</Label>
+                      <Select name="currency" defaultValue="DOP">
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="DOP">DOP</SelectItem>
+                          <SelectItem value="USD">USD</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label>Centro de costo</Label>
+                      <Select name="cost_center_id">
+                        <SelectTrigger><SelectValue placeholder="Ninguno" /></SelectTrigger>
+                        <SelectContent>
+                          {costCenters.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="tx-concept">Concepto</Label>
+                    <Input id="tx-concept" name="concept" />
+                  </div>
+                </div>
+              </FormDialog>
+            </RoleGate>
+          }
+        />
+      </TabsContent>
+
+      <TabsContent value="cashboxes" className="space-y-4">
+        <DataTable
+          data={boxes}
+          columns={boxColumns}
+          searchKeys={["name"]}
+          emptyTitle="Sin cajas"
+          pageSize={10}
+          toolbar={
+            <RoleGate role={role} module="finance">
+              <FormDialog
+                title="Nueva caja"
+                action={createCashBoxAction}
+                submitLabel="Crear caja"
+                trigger={<Button><Plus /> Nueva caja</Button>}
+              >
+                <div className="space-y-3">
+                  <div className="grid gap-2">
+                    <Label htmlFor="cb-name">Nombre</Label>
+                    <Input id="cb-name" name="name" defaultValue="Caja principal" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="grid gap-2">
+                      <Label htmlFor="cb-balance">Saldo inicial</Label>
+                      <Input id="cb-balance" name="balance" type="number" min={0} step="0.01" defaultValue={0} />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label>Moneda</Label>
+                      <Select name="currency" defaultValue="DOP">
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="DOP">DOP</SelectItem>
+                          <SelectItem value="USD">USD</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                </div>
+              </FormDialog>
+            </RoleGate>
+          }
+        />
+      </TabsContent>
+
+      <TabsContent value="receivables" className="space-y-4">
+        <DataTable
+          data={receivables}
+          columns={receivableColumns}
+          emptyTitle="Sin cuentas por cobrar"
+          pageSize={10}
+        />
+      </TabsContent>
+
+      <TabsContent value="payables" className="space-y-4">
+        <DataTable
+          data={payables}
+          columns={payableColumns}
+          searchKeys={["description", "supplier"]}
+          emptyTitle="Sin cuentas por pagar"
+          pageSize={10}
+          toolbar={
+            <RoleGate role={role} module="finance">
+              <FormDialog
+                title="Nueva cuenta por pagar"
+                action={createPayableAction}
+                submitLabel="Registrar cuenta"
+                trigger={<Button><Plus /> Nueva cuenta por pagar</Button>}
+              >
+                <div className="space-y-3">
+                  <div className="grid gap-2">
+                    <Label htmlFor="pa-desc">Descripción *</Label>
+                    <Input id="pa-desc" name="description" required />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="grid gap-2">
+                      <Label htmlFor="pa-amount">Monto *</Label>
+                      <Input id="pa-amount" name="amount" type="number" min={1} step="0.01" required />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label>Moneda</Label>
+                      <Select name="currency" defaultValue="DOP">
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="DOP">DOP</SelectItem>
+                          <SelectItem value="USD">USD</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="pa-due">Vence</Label>
+                    <Input id="pa-due" name="due_date" type="date" />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label>Proveedor</Label>
+                    <Select name="supplier_id">
+                      <SelectTrigger><SelectValue placeholder="Ninguno" /></SelectTrigger>
+                      <SelectContent>
+                        {supplierOptions.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              </FormDialog>
+            </RoleGate>
+          }
+        />
+      </TabsContent>
+    </Tabs>
+  );
+}

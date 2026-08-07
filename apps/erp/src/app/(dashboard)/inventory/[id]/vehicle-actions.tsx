@@ -1,22 +1,9 @@
 "use client";
 
-import { useActionState } from "react";
-import { toast } from "sonner";
 import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
-import { useEffect } from "react";
-import { addVehicleCostAction, createExitAction, returnExitAction, updateVehicleStatusAction, type ActionResult } from "../actions";
+import { addVehicleCostAction, createExitAction, returnExitAction, updateVehicleStatusAction } from "../actions";
+import { useToastAction } from "@/lib/use-toast-action";
 import { fmtDateTime, VEHICLE_STATUS_LABELS } from "@/lib/format";
-
-const initial: ActionResult = {};
-
-function useToastAction(action: (prev: ActionResult, fd: FormData) => Promise<ActionResult>) {
-  const [state, submit, pending] = useActionState(action, initial);
-  useEffect(() => {
-    if (state.error) toast.error(state.error);
-    if (state.success) toast.success(state.success);
-  }, [state]);
-  return { submit, pending };
-}
 
 export function VehicleActions({ vehicle }: { vehicle: { id: string; status: string } }) {
   const status = useToastAction(updateVehicleStatusAction);

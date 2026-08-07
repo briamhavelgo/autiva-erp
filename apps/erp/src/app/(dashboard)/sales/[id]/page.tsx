@@ -4,8 +4,46 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { FileText } from "lucide-react";
-import { fmtMoney, fmtDate, ORDER_STATUS_LABELS } from "@/lib/format";
+import { cn } from "@autiva/ui/lib/utils";
+import { fmtMoney, fmtDate, ORDER_STATUS_LABELS, ORDER_STATUS_VARIANTS } from "@/lib/format";
 import { OrderActions } from "./order-actions";
+
+const FLOW = ["draft", "confirmed", "invoiced", "delivered"] as const;
+
+function OrderStepper({ status }: { status: string }) {
+  const idx = FLOW.indexOf(status as (typeof FLOW)[number]);
+  if (status === "cancelled") {
+    return (
+      <Badge variant="destructive" className="px-3 py-1">Orden cancelada</Badge>
+    );
+  }
+  return (
+    <div className="flex items-center gap-0">
+      {FLOW.map((step, i) => (
+        <div key={step} className="flex items-center">
+          <div className="flex items-center gap-2">
+            <span
+              className={cn(
+                "flex h-7 w-7 items-center justify-center rounded-full border text-xs font-semibold",
+                i <= idx
+                  ? "border-transparent bg-brand text-brand-foreground"
+                  : "border-border bg-muted text-muted-foreground"
+              )}
+            >
+              {i + 1}
+            </span>
+            <span className={cn("text-sm", i <= idx ? "font-medium text-foreground" : "text-muted-foreground")}>
+              {ORDER_STATUS_LABELS[step]}
+            </span>
+          </div>
+          {i < FLOW.length - 1 ? (
+            <div className={cn("mx-2 h-px w-6", i < idx ? "bg-brand" : "bg-border")} />
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -21,14 +59,6 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
 
   const { data: invoice } = await supabase.from("invoices").select("ncf, invoice_no, total, status").eq("order_id", id).maybeSingle();
 
-  const statusColor: Record<string, string> = {
-    draft: "outline",
-    confirmed: "brand",
-    invoiced: "warning",
-    delivered: "success",
-    cancelled: "destructive"
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between">
@@ -38,8 +68,10 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             {fmtDate(order.sale_date)} · {order.customers?.full_name ?? "Sin cliente"}
           </p>
         </div>
-        <Badge variant={(statusColor[order.status] ?? "outline") as never}>{ORDER_STATUS_LABELS[order.status]}</Badge>
+        <Badge variant={(ORDER_STATUS_VARIANTS[order.status] ?? "outline") as never}>{ORDER_STATUS_LABELS[order.status]}</Badge>
       </div>
+
+      <OrderStepper status={order.status} />
 
       <OrderActions orderId={order.id} status={order.status} />
 
@@ -76,7 +108,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             )}
             {order.vehicles ? (
               <Button asChild variant="outline">
-                <Link href={`/sales/${order.id}/contract`}>
+                <Link href={`/contracts/${order.id}`}>
                   <FileText />
                   Ver contrato de compraventa
                 </Link>

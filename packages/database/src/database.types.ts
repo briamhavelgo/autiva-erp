@@ -2110,6 +2110,10 @@ export type Database = {
         Returns: string
       }
       current_dealer_id: { Args: never; Returns: string }
+      dealer_create_user: {
+        Args: { p_email: string; p_full_name?: string; p_password: string; p_role?: string }
+        Returns: string
+      }
       is_superadmin: { Args: never; Returns: boolean }
       next_ncf: {
         Args: {

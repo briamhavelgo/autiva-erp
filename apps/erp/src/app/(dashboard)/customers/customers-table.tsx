@@ -1,0 +1,90 @@
+"use client";
+
+import { Button } from "@autiva/ui/components";
+import Link from "next/link";
+import { Plus } from "lucide-react";
+import { DataTable, type Column } from "@/components/data-table";
+import { StatusBadge } from "@/components/status-badge";
+import { RoleGate } from "@/components/role-gate";
+
+export interface CustomerRow {
+  id: string;
+  full_name: string;
+  is_company: boolean;
+  email: string | null;
+  phone: string | null;
+  cedula_hash: string | null;
+  cedula_verified: boolean;
+}
+
+const columns: Column<CustomerRow>[] = [
+  {
+    key: "full_name",
+    header: "Cliente",
+    sortValue: (c) => c.full_name,
+    cell: (c) => (
+      <Link href={`/customers/${c.id}`} className="font-medium text-brand hover:underline">
+        {c.full_name}
+      </Link>
+    )
+  },
+  {
+    key: "is_company",
+    header: "Tipo",
+    sortValue: (c) => String(c.is_company),
+    cell: (c) => <StatusBadge value={c.is_company ? "Empresa" : "Persona"} variants={{ Empresa: "info", Persona: "secondary" }} />
+  },
+  {
+    key: "contact",
+    header: "Contacto",
+    cell: (c) => (
+      <span className="text-muted-foreground">
+        {[c.email, c.phone].filter(Boolean).join(" · ") || "-"}
+      </span>
+    )
+  },
+  {
+    key: "cedula",
+    header: "Cédula",
+    cell: (c) => (
+      <span className="font-mono text-xs">
+        {c.cedula_hash ? `${c.cedula_hash.slice(0, 8)}… (cifrada)` : "-"}
+      </span>
+    )
+  },
+  {
+    key: "cedula_verified",
+    header: "Verificada",
+    sortValue: (c) => String(c.cedula_verified),
+    cell: (c) =>
+      c.cedula_hash ? (
+        <StatusBadge value={c.cedula_verified ? "Verificada" : "Pendiente"} variants={{ Verificada: "success", Pendiente: "warning" }} />
+      ) : (
+        "-"
+      )
+  }
+];
+
+export function CustomersTable({ data, role }: { data: CustomerRow[]; role: string }) {
+  return (
+    <DataTable
+      data={data}
+      columns={columns}
+      searchKeys={["full_name", "email", "phone"]}
+      searchPlaceholder="Buscar por nombre, email o teléfono…"
+      emptyTitle="Sin clientes"
+      emptyDescription="Registra tu primer cliente."
+      pageSize={10}
+      toolbar={
+        <RoleGate role={role} module="customers">
+          <Button asChild>
+            <Link href="/customers/new">
+              <Plus />
+              Nuevo cliente
+            </Link>
+          </Button>
+        </RoleGate>
+      }
+    />
+  );
+}

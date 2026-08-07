@@ -1,12 +1,10 @@
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
-import { fmtMoney, fmtDate } from "@/lib/format";
-import { BankAccountForm, CashBoxForm, PayableForm, ReceiptForm, SettlePayable, TransactionForm } from "./finance-forms";
+import { FinanceClient } from "./finance-client";
 
 export default async function FinancePage() {
-  await requireActiveDealer();
+  const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
 
   const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }] = await Promise.all([
@@ -22,6 +20,7 @@ export default async function FinancePage() {
 
   const accountOptions = (accounts ?? []).map((a) => ({ id: a.id, label: `${a.name} (${a.currency})` }));
   const costCenterOptions = costCenters ?? [];
+  const supplierOptions = (suppliers ?? []).map((s) => ({ id: s.id, name: s.name }));
 
   const paidByReceivable = new Map<string, number>();
   for (const am of amortizations ?? []) {
@@ -31,141 +30,29 @@ export default async function FinancePage() {
   return (
     <div>
       <PageHeader title="Finanzas" description="Bancos, cajas, movimientos, cuentas por cobrar y por pagar" />
-
-      <Tabs defaultValue="accounts">
-        <TabsList>
-          <TabsTrigger value="accounts">Bancos</TabsTrigger>
-          <TabsTrigger value="transactions">Movimientos</TabsTrigger>
-          <TabsTrigger value="cashboxes">Cajas</TabsTrigger>
-          <TabsTrigger value="receivables">Por cobrar</TabsTrigger>
-          <TabsTrigger value="payables">Por pagar</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="accounts" className="space-y-4">
-          <div className="max-w-xl rounded-lg border p-4">
-            <h3 className="mb-3 text-sm font-semibold">Nueva cuenta bancaria</h3>
-            <BankAccountForm />
-          </div>
-          <Table>
-            <TableHeader>
-              <TableRow><TableHead>Banco</TableHead><TableHead>Titular</TableHead><TableHead>Número</TableHead><TableHead>Moneda</TableHead></TableRow>
-            </TableHeader>
-            <TableBody>
-              {accounts?.map((a) => (
-                <TableRow key={a.id}>
-                  <TableCell className="font-medium">{a.name}</TableCell>
-                  <TableCell>{a.account_type || "-"}</TableCell>
-                  <TableCell className="font-mono text-xs">{a.account_no || "-"}</TableCell>
-                  <TableCell><Badge variant="outline">{a.currency}</Badge></TableCell>
-                </TableRow>
-              ))}
-              {!accounts?.length ? <TableRow><TableCell colSpan={4} className="text-muted-foreground">Sin cuentas</TableCell></TableRow> : null}
-            </TableBody>
-          </Table>
-        </TabsContent>
-
-        <TabsContent value="transactions" className="space-y-4">
-          <div className="max-w-xl rounded-lg border p-4">
-            <h3 className="mb-3 text-sm font-semibold">Nuevo movimiento</h3>
-            <TransactionForm accounts={accountOptions} costCenters={costCenterOptions} />
-          </div>
-          <Table>
-            <TableHeader>
-              <TableRow><TableHead>Fecha</TableHead><TableHead>Cuenta</TableHead><TableHead>Concepto</TableHead>
-              <TableHead className="text-right">Monto</TableHead><TableHead>Tipo</TableHead></TableRow>
-            </TableHeader>
-            <TableBody>
-              {txns?.map((t) => (
-                <TableRow key={t.id}>
-                  <TableCell className="whitespace-nowrap text-xs">{fmtDate(t.created_at)}</TableCell>
-                  <TableCell>{t.bank_accounts?.name ?? "-"}</TableCell>
-                  <TableCell className="max-w-[240px] truncate text-muted-foreground">{t.note || "-"}</TableCell>
-                  <TableCell className={`text-right font-medium ${t.type === "deposit" ? "text-emerald-600" : "text-rose-600"}`}>
-                    {t.type === "deposit" ? "+" : "-"}{fmtMoney(t.amount, t.currency)}
-                  </TableCell>
-                  <TableCell className="capitalize"><Badge variant={t.type === "deposit" ? "success" : "destructive"}>{t.type}</Badge></TableCell>
-                </TableRow>
-              ))}
-              {!txns?.length ? <TableRow><TableCell colSpan={5} className="text-muted-foreground">Sin movimientos</TableCell></TableRow> : null}
-            </TableBody>
-          </Table>
-        </TabsContent>
-
-        <TabsContent value="cashboxes" className="space-y-4">
-          <div className="max-w-xl rounded-lg border p-4">
-            <h3 className="mb-3 text-sm font-semibold">Nueva caja</h3>
-            <CashBoxForm />
-          </div>
-          <Table>
-            <TableHeader>
-              <TableRow><TableHead>Nombre</TableHead><TableHead className="text-right">Saldo</TableHead><TableHead>Moneda</TableHead></TableRow>
-            </TableHeader>
-            <TableBody>
-              {boxes?.map((b) => (
-                <TableRow key={b.id}>
-                  <TableCell className="font-medium">{b.name}</TableCell>
-                  <TableCell className="text-right">{fmtMoney(b.balance, b.currency)}</TableCell>
-                  <TableCell><Badge variant="outline">{b.currency}</Badge></TableCell>
-                </TableRow>
-              ))}
-              {!boxes?.length ? <TableRow><TableCell colSpan={3} className="text-muted-foreground">Sin cajas</TableCell></TableRow> : null}
-            </TableBody>
-          </Table>
-        </TabsContent>
-
-        <TabsContent value="receivables" className="space-y-4">
-          <Table>
-            <TableHeader>
-              <TableRow><TableHead>Orden</TableHead><TableHead className="text-right">Total</TableHead>
-              <TableHead className="text-right">Pagado</TableHead><TableHead className="text-right">Pendiente</TableHead>
-              <TableHead>Estado</TableHead><TableHead>Cobrar</TableHead></TableRow>
-            </TableHeader>
-            <TableBody>
-              {receivables?.map((r) => {
-                const paid = paidByReceivable.get(r.id) ?? 0;
-                const remaining = r.total - paid;
-                return (
-                  <TableRow key={r.id}>
-                    <TableCell className="font-medium">{r.sale_orders?.order_no ?? "-"}</TableCell>
-                    <TableCell className="text-right">{fmtMoney(r.total, r.sale_orders?.sale_currency ?? "DOP")}</TableCell>
-                    <TableCell className="text-right">{fmtMoney(paid, r.sale_orders?.sale_currency ?? "DOP")}</TableCell>
-                    <TableCell className="text-right text-rose-600">{fmtMoney(remaining, r.sale_orders?.sale_currency ?? "DOP")}</TableCell>
-                    <TableCell className="capitalize"><Badge variant={r.status === "paid" ? "success" : r.status === "defaulted" ? "destructive" : "warning"}>{r.status}</Badge></TableCell>
-                    <TableCell>{r.status !== "paid" ? <ReceiptForm receivableId={r.id} remaining={remaining} /> : <span className="text-xs text-muted-foreground">Liquidado</span>}</TableCell>
-                  </TableRow>
-                );
-              })}
-              {!receivables?.length ? <TableRow><TableCell colSpan={6} className="text-muted-foreground">Sin cuentas por cobrar</TableCell></TableRow> : null}
-            </TableBody>
-          </Table>
-        </TabsContent>
-
-        <TabsContent value="payables" className="space-y-4">
-          <div className="max-w-xl rounded-lg border p-4">
-            <h3 className="mb-3 text-sm font-semibold">Nueva cuenta por pagar</h3>
-            <PayableForm suppliers={suppliers ?? []} />
-          </div>
-          <Table>
-            <TableHeader>
-              <TableRow><TableHead>Descripción</TableHead><TableHead>Proveedor</TableHead>
-              <TableHead className="text-right">Monto</TableHead><TableHead>Vence</TableHead><TableHead>Estado</TableHead><TableHead>Acción</TableHead></TableRow>
-            </TableHeader>
-            <TableBody>
-              {payables?.map((p) => (
-                <TableRow key={p.id}>
-                  <TableCell className="max-w-[260px] truncate">{p.description}</TableCell>
-                  <TableCell className="text-muted-foreground">{p.suppliers?.name ?? "-"}</TableCell>
-                  <TableCell className="text-right">{fmtMoney(p.amount, p.currency)}</TableCell>
-                  <TableCell>{p.due_date ? fmtDate(p.due_date) : "-"}</TableCell>
-                  <TableCell className="capitalize"><Badge variant={p.status === "paid" ? "success" : "warning"}>{p.status}</Badge></TableCell>
-                  <TableCell>{p.status !== "paid" ? <SettlePayable payableId={p.id} /> : <span className="text-xs text-muted-foreground">Pagado</span>}</TableCell>
-                </TableRow>
-              ))}
-              {!payables?.length ? <TableRow><TableCell colSpan={6} className="text-muted-foreground">Sin cuentas por pagar</TableCell></TableRow> : null}
-            </TableBody>
-          </Table>
-        </TabsContent>
-      </Tabs>
+      <FinanceClient
+        role={session.profile.role}
+        accounts={(accounts ?? []).map((a) => ({ id: a.id, name: a.name, account_type: a.account_type, account_no: a.account_no, currency: a.currency }))}
+        txns={(txns ?? []).map((t) => ({ id: t.id, created_at: t.created_at, account: t.bank_accounts?.name ?? null, note: t.note, amount: t.amount, currency: t.currency, type: t.type }))}
+        boxes={(boxes ?? []).map((b) => ({ id: b.id, name: b.name, balance: b.balance, currency: b.currency }))}
+        receivables={(receivables ?? []).map((r) => {
+          const paid = paidByReceivable.get(r.id) ?? 0;
+          const currency = r.sale_orders?.sale_currency ?? "DOP";
+          return {
+            id: r.id,
+            order_no: r.sale_orders?.order_no ?? null,
+            currency,
+            total: r.total,
+            paid,
+            remaining: r.total - paid,
+            status: r.status
+          };
+        })}
+        payables={(payables ?? []).map((p) => ({ id: p.id, description: p.description, supplier: p.suppliers?.name ?? null, amount: p.amount, currency: p.currency, due_date: p.due_date, status: p.status }))}
+        accountOptions={accountOptions}
+        costCenters={costCenterOptions}
+        supplierOptions={supplierOptions}
+      />
     </div>
   );
 }

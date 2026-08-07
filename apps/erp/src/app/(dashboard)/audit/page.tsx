@@ -1,18 +1,7 @@
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
-import { fmtDateTime } from "@/lib/format";
-
-const ACTION_LABELS: Record<string, string> = {
-  create: "Creación",
-  update: "Actualización",
-  delete: "Eliminación",
-  login: "Inicio de sesión",
-  status_change: "Cambio de estado",
-  ncf: "Emisión NCF",
-  custom: "Evento"
-};
+import { AuditTable } from "./audit-table";
 
 export default async function AuditPage() {
   await requireActiveDealer();
@@ -27,31 +16,17 @@ export default async function AuditPage() {
   return (
     <div>
       <PageHeader title="Bitácora de auditoría" description="Registro inmutable de acciones sobre el tenant" />
-
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Fecha</TableHead>
-            <TableHead>Acción</TableHead>
-            <TableHead>Entidad</TableHead>
-            <TableHead>ID</TableHead>
-            <TableHead>Detalle</TableHead>
-            <TableHead>Usuario</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {(logs ?? []).map((l) => (
-            <TableRow key={l.id}>
-              <TableCell className="whitespace-nowrap text-xs">{fmtDateTime(l.created_at)}</TableCell>
-              <TableCell className="capitalize">{ACTION_LABELS[l.action] ?? l.action}</TableCell>
-              <TableCell className="text-xs">{l.entity ?? "-"}</TableCell>
-              <TableCell className="font-mono text-xs">{l.entity_id ? l.entity_id.slice(0, 8) : "-"}</TableCell>
-              <TableCell className="max-w-[300px] truncate text-xs">{l.meta ? JSON.stringify(l.meta) : "-"}</TableCell>
-              <TableCell className="text-xs">{l.profiles?.full_name ?? "sistema"}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <AuditTable
+        data={(logs ?? []).map((l) => ({
+          id: l.id,
+          created_at: l.created_at,
+          action: l.action,
+          entity: l.entity,
+          entity_id: l.entity_id,
+          meta: l.meta ? JSON.stringify(l.meta) : "-",
+          actor: l.profiles?.full_name ?? null
+        }))}
+      />
     </div>
   );
 }

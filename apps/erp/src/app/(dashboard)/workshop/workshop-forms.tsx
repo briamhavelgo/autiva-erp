@@ -1,27 +1,8 @@
 "use client";
 
-import { Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Button } from "@autiva/ui/components";
+import { Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Button } from "@autiva/ui/components";
 import { useToastAction } from "@/lib/use-toast-action";
-import { addRepairItemAction, assignMechanicAction, createRepairOrderAction, setRepairStatusAction } from "./actions";
-
-export function CreateRepairOrderForm({ vehicles }: { vehicles: { id: string; label: string }[] }) {
-  const { submit, pending } = useToastAction(createRepairOrderAction);
-  return (
-    <form action={submit} className="grid gap-3 md:grid-cols-2">
-      <div className="grid gap-1">
-        <Label>Vehículo *</Label>
-        <Select name="vehicle_id" required>
-          <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
-          <SelectContent>
-            {vehicles.map((v) => <SelectItem key={v.id} value={v.id}>{v.label}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="grid gap-1"><Label htmlFor="ro-desc">Descripción</Label><Input id="ro-desc" name="description" /></div>
-      <div className="md:col-span-2"><Button type="submit" size="sm" disabled={pending}>Abrir orden</Button></div>
-    </form>
-  );
-}
+import { addRepairItemAction, assignMechanicAction, setRepairStatusAction } from "./actions";
 
 export function AssignMechanicForm({ orderId, mechanics }: { orderId: string; mechanics: { id: string; full_name: string | null }[] }) {
   const { submit, pending } = useToastAction(assignMechanicAction);

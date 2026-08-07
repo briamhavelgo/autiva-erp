@@ -1,59 +1,157 @@
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
-import { Car, Users, BadgeDollarSign, Wallet } from "lucide-react";
+import { Card, CardContent } from "@autiva/ui/components";
+import { Car, Users, BadgeDollarSign, Wallet, TrendingUp, Wrench } from "lucide-react";
 import { fmtMoney } from "@/lib/format";
+import { SalesChart, RevenueChart, InventoryPie, WorkshopChart } from "@/components/dashboard-charts";
+import { VEHICLE_STATUS_LABELS, ORDER_STATUS_LABELS } from "@/lib/format";
+
+function lastMonths(n: number) {
+  const out: { key: string; label: string }[] = [];
+  const d = new Date();
+  d.setDate(1);
+  for (let i = n - 1; i >= 0; i--) {
+    const m = new Date(d.getFullYear(), d.getMonth() - i, 1);
+    out.push({
+      key: `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}`,
+      label: m.toLocaleDateString("es-DO", { month: "short" })
+    });
+  }
+  return out;
+}
 
 export default async function DashboardPage() {
   const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
 
-  const [{ count: available }, { count: leadsOpen }, { count: monthSales }] = await Promise.all([
+  const months = lastMonths(6);
+  const first = months[0];
+  if (!first) throw new Error("no months");
+  const since = new Date(`${first.key}-01`);
+
+  const [
+    { count: available },
+    { count: leadsOpen },
+    { count: monthSales },
+    { data: recentOrders },
+    { data: vehicles },
+    { data: repairs }
+  ] = await Promise.all([
     supabase.from("vehicles").select("*", { count: "exact", head: true }).eq("status", "available"),
     supabase.from("leads").select("*", { count: "exact", head: true }).in("stage", ["new", "contacted", "qualified", "proposal", "negotiation"]),
     supabase
       .from("sale_orders")
       .select("*", { count: "exact", head: true })
-      .eq("status", "confirmed")
-      .gte("created_at", new Date(new Date().setMonth(new Date().getMonth() - 1)).toISOString())
+      .gte("sale_date", since.toISOString().slice(0, 10))
+      .neq("status", "cancelled"),
+    supabase
+      .from("sale_orders")
+      .select("sale_date, sale_price, sale_currency, status")
+      .gte("sale_date", since.toISOString().slice(0, 10))
+      .neq("status", "cancelled"),
+    supabase
+      .from("vehicles")
+      .select("status")
+      .in("status", ["in_stock", "available", "reserved", "in_repair", "in_transit"]),
+    supabase.from("repair_orders").select("status")
   ]);
+
+  const salesByMonth = months.map((m) => {
+    const orders = (recentOrders ?? []).filter((o) => (o.sale_date ?? "").slice(0, 7) === m.key);
+    return {
+      month: m.label,
+      ventas: orders.length,
+      ingresos: Math.round(
+        orders.reduce((acc, o) => acc + (o.sale_currency === "USD" ? Number(o.sale_price) * 60 : Number(o.sale_price)), 0)
+      )
+    };
+  });
+
+  const invCounts: Record<string, number> = {};
+  for (const v of vehicles ?? []) invCounts[v.status] = (invCounts[v.status] ?? 0) + 1;
+
+  const statusOrder = ["in_stock", "available", "reserved", "in_repair", "in_transit"];
+  const inventoryPie = statusOrder
+    .filter((s) => invCounts[s])
+    .map((s) => ({ status: s, label: VEHICLE_STATUS_LABELS[s] ?? s, value: invCounts[s] ?? 0 }));
+
+  const repairLabels = ["received", "in_progress", "done"];
+  const workshopData = repairLabels
+    .map((s) => ({
+      label:
+        s === "received" ? "Recibidas" : s === "in_progress" ? "En proceso" : "Terminadas",
+      ordenes: (repairs ?? []).filter((r) => r.status === s).length
+    }))
+    .filter((r) => r.ordenes > 0);
 
   const { data: inventoryValue } = await supabase
     .from("vehicles")
-    .select("list_price, list_currency")
+    .select("list_price")
     .in("status", ["in_stock", "available", "reserved"]);
-
-  const stockValue = (inventoryValue ?? []).reduce(
-    (acc, v) => acc + Number(v.list_price ?? 0),
-    0
-  );
+  const stockValue = (inventoryValue ?? []).reduce((acc, v) => acc + Number(v.list_price ?? 0), 0);
 
   const cards = [
-    { title: "Vehículos disponibles", value: String(available ?? 0), icon: Car },
-    { title: "Leads activos", value: String(leadsOpen ?? 0), icon: Users },
-    { title: "Ventas (30 días)", value: String(monthSales ?? 0), icon: BadgeDollarSign },
-    { title: "Valor en inventario", value: fmtMoney(stockValue), icon: Wallet }
+    { title: "Vehículos disponibles", value: String(available ?? 0), icon: Car, accent: "text-brand", bg: "bg-brand/10" },
+    { title: "Leads activos", value: String(leadsOpen ?? 0), icon: Users, accent: "text-chart-4", bg: "bg-chart-4/10" },
+    { title: "Ventas (6 meses)", value: String(monthSales ?? 0), icon: BadgeDollarSign, accent: "text-chart-2", bg: "bg-chart-2/10" },
+    { title: "Valor en inventario", value: fmtMoney(stockValue), icon: Wallet, accent: "text-chart-3", bg: "bg-chart-3/10" }
   ];
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Panel</h1>
-        <p className="text-sm text-muted-foreground">Bienvenido, {session.user.full_name} · {session.dealer?.name}</p>
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold">Panel</h1>
+          <p className="text-sm text-muted-foreground">
+            Bienvenido, {session.user.full_name} · {session.dealer?.name}
+          </p>
+        </div>
+        <Card className="flex items-center gap-3 px-4 py-2">
+          <TrendingUp className="h-4 w-4 text-chart-2" />
+          <div className="text-sm">
+            <p className="font-medium">{ORDER_STATUS_LABELS.confirmed}</p>
+            <p className="text-muted-foreground">{fmtMoney(salesByMonth.reduce((a, m) => a + m.ingresos, 0))}</p>
+          </div>
+        </Card>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {cards.map((c) => (
           <Card key={c.title}>
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">{c.title}</CardTitle>
-              <c.icon className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <p className="text-2xl font-bold">{c.value}</p>
+            <CardContent className="flex items-center gap-4 pt-6">
+              <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${c.bg}`}>
+                <c.icon className={`h-5 w-5 ${c.accent}`} />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">{c.title}</p>
+                <p className="text-2xl font-bold">{c.value}</p>
+              </div>
             </CardContent>
           </Card>
         ))}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <SalesChart data={salesByMonth.map(({ month, ventas }) => ({ month, ventas }))} />
+        <RevenueChart data={salesByMonth.map(({ month, ingresos }) => ({ month, ingresos }))} />
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <InventoryPie data={inventoryPie} />
+        <WorkshopChart data={workshopData} />
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-chart-5/10">
+                <Wrench className="h-5 w-5 text-chart-5" />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Órdenes de taller totales</p>
+                <p className="text-2xl font-bold">{(repairs ?? []).length}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

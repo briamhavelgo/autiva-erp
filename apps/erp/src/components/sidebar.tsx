@@ -12,37 +12,37 @@ interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
-  module: string;
+  module?: string;
 }
 
 const NAV: { section: string; items: NavItem[] }[] = [
   {
     section: "General",
-    items: [{ href: "/", label: "Panel", icon: LayoutDashboard, module: "" }]
+    items: [{ href: "/", label: "Panel", icon: LayoutDashboard }]
   },
   {
     section: "Operaciones",
     items: [
-      { href: "/inventory", label: "Inventario", icon: Car, module: "M1" },
-      { href: "/purchases", label: "Compras y subastas", icon: ShoppingCart, module: "M2" },
-      { href: "/sales", label: "Ventas", icon: BadgeDollarSign, module: "M3" },
-      { href: "/customers", label: "Clientes", icon: Users, module: "M4" },
-      { href: "/workshop", label: "Taller", icon: Wrench, module: "M5" }
+      { href: "/inventory", label: "Inventario", icon: Car },
+      { href: "/purchases", label: "Compras y subastas", icon: ShoppingCart },
+      { href: "/sales", label: "Ventas", icon: BadgeDollarSign },
+      { href: "/customers", label: "Clientes", icon: Users },
+      { href: "/workshop", label: "Taller", icon: Wrench }
     ]
   },
   {
     section: "Administración",
     items: [
-      { href: "/finance", label: "Finanzas", icon: Wallet, module: "M6" },
-      { href: "/accounts", label: "Cuentas", icon: BookOpenCheck, module: "M7" },
-      { href: "/ncf", label: "NCF / Facturación", icon: FileText, module: "M8" }
+      { href: "/finance", label: "Finanzas", icon: Wallet },
+      { href: "/ncf", label: "NCF / Facturación", icon: FileText }
     ]
   },
   {
     section: "Organización",
     items: [
-      { href: "/branches", label: "Oficinas y SOP", icon: Building2, module: "M9" },
-      { href: "/users", label: "Usuarios y auditoría", icon: ShieldCheck, module: "M10" }
+      { href: "/branches", label: "Oficinas y SOP", icon: Building2 },
+      { href: "/users", label: "Usuarios y roles", icon: ShieldCheck },
+      { href: "/audit", label: "Auditoría", icon: BookOpenCheck }
     ]
   }
 ];
@@ -90,12 +90,11 @@ export function Sidebar({ plan }: { plan?: string }) {
                     href={item.href}
                     className={cn(
                       "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
-                      active && "bg-accent font-medium text-accent-foreground"
+                      active && "bg-brand-muted font-medium text-brand"
                     )}
                   >
                     <item.icon className="h-4 w-4 shrink-0" />
                     <span className="flex-1 truncate">{item.label}</span>
-                    {item.module ? <span className="text-[10px] text-muted-foreground">{item.module}</span> : null}
                   </Link>
                 );
               })}

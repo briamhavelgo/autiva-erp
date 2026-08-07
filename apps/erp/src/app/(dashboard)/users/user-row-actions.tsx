@@ -1,61 +1,65 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
-import { toast } from "sonner";
-import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
-import { toggleUserActiveAction, updateUserRoleAction, type ActionResult } from "./actions";
+import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@autiva/ui/components";
+import { useToastAction } from "@/lib/use-toast-action";
+import { toggleUserActiveAction, updateUserRoleAction } from "./actions";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ROLES } from "@/lib/permissions";
+import { cn } from "@autiva/ui/lib/utils";
 
-const initial: ActionResult = {};
-
-const ROLES = [
-  { value: "owner", label: "Dueño" },
-  { value: "admin", label: "Administrador" },
-  { value: "manager", label: "Gerente" },
-  { value: "sales", label: "Ventas" },
-  { value: "finance", label: "Finanzas" },
-  { value: "service", label: "Servicio" },
-  { value: "mechanic", label: "Mecánico" },
-  { value: "viewer", label: "Solo lectura" }
-];
-
-export function UserRowActions({ user, role, isActive, canManage }: { user: { id: string; full_name: string }; role: string; isActive: boolean; canManage: boolean }) {
-  const roleState = useActionState(updateUserRoleAction, initial);
-  const activeState = useActionState(toggleUserActiveAction, initial);
-
-  useEffect(() => {
-    if (roleState[0].success) toast.success(roleState[0].success);
-    if (roleState[0].error) toast.error(roleState[0].error);
-  }, [roleState[0]]);
-  useEffect(() => {
-    if (activeState[0].success) toast.success(activeState[0].success);
-    if (activeState[0].error) toast.error(activeState[0].error);
-  }, [activeState[0]]);
+export function UserRowActions({
+  user,
+  role,
+  isActive,
+  canManage
+}: {
+  user: { id: string; full_name: string };
+  role: string;
+  isActive: boolean;
+  canManage: boolean;
+}) {
+  const roleState = useToastAction(updateUserRoleAction);
+  const activeState = useToastAction(toggleUserActiveAction);
 
   if (!canManage) {
     return <span className="text-sm capitalize">{role}</span>;
   }
 
   return (
-    <div className="flex items-center gap-2">
-      <form action={roleState[1]}>
+    <div className="flex items-center gap-3">
+      <form action={roleState.submit} className="flex items-center gap-2">
         <input type="hidden" name="user_id" value={user.id} />
         <Select name="role" defaultValue={role}>
-          <SelectTrigger className="h-8 w-36"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-8 w-40"><SelectValue /></SelectTrigger>
           <SelectContent>
             {ROLES.map((r) => (
               <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>
             ))}
           </SelectContent>
         </Select>
-        <Button type="submit" size="sm" variant="ghost" className="ml-1">Guardar</Button>
-      </form>
-      <form action={activeState[1]}>
-        <input type="hidden" name="user_id" value={user.id} />
-        <input type="hidden" name="is_active" value={isActive ? "off" : "on"} />
-        <Button type="submit" size="sm" variant={isActive ? "outline" : "destructive"} className="ml-1">
-          {isActive ? "Desactivar" : "Activar"}
+        <Button type="submit" size="sm" variant="outline" disabled={roleState.pending}>
+          Guardar
         </Button>
       </form>
+
+      <ConfirmDialog
+        title={isActive ? "Desactivar usuario" : "Activar usuario"}
+        description={`¿Seguro que quieres ${isActive ? "desactivar" : "activar"} a ${user.full_name}?`}
+        confirmLabel={isActive ? "Desactivar" : "Activar"}
+        destructive={isActive}
+        action={activeState.submit}
+        hiddenInputs={[
+          { name: "user_id", value: user.id },
+          { name: "is_active", value: isActive ? "off" : "on" }
+        ]}
+        trigger={
+          <Switch
+            checked={isActive}
+            className={cn(!isActive && "data-[state=checked]:bg-destructive")}
+            aria-label={isActive ? "Desactivar usuario" : "Activar usuario"}
+          />
+        }
+      />
     </div>
   );
 }
