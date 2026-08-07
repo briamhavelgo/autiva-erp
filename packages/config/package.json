@@ -1,0 +1,16 @@
+{
+  "name": "@eltanque/config",
+  "version": "0.0.0",
+  "private": true,
+  "exports": {
+    "./tsconfig": "./tsconfig.base.json",
+    "./tsconfig/next": "./tsconfig.next.json",
+    "./eslint": "./eslint/base.mjs",
+    "./tailwind": "./tailwind/tokens.js"
+  },
+  "devDependencies": {
+    "@next/eslint-plugin-next": "^15.3.0",
+    "eslint": "^9.0.0",
+    "typescript-eslint": "^8.0.0"
+  }
+}
