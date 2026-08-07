@@ -2,6 +2,16 @@
 
 Monorepo (Turborepo + pnpm, `pnpm@11.17.0`) for **Autiva / El Tanque SaaS**: an ERP + CRM + marketing site for car dealerships in the Dominican Republic. Multi-tenant Supabase (RLS by `dealer_id`), bilingual DOP/USD, NCF invoicing (DGII), PII encrypted.
 
+## ⚠️ Living document — update after EVERY task
+
+This file is auto-loaded into every session and must reflect the current state of the repo. At the **end of every response** (after the task's work is done and verified):
+
+1. Check whether anything changed that a future session needs to know: new files/dirs, new/changed commands, new gotchas, corrected facts, environment changes.
+2. If so, update this file **in the same task** — keep the diff minimal, only what's essential (no history log, no changelog).
+3. If nothing meaningful changed, say nothing and do not touch the file.
+
+This rule applies to every response, including ones that only produce a summary. Do not skip it because the change "seems small" — the file is the project's memory.
+
 ## Layout
 
 - `apps/landing` (port **3000**) — marketing site + `/admin` SuperAdmin (dealers, demo requests, `provision_demo`).
@@ -9,6 +19,7 @@ Monorepo (Turborepo + pnpm, `pnpm@11.17.0`) for **Autiva / El Tanque SaaS**: an 
 - `apps/erp` (port **3002**) — the transactional ERP (inventory, sales, workshop, finance, NCF, etc.).
 - `packages/{auth,database,ui,config}` — shared clients, RLS/session helpers, components, tsconfig/eslint.
 - `supabase/migrations/` — `01_schema.sql`…`05_superadmin.sql` + `04_seed.sql` (seed runs on `db reset`).
+- `docs/documento-funcional-tecnico.md` — functional/technical spec (single source for product intent).
 
 ## Commands
 
