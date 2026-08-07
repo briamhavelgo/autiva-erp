@@ -74,8 +74,8 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       .eq("id", user.id)
       .maybeSingle();
 
-    // Sin dealer aún -> onboarding.
-    if (profile && !profile.dealer_id && pathname !== "/setup" && !pathname.startsWith("/setup")) {
+    // Sin dealer aún -> onboarding (solo en rutas protegidas).
+    if (profile && !profile.dealer_id && !isPublic && pathname !== "/setup" && !pathname.startsWith("/setup")) {
       const url = req.nextUrl.clone();
       url.pathname = "/setup";
       return NextResponse.redirect(url);
