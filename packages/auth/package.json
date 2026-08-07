@@ -1,0 +1,22 @@
+{
+  "name": "@eltanque/auth",
+  "version": "0.0.0",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts",
+    "./session": "./src/session.ts",
+    "./rbac": "./src/rbac.ts",
+    "./middleware": "./src/middleware.ts"
+  },
+  "dependencies": {
+    "@eltanque/database": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "typescript": "^5.7.0"
+  },
+  "peerDependencies": {
+    "next": "^15.0.0",
+    "react": "^19.0.0"
+  }
+}
