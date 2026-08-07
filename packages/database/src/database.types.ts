@@ -1,0 +1,2332 @@
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
+
+export type SupabaseDatabase = Database
+
+export type UserRole = Database["public"]["Enums"]["user_role"]
+export type DealerStatus = Database["public"]["Enums"]["dealer_status"]
+export type Currency = Database["public"]["Enums"]["currency"]
+export type VehicleStatus = Database["public"]["Enums"]["vehicle_status"]
+export type LeadStage = Database["public"]["Enums"]["lead_stage"]
+export type OrderStatus = Database["public"]["Enums"]["order_status"]
+export type NcfType = Database["public"]["Enums"]["ncf_type"]
+
+export type Database = {
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+  public: {
+    Tables: {
+      amortizations: {
+        Row: {
+          amount: number
+          created_at: string
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          due_date: string
+          id: string
+          paid_amount: number
+          paid_at: string | null
+          receivable_id: string
+          status: string
+        }
+        Insert: {
+          amount?: number
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          due_date: string
+          id?: string
+          paid_amount?: number
+          paid_at?: string | null
+          receivable_id: string
+          status?: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          due_date?: string
+          id?: string
+          paid_amount?: number
+          paid_at?: string | null
+          receivable_id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "amortizations_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "amortizations_receivable_id_fkey"
+            columns: ["receivable_id"]
+            isOneToOne: false
+            referencedRelation: "receivables"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      auctions: {
+        Row: {
+          auction_date: string | null
+          bid_amount: number | null
+          created_at: string
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          external_id: string | null
+          id: string
+          lot_number: string | null
+          notes: string | null
+          status: Database["public"]["Enums"]["auction_status"]
+          vehicle_id: string | null
+          venue: string
+          won_amount: number | null
+        }
+        Insert: {
+          auction_date?: string | null
+          bid_amount?: number | null
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          external_id?: string | null
+          id?: string
+          lot_number?: string | null
+          notes?: string | null
+          status?: Database["public"]["Enums"]["auction_status"]
+          vehicle_id?: string | null
+          venue?: string
+          won_amount?: number | null
+        }
+        Update: {
+          auction_date?: string | null
+          bid_amount?: number | null
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          external_id?: string | null
+          id?: string
+          lot_number?: string | null
+          notes?: string | null
+          status?: Database["public"]["Enums"]["auction_status"]
+          vehicle_id?: string | null
+          venue?: string
+          won_amount?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "auctions_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "auctions_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      audit_logs: {
+        Row: {
+          action: string
+          actor_id: string | null
+          created_at: string
+          dealer_id: string
+          entity: string | null
+          entity_id: string | null
+          id: string
+          ip: string | null
+          meta: Json | null
+        }
+        Insert: {
+          action: string
+          actor_id?: string | null
+          created_at?: string
+          dealer_id: string
+          entity?: string | null
+          entity_id?: string | null
+          id?: string
+          ip?: string | null
+          meta?: Json | null
+        }
+        Update: {
+          action?: string
+          actor_id?: string | null
+          created_at?: string
+          dealer_id?: string
+          entity?: string | null
+          entity_id?: string | null
+          id?: string
+          ip?: string | null
+          meta?: Json | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "audit_logs_actor_id_fkey"
+            columns: ["actor_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "audit_logs_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bank_accounts: {
+        Row: {
+          account_no: string | null
+          account_type: string
+          balance: number
+          created_at: string
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          id: string
+          is_active: boolean
+          name: string
+        }
+        Insert: {
+          account_no?: string | null
+          account_type?: string
+          balance?: number
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          id?: string
+          is_active?: boolean
+          name: string
+        }
+        Update: {
+          account_no?: string | null
+          account_type?: string
+          balance?: number
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          id?: string
+          is_active?: boolean
+          name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bank_accounts_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      branches: {
+        Row: {
+          address: string | null
+          created_at: string
+          dealer_id: string
+          id: string
+          is_main: boolean
+          name: string
+          phone: string | null
+        }
+        Insert: {
+          address?: string | null
+          created_at?: string
+          dealer_id: string
+          id?: string
+          is_main?: boolean
+          name: string
+          phone?: string | null
+        }
+        Update: {
+          address?: string | null
+          created_at?: string
+          dealer_id?: string
+          id?: string
+          is_main?: boolean
+          name?: string
+          phone?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "branches_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cash_boxes: {
+        Row: {
+          balance: number
+          branch_id: string | null
+          closed_at: string | null
+          created_at: string
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          id: string
+          name: string
+          open_at: string | null
+        }
+        Insert: {
+          balance?: number
+          branch_id?: string | null
+          closed_at?: string | null
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          id?: string
+          name: string
+          open_at?: string | null
+        }
+        Update: {
+          balance?: number
+          branch_id?: string | null
+          closed_at?: string | null
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          id?: string
+          name?: string
+          open_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cash_boxes_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cash_boxes_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      commissions: {
+        Row: {
+          amount: number
+          created_at: string
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          id: string
+          paid_at: string | null
+          rate: number
+          sale_order_id: string
+          salesperson_id: string | null
+          status: string
+        }
+        Insert: {
+          amount?: number
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          id?: string
+          paid_at?: string | null
+          rate?: number
+          sale_order_id: string
+          salesperson_id?: string | null
+          status?: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          id?: string
+          paid_at?: string | null
+          rate?: number
+          sale_order_id?: string
+          salesperson_id?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "commissions_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "commissions_sale_order_id_fkey"
+            columns: ["sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "commissions_salesperson_id_fkey"
+            columns: ["salesperson_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      consignments: {
+        Row: {
+          commission_rate: number
+          created_at: string
+          dealer_id: string
+          id: string
+          notes: string | null
+          owner_name: string
+          owner_phone: string | null
+          sell_by: string | null
+          status: Database["public"]["Enums"]["consignment_status"]
+          vehicle_id: string
+        }
+        Insert: {
+          commission_rate?: number
+          created_at?: string
+          dealer_id: string
+          id?: string
+          notes?: string | null
+          owner_name: string
+          owner_phone?: string | null
+          sell_by?: string | null
+          status?: Database["public"]["Enums"]["consignment_status"]
+          vehicle_id: string
+        }
+        Update: {
+          commission_rate?: number
+          created_at?: string
+          dealer_id?: string
+          id?: string
+          notes?: string | null
+          owner_name?: string
+          owner_phone?: string | null
+          sell_by?: string | null
+          status?: Database["public"]["Enums"]["consignment_status"]
+          vehicle_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "consignments_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "consignments_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cost_centers: {
+        Row: {
+          budget: number | null
+          created_at: string
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          id: string
+          is_active: boolean
+          name: string
+        }
+        Insert: {
+          budget?: number | null
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          id?: string
+          is_active?: boolean
+          name: string
+        }
+        Update: {
+          budget?: number | null
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          id?: string
+          is_active?: boolean
+          name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cost_centers_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      customers: {
+        Row: {
+          address: string | null
+          branch_id: string | null
+          cedula_enc: string | null
+          cedula_hash: string | null
+          cedula_verified: boolean
+          created_at: string
+          dealer_id: string
+          email: string | null
+          full_name: string
+          id: string
+          is_company: boolean
+          notes: string | null
+          phone: string | null
+          rnc_enc: string | null
+          rnc_hash: string | null
+          updated_at: string
+        }
+        Insert: {
+          address?: string | null
+          branch_id?: string | null
+          cedula_enc?: string | null
+          cedula_hash?: string | null
+          cedula_verified?: boolean
+          created_at?: string
+          dealer_id: string
+          email?: string | null
+          full_name: string
+          id?: string
+          is_company?: boolean
+          notes?: string | null
+          phone?: string | null
+          rnc_enc?: string | null
+          rnc_hash?: string | null
+          updated_at?: string
+        }
+        Update: {
+          address?: string | null
+          branch_id?: string | null
+          cedula_enc?: string | null
+          cedula_hash?: string | null
+          cedula_verified?: boolean
+          created_at?: string
+          dealer_id?: string
+          email?: string | null
+          full_name?: string
+          id?: string
+          is_company?: boolean
+          notes?: string | null
+          phone?: string | null
+          rnc_enc?: string | null
+          rnc_hash?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customers_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customers_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      dealers: {
+        Row: {
+          address: string | null
+          created_at: string
+          id: string
+          legal_name: string | null
+          limits: Json
+          name: string
+          phone: string | null
+          plan: string
+          rnc: string | null
+          settings: Json
+          slug: string
+          status: Database["public"]["Enums"]["dealer_status"]
+        }
+        Insert: {
+          address?: string | null
+          created_at?: string
+          id?: string
+          legal_name?: string | null
+          limits?: Json
+          name: string
+          phone?: string | null
+          plan?: string
+          rnc?: string | null
+          settings?: Json
+          slug: string
+          status?: Database["public"]["Enums"]["dealer_status"]
+        }
+        Update: {
+          address?: string | null
+          created_at?: string
+          id?: string
+          legal_name?: string | null
+          limits?: Json
+          name?: string
+          phone?: string | null
+          plan?: string
+          rnc?: string | null
+          settings?: Json
+          slug?: string
+          status?: Database["public"]["Enums"]["dealer_status"]
+        }
+        Relationships: []
+      }
+      demo_requests: {
+        Row: {
+          company: string | null
+          created_at: string
+          email: string
+          full_name: string
+          id: string
+          message: string | null
+          phone: string | null
+          status: string
+        }
+        Insert: {
+          company?: string | null
+          created_at?: string
+          email: string
+          full_name: string
+          id?: string
+          message?: string | null
+          phone?: string | null
+          status?: string
+        }
+        Update: {
+          company?: string | null
+          created_at?: string
+          email?: string
+          full_name?: string
+          id?: string
+          message?: string | null
+          phone?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
+      documents: {
+        Row: {
+          category: string | null
+          created_at: string
+          dealer_id: string
+          file_path: string | null
+          id: string
+          mime: string | null
+          name: string
+          size: number | null
+          uploaded_by: string | null
+        }
+        Insert: {
+          category?: string | null
+          created_at?: string
+          dealer_id: string
+          file_path?: string | null
+          id?: string
+          mime?: string | null
+          name: string
+          size?: number | null
+          uploaded_by?: string | null
+        }
+        Update: {
+          category?: string | null
+          created_at?: string
+          dealer_id?: string
+          file_path?: string | null
+          id?: string
+          mime?: string | null
+          name?: string
+          size?: number | null
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "documents_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "documents_uploaded_by_fkey"
+            columns: ["uploaded_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      invoice_lines: {
+        Row: {
+          amount: number
+          dealer_id: string
+          description: string
+          id: string
+          invoice_id: string
+          itbis: number
+          qty: number
+          unit_price: number
+        }
+        Insert: {
+          amount?: number
+          dealer_id: string
+          description: string
+          id?: string
+          invoice_id: string
+          itbis?: number
+          qty?: number
+          unit_price?: number
+        }
+        Update: {
+          amount?: number
+          dealer_id?: string
+          description?: string
+          id?: string
+          invoice_id?: string
+          itbis?: number
+          qty?: number
+          unit_price?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoice_lines_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoice_lines_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      invoices: {
+        Row: {
+          branch_id: string | null
+          created_at: string
+          currency: Database["public"]["Enums"]["currency"]
+          customer_id: string | null
+          customer_id_hash: string | null
+          customer_name: string
+          dealer_id: string
+          due_date: string | null
+          id: string
+          invoice_no: string
+          issue_date: string
+          itbis: number
+          ncf: string
+          ncf_type: Database["public"]["Enums"]["ncf_type"]
+          order_id: string | null
+          sequence_id: string | null
+          status: string
+          subtotal: number
+          total: number
+        }
+        Insert: {
+          branch_id?: string | null
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          customer_id?: string | null
+          customer_id_hash?: string | null
+          customer_name: string
+          dealer_id: string
+          due_date?: string | null
+          id?: string
+          invoice_no: string
+          issue_date?: string
+          itbis?: number
+          ncf: string
+          ncf_type: Database["public"]["Enums"]["ncf_type"]
+          order_id?: string | null
+          sequence_id?: string | null
+          status?: string
+          subtotal?: number
+          total?: number
+        }
+        Update: {
+          branch_id?: string | null
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          customer_id?: string | null
+          customer_id_hash?: string | null
+          customer_name?: string
+          dealer_id?: string
+          due_date?: string | null
+          id?: string
+          invoice_no?: string
+          issue_date?: string
+          itbis?: number
+          ncf?: string
+          ncf_type?: Database["public"]["Enums"]["ncf_type"]
+          order_id?: string | null
+          sequence_id?: string | null
+          status?: string
+          subtotal?: number
+          total?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoices_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoices_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoices_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoices_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoices_sequence_id_fkey"
+            columns: ["sequence_id"]
+            isOneToOne: false
+            referencedRelation: "ncf_sequences"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      leads: {
+        Row: {
+          amount: number | null
+          amount_currency: Database["public"]["Enums"]["currency"]
+          assigned_to: string | null
+          branch_id: string | null
+          budget: number | null
+          budget_currency: Database["public"]["Enums"]["currency"]
+          created_at: string
+          dealer_id: string
+          email: string | null
+          id: string
+          interest_make: string | null
+          interest_model: string | null
+          lost_reason: string | null
+          name: string
+          phone: string | null
+          sale_order_id: string | null
+          source: string
+          stage: Database["public"]["Enums"]["lead_stage"]
+          updated_at: string
+          won_at: string | null
+        }
+        Insert: {
+          amount?: number | null
+          amount_currency?: Database["public"]["Enums"]["currency"]
+          assigned_to?: string | null
+          branch_id?: string | null
+          budget?: number | null
+          budget_currency?: Database["public"]["Enums"]["currency"]
+          created_at?: string
+          dealer_id: string
+          email?: string | null
+          id?: string
+          interest_make?: string | null
+          interest_model?: string | null
+          lost_reason?: string | null
+          name: string
+          phone?: string | null
+          sale_order_id?: string | null
+          source?: string
+          stage?: Database["public"]["Enums"]["lead_stage"]
+          updated_at?: string
+          won_at?: string | null
+        }
+        Update: {
+          amount?: number | null
+          amount_currency?: Database["public"]["Enums"]["currency"]
+          assigned_to?: string | null
+          branch_id?: string | null
+          budget?: number | null
+          budget_currency?: Database["public"]["Enums"]["currency"]
+          created_at?: string
+          dealer_id?: string
+          email?: string | null
+          id?: string
+          interest_make?: string | null
+          interest_model?: string | null
+          lost_reason?: string | null
+          name?: string
+          phone?: string | null
+          sale_order_id?: string | null
+          source?: string
+          stage?: Database["public"]["Enums"]["lead_stage"]
+          updated_at?: string
+          won_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "leads_assigned_to_fkey"
+            columns: ["assigned_to"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leads_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "leads_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ncf_sequences: {
+        Row: {
+          branch_id: string | null
+          created_at: string
+          current: number
+          dealer_id: string
+          enabled: boolean
+          id: string
+          ncf_type: Database["public"]["Enums"]["ncf_type"]
+          prefix: string
+        }
+        Insert: {
+          branch_id?: string | null
+          created_at?: string
+          current?: number
+          dealer_id: string
+          enabled?: boolean
+          id?: string
+          ncf_type: Database["public"]["Enums"]["ncf_type"]
+          prefix?: string
+        }
+        Update: {
+          branch_id?: string | null
+          created_at?: string
+          current?: number
+          dealer_id?: string
+          enabled?: boolean
+          id?: string
+          ncf_type?: Database["public"]["Enums"]["ncf_type"]
+          prefix?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ncf_sequences_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ncf_sequences_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      payables: {
+        Row: {
+          amount: number
+          created_at: string
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          description: string | null
+          due_date: string | null
+          id: string
+          paid_at: string | null
+          status: Database["public"]["Enums"]["payable_status"]
+          supplier_id: string | null
+        }
+        Insert: {
+          amount?: number
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          description?: string | null
+          due_date?: string | null
+          id?: string
+          paid_at?: string | null
+          status?: Database["public"]["Enums"]["payable_status"]
+          supplier_id?: string | null
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          description?: string | null
+          due_date?: string | null
+          id?: string
+          paid_at?: string | null
+          status?: Database["public"]["Enums"]["payable_status"]
+          supplier_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payables_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payables_supplier_id_fkey"
+            columns: ["supplier_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      payments: {
+        Row: {
+          amount: number
+          bank_account_id: string | null
+          created_at: string
+          currency: Database["public"]["Enums"]["currency"]
+          date: string
+          dealer_id: string
+          id: string
+          method: string
+          note: string | null
+          payable_id: string | null
+          receivable_id: string | null
+        }
+        Insert: {
+          amount?: number
+          bank_account_id?: string | null
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          date?: string
+          dealer_id: string
+          id?: string
+          method?: string
+          note?: string | null
+          payable_id?: string | null
+          receivable_id?: string | null
+        }
+        Update: {
+          amount?: number
+          bank_account_id?: string | null
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          date?: string
+          dealer_id?: string
+          id?: string
+          method?: string
+          note?: string | null
+          payable_id?: string | null
+          receivable_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payments_bank_account_id_fkey"
+            columns: ["bank_account_id"]
+            isOneToOne: false
+            referencedRelation: "bank_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payments_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payments_payable_id_fkey"
+            columns: ["payable_id"]
+            isOneToOne: false
+            referencedRelation: "payables"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payments_receivable_id_fkey"
+            columns: ["receivable_id"]
+            isOneToOne: false
+            referencedRelation: "receivables"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profiles: {
+        Row: {
+          branch_id: string | null
+          created_at: string
+          dealer_id: string | null
+          full_name: string
+          id: string
+          is_active: boolean
+          phone: string | null
+          role: Database["public"]["Enums"]["user_role"]
+        }
+        Insert: {
+          branch_id?: string | null
+          created_at?: string
+          dealer_id?: string | null
+          full_name?: string
+          id: string
+          is_active?: boolean
+          phone?: string | null
+          role?: Database["public"]["Enums"]["user_role"]
+        }
+        Update: {
+          branch_id?: string | null
+          created_at?: string
+          dealer_id?: string | null
+          full_name?: string
+          id?: string
+          is_active?: boolean
+          phone?: string | null
+          role?: Database["public"]["Enums"]["user_role"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profiles_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profiles_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      purchase_order_items: {
+        Row: {
+          amount: number
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          description: string | null
+          id: string
+          purchase_order_id: string
+          vehicle_id: string | null
+        }
+        Insert: {
+          amount?: number
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          description?: string | null
+          id?: string
+          purchase_order_id: string
+          vehicle_id?: string | null
+        }
+        Update: {
+          amount?: number
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          description?: string | null
+          id?: string
+          purchase_order_id?: string
+          vehicle_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "purchase_order_items_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "purchase_order_items_purchase_order_id_fkey"
+            columns: ["purchase_order_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "purchase_order_items_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      purchase_orders: {
+        Row: {
+          created_at: string
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          id: string
+          notes: string | null
+          placed_at: string | null
+          po_no: string
+          received_at: string | null
+          status: Database["public"]["Enums"]["purchase_status"]
+          supplier_id: string | null
+          total: number
+        }
+        Insert: {
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          id?: string
+          notes?: string | null
+          placed_at?: string | null
+          po_no: string
+          received_at?: string | null
+          status?: Database["public"]["Enums"]["purchase_status"]
+          supplier_id?: string | null
+          total?: number
+        }
+        Update: {
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          id?: string
+          notes?: string | null
+          placed_at?: string | null
+          po_no?: string
+          received_at?: string | null
+          status?: Database["public"]["Enums"]["purchase_status"]
+          supplier_id?: string | null
+          total?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "purchase_orders_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "purchase_orders_supplier_id_fkey"
+            columns: ["supplier_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      receivables: {
+        Row: {
+          created_at: string
+          currency: Database["public"]["Enums"]["currency"]
+          customer_id: string | null
+          dealer_id: string
+          description: string | null
+          id: string
+          interest: number
+          next_due_date: string | null
+          principal: number
+          sale_order_id: string | null
+          start_date: string
+          status: Database["public"]["Enums"]["receivable_status"]
+          term_months: number
+          total: number
+        }
+        Insert: {
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          customer_id?: string | null
+          dealer_id: string
+          description?: string | null
+          id?: string
+          interest?: number
+          next_due_date?: string | null
+          principal?: number
+          sale_order_id?: string | null
+          start_date?: string
+          status?: Database["public"]["Enums"]["receivable_status"]
+          term_months?: number
+          total?: number
+        }
+        Update: {
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          customer_id?: string | null
+          dealer_id?: string
+          description?: string | null
+          id?: string
+          interest?: number
+          next_due_date?: string | null
+          principal?: number
+          sale_order_id?: string | null
+          start_date?: string
+          status?: Database["public"]["Enums"]["receivable_status"]
+          term_months?: number
+          total?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "receivables_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "receivables_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "receivables_sale_order_id_fkey"
+            columns: ["sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      repair_order_items: {
+        Row: {
+          amount: number
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          description: string
+          id: string
+          item_type: string
+          qty: number
+          repair_order_id: string
+          unit_price: number
+        }
+        Insert: {
+          amount?: number
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          description: string
+          id?: string
+          item_type?: string
+          qty?: number
+          repair_order_id: string
+          unit_price?: number
+        }
+        Update: {
+          amount?: number
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          description?: string
+          id?: string
+          item_type?: string
+          qty?: number
+          repair_order_id?: string
+          unit_price?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "repair_order_items_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "repair_order_items_repair_order_id_fkey"
+            columns: ["repair_order_id"]
+            isOneToOne: false
+            referencedRelation: "repair_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      repair_order_mechanics: {
+        Row: {
+          created_at: string
+          dealer_id: string
+          id: string
+          mechanic_id: string
+          repair_order_id: string
+        }
+        Insert: {
+          created_at?: string
+          dealer_id: string
+          id?: string
+          mechanic_id: string
+          repair_order_id: string
+        }
+        Update: {
+          created_at?: string
+          dealer_id?: string
+          id?: string
+          mechanic_id?: string
+          repair_order_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "repair_order_mechanics_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "repair_order_mechanics_mechanic_id_fkey"
+            columns: ["mechanic_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "repair_order_mechanics_repair_order_id_fkey"
+            columns: ["repair_order_id"]
+            isOneToOne: false
+            referencedRelation: "repair_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      repair_orders: {
+        Row: {
+          branch_id: string | null
+          created_at: string
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          delivered_at: string | null
+          diagnosis: string | null
+          entered_at: string
+          id: string
+          labor_cost: number
+          parts_cost: number
+          promise_date: string | null
+          ro_no: string
+          status: Database["public"]["Enums"]["repair_status"]
+          total: number
+          vehicle_id: string
+        }
+        Insert: {
+          branch_id?: string | null
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          delivered_at?: string | null
+          diagnosis?: string | null
+          entered_at?: string
+          id?: string
+          labor_cost?: number
+          parts_cost?: number
+          promise_date?: string | null
+          ro_no: string
+          status?: Database["public"]["Enums"]["repair_status"]
+          total?: number
+          vehicle_id: string
+        }
+        Update: {
+          branch_id?: string | null
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          delivered_at?: string | null
+          diagnosis?: string | null
+          entered_at?: string
+          id?: string
+          labor_cost?: number
+          parts_cost?: number
+          promise_date?: string | null
+          ro_no?: string
+          status?: Database["public"]["Enums"]["repair_status"]
+          total?: number
+          vehicle_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "repair_orders_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "repair_orders_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "repair_orders_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sale_contracts: {
+        Row: {
+          content_hash: string | null
+          contract_no: string
+          created_at: string
+          dealer_id: string
+          id: string
+          notes: string | null
+          sale_order_id: string
+          signed_at: string | null
+          signer_name: string | null
+          template: string
+        }
+        Insert: {
+          content_hash?: string | null
+          contract_no: string
+          created_at?: string
+          dealer_id: string
+          id?: string
+          notes?: string | null
+          sale_order_id: string
+          signed_at?: string | null
+          signer_name?: string | null
+          template: string
+        }
+        Update: {
+          content_hash?: string | null
+          contract_no?: string
+          created_at?: string
+          dealer_id?: string
+          id?: string
+          notes?: string | null
+          sale_order_id?: string
+          signed_at?: string | null
+          signer_name?: string | null
+          template?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_contracts_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_contracts_sale_order_id_fkey"
+            columns: ["sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sale_orders: {
+        Row: {
+          branch_id: string | null
+          contract_id: string | null
+          created_at: string
+          customer_id: string | null
+          dealer_id: string
+          delivery_date: string | null
+          down_payment: number
+          financed_amount: number
+          id: string
+          interest_rate: number
+          lead_id: string | null
+          order_no: string
+          sale_currency: Database["public"]["Enums"]["currency"]
+          sale_date: string | null
+          sale_price: number
+          salesperson_id: string | null
+          status: Database["public"]["Enums"]["order_status"]
+          term_months: number
+          updated_at: string
+          vehicle_id: string | null
+        }
+        Insert: {
+          branch_id?: string | null
+          contract_id?: string | null
+          created_at?: string
+          customer_id?: string | null
+          dealer_id: string
+          delivery_date?: string | null
+          down_payment?: number
+          financed_amount?: number
+          id?: string
+          interest_rate?: number
+          lead_id?: string | null
+          order_no: string
+          sale_currency?: Database["public"]["Enums"]["currency"]
+          sale_date?: string | null
+          sale_price?: number
+          salesperson_id?: string | null
+          status?: Database["public"]["Enums"]["order_status"]
+          term_months?: number
+          updated_at?: string
+          vehicle_id?: string | null
+        }
+        Update: {
+          branch_id?: string | null
+          contract_id?: string | null
+          created_at?: string
+          customer_id?: string | null
+          dealer_id?: string
+          delivery_date?: string | null
+          down_payment?: number
+          financed_amount?: number
+          id?: string
+          interest_rate?: number
+          lead_id?: string | null
+          order_no?: string
+          sale_currency?: Database["public"]["Enums"]["currency"]
+          sale_date?: string | null
+          sale_price?: number
+          salesperson_id?: string | null
+          status?: Database["public"]["Enums"]["order_status"]
+          term_months?: number
+          updated_at?: string
+          vehicle_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_orders_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_orders_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_orders_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_orders_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_orders_salesperson_id_fkey"
+            columns: ["salesperson_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_orders_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sops: {
+        Row: {
+          body: string | null
+          category: string | null
+          created_at: string
+          dealer_id: string
+          id: string
+          title: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          body?: string | null
+          category?: string | null
+          created_at?: string
+          dealer_id: string
+          id?: string
+          title: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          body?: string | null
+          category?: string | null
+          created_at?: string
+          dealer_id?: string
+          id?: string
+          title?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sops_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sops_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      suppliers: {
+        Row: {
+          address: string | null
+          created_at: string
+          dealer_id: string
+          email: string | null
+          id: string
+          is_auction: boolean
+          name: string
+          phone: string | null
+          rnc: string | null
+        }
+        Insert: {
+          address?: string | null
+          created_at?: string
+          dealer_id: string
+          email?: string | null
+          id?: string
+          is_auction?: boolean
+          name: string
+          phone?: string | null
+          rnc?: string | null
+        }
+        Update: {
+          address?: string | null
+          created_at?: string
+          dealer_id?: string
+          email?: string | null
+          id?: string
+          is_auction?: boolean
+          name?: string
+          phone?: string | null
+          rnc?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "suppliers_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      transactions: {
+        Row: {
+          amount: number
+          bank_account_id: string | null
+          cash_box_id: string | null
+          category: string | null
+          cost_center_id: string | null
+          counterparty: string | null
+          created_at: string
+          created_by: string | null
+          currency: Database["public"]["Enums"]["currency"]
+          date: string
+          dealer_id: string
+          id: string
+          note: string | null
+          type: string
+        }
+        Insert: {
+          amount?: number
+          bank_account_id?: string | null
+          cash_box_id?: string | null
+          category?: string | null
+          cost_center_id?: string | null
+          counterparty?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: Database["public"]["Enums"]["currency"]
+          date?: string
+          dealer_id: string
+          id?: string
+          note?: string | null
+          type?: string
+        }
+        Update: {
+          amount?: number
+          bank_account_id?: string | null
+          cash_box_id?: string | null
+          category?: string | null
+          cost_center_id?: string | null
+          counterparty?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: Database["public"]["Enums"]["currency"]
+          date?: string
+          dealer_id?: string
+          id?: string
+          note?: string | null
+          type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "transactions_bank_account_id_fkey"
+            columns: ["bank_account_id"]
+            isOneToOne: false
+            referencedRelation: "bank_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transactions_cash_box_id_fkey"
+            columns: ["cash_box_id"]
+            isOneToOne: false
+            referencedRelation: "cash_boxes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transactions_cost_center_id_fkey"
+            columns: ["cost_center_id"]
+            isOneToOne: false
+            referencedRelation: "cost_centers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transactions_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transactions_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      vehicle_costs: {
+        Row: {
+          amount: number
+          created_at: string
+          currency: Database["public"]["Enums"]["currency"]
+          date: string
+          dealer_id: string
+          id: string
+          note: string | null
+          type: string
+          vehicle_id: string
+        }
+        Insert: {
+          amount?: number
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          date?: string
+          dealer_id: string
+          id?: string
+          note?: string | null
+          type?: string
+          vehicle_id: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          date?: string
+          dealer_id?: string
+          id?: string
+          note?: string | null
+          type?: string
+          vehicle_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vehicle_costs_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_costs_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      vehicle_exits: {
+        Row: {
+          created_at: string
+          customer_name: string | null
+          customer_phone: string | null
+          dealer_id: string
+          driver_name: string | null
+          id: string
+          notes: string | null
+          out_at: string
+          reason: string
+          returned_at: string | null
+          vehicle_id: string
+        }
+        Insert: {
+          created_at?: string
+          customer_name?: string | null
+          customer_phone?: string | null
+          dealer_id: string
+          driver_name?: string | null
+          id?: string
+          notes?: string | null
+          out_at?: string
+          reason?: string
+          returned_at?: string | null
+          vehicle_id: string
+        }
+        Update: {
+          created_at?: string
+          customer_name?: string | null
+          customer_phone?: string | null
+          dealer_id?: string
+          driver_name?: string | null
+          id?: string
+          notes?: string | null
+          out_at?: string
+          reason?: string
+          returned_at?: string | null
+          vehicle_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vehicle_exits_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_exits_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      vehicles: {
+        Row: {
+          acquired_at: string | null
+          branch_id: string | null
+          color: string | null
+          created_at: string
+          dealer_id: string
+          description: string | null
+          engine: string | null
+          id: string
+          list_currency: Database["public"]["Enums"]["currency"]
+          list_price: number | null
+          location: string | null
+          lot_number: string | null
+          make: string
+          mileage: number
+          model: string
+          purchase_currency: Database["public"]["Enums"]["currency"]
+          purchase_price: number | null
+          source: string
+          status: Database["public"]["Enums"]["vehicle_status"]
+          stock_no: string
+          transmission: string | null
+          updated_at: string
+          vin: string
+          year: number | null
+        }
+        Insert: {
+          acquired_at?: string | null
+          branch_id?: string | null
+          color?: string | null
+          created_at?: string
+          dealer_id: string
+          description?: string | null
+          engine?: string | null
+          id?: string
+          list_currency?: Database["public"]["Enums"]["currency"]
+          list_price?: number | null
+          location?: string | null
+          lot_number?: string | null
+          make: string
+          mileage?: number
+          model: string
+          purchase_currency?: Database["public"]["Enums"]["currency"]
+          purchase_price?: number | null
+          source?: string
+          status?: Database["public"]["Enums"]["vehicle_status"]
+          stock_no: string
+          transmission?: string | null
+          updated_at?: string
+          vin: string
+          year?: number | null
+        }
+        Update: {
+          acquired_at?: string | null
+          branch_id?: string | null
+          color?: string | null
+          created_at?: string
+          dealer_id?: string
+          description?: string | null
+          engine?: string | null
+          id?: string
+          list_currency?: Database["public"]["Enums"]["currency"]
+          list_price?: number | null
+          location?: string | null
+          lot_number?: string | null
+          make?: string
+          mileage?: number
+          model?: string
+          purchase_currency?: Database["public"]["Enums"]["currency"]
+          purchase_price?: number | null
+          source?: string
+          status?: Database["public"]["Enums"]["vehicle_status"]
+          stock_no?: string
+          transmission?: string | null
+          updated_at?: string
+          vin?: string
+          year?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vehicles_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicles_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      create_dealer: {
+        Args: { p_name: string; p_slug: string }
+        Returns: string
+      }
+      current_dealer_id: { Args: never; Returns: string }
+      is_superadmin: { Args: never; Returns: boolean }
+      next_ncf: {
+        Args: {
+          p_branch?: string
+          p_dealer: string
+          p_type: Database["public"]["Enums"]["ncf_type"]
+        }
+        Returns: string
+      }
+      pii_hash: { Args: { v: string }; Returns: string }
+      pii_normalize: { Args: { v: string }; Returns: string }
+      provision_demo: {
+        Args: {
+          p_email: string
+          p_name: string
+          p_password: string
+          p_slug: string
+        }
+        Returns: string
+      }
+    }
+    Enums: {
+      auction_status: "pending" | "bid" | "won" | "lost"
+      consignment_status: "in" | "sold" | "returned"
+      currency: "DOP" | "USD"
+      dealer_status: "trial" | "active" | "suspended"
+      lead_stage:
+        | "new"
+        | "contacted"
+        | "qualified"
+        | "proposal"
+        | "negotiation"
+        | "won"
+        | "lost"
+      ncf_type: "B01" | "B02" | "B14" | "B15"
+      order_status:
+        | "draft"
+        | "confirmed"
+        | "invoiced"
+        | "delivered"
+        | "cancelled"
+      payable_status: "open" | "paid" | "cancelled"
+      purchase_status: "draft" | "placed" | "received" | "cancelled"
+      receivable_status: "active" | "paid" | "defaulted" | "cancelled"
+      repair_status:
+        | "received"
+        | "in_progress"
+        | "ready"
+        | "delivered"
+        | "cancelled"
+      user_role:
+        | "owner"
+        | "admin"
+        | "manager"
+        | "sales"
+        | "finance"
+        | "service"
+        | "mechanic"
+        | "viewer"
+      vehicle_status:
+        | "in_transit"
+        | "in_stock"
+        | "available"
+        | "reserved"
+        | "sold"
+        | "in_repair"
+        | "consigned"
+        | "in_auction"
+        | "lost"
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+}
+
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
+
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+
+export type Tables<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+      Row: infer R
+    }
+    ? R
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R
+      }
+      ? R
+      : never
+    : never
+
+export type TablesInsert<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Insert: infer I
+    }
+    ? I
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Insert: infer I
+      }
+      ? I
+      : never
+    : never
+
+export type TablesUpdate<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Update: infer U
+    }
+    ? U
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Update: infer U
+      }
+      ? U
+      : never
+    : never
+
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never = never,
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+    : never
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never = never,
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
+
+export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
+  public: {
+    Enums: {
+      auction_status: ["pending", "bid", "won", "lost"],
+      consignment_status: ["in", "sold", "returned"],
+      currency: ["DOP", "USD"],
+      dealer_status: ["trial", "active", "suspended"],
+      lead_stage: [
+        "new",
+        "contacted",
+        "qualified",
+        "proposal",
+        "negotiation",
+        "won",
+        "lost",
+      ],
+      ncf_type: ["B01", "B02", "B14", "B15"],
+      order_status: [
+        "draft",
+        "confirmed",
+        "invoiced",
+        "delivered",
+        "cancelled",
+      ],
+      payable_status: ["open", "paid", "cancelled"],
+      purchase_status: ["draft", "placed", "received", "cancelled"],
+      receivable_status: ["active", "paid", "defaulted", "cancelled"],
+      repair_status: [
+        "received",
+        "in_progress",
+        "ready",
+        "delivered",
+        "cancelled",
+      ],
+      user_role: [
+        "owner",
+        "admin",
+        "manager",
+        "sales",
+        "finance",
+        "service",
+        "mechanic",
+        "viewer",
+      ],
+      vehicle_status: [
+        "in_transit",
+        "in_stock",
+        "available",
+        "reserved",
+        "sold",
+        "in_repair",
+        "consigned",
+        "in_auction",
+        "lost",
+      ],
+    },
+  },
+} as const
+

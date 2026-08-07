@@ -1,0 +1,23 @@
+{
+  "name": "@eltanque/database",
+  "version": "0.0.0",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts",
+    "./pii": "./src/pii.ts",
+    "./supabase-server": "./src/supabase-server.ts",
+    "./supabase-browser": "./src/supabase-browser.ts",
+    "./supabase-middleware": "./src/supabase-middleware.ts",
+    "./types": "./src/database.types.ts"
+  },
+  "dependencies": {
+    "@supabase/ssr": "^0.6.1",
+    "@supabase/supabase-js": "2.49.5",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "next": "^15.3.0",
+    "typescript": "^5.7.0"
+  }
+}
