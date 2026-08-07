@@ -1,0 +1,26 @@
+{
+	admin off
+	email admin@eltanque.io
+}
+
+# Aplicaciones (dev). Caddy en contenedor -> apps en el host.
+erp.localhost {
+	reverse_proxy host.docker.internal:3002
+}
+
+crm.localhost {
+	reverse_proxy host.docker.internal:3001
+}
+
+landing.localhost {
+	reverse_proxy host.docker.internal:3000
+}
+
+# Supabase local (Kong API).
+supabase.localhost {
+	reverse_proxy host.docker.internal:54321
+}
+
+adminer.localhost {
+	reverse_proxy adminer:8080
+}
