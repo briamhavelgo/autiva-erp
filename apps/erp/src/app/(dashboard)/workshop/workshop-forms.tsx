@@ -37,11 +37,12 @@ export function RepairItemsForm({ orderId }: { orderId: string }) {
 }
 
 export function RepairActions({ orderId, status }: { orderId: string; status: string }) {
+  const { submit, pending } = useToastAction(setRepairStatusAction);
   return (
-    <form action={setRepairStatusAction} className="flex items-center gap-2">
+    <form action={submit} className="flex items-center gap-2">
       <input type="hidden" name="order_id" value={orderId} />
       <StatusSelect name="status" value={status} />
-      <Button type="submit" size="sm" variant="outline">Aplicar</Button>
+      <Button type="submit" size="sm" variant="outline" disabled={pending}>Aplicar</Button>
     </form>
   );
 }

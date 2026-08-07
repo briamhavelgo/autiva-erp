@@ -2,13 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@autiva/database";
-import { currentDealerId, logAudit } from "@autiva/auth";
+import { logAudit } from "@autiva/auth";
 import type { ActionResult } from "@/lib/use-toast-action";
+import { withPermission } from "@/lib/server-action";
 
-export async function createRepairOrderAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const createRepairOrderAction = withPermission("workshop", async (formData: FormData, dealerId: string) => {
   const vehicleId = String(formData.get("vehicle_id") ?? "");
   if (!vehicleId) return { error: "Vehículo requerido" };
 
@@ -31,12 +29,9 @@ export async function createRepairOrderAction(_prev: ActionResult, formData: For
   revalidatePath("/workshop");
   revalidatePath("/inventory");
   return { success: "Orden de reparación abierta" };
-}
+});
 
-export async function addRepairItemAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const addRepairItemAction = withPermission("workshop", async (formData: FormData, dealerId: string) => {
   const orderId = String(formData.get("order_id") ?? "");
   const description = String(formData.get("description") ?? "").trim();
   const amount = Number(formData.get("cost") ?? 0);
@@ -58,12 +53,9 @@ export async function addRepairItemAction(_prev: ActionResult, formData: FormDat
   if (error) return { error: error.message };
   revalidatePath("/workshop");
   return { success: "Partida agregada" };
-}
+});
 
-export async function assignMechanicAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const assignMechanicAction = withPermission("workshop", async (formData: FormData, dealerId: string) => {
   const orderId = String(formData.get("order_id") ?? "");
   const mechanicId = String(formData.get("mechanic_id") ?? "");
   if (!orderId || !mechanicId) return { error: "Orden y mecánico requeridos" };
@@ -75,18 +67,17 @@ export async function assignMechanicAction(_prev: ActionResult, formData: FormDa
   if (error) return { error: error.message };
   await logAudit({ action: "update", entity: "repair_order", entityId: orderId, dealerId });
   return { success: "Mecánico asignado" };
-}
+});
 
-export async function setRepairStatusAction(formData: FormData): Promise<void> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return;
+export const setRepairStatusAction = withPermission("workshop", async (formData: FormData, dealerId: string) => {
   const orderId = String(formData.get("order_id") ?? "");
   const status = String(formData.get("status") ?? "") as "received" | "in_progress" | "ready" | "delivered" | "cancelled";
-  if (!orderId) return;
+  if (!orderId) return { error: "Orden requerida" };
 
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.from("repair_orders").update({ status }).eq("id", orderId).eq("dealer_id", dealerId);
-  if (error) return;
+  if (error) return { error: error.message };
   await logAudit({ action: "status_change", entity: "repair_order", entityId: orderId, dealerId });
   revalidatePath("/workshop");
-}
+  return { success: "Estado actualizado" };
+});

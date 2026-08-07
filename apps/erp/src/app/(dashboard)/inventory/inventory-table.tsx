@@ -73,7 +73,7 @@ const columns: Column<VehicleRow>[] = [
   }
 ];
 
-export function InventoryTable({ data, role }: { data: VehicleRow[]; role: string }) {
+export function InventoryTable({ data, role, totalCount }: { data: VehicleRow[]; role: string; totalCount?: number }) {
   return (
     <DataTable
       data={data}
@@ -83,6 +83,8 @@ export function InventoryTable({ data, role }: { data: VehicleRow[]; role: strin
       emptyTitle="Sin vehículos"
       emptyDescription="Registra tu primer vehículo para comenzar."
       pageSize={10}
+      serverPagination={true}
+      totalServerCount={totalCount ?? 0}
       toolbar={
         <RoleGate role={role} module="inventory">
           <Button asChild>

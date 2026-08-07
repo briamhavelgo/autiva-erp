@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createSupabaseServerClient, type Currency, type VehicleStatus } from "@autiva/database";
-import { currentDealerId, logAudit } from "@autiva/auth";
+import { logAudit } from "@autiva/auth";
+import { withPermission } from "@/lib/server-action";
 
 export interface ActionResult {
   error?: string;
@@ -37,10 +38,7 @@ function toNullable<T>(v: T | undefined): T | null {
   return v === undefined || v === "" ? null : v;
 }
 
-export async function createVehicleAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const createVehicleAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
   const parsed = vehicleSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
@@ -77,7 +75,7 @@ export async function createVehicleAction(_prev: ActionResult, formData: FormDat
   await logAudit({ action: "create", entity: "vehicle", entityId: data.id, dealerId });
   revalidatePath("/inventory");
   redirect(`/inventory/${data.id}`);
-}
+});
 
 const costSchema = z.object({
   vehicle_id: z.string().min(1),
@@ -88,10 +86,7 @@ const costSchema = z.object({
   note: z.string().optional()
 });
 
-export async function addVehicleCostAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const addVehicleCostAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
   const parsed = costSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
@@ -109,7 +104,7 @@ export async function addVehicleCostAction(_prev: ActionResult, formData: FormDa
   await logAudit({ action: "create", entity: "vehicle_cost", entityId: parsed.data.vehicle_id, dealerId });
   revalidatePath(`/inventory/${parsed.data.vehicle_id}`);
   return { success: "Costo registrado" };
-}
+});
 
 const exitSchema = z.object({
   vehicle_id: z.string().min(1),
@@ -120,10 +115,7 @@ const exitSchema = z.object({
   notes: z.string().optional()
 });
 
-export async function createExitAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const createExitAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
   const parsed = exitSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
@@ -140,12 +132,9 @@ export async function createExitAction(_prev: ActionResult, formData: FormData):
   if (error) return { error: error.message };
   revalidatePath(`/inventory/${parsed.data.vehicle_id}`);
   return { success: "Conduce registrado" };
-}
+});
 
-export async function returnExitAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const returnExitAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
   const exitId = String(formData.get("exit_id"));
   const vehicleId = String(formData.get("vehicle_id"));
   const supabase = await createSupabaseServerClient();
@@ -157,12 +146,9 @@ export async function returnExitAction(_prev: ActionResult, formData: FormData):
   if (error) return { error: error.message };
   revalidatePath(`/inventory/${vehicleId}`);
   return { success: "Vehículo devuelto" };
-}
+});
 
-export async function updateVehicleStatusAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const updateVehicleStatusAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
   const vehicleId = String(formData.get("vehicle_id"));
   const status = String(formData.get("status")) as VehicleStatus;
   const supabase = await createSupabaseServerClient();
@@ -175,4 +161,4 @@ export async function updateVehicleStatusAction(_prev: ActionResult, formData: F
   await logAudit({ action: "update", entity: "vehicle", entityId: vehicleId, meta: { status }, dealerId });
   revalidatePath(`/inventory/${vehicleId}`);
   return { success: `Estado actualizado a ${status}` };
-}
+});

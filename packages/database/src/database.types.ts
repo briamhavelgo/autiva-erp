@@ -2114,6 +2114,10 @@ export type Database = {
         Args: { p_email: string; p_full_name?: string; p_password: string; p_role?: string }
         Returns: string
       }
+      emit_invoice_transaction: {
+        Args: { p_order_id: string; p_dealer_id: string; p_payload: Json }
+        Returns: { invoice_id: string; ncf: string }
+      }
       is_superadmin: { Args: never; Returns: boolean }
       next_ncf: {
         Args: {

@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createSupabaseServerClient, type Currency } from "@autiva/database";
-import { currentDealerId, logAudit } from "@autiva/auth";
+import { logAudit } from "@autiva/auth";
+import { withPermission } from "@/lib/server-action";
 
 export interface ActionResult {
   error?: string;
@@ -38,10 +39,7 @@ async function nextOrderNo(supabase: Awaited<ReturnType<typeof createSupabaseSer
   return `OV-${Date.now().toString().slice(-6)}`;
 }
 
-export async function createSaleOrderAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const createSaleOrderAction = withPermission("sales", async (formData: FormData, dealerId: string) => {
   const parsed = orderSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
@@ -82,12 +80,9 @@ export async function createSaleOrderAction(_prev: ActionResult, formData: FormD
   revalidatePath("/sales");
   revalidatePath("/inventory");
   redirect(`/sales/${data.id}`);
-}
+});
 
-export async function confirmSaleOrderAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const confirmSaleOrderAction = withPermission("sales", async (formData: FormData, dealerId: string) => {
   const orderId = String(formData.get("order_id"));
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase
@@ -100,12 +95,9 @@ export async function confirmSaleOrderAction(_prev: ActionResult, formData: Form
   revalidatePath(`/sales/${orderId}`);
   revalidatePath("/sales");
   return { success: "Orden confirmada" };
-}
+});
 
-export async function cancelSaleOrderAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const cancelSaleOrderAction = withPermission("sales", async (formData: FormData, dealerId: string) => {
   const orderId = String(formData.get("order_id"));
   const supabase = await createSupabaseServerClient();
   const { data: order } = await supabase.from("sale_orders").select("vehicle_id, status").eq("id", orderId).single();
@@ -121,7 +113,7 @@ export async function cancelSaleOrderAction(_prev: ActionResult, formData: FormD
   revalidatePath(`/sales/${orderId}`);
   revalidatePath("/sales");
   return { success: "Orden cancelada" };
-}
+});
 
 function annuityPayment(principal: number, annualRatePct: number, months: number): number {
   if (months <= 0) return 0;
@@ -130,10 +122,7 @@ function annuityPayment(principal: number, annualRatePct: number, months: number
   return (principal * r) / (1 - Math.pow(1 + r, -months));
 }
 
-export async function emitInvoiceAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const emitInvoiceAction = withPermission("sales", async (formData: FormData, dealerId: string) => {
   const orderId = String(formData.get("order_id"));
   const supabase = await createSupabaseServerClient();
 
@@ -150,123 +139,72 @@ export async function emitInvoiceAction(_prev: ActionResult, formData: FormData)
   const subtotal = Math.round((total / 1.18) * 100) / 100;
   const itbis = Math.round((total - subtotal) * 100) / 100;
 
-  const { data: ncf, error: ncfError } = await supabase.rpc("next_ncf", {
-    p_dealer: dealerId,
-    p_type: "B01"
-  });
-  if (ncfError) return { error: `NCF: ${ncfError.message}` };
+  const payload: any = {
+    customer_name: order.customers?.full_name ?? "Consumidor Final",
+    customer_id_hash: order.customers?.is_company ? order.customers.full_name : null,
+    subtotal,
+    itbis,
+    total,
+    line_description: `Vehículo ${order.vehicles?.make} ${order.vehicles?.model} ${order.vehicles?.year} · VIN ${order.vehicles?.vin}`,
+    has_financing: false,
+    has_commission: false
+  };
 
-  const invoiceNo = `F-${ncf}`;
-  const { data: invoice, error: invError } = await supabase
-    .from("invoices")
-    .insert({
-      dealer_id: dealerId,
-      invoice_no: invoiceNo,
-      order_id: order.id,
-      ncf_type: "B01",
-      ncf,
-      customer_id: order.customer_id,
-      customer_name: order.customers?.full_name ?? "Consumidor Final",
-      customer_id_hash: order.customers?.is_company ? order.customers.full_name : null,
-      subtotal,
-      itbis,
-      total,
-      currency: order.sale_currency
-    })
-    .select("id")
-    .single();
-  if (invError) return { error: `Factura: ${invError.message}` };
-
-  const { error: lineError } = await supabase.from("invoice_lines").insert({
-    dealer_id: dealerId,
-    invoice_id: invoice.id,
-    description: `Vehículo ${order.vehicles?.make} ${order.vehicles?.model} ${order.vehicles?.year} · VIN ${order.vehicles?.vin}`,
-    qty: 1,
-    unit_price: subtotal,
-    amount: subtotal,
-    itbis
-  });
-  if (lineError) return { error: `Línea: ${lineError.message}` };
-
-  const { error: updError } = await supabase
-    .from("sale_orders")
-    .update({ status: "invoiced", contract_id: null })
-    .eq("id", order.id);
-  if (updError) return { error: updError.message };
-
-  if (order.vehicle_id) {
-    await supabase.from("vehicles").update({ status: "sold" }).eq("id", order.vehicle_id);
-  }
-
-  // Financiamiento interno: crear cuenta por cobrar + amortizaciones.
+  // Financiamiento
   if (Number(order.financed_amount) > 0 && Number(order.term_months) > 0) {
     const principal = Number(order.financed_amount);
     const months = Number(order.term_months);
     const payment = annuityPayment(principal, Number(order.interest_rate), months);
     const totalFinanced = Math.round(payment * months * 100) / 100;
 
-    const { data: receivable, error: recvError } = await supabase
-      .from("receivables")
-      .insert({
-        dealer_id: dealerId,
-        sale_order_id: order.id,
-        customer_id: order.customer_id,
-        description: `Financiamiento ${order.order_no}`,
-        principal,
-        interest: Math.round((totalFinanced - principal) * 100) / 100,
-        total: totalFinanced,
-        currency: order.sale_currency,
-        term_months: months,
-        start_date: new Date().toISOString().slice(0, 10),
-        next_due_date: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
-      })
-      .select("id")
-      .single();
-    if (recvError) return { error: `CxC: ${recvError.message}` };
+    payload.has_financing = true;
+    payload.financing = {
+      description: `Financiamiento ${order.order_no}`,
+      principal,
+      interest: Math.round((totalFinanced - principal) * 100) / 100,
+      total: totalFinanced,
+      months,
+      start_date: new Date().toISOString().slice(0, 10),
+      next_due_date: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
+    };
 
-    const rows = Array.from({ length: months }, (_, i) => {
-      const due = new Date(Date.now() + (i + 1) * 30 * 86400000).toISOString().slice(0, 10);
+    payload.amortizations = Array.from({ length: months }, (_, i) => {
       return {
-        dealer_id: dealerId,
-        receivable_id: receivable.id,
-        due_date: due,
-        amount: Math.round(payment * 100) / 100,
-        currency: order.sale_currency,
-        status: "pending"
+        due_date: new Date(Date.now() + (i + 1) * 30 * 86400000).toISOString().slice(0, 10),
+        amount: Math.round(payment * 100) / 100
       };
     });
-    await supabase.from("amortizations").insert(rows);
   }
 
-  // Comisión de vendedor.
+  // Comision
   if (order.salesperson_id) {
-    const { data: commission, error: commError } = await supabase.from("commissions").select("id").eq("sale_order_id", order.id).maybeSingle();
-    if (!commission && !commError) {
+    const { data: commission } = await supabase.from("commissions").select("id").eq("sale_order_id", order.id).maybeSingle();
+    if (!commission) {
       const rate = 2;
-      await supabase.from("commissions").insert({
-        dealer_id: dealerId,
-        sale_order_id: order.id,
-        salesperson_id: order.salesperson_id,
+      payload.has_commission = true;
+      payload.commission = {
         rate,
-        amount: Math.round((total * rate) / 100 * 100) / 100,
-        currency: order.sale_currency,
-        status: "pending"
-      });
+        amount: Math.round((total * rate) / 100 * 100) / 100
+      };
     }
   }
 
-  await logAudit({ action: "ncf", entity: "invoice", entityId: invoice.id, meta: { ncf }, dealerId });
+  const { data: rpcData, error: rpcError } = await supabase.rpc("emit_invoice_transaction", {
+    p_order_id: order.id,
+    p_dealer_id: dealerId,
+    p_payload: payload
+  });
+  if (rpcError) return { error: `Facturación falló: ${rpcError.message}` };
+
+  await logAudit({ action: "ncf", entity: "invoice", entityId: rpcData.invoice_id, meta: { ncf: rpcData.ncf }, dealerId });
   revalidatePath(`/sales/${orderId}`);
   revalidatePath("/sales");
   revalidatePath("/ncf");
   revalidatePath("/accounts");
-  return { success: `Factura emitida con NCF ${ncf}` };
-}
+  return { success: `Factura emitida con NCF ${rpcData.ncf}` };
+});
 
-export async function deliverSaleOrderAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const deliverSaleOrderAction = withPermission("sales", async (formData: FormData, dealerId: string) => {
   const orderId = String(formData.get("order_id"));
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase
@@ -278,4 +216,4 @@ export async function deliverSaleOrderAction(_prev: ActionResult, formData: Form
   await logAudit({ action: "update", entity: "sale_order", entityId: orderId, meta: { to: "delivered" }, dealerId });
   revalidatePath(`/sales/${orderId}`);
   return { success: "Entrega registrada" };
-}
+});

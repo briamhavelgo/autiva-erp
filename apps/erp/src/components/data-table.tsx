@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, useEffect, type ReactNode } from "react";
+import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import {
   Button,
   Input,
@@ -36,6 +37,8 @@ interface DataTableProps<T> {
   emptyTitle?: string;
   emptyDescription?: string;
   pageSize?: number;
+  serverPagination?: boolean;
+  totalServerCount?: number;
 }
 
 type AnyRow = object;
@@ -48,15 +51,36 @@ export function DataTable<T extends AnyRow>({
   toolbar,
   emptyTitle = "Sin resultados",
   emptyDescription,
-  pageSize = 10
+  pageSize = 10,
+  serverPagination = false,
+  totalServerCount = 0
 }: DataTableProps<T>) {
-  const [query, setQuery] = useState("");
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const pathname = usePathname();
+
+  const urlPage = Number(searchParams?.get("page") ?? 1) - 1;
+  const urlSize = Number(searchParams?.get("size") ?? pageSize);
+  const urlQuery = searchParams?.get("q") ?? "";
+
+  const [query, setQuery] = useState(serverPagination ? urlQuery : "");
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
-  const [page, setPage] = useState(0);
-  const [size, setSize] = useState(pageSize);
+  const [page, setPage] = useState(serverPagination ? Math.max(0, urlPage) : 0);
+  const [size, setSize] = useState(serverPagination ? urlSize : pageSize);
+
+  useEffect(() => {
+    if (serverPagination) {
+      const p = new URLSearchParams(searchParams?.toString());
+      if (query) p.set("q", query); else p.delete("q");
+      p.set("page", String(page + 1));
+      p.set("size", String(size));
+      router.push(`${pathname}?${p.toString()}`);
+    }
+  }, [query, page, size, serverPagination, pathname, router, searchParams]);
 
   const filtered = useMemo(() => {
+    if (serverPagination) return data;
     const q = query.trim().toLowerCase();
     let rows = data;
     if (q) {
@@ -79,13 +103,15 @@ export function DataTable<T extends AnyRow>({
       });
     }
     return rows;
-  }, [data, query, sortKey, sortDir, searchKeys, columns]);
+  }, [data, query, sortKey, sortDir, searchKeys, columns, serverPagination]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / size));
-  const current = Math.min(page, totalPages - 1);
-  const rows = filtered.slice(current * size, current * size + size);
+  const totalLength = serverPagination ? totalServerCount : filtered.length;
+  const totalPages = Math.max(1, Math.ceil(totalLength / size));
+  const current = serverPagination ? page : Math.min(page, totalPages - 1);
+  const rows = serverPagination ? data : filtered.slice(current * size, current * size + size);
 
   const toggleSort = (key: string) => {
+    if (serverPagination) return; // Basic server support: skip sorting for now unless handled via URL
     if (sortKey === key) {
       setSortDir((d) => (d === "asc" ? "desc" : "asc"));
     } else {
@@ -99,7 +125,15 @@ export function DataTable<T extends AnyRow>({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative w-full max-w-sm">
           <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} placeholder={searchPlaceholder} className="pl-8" />
+          <Input 
+            value={query} 
+            onChange={(e) => { 
+              setQuery(e.target.value); 
+              setPage(0); 
+            }} 
+            placeholder={searchPlaceholder} 
+            className="pl-8" 
+          />
         </div>
         {toolbar}
       </div>
@@ -110,7 +144,7 @@ export function DataTable<T extends AnyRow>({
             <TableRow>
               {columns.map((col) => (
                 <TableHead key={col.key} className={col.className}>
-                  {col.sortValue ? (
+                  {col.sortValue && !serverPagination ? (
                     <button
                       type="button"
                       onClick={() => toggleSort(col.key)}
@@ -169,10 +203,10 @@ export function DataTable<T extends AnyRow>({
           </SelectContent>
         </Select>
         <p>
-          {filtered.length} registro{filtered.length === 1 ? "" : "s"}
+          {totalLength} registro{totalLength === 1 ? "" : "s"}
         </p>
         <div className="flex items-center gap-1">
-          <Button variant="outline" size="sm" disabled={current === 0} onClick={() => setPage(current - 1)}>
+          <Button variant="outline" size="sm" disabled={current <= 0} onClick={() => setPage(current - 1)}>
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <span className={cn("px-2")}>

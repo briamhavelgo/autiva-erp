@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createSupabaseServerClient, encryptPii, piiHash } from "@autiva/database";
 import { currentDealerId, logAudit } from "@autiva/auth";
+import { withPermission } from "@/lib/server-action";
 
 export interface ActionResult {
   error?: string;
@@ -14,8 +15,8 @@ export interface ActionResult {
 const customerSchema = z.object({
   full_name: z.string().min(2, "Nombre requerido"),
   is_company: z.coerce.boolean().optional(),
-  cedula: z.string().optional(),
-  rnc: z.string().optional(),
+  cedula: z.string().regex(/^\d{11}$/, "La cédula debe tener exactamente 11 dígitos numéricos").or(z.literal("")).optional(),
+  rnc: z.string().regex(/^\d{9}$/, "El RNC debe tener exactamente 9 dígitos numéricos").or(z.literal("")).optional(),
   email: z.string().email("Email inválido").or(z.literal("")).optional(),
   phone: z.string().optional(),
   address: z.string().optional(),
@@ -26,15 +27,12 @@ function toNull(v: string | undefined): string | null {
   return v && v.trim() ? v.trim() : null;
 }
 
-export async function createCustomerAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const createCustomerAction = withPermission("customers", async (formData: FormData, dealerId: string) => {
   const parsed = customerSchema.safeParse({
     full_name: formData.get("full_name"),
     is_company: formData.get("is_company") === "on",
-    cedula: formData.get("cedula"),
-    rnc: formData.get("rnc"),
+    cedula: formData.get("cedula") || "",
+    rnc: formData.get("rnc") || "",
     email: formData.get("email"),
     phone: formData.get("phone"),
     address: formData.get("address"),
@@ -76,7 +74,7 @@ export async function createCustomerAction(_prev: ActionResult, formData: FormDa
   await logAudit({ action: "create", entity: "customer", entityId: data.id, dealerId });
   revalidatePath("/customers");
   redirect(`/customers/${data.id}`);
-}
+});
 
 /** Búsqueda de cliente por cédula exacta usando hash (nunca envía el plaintext a la BD). */
 export async function findCustomerByCedula(cedula: string) {

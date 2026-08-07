@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii, piiHash } from "@autiva/database";
-import { Button } from "@autiva/ui/components";
+import { PrintButton } from "@/components/print-button";
 import { fmtMoney, fmtDate } from "@/lib/format";
 
 export const metadata = { title: "Contrato de compraventa" };
@@ -22,10 +22,7 @@ function contractHtml(input: {
 }) {
   const buyerId = input.customer.cedula ? `Cédula No. ${input.customer.cedula}` : input.customer.rnc ? `RNC No. ${input.customer.rnc}` : "";
   return `
-<!DOCTYPE html>
-<html lang="es">
-<head><meta charset="utf-8" /><title>Contrato ${input.orderNo}</title></head>
-<body style="font-family: Georgia, serif; line-height: 1.6; color: #111; max-width: 760px; margin: 40px auto; padding: 0 24px;">
+<div style="font-family: Georgia, serif; line-height: 1.6; color: #111; max-width: 760px; margin: 40px auto; padding: 0 24px;">
   <div style="text-align: center; border-bottom: 2px solid #111; padding-bottom: 12px;">
     <h1 style="margin: 0; font-size: 22px;">${input.dealer.name}</h1>
     <p style="margin: 4px 0;">${input.dealer.legal_name ?? ""} · RNC ${input.dealer.rnc ?? "-"}</p>
@@ -68,8 +65,7 @@ function contractHtml(input: {
       <p style="margin: 4px 0;">${input.customer.full_name}</p>
     </div>
   </div>
-</body>
-</html>`;
+</div>`;
 }
 
 export default async function ContractPage({ params }: { params: Promise<{ orderId: string }> }) {
@@ -151,9 +147,9 @@ export default async function ContractPage({ params }: { params: Promise<{ order
       <div className="mx-auto max-w-4xl">
         <div className="mb-4 flex items-center justify-between">
           <p className="text-sm text-muted-foreground">Contrato generado — la PII se descifra solo para esta visualización.</p>
-          <Button onClick={() => window.print()} className="print:hidden">Imprimir / PDF</Button>
+          <PrintButton />
         </div>
-        <div dangerouslySetInnerHTML={{ __html: html }} className="rounded-lg border bg-background p-8 shadow-sm print:border-0 print:shadow-none" />
+        <div dangerouslySetInnerHTML={{ __html: html }} className="rounded-lg border bg-white p-8 shadow-sm print:border-0 print:shadow-none" />
       </div>
     </div>
   );

@@ -65,7 +65,7 @@ const columns: Column<OrderRow>[] = [
   }
 ];
 
-export function SalesTable({ data, role }: { data: OrderRow[]; role: string }) {
+export function SalesTable({ data, role, totalCount }: { data: OrderRow[]; role: string; totalCount?: number }) {
   return (
     <DataTable
       data={data}
@@ -75,6 +75,8 @@ export function SalesTable({ data, role }: { data: OrderRow[]; role: string }) {
       emptyTitle="Sin órdenes de venta"
       emptyDescription="Crea tu primera orden de venta."
       pageSize={10}
+      serverPagination={true}
+      totalServerCount={totalCount ?? 0}
       toolbar={
         <RoleGate role={role} module="sales">
           <Button asChild>

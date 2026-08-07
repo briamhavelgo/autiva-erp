@@ -2,13 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@autiva/database";
-import { currentDealerId, getSession, logAudit } from "@autiva/auth";
+import { getSession, logAudit } from "@autiva/auth";
 import type { ActionResult } from "@/lib/use-toast-action";
+import { withPermission } from "@/lib/server-action";
 
-export async function createBranchAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const createBranchAction = withPermission("branches", async (formData: FormData, dealerId: string) => {
   const name = String(formData.get("name") ?? "").trim();
   if (name.length < 2) return { error: "Nombre requerido" };
 
@@ -27,12 +25,9 @@ export async function createBranchAction(_prev: ActionResult, formData: FormData
   await logAudit({ action: "create", entity: "branch", entityId: data.id, dealerId });
   revalidatePath("/branches");
   return { success: "Oficina creada" };
-}
+});
 
-export async function createSopAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const createSopAction = withPermission("branches", async (formData: FormData, dealerId: string) => {
   const title = String(formData.get("title") ?? "").trim();
   if (title.length < 2) return { error: "Título requerido" };
 
@@ -52,12 +47,9 @@ export async function createSopAction(_prev: ActionResult, formData: FormData): 
   await logAudit({ action: "create", entity: "sop", entityId: data.id, dealerId });
   revalidatePath("/branches");
   return { success: "SOP guardado" };
-}
+});
 
-export async function createDocumentAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const createDocumentAction = withPermission("branches", async (formData: FormData, dealerId: string) => {
   const name = String(formData.get("title") ?? "").trim();
   if (name.length < 2) return { error: "Título requerido" };
 
@@ -79,4 +71,4 @@ export async function createDocumentAction(_prev: ActionResult, formData: FormDa
   await logAudit({ action: "create", entity: "document", entityId: data.id, dealerId });
   revalidatePath("/branches");
   return { success: "Documento registrado" };
-}
+});
