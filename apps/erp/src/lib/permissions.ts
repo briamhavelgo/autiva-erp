@@ -46,6 +46,32 @@ export function canEditModule(role: string | null | undefined, module: Module): 
   return allowed.includes(role as Role);
 }
 
+export const MODULE_READ_ROLES: Record<Module, Role[]> = {
+  inventory: ["owner", "admin", "manager", "viewer", "sales", "service", "mechanic"],
+  purchases: ["owner", "admin", "manager", "viewer", "sales"],
+  sales: ["owner", "admin", "manager", "viewer", "sales"],
+  customers: ["owner", "admin", "manager", "viewer", "sales", "finance", "service"],
+  workshop: ["owner", "admin", "manager", "viewer", "service", "mechanic"],
+  finance: ["owner", "admin", "manager", "viewer", "finance"],
+  ncf: ["owner", "admin", "manager", "viewer", "finance"],
+  branches: ["owner", "admin", "manager", "viewer"],
+  users: ["owner", "admin", "manager", "viewer"],
+  audit: ["owner", "admin", "manager", "viewer"]
+};
+
+export function canViewModule(role: string | null | undefined, module: Module): boolean {
+  if (!role) return false;
+  const allowed = MODULE_READ_ROLES[module];
+  return allowed.includes(role as Role);
+}
+
+const CRM_ROLES: Role[] = ["owner", "admin", "manager", "sales"];
+
+export function canAccessCRM(role: string | null | undefined): boolean {
+  if (!role) return false;
+  return CRM_ROLES.includes(role as Role);
+}
+
 export function canManageUsers(role: string | null | undefined): boolean {
   return role === "owner" || role === "admin";
 }

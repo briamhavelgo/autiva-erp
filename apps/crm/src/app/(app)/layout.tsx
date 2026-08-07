@@ -5,6 +5,11 @@ import { Header } from "@/components/header";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await requireActiveDealer();
   if (session.dealer?.plan !== "pro") redirect(process.env.NEXT_PUBLIC_ERP_URL ?? "/");
+  
+  const CRM_ROLES = ["owner", "admin", "manager", "sales"];
+  if (!CRM_ROLES.includes(session.profile.role as string)) {
+    redirect(process.env.NEXT_PUBLIC_ERP_URL ?? "/");
+  }
 
   return (
     <div className="flex min-h-screen flex-col">
