@@ -4,7 +4,9 @@
   "private": true,
   "exports": {
     "./tsconfig": "./tsconfig.base.json",
+    "./tsconfig.base.json": "./tsconfig.base.json",
     "./tsconfig/next": "./tsconfig.next.json",
+    "./tsconfig.next.json": "./tsconfig.next.json",
     "./eslint": "./eslint/base.mjs",
     "./tailwind": "./tailwind/tokens.js"
   },
