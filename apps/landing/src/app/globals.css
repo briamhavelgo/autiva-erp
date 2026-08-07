@@ -35,4 +35,13 @@
     background-clip: text;
     color: transparent;
   }
+  .glass-card {
+    background: rgb(255 255 255 / 0.03);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgb(255 255 255 / 0.1);
+  }
+  .glow-hover:hover {
+    border-color: rgb(255 255 255 / 0.2);
+    box-shadow: 0 0 20px oklch(0.61 0.19 225 / 0.1);
+  }
 }

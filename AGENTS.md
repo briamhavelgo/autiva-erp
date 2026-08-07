@@ -14,7 +14,7 @@ This rule applies to every response, including ones that only produce a summary.
 
 ## Layout
 
-- `apps/landing` (port **3000**) — marketing site + `/admin` SuperAdmin (sidebar con Dashboard, Concesionarios, Suscripciones, Usuarios, Auditoría, Solicitudes de demo) + **login único** de toda la plataforma (`/login`, con tabs login+signup). Tras login: superadmin → `/admin`, resto → ERP. Todos los cambios de plan/estado/usuarios pasan por RPCs `admin_*` (migración 07), nunca por update directo (un trigger bloquea que un owner cambie su propio plan).
+- `apps/landing` (port **3000**) — marketing site + `/admin` SuperAdmin (sidebar con Dashboard, Concesionarios, Suscripciones, Usuarios, Auditoría, Solicitudes de demo) + **login único** de toda la plataforma (`/login`, con tabs login+signup). Tras login: superadmin → `/admin`, resto → ERP. Todos los cambios de plan/estado/usuarios pasan por RPCs `admin_*` (migración 07), nunca por update directo (un trigger bloquea que un owner cambie su propio plan). La home (`page.tsx`) se rediseñó con Stitch (proyecto `13325473824683895523`, design system "Autiva Brand": dark `#070b12` + brand `#0ea5e9`, Anton/Karla); SEO vía metadata OG/Twitter en `layout.tsx`, JSON-LD en la home, `robots.ts` y `sitemap.ts`.
 - `apps/crm` (port **3001**) — leads kanban (stages `new…won|lost`). **Solo plan `pro`** (middleware + layout guard); `starter` → redirect a ERP.
 - `apps/erp` (port **3002**) — the transactional ERP (inventory, sales, workshop, finance, NCF, etc.).
 - `packages/{auth,database,ui,config}` — shared clients, RLS/session helpers, components, tsconfig/eslint.
