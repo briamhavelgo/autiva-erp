@@ -1,0 +1,172 @@
+"use client";
+
+import { useActionState } from "react";
+import { toast } from "sonner";
+import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@eltanque/ui/components";
+import { useEffect } from "react";
+import { addVehicleCostAction, createExitAction, returnExitAction, updateVehicleStatusAction, type ActionResult } from "../actions";
+import { fmtDateTime, VEHICLE_STATUS_LABELS } from "@/lib/format";
+
+const initial: ActionResult = {};
+
+function useToastAction(action: (prev: ActionResult, fd: FormData) => Promise<ActionResult>) {
+  const [state, submit, pending] = useActionState(action, initial);
+  useEffect(() => {
+    if (state.error) toast.error(state.error);
+    if (state.success) toast.success(state.success);
+  }, [state]);
+  return { submit, pending };
+}
+
+export function VehicleActions({ vehicle }: { vehicle: { id: string; status: string } }) {
+  const status = useToastAction(updateVehicleStatusAction);
+  const cost = useToastAction(addVehicleCostAction);
+  const exit = useToastAction(createExitAction);
+
+  return (
+    <div className="space-y-8">
+      <section className="rounded-lg border p-4">
+        <h3 className="mb-3 text-sm font-semibold">Cambiar estado</h3>
+        <form action={status.submit} className="flex items-end gap-3">
+          <input type="hidden" name="vehicle_id" value={vehicle.id} />
+          <div className="grid gap-2">
+            <Label>Estado</Label>
+            <Select name="status" defaultValue={vehicle.status}>
+              <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {Object.entries(VEHICLE_STATUS_LABELS).map(([k, v]) => (
+                  <SelectItem key={k} value={k}>{v}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <Button type="submit" size="sm" disabled={status.pending}>Aplicar</Button>
+        </form>
+      </section>
+
+      <section className="rounded-lg border p-4">
+        <h3 className="mb-3 text-sm font-semibold">Registrar costo directo</h3>
+        <form action={cost.submit} className="grid gap-3 md:grid-cols-4">
+          <input type="hidden" name="vehicle_id" value={vehicle.id} />
+          <div className="grid gap-2">
+            <Label htmlFor="cost-type">Tipo</Label>
+            <Select name="type" defaultValue="other">
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="purchase">Compra</SelectItem>
+                <SelectItem value="repair">Reparación</SelectItem>
+                <SelectItem value="tax">Impuesto</SelectItem>
+                <SelectItem value="transport">Transporte</SelectItem>
+                <SelectItem value="auction_fee">Fee subasta</SelectItem>
+                <SelectItem value="detail">Detailing</SelectItem>
+                <SelectItem value="other">Otro</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="cost-amount">Monto</Label>
+            <Input id="cost-amount" name="amount" type="number" min={0} step="0.01" required />
+          </div>
+          <div className="grid gap-2">
+            <Label>Moneda</Label>
+            <Select name="currency" defaultValue="DOP">
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="DOP">DOP</SelectItem>
+                <SelectItem value="USD">USD</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="cost-date">Fecha</Label>
+            <Input id="cost-date" name="date" type="date" />
+          </div>
+          <div className="md:col-span-4 grid gap-2">
+            <Label htmlFor="cost-note">Nota</Label>
+            <Input id="cost-note" name="note" />
+          </div>
+          <div>
+            <Button type="submit" size="sm" disabled={cost.pending}>Registrar costo</Button>
+          </div>
+        </form>
+      </section>
+
+      <section className="rounded-lg border p-4">
+        <h3 className="mb-3 text-sm font-semibold">Conduce de salida</h3>
+        <form action={exit.submit} className="grid gap-3 md:grid-cols-3">
+          <input type="hidden" name="vehicle_id" value={vehicle.id} />
+          <div className="grid gap-2">
+            <Label>Motivo</Label>
+            <Select name="reason" defaultValue="test_drive">
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="test_drive">Prueba de manejo</SelectItem>
+                <SelectItem value="delivery">Entrega</SelectItem>
+                <SelectItem value="external">Externo</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="exit-customer">Cliente</Label>
+            <Input id="exit-customer" name="customer_name" />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="exit-driver">Chofer</Label>
+            <Input id="exit-driver" name="driver_name" />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="exit-phone">Teléfono cliente</Label>
+            <Input id="exit-phone" name="customer_phone" />
+          </div>
+          <div className="grid gap-2 md:col-span-2">
+            <Label htmlFor="exit-notes">Notas</Label>
+            <Input id="exit-notes" name="notes" />
+          </div>
+          <div>
+            <Button type="submit" size="sm" disabled={exit.pending}>Registrar salida</Button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
+
+export function ExitsTable({ exits, vehicleId }: { exits: { id: string; reason: string; customer_name: string | null; out_at: string; returned_at: string | null }[]; vehicleId: string }) {
+  const ret = useToastAction(returnExitAction);
+
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Motivo</TableHead>
+          <TableHead>Cliente</TableHead>
+          <TableHead>Salida</TableHead>
+          <TableHead>Retorno</TableHead>
+          <TableHead></TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {exits.map((e) => (
+          <TableRow key={e.id}>
+            <TableCell>{e.reason}</TableCell>
+            <TableCell>{e.customer_name ?? "-"}</TableCell>
+            <TableCell>{fmtDateTime(e.out_at)}</TableCell>
+            <TableCell>{e.returned_at ? fmtDateTime(e.returned_at) : <span className="text-amber-600">Pendiente</span>}</TableCell>
+            <TableCell>
+              {!e.returned_at ? (
+                <form action={ret.submit}>
+                  <input type="hidden" name="exit_id" value={e.id} />
+                  <input type="hidden" name="vehicle_id" value={vehicleId} />
+                  <Button type="submit" size="sm" variant="outline" disabled={ret.pending}>Marcar devuelto</Button>
+                </form>
+              ) : null}
+            </TableCell>
+          </TableRow>
+        ))}
+        {!exits.length ? (
+          <TableRow><TableCell colSpan={5} className="text-muted-foreground">Sin conduces</TableCell></TableRow>
+        ) : null}
+      </TableBody>
+    </Table>
+  );
+}

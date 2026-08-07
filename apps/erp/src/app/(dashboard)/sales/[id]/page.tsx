@@ -1,0 +1,95 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireActiveDealer } from "@eltanque/auth";
+import { createSupabaseServerClient } from "@eltanque/database";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@eltanque/ui/components";
+import { FileText } from "lucide-react";
+import { fmtMoney, fmtDate, ORDER_STATUS_LABELS } from "@/lib/format";
+import { OrderActions } from "./order-actions";
+
+export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  await requireActiveDealer();
+  const supabase = await createSupabaseServerClient();
+
+  const { data: order } = await supabase
+    .from("sale_orders")
+    .select("*, customers(*), vehicles(*), leads(name), profiles!sale_orders_salesperson_id_fkey(full_name), commissions(rate, amount, status)")
+    .eq("id", id)
+    .maybeSingle();
+  if (!order) notFound();
+
+  const { data: invoice } = await supabase.from("invoices").select("ncf, invoice_no, total, status").eq("order_id", id).maybeSingle();
+
+  const statusColor: Record<string, string> = {
+    draft: "outline",
+    confirmed: "brand",
+    invoiced: "warning",
+    delivered: "success",
+    cancelled: "destructive"
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold">Orden {order.order_no}</h1>
+          <p className="text-sm text-muted-foreground">
+            {fmtDate(order.sale_date)} · {order.customers?.full_name ?? "Sin cliente"}
+          </p>
+        </div>
+        <Badge variant={(statusColor[order.status] ?? "outline") as never}>{ORDER_STATUS_LABELS[order.status]}</Badge>
+      </div>
+
+      <OrderActions orderId={order.id} status={order.status} />
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader><CardTitle>Detalle</CardTitle></CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <p className="flex justify-between"><span className="text-muted-foreground">Vehículo</span>
+              <span>{order.vehicles ? `${order.vehicles.make} ${order.vehicles.model} ${order.vehicles.year ?? ""}` : "-"}</span></p>
+            <p className="flex justify-between"><span className="text-muted-foreground">VIN</span>
+              <span className="font-mono text-xs">{order.vehicles?.vin ?? "-"}</span></p>
+            <p className="flex justify-between"><span className="text-muted-foreground">Precio</span>
+              <b>{fmtMoney(order.sale_price, order.sale_currency)}</b></p>
+            <p className="flex justify-between"><span className="text-muted-foreground">Cuota inicial</span>
+              <span>{fmtMoney(order.down_payment, order.sale_currency)}</span></p>
+            <p className="flex justify-between"><span className="text-muted-foreground">Financiado</span>
+              <span>{fmtMoney(order.financed_amount, order.sale_currency)} · {order.term_months} meses @ {order.interest_rate}%</span></p>
+            <p className="flex justify-between"><span className="text-muted-foreground">Vendedor</span>
+              <span>{order.profiles?.full_name ?? (order.leads?.name ? `Lead: ${order.leads.name}` : "-")}</span></p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle>Factura y contrato</CardTitle></CardHeader>
+          <CardContent className="space-y-3">
+            {invoice ? (
+              <div className="rounded-lg border p-3 text-sm">
+                <p className="font-medium">{invoice.invoice_no}</p>
+                <p className="font-mono text-xs">{invoice.ncf}</p>
+                <p className="mt-1">{fmtMoney(invoice.total, order.sale_currency)}</p>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">Sin factura emitida. Confirma la orden y emite el NCF B01.</p>
+            )}
+            {order.vehicles ? (
+              <Button asChild variant="outline">
+                <Link href={`/sales/${order.id}/contract`}>
+                  <FileText />
+                  Ver contrato de compraventa
+                </Link>
+              </Button>
+            ) : null}
+            {order.commissions && order.commissions.length > 0 ? (
+              <div className="border-t pt-3 text-sm">
+                <p className="font-medium">Comisión vendedor</p>
+                <p className="text-muted-foreground">{order.commissions[0]?.rate}% · {fmtMoney(order.commissions[0]?.amount ?? 0, order.sale_currency)} · {order.commissions[0]?.status}</p>              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,94 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { createSupabaseServerClient, encryptPii, piiHash } from "@eltanque/database";
+import { currentDealerId, logAudit } from "@eltanque/auth";
+
+export interface ActionResult {
+  error?: string;
+  success?: string;
+}
+
+const customerSchema = z.object({
+  full_name: z.string().min(2, "Nombre requerido"),
+  is_company: z.coerce.boolean().optional(),
+  cedula: z.string().optional(),
+  rnc: z.string().optional(),
+  email: z.string().email("Email inválido").or(z.literal("")).optional(),
+  phone: z.string().optional(),
+  address: z.string().optional(),
+  notes: z.string().optional()
+});
+
+function toNull(v: string | undefined): string | null {
+  return v && v.trim() ? v.trim() : null;
+}
+
+export async function createCustomerAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const dealerId = await currentDealerId();
+  if (!dealerId) return { error: "Sin concesionario" };
+
+  const parsed = customerSchema.safeParse({
+    full_name: formData.get("full_name"),
+    is_company: formData.get("is_company") === "on",
+    cedula: formData.get("cedula"),
+    rnc: formData.get("rnc"),
+    email: formData.get("email"),
+    phone: formData.get("phone"),
+    address: formData.get("address"),
+    notes: formData.get("notes")
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+
+  const d = parsed.data;
+  let cedulaEnc: { ciphertext: string; hash: string } | null = null;
+  let rncEnc: { ciphertext: string; hash: string } | null = null;
+
+  try {
+    if (d.cedula) cedulaEnc = encryptPii(d.cedula);
+    if (d.rnc) rncEnc = encryptPii(d.rnc);
+  } catch (e) {
+    return { error: `PII_KEY no configurada: ${(e as Error).message}` };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("customers")
+    .insert({
+      dealer_id: dealerId,
+      full_name: d.full_name,
+      is_company: Boolean(d.is_company),
+      cedula_enc: cedulaEnc?.ciphertext ?? null,
+      cedula_hash: cedulaEnc?.hash ?? null,
+      rnc_enc: rncEnc?.ciphertext ?? null,
+      rnc_hash: rncEnc?.hash ?? null,
+      email: toNull(d.email),
+      phone: toNull(d.phone),
+      address: toNull(d.address),
+      notes: toNull(d.notes)
+    })
+    .select("id")
+    .single();
+
+  if (error) return { error: error.message };
+  await logAudit({ action: "create", entity: "customer", entityId: data.id, dealerId });
+  revalidatePath("/customers");
+  redirect(`/customers/${data.id}`);
+}
+
+/** Búsqueda de cliente por cédula exacta usando hash (nunca envía el plaintext a la BD). */
+export async function findCustomerByCedula(cedula: string) {
+  const dealerId = await currentDealerId();
+  if (!dealerId) return null;
+  const hash = piiHash(cedula);
+  const supabase = await createSupabaseServerClient();
+  const { data } = await supabase
+    .from("customers")
+    .select("id, full_name")
+    .eq("dealer_id", dealerId)
+    .eq("cedula_hash", hash)
+    .maybeSingle();
+  return data;
+}

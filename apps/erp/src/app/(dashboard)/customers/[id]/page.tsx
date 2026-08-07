@@ -1,0 +1,68 @@
+import { notFound } from "next/navigation";
+import { requireActiveDealer } from "@eltanque/auth";
+import { createSupabaseServerClient, decryptPii } from "@eltanque/database";
+import { Badge, Card, CardContent, CardHeader, CardTitle } from "@eltanque/ui/components";
+import { fmtDate } from "@/lib/format";
+
+export default async function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  await requireActiveDealer();
+  const supabase = await createSupabaseServerClient();
+
+  const { data: customer } = await supabase.from("customers").select("*").eq("id", id).maybeSingle();
+  if (!customer) notFound();
+
+  let cedula: string | null = null;
+  let rnc: string | null = null;
+  try {
+    if (customer.cedula_enc) cedula = decryptPii(customer.cedula_enc);
+    if (customer.rnc_enc) rnc = decryptPii(customer.rnc_enc);
+  } catch {
+    // clave ausente: no mostrar
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold">{customer.full_name}</h1>
+        <p className="text-sm text-muted-foreground">
+          {customer.is_company ? "Empresa" : "Persona física"} · Registrado {fmtDate(customer.created_at)}
+        </p>
+      </div>
+
+      <div className="grid gap-6 md:grid-cols-2">
+        <Card>
+          <CardHeader><CardTitle>Identificación (PII)</CardTitle></CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">Cédula</span>
+              <span className="font-mono">{cedula ?? "No registrada"}</span>
+            </div>
+            {customer.cedula_hash ? (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Estado</span>
+                <Badge variant={customer.cedula_verified ? "success" : "outline"}>
+                  {customer.cedula_verified ? "Verificada" : "Pendiente"}
+                </Badge>
+              </div>
+            ) : null}
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">RNC</span>
+              <span className="font-mono">{rnc ?? "No registrado"}</span>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle>Contacto</CardTitle></CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <p><span className="text-muted-foreground">Email:</span> {customer.email ?? "-"}</p>
+            <p><span className="text-muted-foreground">Teléfono:</span> {customer.phone ?? "-"}</p>
+            <p><span className="text-muted-foreground">Dirección:</span> {customer.address ?? "-"}</p>
+            {customer.notes ? <p className="pt-2 text-muted-foreground">{customer.notes}</p> : null}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
