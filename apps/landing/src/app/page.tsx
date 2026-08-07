@@ -26,14 +26,14 @@ const PRICING = [
     price: "RD$ 4,900",
     period: "/mes",
     text: "Para concesionarios que dan el salto del Excel.",
-    features: ["Hasta 2 usuarios", "Inventario y ventas", "CRM básico", "Emisión de NCF", "Soporte por correo"]
+    features: ["Hasta 2 usuarios", "Inventario y ventas", "Emisión de NCF", "Soporte por correo"]
   },
   {
     name: "Pro",
     price: "RD$ 9,900",
     period: "/mes",
     text: "Operación completa con taller y finanzas.",
-    features: ["Hasta 10 usuarios", "Todo lo de Starter", "Taller y repuestos", "Finanzas y cobros", "Roles y permisos", "Soporte prioritario"],
+    features: ["Hasta 10 usuarios", "Todo lo de Starter", "CRM de ventas", "Taller y repuestos", "Finanzas y cobros", "Roles y permisos", "Soporte prioritario"],
     featured: true
   },
   {

@@ -1,0 +1,87 @@
+-- =====================================================================
+-- 06_plan_gating.sql — Planes de suscripción: starter (ERP) / pro (ERP+CRM).
+-- =====================================================================
+
+-- Restringe los valores válidos del plan. Los registros existentes ya usan
+-- 'starter' (default histórico), no requieren migración de datos.
+alter table public.dealers
+  add constraint dealers_plan_check check (plan in ('starter', 'pro'));
+
+-- provision_demo gana un parámetro p_plan (default 'starter'). Se elimina la
+-- firma anterior de 4 argumentos para no dejar un overload obsoleto.
+drop function if exists public.provision_demo(text, text, text, text);
+
+create or replace function public.provision_demo(
+  p_email text,
+  p_password text,
+  p_name text,
+  p_slug text,
+  p_plan text default 'starter'
+)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  v_email text := lower(btrim(p_email));
+  v_plan text := coalesce(p_plan, 'starter');
+  v_uid uuid;
+  v_dealer_id uuid;
+begin
+  if not public.is_superadmin() then
+    raise exception 'superadmin required';
+  end if;
+  if p_password is null or length(p_password) < 8 then
+    raise exception 'password too short';
+  end if;
+  if v_plan not in ('starter', 'pro') then
+    raise exception 'invalid plan';
+  end if;
+
+  select id into v_uid from auth.users where email = v_email;
+  if v_uid is null then
+    insert into auth.users (
+      instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+      confirmation_token, recovery_token, email_change_token_new, email_change,
+      phone_change_token, email_change_token_current, reauthentication_token,
+      raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+    )
+    values (
+      '00000000-0000-0000-0000-000000000000',
+      gen_random_uuid(),
+      'authenticated',
+      'authenticated',
+      v_email,
+      extensions.crypt(p_password, extensions.gen_salt('bf')),
+      now(),
+      '', '', '', '', '', '', '',
+      '{"provider":"email","providers":["email"]}',
+      '{}',
+      now(),
+      now()
+    )
+    returning id into v_uid;
+  end if;
+
+  if exists (select 1 from public.profiles where id = v_uid and dealer_id is not null) then
+    raise exception 'user already has a dealer';
+  end if;
+
+  insert into public.dealers (name, slug, status, plan)
+  values (p_name, lower(regexp_replace(p_slug, '[^a-z0-9-]', '', 'g')), 'active', v_plan)
+  returning id into v_dealer_id;
+
+  update public.profiles
+  set dealer_id = v_dealer_id, role = 'owner'
+  where id = v_uid;
+
+  insert into public.branches (dealer_id, name, is_main) values (v_dealer_id, 'Sede Principal', true);
+
+  insert into public.ncf_sequences (dealer_id, ncf_type, prefix) values
+    (v_dealer_id, 'B01', 'B01'),
+    (v_dealer_id, 'B02', 'B02'),
+    (v_dealer_id, 'B14', 'B14'),
+    (v_dealer_id, 'B15', 'B15');
+
+  return v_dealer_id;
+end;
+$$;
+
+grant execute on function public.provision_demo(text, text, text, text, text) to authenticated;

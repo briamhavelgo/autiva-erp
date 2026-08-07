@@ -1,0 +1,41 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { createSupabaseServerClient } from "@autiva/database";
+
+export interface AdminActionResult {
+  error?: string;
+  success?: string;
+}
+
+const updateSchema = z.object({
+  dealer_id: z.string().uuid("Dealer inválido"),
+  plan: z.enum(["starter", "pro"]).optional(),
+  status: z.enum(["trial", "active", "suspended"]).optional(),
+  name: z.string().min(3, "Nombre del concesionario requerido").optional()
+});
+
+export async function updateDealerAction(_prev: AdminActionResult, formData: FormData): Promise<AdminActionResult> {
+  const parsed = updateSchema.safeParse({
+    dealer_id: formData.get("dealer_id"),
+    plan: formData.get("plan") || undefined,
+    status: formData.get("status") || undefined,
+    name: formData.get("name") || undefined
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.rpc("admin_update_dealer", {
+    p_dealer_id: parsed.data.dealer_id,
+    p_plan: parsed.data.plan,
+    p_status: parsed.data.status,
+    p_name: parsed.data.name
+  });
+  if (error) return { error: error.message };
+
+  revalidatePath("/admin");
+  revalidatePath("/admin/dealers");
+  revalidatePath(`/admin/dealers/${parsed.data.dealer_id}`);
+  return { success: "Concesionario actualizado" };
+}

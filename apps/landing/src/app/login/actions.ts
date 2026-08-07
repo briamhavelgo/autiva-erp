@@ -4,17 +4,19 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-export interface LoginState {
-  error?: string;
-}
+const ERP_URL = process.env.NEXT_PUBLIC_ERP_URL;
 
-const schema = z.object({
+const credentialsSchema = z.object({
   email: z.string().email("Email inválido"),
   password: z.string().min(6, "Mínimo 6 caracteres")
 });
 
-export async function adminLoginAction(_prev: LoginState, formData: FormData): Promise<LoginState> {
-  const parsed = schema.safeParse({
+export interface FormState {
+  error?: string;
+}
+
+export async function loginAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = credentialsSchema.safeParse({
     email: formData.get("email"),
     password: formData.get("password")
   });
@@ -26,7 +28,31 @@ export async function adminLoginAction(_prev: LoginState, formData: FormData): P
     password: parsed.data.password
   });
   if (error) return { error: "Credenciales inválidas" };
-  redirect("/admin");
+
+  const { data: isAdmin } = await supabase.rpc("is_superadmin");
+  if (isAdmin) redirect("/admin");
+  redirect(ERP_URL ?? "/");
+}
+
+export async function signupAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = credentialsSchema
+    .extend({ fullName: z.string().min(2, "Nombre requerido") })
+    .safeParse({
+      email: formData.get("email"),
+      password: formData.get("password"),
+      fullName: formData.get("fullName")
+    });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.auth.signUp({
+    email: parsed.data.email,
+    password: parsed.data.password,
+    options: { data: { full_name: parsed.data.fullName } }
+  });
+  if (error) return { error: error.message };
+  if (!data.user) return { error: "No se pudo crear el usuario" };
+  redirect(`${ERP_URL ?? ""}/setup`);
 }
 
 export async function logoutAction() {

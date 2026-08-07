@@ -2070,6 +2070,41 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      admin_assign_user: { Args: { p_dealer_id: string | null; p_role: string; p_uid: string }; Returns: undefined }
+      admin_create_user: {
+        Args: {
+          p_dealer_id?: string | null
+          p_email: string
+          p_full_name?: string
+          p_is_superadmin?: boolean
+          p_password: string
+          p_role?: string
+        }
+        Returns: string
+      }
+      admin_delete_demo: { Args: { p_id: string }; Returns: undefined }
+      admin_list_users: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: string
+          email: string | null
+          full_name: string
+          dealer_id: string | null
+          dealer_name: string | null
+          role: Database["public"]["Enums"]["user_role"]
+          is_active: boolean
+          is_superadmin: boolean
+          created_at: string
+        }[]
+      }
+      admin_reset_password: { Args: { p_password: string; p_uid: string }; Returns: undefined }
+      admin_set_user_active: { Args: { p_active: boolean; p_uid: string }; Returns: undefined }
+      admin_toggle_superadmin: { Args: { p_active: boolean; p_uid: string }; Returns: undefined }
+      admin_update_demo: { Args: { p_id: string; p_status: string }; Returns: undefined }
+      admin_update_dealer: {
+        Args: { p_name?: string; p_plan?: string; p_status?: string; p_dealer_id: string }
+        Returns: undefined
+      }
       create_dealer: {
         Args: { p_name: string; p_slug: string }
         Returns: string
@@ -2091,6 +2126,7 @@ export type Database = {
           p_email: string
           p_name: string
           p_password: string
+          p_plan?: string
           p_slug: string
         }
         Returns: string

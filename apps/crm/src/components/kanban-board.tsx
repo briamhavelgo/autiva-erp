@@ -73,11 +73,11 @@ export function KanbanBoard({ leads }: { leads: KanbanLead[] }) {
                     {[lead.phone, lead.email].filter(Boolean).join(" · ") || "Sin contacto"}
                   </p>
                   {lead.interest_make || lead.interest_model ? (
-                    <p className="mt-1 text-xs">
+                    <div className="mt-1 text-xs">
                       <Badge variant="secondary" className="mr-1">
                         {[lead.interest_make, lead.interest_model].filter(Boolean).join(" ")}
                       </Badge>
-                    </p>
+                    </div>
                   ) : null}
                   {lead.budget ? <p className="mt-1 text-xs text-muted-foreground">Presupuesto: {fmtMoney(lead.budget)}</p> : null}
                   {lead.amount ? <p className="text-xs font-semibold">Oferta: {fmtMoney(lead.amount)}</p> : null}

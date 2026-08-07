@@ -1,7 +1,8 @@
 import { createAuthMiddleware } from "@autiva/auth/middleware";
 
 export default createAuthMiddleware({
-  publicPaths: ["/login", "/setup", "/suspended", "/unauthorized", "/auth"]
+  publicPaths: ["/setup", "/suspended", "/unauthorized", "/auth"],
+  loginUrl: `${process.env.NEXT_PUBLIC_LANDING_URL ?? ""}/login`
 });
 
 export const config = {

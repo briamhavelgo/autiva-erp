@@ -1,8 +1,10 @@
 import { requireActiveDealer } from "@autiva/auth";
+import { redirect } from "next/navigation";
 import { Header } from "@/components/header";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await requireActiveDealer();
+  if (session.dealer?.plan !== "pro") redirect(process.env.NEXT_PUBLIC_ERP_URL ?? "/");
 
   return (
     <div className="flex min-h-screen flex-col">

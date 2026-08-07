@@ -21,7 +21,7 @@ export function Header({ dealerName, userName, role }: { dealerName?: string; us
             <Link href="/leads"><Target className="h-4 w-4" /> Leads</Link>
           </Button>
           <Button asChild variant="ghost" size="sm">
-            <Link href="http://erp.localhost:3002" target="_blank"><Gauge className="h-4 w-4" /> ERP</Link>
+            <Link href={process.env.NEXT_PUBLIC_ERP_URL ?? "/"}><Gauge className="h-4 w-4" /> ERP</Link>
           </Button>
         </nav>
         <span className="hidden text-sm text-muted-foreground sm:block">{userName}</span>

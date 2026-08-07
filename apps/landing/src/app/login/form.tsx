@@ -1,28 +1,63 @@
 "use client";
 
 import { useActionState } from "react";
-import { Button, Input, Label } from "@autiva/ui/components";
-import { adminLoginAction, type LoginState } from "./actions";
+import { Button, Input, Label, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
+import { loginAction, signupAction, type FormState } from "./actions";
 
-const initialState: LoginState = {};
+const initialState: FormState = {};
 
-export function LoginForm() {
-  const [state, action, pending] = useActionState(adminLoginAction, initialState);
+export function AuthForm() {
+  const [loginState, loginSubmit, loginPending] = useActionState(loginAction, initialState);
+  const [signupState, signupSubmit, signupPending] = useActionState(signupAction, initialState);
 
   return (
-    <form action={action} className="space-y-4">
-      <div className="grid gap-2">
-        <Label htmlFor="email" className="text-white/70">Email</Label>
-        <Input id="email" name="email" type="email" required placeholder="admin@autiva.io" className="border-white/15 bg-white/5 text-white placeholder:text-white/30" />
-      </div>
-      <div className="grid gap-2">
-        <Label htmlFor="password" className="text-white/70">Contraseña</Label>
-        <Input id="password" name="password" type="password" required className="border-white/15 bg-white/5 text-white" />
-      </div>
-      {state.error ? <p className="text-sm font-medium text-red-300">{state.error}</p> : null}
-      <Button type="submit" className="w-full" disabled={pending}>
-        {pending ? "Entrando…" : "Entrar"}
-      </Button>
-    </form>
+    <Tabs defaultValue="login" className="w-full">
+      <TabsList className="grid w-full grid-cols-2">
+        <TabsTrigger value="login">Iniciar sesión</TabsTrigger>
+        <TabsTrigger value="signup">Crear cuenta</TabsTrigger>
+      </TabsList>
+
+      <TabsContent value="login">
+        <form action={loginSubmit}>
+          <div className="space-y-4">
+            <div className="grid gap-2">
+              <Label htmlFor="email">Email</Label>
+              <Input id="email" name="email" type="email" placeholder="usuario@concesionario.do" required />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="password">Contraseña</Label>
+              <Input id="password" name="password" type="password" required />
+            </div>
+            {loginState.error ? <p className="text-sm font-medium text-destructive">{loginState.error}</p> : null}
+            <Button type="submit" className="w-full" disabled={loginPending}>
+              {loginPending ? "Entrando…" : "Entrar"}
+            </Button>
+          </div>
+        </form>
+      </TabsContent>
+
+      <TabsContent value="signup">
+        <form action={signupSubmit}>
+          <div className="space-y-4">
+            <div className="grid gap-2">
+              <Label htmlFor="fullName">Nombre completo</Label>
+              <Input id="fullName" name="fullName" placeholder="Ana Rodríguez" required />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="email2">Email</Label>
+              <Input id="email2" name="email" type="email" placeholder="ana@concesionario.do" required />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="password2">Contraseña</Label>
+              <Input id="password2" name="password" type="password" required />
+            </div>
+            {signupState.error ? <p className="text-sm font-medium text-destructive">{signupState.error}</p> : null}
+            <Button type="submit" className="w-full" disabled={signupPending}>
+              {signupPending ? "Creando…" : "Crear cuenta"}
+            </Button>
+          </div>
+        </form>
+      </TabsContent>
+    </Tabs>
   );
 }

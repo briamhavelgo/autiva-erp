@@ -4,6 +4,8 @@ import { Moon, Sun, LogOut } from "lucide-react";
 import { Button } from "@autiva/ui/components";
 import { useTheme } from "@/components/theme-provider";
 
+import { logoutAction } from "@/app/(auth)/login/actions";
+
 export function Header({ dealerName, userName, role }: { dealerName?: string; userName: string; role: string }) {
   const { theme, setTheme } = useTheme();
 
@@ -18,7 +20,7 @@ export function Header({ dealerName, userName, role }: { dealerName?: string; us
         <Button variant="ghost" size="iconSm" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Cambiar tema">
           {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </Button>
-        <form action="/api/logout">
+        <form action={logoutAction}>
           <Button type="submit" variant="ghost" size="iconSm" aria-label="Cerrar sesión">
             <LogOut className="h-4 w-4" />
           </Button>

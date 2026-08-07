@@ -6,6 +6,12 @@ export interface AuthMiddlewareOptions {
   publicPaths?: string[];
   /** Rutas protegidas solo para superadmin (p. ej. /admin). */
   superadminPaths?: string[];
+  /** URL absoluta del login compartido (landing). Sin sesión -> redirect aquí. */
+  loginUrl?: string;
+  /** Planes con acceso a la app. Si el dealer no califica -> planRedirectUrl. */
+  requirePlan?: string[];
+  /** URL absoluta a donde redirigir si el plan no califica (p. ej. ERP). */
+  planRedirectUrl?: string;
 }
 
 const STATIC_PREFIXES = ["/_next", "/_static", "/favicon.ico", "/images", "/icons", "/fonts"];
@@ -43,6 +49,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
 
     if (!user) {
       if (isPublic) return res;
+      if (options.loginUrl) return NextResponse.redirect(options.loginUrl);
       const url = req.nextUrl.clone();
       url.pathname = "/login";
       url.searchParams.set("next", pathname);
@@ -77,7 +84,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     if (profile?.dealer_id) {
       const { data: dealer } = await supabase
         .from("dealers")
-        .select("status")
+        .select("status, plan")
         .eq("id", profile.dealer_id)
         .maybeSingle();
 
@@ -85,6 +92,10 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         const url = req.nextUrl.clone();
         url.pathname = "/suspended";
         return NextResponse.redirect(url);
+      }
+
+      if (options.requirePlan?.length && !options.requirePlan.includes(dealer?.plan ?? "")) {
+        return NextResponse.redirect(options.planRedirectUrl ?? "/");
       }
     }
 

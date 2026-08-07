@@ -14,11 +14,12 @@ This rule applies to every response, including ones that only produce a summary.
 
 ## Layout
 
-- `apps/landing` (port **3000**) — marketing site + `/admin` SuperAdmin (dealers, demo requests, `provision_demo`).
-- `apps/crm` (port **3001**) — leads kanban (stages `new…won|lost`).
+- `apps/landing` (port **3000**) — marketing site + `/admin` SuperAdmin (sidebar con Dashboard, Concesionarios, Suscripciones, Usuarios, Auditoría, Solicitudes de demo) + **login único** de toda la plataforma (`/login`, con tabs login+signup). Tras login: superadmin → `/admin`, resto → ERP. Todos los cambios de plan/estado/usuarios pasan por RPCs `admin_*` (migración 07), nunca por update directo (un trigger bloquea que un owner cambie su propio plan).
+- `apps/crm` (port **3001**) — leads kanban (stages `new…won|lost`). **Solo plan `pro`** (middleware + layout guard); `starter` → redirect a ERP.
 - `apps/erp` (port **3002**) — the transactional ERP (inventory, sales, workshop, finance, NCF, etc.).
 - `packages/{auth,database,ui,config}` — shared clients, RLS/session helpers, components, tsconfig/eslint.
-- `supabase/migrations/` — `01_schema.sql`…`05_superadmin.sql` + `04_seed.sql` (seed runs on `db reset`).
+- `supabase/migrations/` — `01_schema.sql`…`07_admin_rpc.sql` + `04_seed.sql` (seed runs on `db reset`).
+- `README.md` — entry point: overview, quickstart, scripts table. Points here for details.
 - `docs/documento-funcional-tecnico.md` — functional/technical spec (single source for product intent).
 
 ## Commands
@@ -30,6 +31,7 @@ Run from repo root unless noted:
 - Verification order: `typecheck` → `lint` → `build`.
 - Supabase (must `cd supabase` first): `supabase start`, `supabase db reset` (re-applies migrations + seed, drops data), `supabase status -o env` (anon/service keys).
 - `pnpm db:gen-types` — **do NOT run blindly**, see gotcha #1.
+- **Git Commits**: Always use the `/git-commit` skill or format commits manually following the Conventional Commits specification (`type[scope]: description`).
 
 ## Hard-won gotchas
 
@@ -49,13 +51,19 @@ Run from repo root unless noted:
    - Functions that reference not-yet-created tables must be `language plpgsql` (SQL functions validate eagerly at creation).
    - Inserting an `auth.users` row auto-creates a `profiles` row via trigger `on_auth_user_created`.
 
-6. **Auth sessions are per-app locally.** No `COOKIE_DOMAIN` on localhost → each app (3000/3001/3002) has its own cookies/login. `COOKIE_DOMAIN=.autiva.io` would share them cross-subdomain in prod; set via env.
+6. **Auth central en landing; cookies cross-app.** El login vive solo en `apps/landing` (`/login`, tabs login+signup). ERP/CRM redirigen su `/login` a `NEXT_PUBLIC_LANDING_URL/login` y su middleware sin sesión redirige allí vía la opción `loginUrl`. En `localhost:<puerto>` (mismo host) la cookie se comparte entre apps; con subdominios hace falta `COOKIE_DOMAIN`, que ahora se respeta tanto en `supabase-middleware.ts` como en `supabase-server.ts` (login/signOut pasan por el server client, no por middleware).
 
-7. **SuperAdmin** = `app_metadata.superadmin: true` on the auth user, checked by `is_superadmin()` RPC. Dev seed account (migration 05, local only): `admin@autiva.io` / `Admin123!`. `provision_demo(p_email, p_password, p_name, p_slug)` RPC (superadmin-only, `security definer`) creates user + dealer + owner role + main branch + 4 NCF sequences. Landing `/admin` is guarded by middleware `superadminPaths: ["/admin"]`.
+7. **Planes de suscripción** = `dealers.plan` (`starter` = solo ERP, `pro` = ERP+CRM), con check constraint `dealers_plan_check` (migración 06). CRM gatea con `requirePlan: ["pro"]` (middleware) + guard en `(app)/layout.tsx` → redirect a `NEXT_PUBLIC_ERP_URL`. ERP muestra el link "CRM" en el sidebar solo en plan `pro`. `provision_demo` acepta `p_plan` (default `starter`).
+
+8. **SuperAdmin** = `app_metadata.superadmin: true` on the auth user, checked by `is_superadmin()` RPC. Dev seed account (migration 05, local only): `admin@autiva.io` / `Admin123!`. `provision_demo(p_email, p_password, p_name, p_slug, p_plan default 'starter')` RPC (superadmin-only, `security definer`) creates user + dealer + owner role + main branch + 4 NCF sequences. Landing `/admin` is guarded by middleware `superadminPaths: ["/admin"]`. Cross-app URLs: `NEXT_PUBLIC_LANDING_URL` / `NEXT_PUBLIC_ERP_URL` / `NEXT_PUBLIC_CRM_URL`.
+
+9. **Panel `/admin` = RPCs `admin_*` (migración 07 y 08), nunca updates directos.** `auth.users` no es accesible por RLS, así que toda mutación administrativa pasa por `admin_*` security definer (listar usuarios, activar/desactivar, toggle superadmin, reset password, cambiar plan/estado/nombre de dealer, gestionar demos, crear y asignar usuarios). Cada RPC mutador inserta su fila en `audit_logs` (cuyo `dealer_id` ahora es nullable para acciones a nivel plataforma). Trigger `dealers_plan_guard` bloquea que un owner/admin cambie plan/estado de su dealer por update directo — cambiar plan/estado SIEMPRE vía `admin_update_dealer`. Los RPCs nuevos hay que registrarlos a mano en el bloque `Functions` de `database.types.ts` (gotcha #1). Marcar superadmin requiere que el usuario vuelva a iniciar sesión (el JWT no se reemite solo).
+
+10. **Restricción Un Owner por Dealer:** Un índice único parcial `profiles_one_owner_idx` (`on profiles (dealer_id) where role = 'owner'`) garantiza que un dealer solo tenga un `owner` en todo el sistema. Si un ERP owner intenta promover a otro usuario a `owner`, el update fallará a nivel de base de datos. El panel admin también bloquea esto mediante los RPCs `admin_create_user` y `admin_assign_user` de la migración 08.
 
 ## Architecture notes
 
-- **RLS**: every tenant table has `dealer_id`; policies compare `dealer_id = current_dealer_id() OR is_superadmin()`. `current_dealer_id()`/`is_superadmin()` live in migrations 01/02. Service role bypasses RLS.
+- **RLS**: every tenant table has `dealer_id`; policies compare `dealer_id = current_dealer_id() OR is_superadmin()`. Transaccional mutations (insert/update/delete) block users with the `viewer` role (migración 09). `profiles_update` restricts users from elevating their own privileges (trigger `enforce_profile_update_privileges` blocks changes to `role`, `dealer_id`, or `is_active` unless the actor is `superadmin` or an `owner/admin` of the same dealer). `current_dealer_id()`/`is_superadmin()`/`has_role()` live in migrations 01, 02 and 09. Service role bypasses RLS.
 - **PII**: customer `cedula`/`rnc` stored as `cedula_enc`/`rnc_enc` (AES-256-GCM) + `cedula_hash`/`rnc_hash` via `encryptPii`/`piiHash` from `@autiva/database`. Requires `PII_KEY` (64 hex chars) or those calls throw.
 - **UI**: apps import components from `@autiva/ui/components`; each app's `globals.css` does `@import "@autiva/ui/theme.css"` and `@source "../../../../packages/ui/src"` (Tailwind v4). Radix `Select` accepts a `name` prop and submits its value through a hidden input, so it works inside `<form action={serverAction}>`.
 - **Forms pattern**: server actions return `{ error?, success? }`, consumed with `useActionState`; `apps/erp/src/lib/use-toast-action.ts` wraps it with sonner toasts. Actions `redirect()` on success (throws, not return).
@@ -63,7 +71,7 @@ Run from repo root unless noted:
 
 ## Env / infra
 
-- Each app needs `.env.local` (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`); `apps/erp` also needs `PII_KEY`. Template: `.env.example`. Values come from `supabase status -o env`.
+- Each app needs `.env.local` (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`); `apps/erp` also needs `PII_KEY`. Cross-app URLs: `NEXT_PUBLIC_LANDING_URL`/`NEXT_PUBLIC_ERP_URL`/`NEXT_PUBLIC_CRM_URL` (3000/3002/3001). Template: `.env.example`. Values come from `supabase status -o env`.
 - Local stack ports: Kong API 54321, Postgres 54322, Studio 54323, 54324; `config.toml` `project_id = "autiva"`, DB major version 15. Changing `project_id` orphans the running local instance (`.temp/` is keyed by old id) — run `supabase stop && supabase start` (or `db reset`) to recreate it.
 - `Caddyfile` + `docker-compose.yml` (Caddy → `erp/crm/landing.localhost` : 3002/3001/3000, adminer) are optional; apps run directly on host ports without them.
 - Node 24, `engine-strict=false` in `.npmrc`.

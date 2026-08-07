@@ -13,7 +13,8 @@ const schema = z.object({
   email: z.string().email("Email inválido"),
   password: z.string().min(8, "Mínimo 8 caracteres"),
   name: z.string().min(3, "Nombre del concesionario requerido"),
-  slug: z.string().min(3, "Slug requerido").regex(/^[a-z0-9-]+$/, "Solo minúsculas, números y guiones")
+  slug: z.string().min(3, "Slug requerido").regex(/^[a-z0-9-]+$/, "Solo minúsculas, números y guiones"),
+  plan: z.enum(["starter", "pro"]).default("starter")
 });
 
 export async function provisionAction(_prev: ProvisionState, formData: FormData): Promise<ProvisionState> {
@@ -21,7 +22,8 @@ export async function provisionAction(_prev: ProvisionState, formData: FormData)
     email: formData.get("email"),
     password: formData.get("password"),
     name: formData.get("name"),
-    slug: formData.get("slug")
+    slug: formData.get("slug"),
+    plan: formData.get("plan")
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
@@ -30,7 +32,8 @@ export async function provisionAction(_prev: ProvisionState, formData: FormData)
     p_email: parsed.data.email,
     p_password: parsed.data.password,
     p_name: parsed.data.name,
-    p_slug: parsed.data.slug
+    p_slug: parsed.data.slug,
+    p_plan: parsed.data.plan
   });
   if (error) return { error: error.message };
 

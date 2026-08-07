@@ -5,6 +5,8 @@ import { supabaseUrl, supabaseAnonKey } from "./env";
 
 export { supabaseUrl, supabaseAnonKey } from "./env";
 
+const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN;
+
 export async function createSupabaseServerClient() {
   const cookieStore = await cookies();
   return createServerClient<SupabaseDatabase>(supabaseUrl(), supabaseAnonKey(), {
@@ -14,7 +16,9 @@ export async function createSupabaseServerClient() {
       },
       setAll(cookiesToSet) {
         try {
-          cookiesToSet.forEach(({ name, value, options }) => cookieStore.set(name, value, options));
+          cookiesToSet.forEach(({ name, value, options }) =>
+            cookieStore.set(name, value, COOKIE_DOMAIN ? { ...options, domain: COOKIE_DOMAIN } : options)
+          );
         } catch {
           // Server Component fuera de contexto de request: ignorar.
         }

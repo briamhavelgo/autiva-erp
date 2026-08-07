@@ -1,0 +1,84 @@
+# Autiva SaaS
+
+ERP + CRM + sitio web para concesionarios y dealers de vehículos en República Dominicana. Multi-tenant sobre Supabase (aislamiento por RLS con `dealer_id`), bimoneda DOP/USD, facturación fiscal NCF (DGII) y cifrado PII.
+
+Monorepo con **Turborepo + pnpm** (`pnpm@11.17.0`).
+
+## Aplicaciones
+
+| App | Puerto | Descripción |
+| --- | --- | --- |
+| [`apps/landing`](apps/landing) | 3000 | Sitio de marketing, login y consola `/admin` SuperAdmin (dealers, demo requests, `provision_demo`). |
+| [`apps/crm`](apps/crm) | 3001 | Leads kanban (etapas `new…won\|lost`). |
+| [`apps/erp`](apps/erp) | 3002 | ERP transaccional: inventario, compras, ventas, taller, finanzas, NCF. |
+
+## Stack
+
+- **Frontend:** Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS v4, Radix UI (`packages/ui`).
+- **Backend/Datos:** Supabase (PostgreSQL 15, Row-Level Security, SSR).
+- **Seguridad:** PII (cédula/RNC) cifrada con AES-256-GCM (`packages/database/pii`), RBAC por rol, sesiones SSR (`packages/auth`).
+
+## Requisitos
+
+- Node.js 24, pnpm 11 (`corepack enable`).
+- Docker + Supabase CLI para el stack local.
+
+## Inicio rápido
+
+```bash
+# 1. Instalar dependencias
+pnpm install
+
+# 2. Levantar Supabase local y aplicar migraciones + seed
+cd supabase
+supabase start
+supabase db reset
+cd ..
+
+# 3. Variables de entorno (valores desde `supabase status -o env`)
+cp .env.example apps/landing/.env.local
+cp .env.example apps/crm/.env.local
+cp .env.example apps/erp/.env.local
+# apps/erp necesita además PII_KEY (64 hex): node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+
+# 4. Levantar todo
+pnpm dev
+```
+
+Cuenta de desarrollo SuperAdmin (seed local): `admin@autiva.io` / `Admin123!`.
+
+## Scripts
+
+Desde la raíz:
+
+| Comando | Descripción |
+| --- | --- |
+| `pnpm dev` | Todos los apps en paralelo (3000/3001/3002). |
+| `pnpm build` / `pnpm typecheck` / `pnpm lint` | Turbo, todos los workspaces. |
+| `pnpm db:reset` | Re-aplica migraciones + seed (borra datos) en Supabase local. |
+| `pnpm db:gen-types` | Regenera tipos de Supabase — **no correr a ciegas**, ver AGENTS.md gotcha #1. |
+
+Verificación por app: `pnpm --filter @autiva/erp dev|typecheck|lint` (idem `@autiva/crm`, `@autiva/landing`, `@autiva/database`, `@autiva/auth`, `@autiva/ui`).
+
+## Estructura
+
+```
+apps/                # landing (3000), crm (3001), erp (3002)
+packages/
+  database/          # Cliente Supabase, tipos, helpers RLS/sesión, PII
+  auth/              # Sesiones SSR, RBAC, middleware multi-tenant
+  ui/                # Componentes compartidos (Radix + Tailwind v4)
+  config/            # Presets de tsconfig, ESLint y Tailwind
+supabase/migrations/ # 01_schema.sql … 05_superadmin.sql (schema autoritativo)
+docs/                # Documento funcional-técnico (intención de producto)
+```
+
+## Documentación
+
+- **`AGENTS.md`** — guía de trabajo para agentes: layout, comandos, gotchas y reglas del repo (archivo vivo, se actualiza al final de cada tarea).
+- **`docs/documento-funcional-tecnico.md`** — especificación funcional/técnica de los 20 módulos.
+
+## Notas
+
+- Las sesiones de auth son por-app en localhost (sin `COOKIE_DOMAIN`); `COOKIE_DOMAIN=.autiva.io` las comparte cross-subdomain en prod.
+- `Caddyfile` + `docker-compose.yml` son opcionales (proxy a `erp/crm/landing.localhost`); los apps corren directo en puertos del host.
