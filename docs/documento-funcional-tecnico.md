@@ -1,0 +1,467 @@
+# Documento Técnico, Funcional y de
+
+# Arquitectura — El Tanque SaaS (ERP &
+
+# CRM Dealer)
+
+**Versión:** 2.0.
+**Fecha:** Agosto 2026
+**Estado:** Especificación Técnica Definitiva de Arquitectura y Producto
+**Proyecto:** El Tanque SaaS (`eltanque.io` / `eltanque.CRM.DEALER` / `carwalkaround`)
+
+## 1. Visión General del Proyecto y Declaración del
+
+## Problema
+
+### 1.1 Propósito del Sistema
+
+**El Tanque** es una plataforma SaaS Multi-Tenant integral concebida específicamente para la
+industria de concesionarios y dealers de vehículos en América Latina y el Caribe, optimizada
+estructuralmente para el marco legal, financiero y fiscal de la República Dominicana (gestión de
+Comprobantes Fiscales NCF de la DGII y transacciones bimoneda DOP/USD).
+
+### 1.2 Problemas de Negocio que Resuelve
+
+```
+● Descentralización Operativa: Consolida en un ecosistema unificado la gestión de
+inventarios, la comunicación comercial por WhatsApp, la contabilidad y el taller mecánico,
+eliminando la dispersión en hojas de cálculo y chats informales.
+● Control de Costos de Inventario y Rentabilidad Real: Permite imputar con precisión
+quirúrgica el costo de compra en subastas/consignaciones más todos los gastos
+acumulados (fletes, aduanas, hojalatería, pintura, taller) para determinar el margen de
+beneficio real ( profitability ) por vehículo.
+● Fuga de Prospectos y Automatización Comercial: Captura omnicanal de leads
+mediante WhatsApp Meta Cloud API y webhooks, canalizándolos en un pipeline Kanban
+con soporte de un Agente de Inteligencia Artificial (Google Gemini) operativo 24/7.
+● Cumplimiento Legal y Fiscal: Automatización de Comprobantes Fiscales NCF (DGII
+B01, B02, B14, B15), generación de contratos legales dinámicos y cifrado de datos de
+alta sensibilidad (PII - Cédula/RNC).
+```
+### 1.3 Oferta Comercial y Modelo de Negocio SaaS
+
+El producto se estructura en una oferta dual de valor:
+
+1. **ERP Base (Operación Gratuita):** Cubre la gestión operativa interna del concesionario
+    (inventario, compras, subastas, taller mecánico, ventas, contratos, finanzas, cajas,
+
+
+```
+bancos y facturación fiscal NCF).
+```
+2. **CRM Premium (Módulos por Suscripción):** Añade la capa de prospección comercial,
+    embudo Kanban, mensajería WhatsApp unificada, Agente de IA Gemini con memoria y
+    herramientas, cotizaciones avanzadas, campañas de marketing y analítica avanzada.
+3. **Plataforma SaaS SuperAdmin:** Consola de control global para la gestión de
+    concesionarios (tenants), activación de cuentas, monitoreo de límites y análisis de costos
+    unitarios ( _Unit Economics_ ).
+
+## 2. Separación Arquitectónica Estricta: ERP vs. CRM
+
+## vs. Landing
+
+Para garantizar mantenibilidad, aislamiento de fallos y un rendimiento óptimo, el sistema
+desacopla conceptual y operacionalmente los dominios comerciales y operativos en
+aplicaciones independientes sobre una misma base de datos aislada por Row-Level Security
+(RLS).
+Dimensión Aplicación 1:
+Landing Page
+Aplicación 2: CRM
+Premium
+Aplicación 3: ERP
+Base
+**Dominio / URL** `eltanque.io` `crm.eltanque.io` `erp.eltanque.io`
+**Propósito Principal** Captura de clientes
+SaaS, onboarding
+de concesionarios y
+consola
+SuperAdmin.
+Prospección
+comercial, atención
+omnicanal,
+automatización e IA.
+Administración
+operativa, contable,
+taller, inventarios y
+fiscalidad.
+**Usuarios Clave** SuperAdmin
+Plataforma, Leads
+SaaS.
+Vendedores,
+Asesores
+Comerciales,
+Gerentes de Ventas.
+Dueños (Owner),
+Contables,
+Mecánicos,
+Administradores,
+Cajeros.
+**Módulos que
+Contiene**
+Módulo 20 (Consola
+SuperAdmin & Unit
+Economics).
+Módulos 11 al 19
+(Leads, WhatsApp,
+Gemini IA, Citas,
+Cotizaciones,
+Marketing,
+Automatizaciones,
+Analítica).
+Módulos 1 al 10
+(Inventario,
+Compras, Ventas,
+Clientes, Taller,
+Finanzas, CXC/CXP,
+NCF DGII,
+Documentos,
+
+
+```
+Dimensión Aplicación 1:
+Landing Page
+Aplicación 2: CRM
+Premium
+Aplicación 3: ERP
+Base
+Usuarios/Permisos).
+Lo que NO Debe
+Contener
+No maneja
+transacciones de
+concesionarios ni
+datos operativos.
+No maneja costos
+reales de vehículos,
+contabilidad, cajas
+chicas ni NCF.
+No maneja chats en
+vivo, pipelines
+comerciales de
+prospectos ni
+agentes de IA.
+```
+### 2.1 Punto de Integración (Handshake entre CRM y ERP)
+
+```
+● Consulta de Inventario Disponible (ERP → CRM): La aplicación CRM accede
+mediante una vista segura en modo lectura ( Read-Only ) al catálogo de vehículos en
+estado `available` gestionados por el ERP. Los vendedores y el Agente de IA pueden
+consultar precios de lista, fotos y características sin tener acceso a los costos reales de
+adquisición ni a los registros contables.
+● Generación de Orden de Venta en Borrador (CRM → ERP): Cuando un prospecto en
+el CRM alcanza la fase `Vendido` o aprueba una cotización, el CRM dispara un evento
+que crea una Orden de Venta en Borrador (`draft_sale_order`) en el Módulo 3 del ERP.
+A partir de este momento, el área contables/administrativa en el ERP completa el
+contrato legal, aplica el cifrado PII de la Cédula/RNC y emite el Comprobante Fiscal NCF
+ante la DGII.
+```
+## 3. Arquitectura Tecnológica y Estructura Monorepo
+
+### 3.1 Estructura del Monorepo (Turborepo + pnpm)
+
+El proyecto se organiza bajo una arquitectura Monorepo administrada con pnpm Workspaces y
+Turborepo, garantizando reutilización de código y tiempos de compilación optimizados:
+eltanque-monorepo/
+├── apps/
+│ ├── landing/ # Aplicación 1: Sitio Web Público + Registro + Panel SuperAdmin
+│ ├── crm/ # Aplicación 2: App Comercial (Leads, WhatsApp Meta, Gemini IA,
+Pipeline)
+│ └── erp/ # Aplicación 3: App Operativa (Inventario, Costeo, Taller, NCF DGII,
+Finanzas)
+├── packages/
+│ ├── database/ # Cliente Supabase, esquemas TypeScript, migraciones
+DDL/DML y RLS
+│ ├── auth/ # Helpers de sesión SSR, verificación RBAC y middleware
+
+
+```
+Multi-Tenant
+│ ├── ui/ # Sistema de diseño compartido (Tailwind CSS v4, Radix UI,
+componentes base)
+│ └── config/ # Configuraciones reutilizables de TypeScript, ESLint y PostCSS
+├── docker-compose.yml # Orquestación de contenedores locales y Caddy Server
+├── Turbo.json # Configuración del pipeline de construcción Turborepo
+└── package.json # Workspace raíz
+```
+### 3.2 Stack Tecnológico Definitivo
+
+```
+● Core Framework: Next.js 16.1 (App Router, Server & Client Components).
+● Lenguaje y Tipado: TypeScript 5 estricto en todos los workspaces.
+● UI & Estilos: React 19, Tailwind CSS v4, Radix UI Primitives, Lucide React, Framer
+Motion, Recharts.
+● Estado Local y Data Fetching: Zustand 5.0 (estados de UI), TanStack React Query 5.
+(caching de peticiones asíncronas).
+● Formularios y Validación: React Hook Form 7, Zod 4 (validación de esquemas tipados
+en frontend y backend).
+● Backend & Base de Datos: Supabase (PostgreSQL 15+ con Row-Level Security),
+Supabase SSR (`@supabase/ssr`).
+● Inteligencia Artificial: Google Generative AI SDK (`@google/generative-ai` - Gemini 1.
+Flash/Pro), ejecutado con control estricto de créditos de usuario (`ia_credits`).
+● Mensajería Omnicanal: Meta WhatsApp Cloud API cliente HTTP nativo con validación
+HMAC SHA-256.
+● Procesamiento en Segundo Plano & Rate Limiting: Upstash QStash (gestión de colas
+de webhooks) y `@upstash/ratelimit` (protección contra abuso de peticiones).
+● Procesamiento de Documentos: ExcelJS 4.4 (importación/exportación de datos) y
+cifrado simétrico AES-256-GCM para PII.
+```
+## 4. Desglose Completo de los 20 Módulos del Sistema
+
+### Módulos del ERP Base (Operación Gratuita)
+
+```
+● Módulo 1: Inventario de Vehículos y Conduces: Ficha técnica completa (VIN, Marca,
+Modelo, Año, Combustible, Transmisión, Millaje, Moneda). Control de estados
+(`available`, `reserved`, `sold`, `in_transit`, `workshop`, `consignment`, `returned`,
+`archived`). Imputación de costos directos acumulados (`vehicle_costs`) y línea de tiempo
+de auditoría. Emisión de conduces de salida para pruebas de manejo y traslados.
+● Módulo 2: Compras, Subastas y Consignaciones: Registro de adquisiciones e
+importaciones. Integración con subastas internacionales (Manheim, Copart, IAAI)
+desglosando impuestos de aduana, fletes y grúas. Gestión de vehículos en consignación
+con comisiones acordadas. Directorio centralizado de proveedores.
+● Módulo 3: Ventas y Contratación: Procesamiento de órdenes de venta (`sale_orders`).
+Generación dinámica de contratos legales (actos de venta, pagarés notariales) con
+cifrado AES-256 de Cédula/RNC (PII). Liquidación automática de comisiones para
+```
+
+```
+asesores comerciales.
+● Módulo 4: Clientes y Post-Venta: Expediente único del cliente comprador, historial de
+compras, contratos firmados, gestión de garantías y encuestas de satisfacción.
+● Módulo 5: Taller Mecánico y Reparaciones: Hoja de entrada e inspección visual del
+vehículo (rayones, combustible, kilometraje). Órdenes de trabajo (`repair_orders`),
+asignación de mecánicos, repuestos consumidos e imputación de costo al vehículo
+propio o facturación al cliente externo.
+● Módulo 6: Finanzas, Tesorería y Bancos: Conciliación de cuentas bancarias, arqueo de
+cajas chicas por sucursal, soporte bimoneda nativo (DOP/USD) con historial de tasa de
+cambio y centros de costo.
+● Módulo 7: Cuentas por Cobrar y por Pagar: Tabla de amortización de financiamientos
+internos otorgados a clientes, cobro de mora, programación de pagos a proveedores de
+vehículos y acreedores.
+● Módulo 8: Facturación Electrónica y NCF (DGII): Asignación y control de secuencias
+de Comprobantes Fiscales de República Dominicana: B01 (Crédito Fiscal), B
+(Consumidor Final), B14 (Regímenes Especiales) y B15 (Gubernamental). Reportes
+fiscalmente compatibles con formatos 606 y 607.
+● Módulo 9: Sucursales, Procedimientos y Documentos: Control multi-sucursal de
+inventario y personal, manuales de procedimiento (SOP) y repositorio documental
+(matrículas, títulos, licencias).
+● Módulo 10: Usuarios, Roles y Permisos (RBAC): Matriz de permisos granular por
+módulo (crear, leer, editar, eliminar) y bitácora inalterable de auditoría (`audit_logs`).
+```
+### Módulos del CRM Premium (Suscripción Comercial & IA)
+
+```
+● Módulo 11: Leads y Embudo Comercial (Pipeline): Tablero Kanban drag-and-drop con
+fases configurables. Asignación inteligente por turno a vendedores y panel de vista 360°
+del prospecto.
+● Módulo 12: Mensajería Omnicanal y WhatsApp Meta: Bandeja de entrada
+multi-agente en tiempo real conectada a la API oficial de WhatsApp Cloud. Envío de
+imágenes, PDFs y plantillas aprobadas por Meta.
+● Módulo 13: Agente de IA Comercial (Google Gemini): Agente autónomo 24/7 para
+atención en WhatsApp. Maneja memoria contextual, consulta el inventario en tiempo real
+mediante Tool Calling y descuenta cuotas de la tabla de créditos (`ia_credits`).
+● Módulo 14: Seguimientos y Citas (Agenda): Calendario comercial para pruebas de
+manejo, entregas de autos y recordatorios automáticos de seguimiento a vendedores.
+● Módulo 15: Cotizaciones y Evaluación Financiera: Generador de presupuestos en
+PDF con cálculo de cuotas de financiamiento estimadas y simulador de capacidad
+crediticia del cliente.
+● Módulo 16: Marketing y Campañas: Envíos masivos de mensajes por WhatsApp con
+plantillas aprobadas y sincronización de inventario en portales web de clasificados.
+● Módulo 17: Reglas de Automatización: Motor de disparadores (*triggers*) y acciones
+automáticas (ej. reasignar lead si no se atiende en 10 minutos, enviar mensaje de
+seguimiento a las 48h).
+● Módulo 18: Base de Conocimiento Interna: Artículos sobre políticas de garantía y
+bancos para uso de vendedores y entrenamiento del Agente de IA Gemini.
+● Módulo 19: Analítica, Supervisión y Reportes Avanzados: Dashboards de ventas,
+días promedio en inventario por vehículo, rotación por marca y métricas de desempeño
+```
+
+```
+individual de vendedores.
+```
+### Módulo Plataforma SaaS (SuperAdmin)
+
+```
+● Módulo 20: Consola SuperAdmin Plataforma: Administración global de concesionarios
+(alta, activación, suspensión manual), gestión de solicitudes de demo y calculadora de
+Unit Economics (costo de uso de Gemini/WhatsApp Meta/Supabase vs cuota cobrada al
+concesionario).
+```
+## 5. Seguridad, Multi-Tenant y Gestión de Accesos en el
+
+## MVP
+
+### 5.1 Aislamiento de Datos por Row-Level Security (RLS)
+
+Todas las tablas transaccionales de la base de datos PostgreSQL en Supabase contienen la
+columna `dealer_id`. La seguridad se garantiza a nivel de motor de base de datos mediante
+políticas RLS estrictas:
+-- Ejemplo de Política RLS aplicada a la tabla de vehículos
+CREATE POLICY tenant_isolation_vehicles ON vehicles
+FOR ALL
+USING (dealer_id = (SELECT dealer_id FROM profiles WHERE id = auth.uid()));
+
+### 5.2 Autenticación Cross-Subdomain
+
+Para brindar un acceso fluido entre el CRM (`crm.eltanque.io`) y el ERP (`erp.eltanque.io`), las
+cookies de sesión de Supabase Auth se configuran en el dominio wildcard `.eltanque.io`. De
+este modo, un usuario autenticado puede navegar entre ambas aplicaciones sin requerir un
+nuevo inicio de sesión.
+
+### 5.3 Gestión de Accesos en el MVP (Control Manual SuperAdmin)
+
+En la fase inicial MVP, se prescinde de pasarelas de pago automatizadas (Stripe/Paddle). El
+ciclo de vida y cobro se gestiona operativamente:
+● El prospecto solicita acceso desde la Landing Page (`demo_requests`).
+● El SuperAdmin crea el concesionario en la consola del Módulo 20, le asigna el plan
+(`erp_free` o `crm_premium`) y define la fecha de vencimiento (`trial_ends_at`).
+● El middleware de autenticación (`packages/auth`) valida en cada petición que
+`dealer.active == true`. En caso de suspensión por impago o vencimiento, la sesión es
+redirigida automáticamente a la pantalla de suspensión.
+● La recarga de saldos de créditos de IA (`ia_credits`) se ejecuta manualmente desde el
+panel SuperAdmin.
+
+
+## 6. Requisitos No Funcionales (NFRs) y Límites de
+
+## Rendimiento
+
+### 6.1 Tiempos de Respuesta y Latencia Target
+
+```
+● Endpoints Transaccionales de API: Latencia promedio < 300 ms en Serverless
+Runtimes.
+● Renderizado de Páginas UI: Tiempo de primera carga (FCP) < 1.5 segundos mediante
+Server Components de Next.js y React Query para caching.
+```
+### 6.2 Rate Limiting y Protección de Infraestructura
+
+```
+● Vercel / Middleware Rate Limiting: Implementación de `@upstash/ratelimit` para limitar
+tráfico abusivo: 60 peticiones/minuto en rutas públicas y 120 peticiones/minuto en rutas
+autenticadas.
+● Cuotas de IA y WhatsApp: Verificación previa del saldo disponible en `ia_credits` antes
+de invocar la API de Google Gemini o Meta WhatsApp API, evitando sobrecostos no
+autorizados.
+```
+### 6.3 Disponibilidad y Respaldos
+
+```
+● Acuerdo de Nivel de Servicio (SLA): 99.9% de disponibilidad operativa mediante la
+infraestructura distribuida de Supabase Pro y Vercel Enterprise/Pro.
+● Copias de Seguridad: Respaldos automáticos diarios de base de datos con capacidad
+de restauración por punto en el tiempo (PITR) y retención de 7 días.
+```
+## 7. Estrategia de Despliegue, CI/CD y Ambientes
+
+### 7.1 Ambientes Aislados
+
+```
+● Development: Entorno local apoyado por Supabase CLI, ejecuciones de PostgreSQL en
+Docker y variables de entorno `.env.local`.
+● Staging: Despliegues automáticos en Vercel Preview para la rama `staging`, conectados
+a un proyecto de prueba independiente en Supabase.
+● Production: Despliegue de producción en Vercel para la rama `main`, conectado al
+proyecto principal de Supabase Production.
+```
+### 7.2 Flujo CI/CD (GitHub Actions)
+
+Toda solicitud de extracción (Pull Request) hacia la rama principal ejecuta automáticamente los
+siguientes controles:
+
+1. Validación de tipos estáticos de TypeScript (`pnpm tsc --noEmit`).
+2. Ejecución de pruebas unitarias e integración mediante Vitest.
+3. Comprobación de esquemas Zod y linting de código.
+
+
+### 7.3 Migraciones Zero-Downtime
+
+Las modificaciones a la estructura de la base de datos se gestionan con archivos SQL
+versionados en `supabase/migrations/`. Se aplican utilizando Supabase CLI durante la fase de
+integración continua previo a la actualización del código de la aplicación.
+
+## 8. Seguridad de Integraciones, Webhooks y
+
+## Almacenamiento
+
+```
+● Firma HMAC en Webhooks: Todos los mensajes entrantes de WhatsApp en
+`/api/whatsapp/webhook` verifican la firma `X-Hub-Signature-256` utilizando el
+`WHATSAPP_APP_SECRET` antes de ser procesados.
+● Almacenamiento de Documentos Sensibles: Los contratos PDF y documentos de
+identidad se guardan en buckets privados en Supabase Storage. El acceso se realiza
+exclusivamente mediante URLs firmadas con expiración temporal corta (15 minutos).
+● Cifrado PII: Las Cédulas de Identidad y RNC se cifran a nivel de columna mediante el
+algoritmo simétrico AES-256-GCM administrado por la variable de entorno
+`PII_ENCRYPTION_KEY`.
+```
+## 9. Estrategia de Migración e Importación de Datos
+
+```
+● Carga Masiva Inicial: El backend expone endpoints de importación asistidos por la
+librería `ExcelJS`. Los archivos CSV/Excel son validados contra esquemas Zod antes de
+su inserción.
+● Deduplicación Estricta: Funciones en PostgreSQL validan la unicidad del número de
+Chasis/VIN e Identificación Fiscal (Cédula/RNC) dentro del alcance del `dealer_id`,
+rechazando registros duplicados durante la importación.
+```
+## 10. Hoja de Ruta de Producto (Roadmap por Fases)
+
+```
+Fase Periodo Alcance y Entregables Clave
+Fase 1: MVP
+Transaccional
+Meses 1 - 2 ● Estructura Monorepo
+(Turborepo + pnpm) y
+paquetes
+compartidos.
+● ERP Base Completo:
+Módulos 1 al 10
+(Inventario, Compras,
+Taller, Ventas, PII,
+NCF DGII, Finanzas,
+```
+
+Fase Periodo Alcance y Entregables Clave
+Permisos).
+● CRM Básico: Módulo
+11 (Pipeline Kanban
+de Leads).
+● Landing Page y
+Consola SuperAdmin
+Módulo 20 (Activación
+manual de
+concesionarios).
+**Fase 2: Omnicanalidad e
+IA**
+Meses 3 - 4 ● Integración con Meta
+WhatsApp Cloud API
+y bandeja
+multi-agente (Módulo
+12).
+● Agente de IA Gemini
+con memoria y Tool
+Calling para consultar
+inventario (Módulo
+13).
+● Motor de reglas de
+automatización
+(Módulo 17) y agenda
+de citas (Módulo 14).
+**Fase 3: Escala y
+Monetización**
+Meses 5 - 6 ● Integración de
+pasarela de pago para
+cobro automatizado
+de suscripciones
+SaaS.
+● Módulo 19 (Analítica
+de rentabilidad y
+rotación de
+inventarios).
+● Aplicación PWA Móvil
+para consulta rápida
+de inventario en sala
+de ventas.
+
+
