@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
-import { Button } from "@eltanque/ui/components";
+import { Button } from "@autiva/ui/components";
 
 export function PageHeader({
   title,

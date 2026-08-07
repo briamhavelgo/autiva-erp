@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
-import { Toaster } from "@eltanque/ui/components";
+import { Toaster } from "@autiva/ui/components";
 import { Providers } from "@/components/providers";
 import { display, body } from "./fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Autiva | ERP para concesionarios en RD",
-  description: "El Tanque SaaS — Plataforma operativa, CRM y ventas para concesionarios de vehículos en República Dominicana"
+  description: "Autiva SaaS — Plataforma operativa, CRM y ventas para concesionarios de vehículos en República Dominicana"
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

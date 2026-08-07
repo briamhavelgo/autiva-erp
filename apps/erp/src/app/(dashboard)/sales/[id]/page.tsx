@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireActiveDealer } from "@eltanque/auth";
-import { createSupabaseServerClient } from "@eltanque/database";
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@eltanque/ui/components";
+import { requireActiveDealer } from "@autiva/auth";
+import { createSupabaseServerClient } from "@autiva/database";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { FileText } from "lucide-react";
 import { fmtMoney, fmtDate, ORDER_STATUS_LABELS } from "@/lib/format";
 import { OrderActions } from "./order-actions";

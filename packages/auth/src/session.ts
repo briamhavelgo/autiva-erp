@@ -3,7 +3,7 @@ import {
   createSupabaseServerClient,
   type UserRole,
   type Database
-} from "@eltanque/database";
+} from "@autiva/database";
 import { can, type Permission } from "./rbac";
 
 export interface SessionUser {

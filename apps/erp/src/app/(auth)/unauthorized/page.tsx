@@ -1,4 +1,4 @@
-import { Card, CardDescription, CardHeader, CardTitle } from "@eltanque/ui/components";
+import { Card, CardDescription, CardHeader, CardTitle } from "@autiva/ui/components";
 
 export default function UnauthorizedPage() {
   return (

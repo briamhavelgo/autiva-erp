@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Monorepo (Turborepo + pnpm, `pnpm@11.17.0`) for **Autiva / El Tanque SaaS**: an ERP + CRM + marketing site for car dealerships in the Dominican Republic. Multi-tenant Supabase (RLS by `dealer_id`), bilingual DOP/USD, NCF invoicing (DGII), PII encrypted.
+Monorepo (Turborepo + pnpm, `pnpm@11.17.0`) for **Autiva SaaS**: an ERP + CRM + marketing site for car dealerships in the Dominican Republic. Multi-tenant Supabase (RLS by `dealer_id`), bilingual DOP/USD, NCF invoicing (DGII), PII encrypted.
 
 ## ⚠️ Living document — update after EVERY task
 
@@ -26,7 +26,7 @@ This rule applies to every response, including ones that only produce a summary.
 Run from repo root unless noted:
 
 - `pnpm dev` / `pnpm build` / `pnpm lint` / `pnpm typecheck` — turbo, all apps.
-- Per-package: `pnpm --filter @eltanque/erp dev|typecheck|lint` (repeat for `@eltanque/crm`, `@eltanque/landing`, `@eltanque/database`, `@eltanque/auth`, `@eltanque/ui`).
+- Per-package: `pnpm --filter @autiva/erp dev|typecheck|lint` (repeat for `@autiva/crm`, `@autiva/landing`, `@autiva/database`, `@autiva/auth`, `@autiva/ui`).
 - Verification order: `typecheck` → `lint` → `build`.
 - Supabase (must `cd supabase` first): `supabase start`, `supabase db reset` (re-applies migrations + seed, drops data), `supabase status -o env` (anon/service keys).
 - `pnpm db:gen-types` — **do NOT run blindly**, see gotcha #1.
@@ -39,7 +39,7 @@ Run from repo root unless noted:
 
 3. **Embed-hint aliases must be the referenced table name.** `.select("profiles!sale_orders_salesperson_id_fkey(full_name)")` — NOT an invented alias like `salespeople!…`. An invented alias silently types the query as `never` (this bit us across many pages).
 
-4. **Edge middleware must not hit the `@eltanque/database` barrel.** `index.ts` pulls in `node:crypto` via `pii.ts`; middleware imports `@eltanque/database/supabase-middleware` (subpath export) or `next build` fails on Edge bundling. Same for `@eltanque/auth/middleware`. Subpath exports: `./supabase-server`, `./supabase-browser`, `./supabase-middleware`, `./pii`, `./types`.
+4. **Edge middleware must not hit the `@autiva/database` barrel.** `index.ts` pulls in `node:crypto` via `pii.ts`; middleware imports `@autiva/database/supabase-middleware` (subpath export) or `next build` fails on Edge bundling. Same for `@autiva/auth/middleware`. Subpath exports: `./supabase-server`, `./supabase-browser`, `./supabase-middleware`, `./pii`, `./types`.
 
 5. **Supabase CLI migration quirks:**
    - Never prefix a migration with `init` — the CLI skips `init*` files ("replace init with a different file name").
@@ -49,22 +49,22 @@ Run from repo root unless noted:
    - Functions that reference not-yet-created tables must be `language plpgsql` (SQL functions validate eagerly at creation).
    - Inserting an `auth.users` row auto-creates a `profiles` row via trigger `on_auth_user_created`.
 
-6. **Auth sessions are per-app locally.** No `COOKIE_DOMAIN` on localhost → each app (3000/3001/3002) has its own cookies/login. `COOKIE_DOMAIN=.eltanque.io` would share them cross-subdomain in prod; set via env.
+6. **Auth sessions are per-app locally.** No `COOKIE_DOMAIN` on localhost → each app (3000/3001/3002) has its own cookies/login. `COOKIE_DOMAIN=.autiva.io` would share them cross-subdomain in prod; set via env.
 
-7. **SuperAdmin** = `app_metadata.superadmin: true` on the auth user, checked by `is_superadmin()` RPC. Dev seed account (migration 05, local only): `admin@eltanque.io` / `Admin123!`. `provision_demo(p_email, p_password, p_name, p_slug)` RPC (superadmin-only, `security definer`) creates user + dealer + owner role + main branch + 4 NCF sequences. Landing `/admin` is guarded by middleware `superadminPaths: ["/admin"]`.
+7. **SuperAdmin** = `app_metadata.superadmin: true` on the auth user, checked by `is_superadmin()` RPC. Dev seed account (migration 05, local only): `admin@autiva.io` / `Admin123!`. `provision_demo(p_email, p_password, p_name, p_slug)` RPC (superadmin-only, `security definer`) creates user + dealer + owner role + main branch + 4 NCF sequences. Landing `/admin` is guarded by middleware `superadminPaths: ["/admin"]`.
 
 ## Architecture notes
 
 - **RLS**: every tenant table has `dealer_id`; policies compare `dealer_id = current_dealer_id() OR is_superadmin()`. `current_dealer_id()`/`is_superadmin()` live in migrations 01/02. Service role bypasses RLS.
-- **PII**: customer `cedula`/`rnc` stored as `cedula_enc`/`rnc_enc` (AES-256-GCM) + `cedula_hash`/`rnc_hash` via `encryptPii`/`piiHash` from `@eltanque/database`. Requires `PII_KEY` (64 hex chars) or those calls throw.
-- **UI**: apps import components from `@eltanque/ui/components`; each app's `globals.css` does `@import "@eltanque/ui/theme.css"` and `@source "../../../../packages/ui/src"` (Tailwind v4). Radix `Select` accepts a `name` prop and submits its value through a hidden input, so it works inside `<form action={serverAction}>`.
+- **PII**: customer `cedula`/`rnc` stored as `cedula_enc`/`rnc_enc` (AES-256-GCM) + `cedula_hash`/`rnc_hash` via `encryptPii`/`piiHash` from `@autiva/database`. Requires `PII_KEY` (64 hex chars) or those calls throw.
+- **UI**: apps import components from `@autiva/ui/components`; each app's `globals.css` does `@import "@autiva/ui/theme.css"` and `@source "../../../../packages/ui/src"` (Tailwind v4). Radix `Select` accepts a `name` prop and submits its value through a hidden input, so it works inside `<form action={serverAction}>`.
 - **Forms pattern**: server actions return `{ error?, success? }`, consumed with `useActionState`; `apps/erp/src/lib/use-toast-action.ts` wraps it with sonner toasts. Actions `redirect()` on success (throws, not return).
 - **Schema is authoritative in `supabase/migrations/00000000000001_schema.sql`** — code was aligned to it (e.g. `repair_order_items` uses `item_type/qty/unit_price/amount`; receivables have no `amount_paid`; cobros go through `amortizations`; `ncf_sequences` has no `id` column — key rows by `(dealer_id, ncf_type)`).
 
 ## Env / infra
 
 - Each app needs `.env.local` (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`); `apps/erp` also needs `PII_KEY`. Template: `.env.example`. Values come from `supabase status -o env`.
-- Local stack ports: Kong API 54321, Postgres 54322, Studio 54323, 54324; `config.toml` `project_id = "eltanque"`, DB major version 15.
+- Local stack ports: Kong API 54321, Postgres 54322, Studio 54323, 54324; `config.toml` `project_id = "autiva"`, DB major version 15. Changing `project_id` orphans the running local instance (`.temp/` is keyed by old id) — run `supabase stop && supabase start` (or `db reset`) to recreate it.
 - `Caddyfile` + `docker-compose.yml` (Caddy → `erp/crm/landing.localhost` : 3002/3001/3000, adminer) are optional; apps run directly on host ports without them.
 - Node 24, `engine-strict=false` in `.npmrc`.
 

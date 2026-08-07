@@ -1,6 +1,6 @@
 "use client";
 
-import { Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Button } from "@eltanque/ui/components";
+import { Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Button } from "@autiva/ui/components";
 import { useToastAction } from "@/lib/use-toast-action";
 import { addRepairItemAction, assignMechanicAction, createRepairOrderAction, setRepairStatusAction } from "./actions";
 

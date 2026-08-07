@@ -1,4 +1,4 @@
-# Documento Técnico, Funcional y de Arquitectura — El Tanque SaaS (ERP & CRM Dealer)
+# Documento Técnico, Funcional y de Arquitectura — Autiva SaaS (ERP & CRM Dealer)
 
 - **Versión:** 1.0
 - **Fecha:** Agosto 2026

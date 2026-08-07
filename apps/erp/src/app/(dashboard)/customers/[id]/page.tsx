@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
-import { requireActiveDealer } from "@eltanque/auth";
-import { createSupabaseServerClient, decryptPii } from "@eltanque/database";
-import { Badge, Card, CardContent, CardHeader, CardTitle } from "@eltanque/ui/components";
+import { requireActiveDealer } from "@autiva/auth";
+import { createSupabaseServerClient, decryptPii } from "@autiva/database";
+import { Badge, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { fmtDate } from "@/lib/format";
 
 export default async function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {

@@ -1,5 +1,5 @@
 {
-  "name": "eltanque-monorepo",
+  "name": "autiva-monorepo",
   "private": true,
   "scripts": {
     "build": "turbo run build",

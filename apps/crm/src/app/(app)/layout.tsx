@@ -1,4 +1,4 @@
-import { requireActiveDealer } from "@eltanque/auth";
+import { requireActiveDealer } from "@autiva/auth";
 import { Header } from "@/components/header";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {

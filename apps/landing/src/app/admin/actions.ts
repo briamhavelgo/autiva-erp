@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { createSupabaseServerClient } from "@eltanque/database";
+import { createSupabaseServerClient } from "@autiva/database";
 
 export interface ProvisionState {
   error?: string;

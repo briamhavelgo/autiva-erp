@@ -1,5 +1,5 @@
 -- =====================================================================
--- 01_init.sql — El Tanque SaaS (Autiva) MVP Transaccional
+-- 01_init.sql — Autiva SaaS (Autiva) MVP Transaccional
 -- Esquema principal. Todas las tablas transaccionales llevan dealer_id.
 -- =====================================================================
 

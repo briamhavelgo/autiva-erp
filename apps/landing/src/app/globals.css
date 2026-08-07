@@ -1,6 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "@eltanque/ui/theme.css";
+@import "@autiva/ui/theme.css";
 @source "../../../../packages/ui/src";
 
 @layer base {

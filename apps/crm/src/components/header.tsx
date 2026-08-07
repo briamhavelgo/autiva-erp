@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Moon, Sun, LogOut, Gauge, Target } from "lucide-react";
-import { Button } from "@eltanque/ui/components";
+import { Button } from "@autiva/ui/components";
 import { useTheme } from "@/components/theme-provider";
 import { logoutAction } from "@/app/login/actions";
 

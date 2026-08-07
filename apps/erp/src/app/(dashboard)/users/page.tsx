@@ -1,6 +1,6 @@
-import { requireActiveDealer } from "@eltanque/auth";
-import { createSupabaseServerClient } from "@eltanque/database";
-import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@eltanque/ui/components";
+import { requireActiveDealer } from "@autiva/auth";
+import { createSupabaseServerClient } from "@autiva/database";
+import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { UserRowActions } from "./user-row-actions";
 

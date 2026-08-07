@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@eltanque/ui/components";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@autiva/ui/components";
 import { AuthForm } from "./auth-form";
 
 export const metadata: Metadata = { title: "Iniciar sesión | Autiva ERP" };

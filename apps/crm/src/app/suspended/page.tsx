@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@eltanque/ui/components";
+import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@autiva/ui/components";
 import { logoutAction } from "@/app/login/actions";
 
 export const metadata: Metadata = { title: "Cuenta suspendida | Autiva CRM" };

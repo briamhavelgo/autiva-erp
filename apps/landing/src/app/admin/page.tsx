@@ -1,5 +1,5 @@
-import { createSupabaseServerClient } from "@eltanque/database";
-import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@eltanque/ui/components";
+import { createSupabaseServerClient } from "@autiva/database";
+import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { ProvisionForm } from "./provision-form";
 
 export default async function AdminPage() {

@@ -1,4 +1,4 @@
-import { createSupabaseServerClient } from "@eltanque/database";
+import { createSupabaseServerClient } from "@autiva/database";
 import { NextResponse, type NextRequest } from "next/server";
 
 export async function POST(req: NextRequest) {

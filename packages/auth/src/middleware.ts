@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createSupabaseMiddlewareClient } from "@eltanque/database/supabase-middleware";
+import { createSupabaseMiddlewareClient } from "@autiva/database/supabase-middleware";
 
 export interface AuthMiddlewareOptions {
   /** Rutas accesibles sin sesión (p. ej. /login, /setup, /suspended). */

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Button, Input, Label } from "@eltanque/ui/components";
+import { Button, Input, Label } from "@autiva/ui/components";
 import { provisionAction, type ProvisionState } from "./actions";
 
 const initialState: ProvisionState = {};

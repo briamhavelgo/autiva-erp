@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Button, Input, Label, Textarea } from "@eltanque/ui/components";
+import { Button, Input, Label, Textarea } from "@autiva/ui/components";
 import { submitDemoRequest, type DemoState } from "./actions";
 
 const initialState: DemoState = {};

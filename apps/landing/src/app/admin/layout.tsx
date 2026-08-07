@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Car, LogOut } from "lucide-react";
-import { Button } from "@eltanque/ui/components";
+import { Button } from "@autiva/ui/components";
 import { requireSuperAdmin } from "@/lib/session";
 import { logoutAction } from "@/app/login/actions";
 

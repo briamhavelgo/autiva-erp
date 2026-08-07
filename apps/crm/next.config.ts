@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@eltanque/ui", "@eltanque/database", "@eltanque/auth"]
+  transpilePackages: ["@autiva/ui", "@autiva/database", "@autiva/auth"]
 };
 
 export default nextConfig;

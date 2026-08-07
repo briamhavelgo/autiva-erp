@@ -1,6 +1,6 @@
-import { requireActiveDealer } from "@eltanque/auth";
-import { createSupabaseServerClient } from "@eltanque/database";
-import { Badge, Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@eltanque/ui/components";
+import { requireActiveDealer } from "@autiva/auth";
+import { createSupabaseServerClient } from "@autiva/database";
+import { Badge, Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { Download } from "lucide-react";
 import { PageHeader, EmptyState } from "@/components/page-header";
 import { fmtMoney, fmtDate } from "@/lib/format";

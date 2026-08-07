@@ -3,9 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { createSupabaseServerClient } from "@eltanque/database";
-import { currentDealerId, logAudit } from "@eltanque/auth";
-import type { LeadStage } from "@eltanque/database";
+import { createSupabaseServerClient } from "@autiva/database";
+import { currentDealerId, logAudit } from "@autiva/auth";
+import type { LeadStage } from "@autiva/database";
 
 export interface ActionResult {
   error?: string;

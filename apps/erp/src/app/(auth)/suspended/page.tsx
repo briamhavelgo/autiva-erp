@@ -1,6 +1,6 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@eltanque/ui/components";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@autiva/ui/components";
 import { logoutAction } from "../login/actions";
-import { Button } from "@eltanque/ui/components";
+import { Button } from "@autiva/ui/components";
 
 export default function SuspendedPage() {
   return (

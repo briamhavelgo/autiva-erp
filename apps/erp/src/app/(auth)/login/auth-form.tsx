@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Button, Input, Label, Tabs, TabsContent, TabsList, TabsTrigger } from "@eltanque/ui/components";
+import { Button, Input, Label, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
 import { loginAction, signupAction, type FormState } from "./actions";
 
 const initialState: FormState = {};

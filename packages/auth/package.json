@@ -1,5 +1,5 @@
 {
-  "name": "@eltanque/auth",
+  "name": "@autiva/auth",
   "version": "0.0.0",
   "private": true,
   "exports": {
@@ -9,7 +9,7 @@
     "./middleware": "./src/middleware.ts"
   },
   "dependencies": {
-    "@eltanque/database": "workspace:*"
+    "@autiva/database": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",

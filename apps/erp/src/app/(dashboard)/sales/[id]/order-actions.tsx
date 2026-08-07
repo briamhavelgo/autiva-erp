@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect } from "react";
 import { toast } from "sonner";
-import { Button } from "@eltanque/ui/components";
+import { Button } from "@autiva/ui/components";
 import {
   cancelSaleOrderAction, confirmSaleOrderAction, deliverSaleOrderAction, emitInvoiceAction, type ActionResult
 } from "../actions";

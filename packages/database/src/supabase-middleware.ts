@@ -13,7 +13,7 @@ export function createSupabaseMiddlewareClient(req: NextRequest, res: NextRespon
       },
       setAll(cookiesToSet) {
         cookiesToSet.forEach(({ name, value, options }) => {
-          // Dominio wildcard (.eltanque.io) compartido entre landing/crm/erp.
+          // Dominio wildcard (.autiva.io) compartido entre landing/crm/erp.
           res.cookies.set(name, value, COOKIE_DOMAIN ? { ...options, domain: COOKIE_DOMAIN } : options);
         });
       }

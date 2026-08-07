@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@eltanque/ui/components";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@autiva/ui/components";
 import { SetupForm } from "./form";
 
 export const metadata: Metadata = { title: "Configurar concesionario | Autiva CRM" };

@@ -15,7 +15,7 @@ select
   '11111111-1111-1111-1111-111111111111',
   'authenticated',
   'authenticated',
-  'admin@eltanque.io',
+  'admin@autiva.io',
   extensions.crypt('Admin123!', extensions.gen_salt('bf')),
   now(),
   '', '', '', '', '', '', '',
@@ -23,7 +23,7 @@ select
   '{"full_name":"Super Admin"}',
   now(),
   now()
-where not exists (select 1 from auth.users where email = 'admin@eltanque.io');
+where not exists (select 1 from auth.users where email = 'admin@autiva.io');
 
 -- Aprovisiona un concesionario demo completo para un usuario (crea la cuenta
 -- si no existe). Solo superadmin. security definer: el trigger de auth.users

@@ -1,7 +1,7 @@
 "use client";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { TooltipProvider } from "@eltanque/ui/components";
+import { TooltipProvider } from "@autiva/ui/components";
 import { useState, type ReactNode } from "react";
 import { ThemeProvider } from "@/components/theme-provider";
 

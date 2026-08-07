@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect } from "react";
 import { toast } from "sonner";
-import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@eltanque/ui/components";
+import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { toggleUserActiveAction, updateUserRoleAction, type ActionResult } from "./actions";
 
 const initial: ActionResult = {};

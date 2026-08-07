@@ -1,8 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createSupabaseServerClient, type UserRole } from "@eltanque/database";
-import { currentDealerId, logAudit } from "@eltanque/auth";
+import { createSupabaseServerClient, type UserRole } from "@autiva/database";
+import { currentDealerId, logAudit } from "@autiva/auth";
 
 export interface ActionResult {
   error?: string;

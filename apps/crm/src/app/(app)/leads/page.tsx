@@ -1,5 +1,5 @@
-import { requireActiveDealer } from "@eltanque/auth";
-import { createSupabaseServerClient } from "@eltanque/database";
+import { requireActiveDealer } from "@autiva/auth";
+import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
 import { KanbanBoard } from "@/components/kanban-board";
 

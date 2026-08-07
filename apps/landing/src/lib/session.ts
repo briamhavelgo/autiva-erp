@@ -1,4 +1,4 @@
-import { createSupabaseServerClient } from "@eltanque/database";
+import { createSupabaseServerClient } from "@autiva/database";
 import { redirect } from "next/navigation";
 
 /** Exige sesión de superadmin (claim JWT app_metadata.superadmin). */

@@ -4,8 +4,8 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
-import type { LeadStage } from "@eltanque/database";
-import { Badge, Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@eltanque/ui/components";
+import type { LeadStage } from "@autiva/database";
+import { Badge, Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { moveLeadStageAction, deleteLeadAction } from "@/app/(app)/leads/actions";
 import { fmtMoney } from "@/lib/format";
 

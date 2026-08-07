@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import { Toaster } from "@eltanque/ui/components";
+import { Toaster } from "@autiva/ui/components";
 import { Providers } from "@/components/providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Autiva CRM | El Tanque SaaS",
+  title: "Autiva CRM | Autiva SaaS",
   description: "Pipeline de ventas y seguimiento de leads para concesionarios en RD"
 };
 

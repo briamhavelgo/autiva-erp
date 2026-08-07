@@ -1,6 +1,6 @@
-import { requireActiveDealer } from "@eltanque/auth";
-import { createSupabaseServerClient } from "@eltanque/database";
-import { Card, CardContent, CardHeader, CardTitle } from "@eltanque/ui/components";
+import { requireActiveDealer } from "@autiva/auth";
+import { createSupabaseServerClient } from "@autiva/database";
+import { Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { Car, Users, BadgeDollarSign, Wallet } from "lucide-react";
 import { fmtMoney } from "@/lib/format";
 

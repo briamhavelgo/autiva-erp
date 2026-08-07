@@ -1,3 +1,3 @@
-import { makeConfig } from "@eltanque/config/eslint";
+import { makeConfig } from "@autiva/config/eslint";
 
 export default makeConfig();

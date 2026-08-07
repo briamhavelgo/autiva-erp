@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import { toast } from "sonner";
-import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@eltanque/ui/components";
+import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { useEffect } from "react";
 import { addVehicleCostAction, createExitAction, returnExitAction, updateVehicleStatusAction, type ActionResult } from "../actions";
 import { fmtDateTime, VEHICLE_STATUS_LABELS } from "@/lib/format";

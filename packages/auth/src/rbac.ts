@@ -1,4 +1,4 @@
-import type { UserRole } from "@eltanque/database";
+import type { UserRole } from "@autiva/database";
 
 export type Permission =
   | "inventory:read"

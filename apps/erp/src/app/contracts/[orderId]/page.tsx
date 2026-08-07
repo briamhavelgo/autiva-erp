@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
-import { requireActiveDealer } from "@eltanque/auth";
-import { createSupabaseServerClient, decryptPii, piiHash } from "@eltanque/database";
-import { Button } from "@eltanque/ui/components";
+import { requireActiveDealer } from "@autiva/auth";
+import { createSupabaseServerClient, decryptPii, piiHash } from "@autiva/database";
+import { Button } from "@autiva/ui/components";
 import { fmtMoney, fmtDate } from "@/lib/format";
 
 export const metadata = { title: "Contrato de compraventa" };

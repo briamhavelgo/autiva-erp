@@ -1,7 +1,7 @@
 "use server";
 
 import { z } from "zod";
-import { createSupabaseServerClient } from "@eltanque/database";
+import { createSupabaseServerClient } from "@autiva/database";
 
 export interface DemoState {
   error?: string;

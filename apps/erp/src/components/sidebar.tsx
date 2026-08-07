@@ -6,7 +6,7 @@ import {
   Car, ShoppingCart, BadgeDollarSign, Users, Wrench, Wallet, BookOpenCheck,
   FileText, Building2, ShieldCheck, LayoutDashboard, type LucideIcon
 } from "lucide-react";
-import { cn } from "@eltanque/ui/lib/utils";
+import { cn } from "@autiva/ui/lib/utils";
 
 interface NavItem {
   href: string;
@@ -58,7 +58,7 @@ export function Sidebar() {
         </div>
         <div>
           <p className="text-sm font-semibold leading-none">Autiva</p>
-          <p className="text-[11px] text-muted-foreground">El Tanque SaaS</p>
+          <p className="text-[11px] text-muted-foreground">Autiva SaaS</p>
         </div>
       </div>
       <nav className="flex-1 space-y-4 overflow-y-auto p-3">

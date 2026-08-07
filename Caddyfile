@@ -1,6 +1,6 @@
 {
 	admin off
-	email admin@eltanque.io
+	email admin@autiva.io
 }
 
 # Aplicaciones (dev). Caddy en contenedor -> apps en el host.

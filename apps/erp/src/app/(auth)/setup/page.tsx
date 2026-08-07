@@ -1,4 +1,4 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@eltanque/ui/components";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@autiva/ui/components";
 import { SetupForm } from "./setup-form";
 
 export default function SetupPage() {

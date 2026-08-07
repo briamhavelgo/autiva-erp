@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Button, Input, Label } from "@eltanque/ui/components";
+import { Button, Input, Label } from "@autiva/ui/components";
 import { adminLoginAction, type LoginState } from "./actions";
 
 const initialState: LoginState = {};
@@ -13,7 +13,7 @@ export function LoginForm() {
     <form action={action} className="space-y-4">
       <div className="grid gap-2">
         <Label htmlFor="email" className="text-white/70">Email</Label>
-        <Input id="email" name="email" type="email" required placeholder="admin@eltanque.io" className="border-white/15 bg-white/5 text-white placeholder:text-white/30" />
+        <Input id="email" name="email" type="email" required placeholder="admin@autiva.io" className="border-white/15 bg-white/5 text-white placeholder:text-white/30" />
       </div>
       <div className="grid gap-2">
         <Label htmlFor="password" className="text-white/70">Contraseña</Label>

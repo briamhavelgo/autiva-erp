@@ -1,8 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createSupabaseServerClient } from "@eltanque/database";
-import { currentDealerId, getSession, logAudit } from "@eltanque/auth";
+import { createSupabaseServerClient } from "@autiva/database";
+import { currentDealerId, getSession, logAudit } from "@autiva/auth";
 import type { ActionResult } from "@/lib/use-toast-action";
 
 export async function createBankAccountAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {

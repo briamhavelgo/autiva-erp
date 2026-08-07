@@ -1,6 +1,6 @@
 "use server";
 
-import { createSupabaseServerClient } from "@eltanque/database";
+import { createSupabaseServerClient } from "@autiva/database";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 

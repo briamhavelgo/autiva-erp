@@ -1,4 +1,4 @@
-import { createAuthMiddleware } from "@eltanque/auth/middleware";
+import { createAuthMiddleware } from "@autiva/auth/middleware";
 
 export default createAuthMiddleware({
   publicPaths: ["/login", "/setup", "/suspended"]

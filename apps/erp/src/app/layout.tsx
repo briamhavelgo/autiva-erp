@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import { Toaster } from "@eltanque/ui/components";
+import { Toaster } from "@autiva/ui/components";
 import { Providers } from "@/components/providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Autiva ERP | El Tanque SaaS",
+  title: "Autiva ERP | Autiva SaaS",
   description: "ERP transaccional para concesionarios de vehículos en RD"
 };
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { Moon, Sun, LogOut } from "lucide-react";
-import { Button } from "@eltanque/ui/components";
+import { Button } from "@autiva/ui/components";
 import { useTheme } from "@/components/theme-provider";
 
 export function Header({ dealerName, userName, role }: { dealerName?: string; userName: string; role: string }) {

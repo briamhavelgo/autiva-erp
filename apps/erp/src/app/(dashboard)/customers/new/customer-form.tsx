@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Button, Checkbox, Input, Label, Textarea } from "@eltanque/ui/components";
+import { Button, Checkbox, Input, Label, Textarea } from "@autiva/ui/components";
 import { createCustomerAction, type ActionResult } from "../actions";
 
 const initialState: ActionResult = {};

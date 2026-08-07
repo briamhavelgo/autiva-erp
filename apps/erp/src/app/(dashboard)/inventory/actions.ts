@@ -3,8 +3,8 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { createSupabaseServerClient, type Currency, type VehicleStatus } from "@eltanque/database";
-import { currentDealerId, logAudit } from "@eltanque/auth";
+import { createSupabaseServerClient, type Currency, type VehicleStatus } from "@autiva/database";
+import { currentDealerId, logAudit } from "@autiva/auth";
 
 export interface ActionResult {
   error?: string;

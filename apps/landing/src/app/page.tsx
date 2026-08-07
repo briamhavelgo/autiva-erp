@@ -3,7 +3,7 @@ import {
   Car, ShoppingCart, BadgeDollarSign, Wrench, Wallet, Target,
   ArrowRight, Check, ShieldCheck, Building2, Landmark
 } from "lucide-react";
-import { Button } from "@eltanque/ui/components";
+import { Button } from "@autiva/ui/components";
 
 const NAV = [
   { href: "#producto", label: "Producto" },
@@ -76,7 +76,7 @@ export default function LandingPage() {
         <div className="relative mx-auto grid max-w-6xl gap-10 px-4 pb-20 pt-24 lg:grid-cols-[1.1fr_0.9fr] lg:items-center lg:pt-32">
           <div>
             <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-brand/40 bg-brand/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest text-brand-muted">
-              El Tanque SaaS · República Dominicana
+              Autiva SaaS · República Dominicana
             </p>
             <h1 className="font-display text-5xl uppercase leading-[0.95] sm:text-6xl lg:text-7xl">
               El <span className="text-gradient">patio</span>, el taller y la caja en un solo sistema
@@ -229,7 +229,7 @@ export default function LandingPage() {
 
       <footer className="border-t border-white/10">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-sm text-white/40 sm:flex-row">
-          <p>© {new Date().getFullYear()} Autiva · El Tanque SaaS</p>
+          <p>© {new Date().getFullYear()} Autiva · Autiva SaaS</p>
           <p>Hecho para concesionarios en República Dominicana</p>
         </div>
       </footer>
