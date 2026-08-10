@@ -4,7 +4,7 @@ import { useActionState, useMemo, useState, useTransition } from "react";
 import { Button, Checkbox, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { createSaleOrderAction, getCustomerDocAction, type ActionResult } from "../actions";
 import { calcularFacturaDgii } from "@/lib/dgii-tax";
-import { formatCedula, fmtMoney } from "@/lib/format";
+import { formatCedula, fmtMoney, fmtMoneyDecimal } from "@/lib/format";
 
 const initialState: ActionResult = {};
 
@@ -19,6 +19,7 @@ interface VehicleOption {
   cif_usd: number | null;
   co2_g_km: number | null;
   year: number | null;
+  list_price: number | null;
 }
 
 interface Props {
@@ -81,6 +82,12 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
     });
   };
 
+  const handleVehicleChange = (id: string) => {
+    setVehicleId(id);
+    const selectedVehicle = vehicles.find((v) => v.id === id);
+    setSalePrice(selectedVehicle?.list_price ? Math.round(selectedVehicle.list_price * 1.18 * 100) / 100 : 0);
+  };
+
   const isFinanced = saleType === "financed";
 
   return (
@@ -133,7 +140,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
 
         <div className="grid gap-2">
           <Label>Vehículo *</Label>
-          <Select name="vehicle_id" required onValueChange={setVehicleId}>
+          <Select name="vehicle_id" required onValueChange={handleVehicleChange}>
             <SelectTrigger><SelectValue placeholder="Selecciona vehículo" /></SelectTrigger>
             <SelectContent>
               {vehicles.map((v) => (
@@ -145,7 +152,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
 
         <div className="grid gap-2">
           <Label htmlFor="sale_price">Precio de venta (incl. ITBIS) *</Label>
-          <Input id="sale_price" name="sale_price" type="number" min={1} step="0.01" required onChange={(e) => setSalePrice(Number(e.target.value))} />
+          <Input id="sale_price" name="sale_price" type="number" min={1} step="0.01" required value={salePrice || ""} onChange={(e) => setSalePrice(Number(e.target.value))} />
         </div>
 
         <div className="grid gap-2">
@@ -217,15 +224,15 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
       <div className="rounded-lg border p-4 text-sm">
         <p className="mb-2 font-medium">Impuestos DGII (automático, exentos de ITBIS)</p>
         <div className="grid gap-2 md:grid-cols-4">
-          <p className="flex justify-between"><span className="text-muted-foreground">Primera Placa (17% CIF)</span><b>{fmtMoney(factura.placa, cur)}</b></p>
-          <p className="flex justify-between"><span className="text-muted-foreground">Marbete</span><b>{fmtMoney(factura.marbete, cur)}</b></p>
+          <p className="flex justify-between"><span className="text-muted-foreground">Primera Placa (17% CIF)</span><b>{fmtMoneyDecimal(factura.placa, cur)}</b></p>
+          <p className="flex justify-between"><span className="text-muted-foreground">Marbete</span><b>{fmtMoneyDecimal(factura.marbete, cur)}</b></p>
           <p className="flex justify-between">
             <span className="text-muted-foreground">Emisiones CO2</span>
-            <b>{extra > 0 ? <>{fmtMoney(co2Preview, cur)} <span className="text-xs text-orange-600">(+{fmtMoney(extra, cur)})</span></> : fmtMoney(factura.co2, cur)}</b>
+            <b>{extra > 0 ? <>{fmtMoneyDecimal(co2Preview, cur)} <span className="text-xs text-orange-600">(+{fmtMoneyDecimal(extra, cur)})</span></> : fmtMoneyDecimal(factura.co2, cur)}</b>
           </p>
           <p className="flex justify-between border-l pl-2">
             <span className="text-muted-foreground">Total a facturar</span>
-            <b>{extra > 0 ? <>{fmtMoney(totalPreview, cur)} <span className="text-xs text-orange-600">(+{fmtMoney(extra, cur)})</span></> : fmtMoney(factura.totalRedondo, cur)}</b>
+            <b>{extra > 0 ? <>{fmtMoneyDecimal(totalPreview, cur)} <span className="text-xs text-orange-600">(+{fmtMoneyDecimal(extra, cur)})</span></> : fmtMoneyDecimal(factura.totalRedondo, cur)}</b>
           </p>
         </div>
         {!hasCif ? (

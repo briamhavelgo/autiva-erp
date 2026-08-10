@@ -7,6 +7,16 @@ export function fmtMoney(amount: number | null | undefined, currency?: string | 
   }).format(amount);
 }
 
+export function fmtMoneyDecimal(amount: number | null | undefined, currency?: string | null): string {
+  if (amount == null) return "-";
+  return new Intl.NumberFormat("es-DO", {
+    style: "currency",
+    currency: currency === "USD" ? "USD" : "DOP",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format(amount);
+}
+
 export function fmtMoneyShort(amount: number | null | undefined, currency?: string | null): string {
   if (amount == null) return "-";
   return `${fmtMoney(amount, currency)} ${currency ?? "DOP"}`;

@@ -11,7 +11,7 @@ export default async function NewOrderPage() {
     supabase.from("customers").select("id, full_name").order("full_name"),
     supabase
       .from("vehicles")
-      .select("id, stock_no, make, model, year, cif_usd, co2_g_km")
+      .select("id, stock_no, make, model, year, cif_usd, co2_g_km, list_price")
       .in("status", ["available", "in_stock", "reserved"]),
     supabase.from("profiles").select("id, full_name").in("role", ["owner", "admin", "manager", "sales"])
   ]);
@@ -26,7 +26,8 @@ export default async function NewOrderPage() {
           label: `${v.stock_no} · ${v.make} ${v.model} ${v.year ?? ""}`,
           cif_usd: v.cif_usd,
           co2_g_km: v.co2_g_km,
-          year: v.year
+          year: v.year,
+          list_price: v.list_price
         }))}
         salespeople={salespeople ?? []}
       />
