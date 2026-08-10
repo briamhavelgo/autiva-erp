@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@autiva/ui/components";
+import Link from "next/link";
 import { Download } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { StatusBadge } from "@/components/status-badge";
@@ -25,7 +26,7 @@ export interface SequenceRow {
 }
 
 const invoiceColumns: Column<InvoiceRow>[] = [
-  { key: "invoice_no", header: "Factura", sortValue: (i) => i.invoice_no, cell: (i) => <span className="font-medium">{i.invoice_no}</span> },
+  { key: "invoice_no", header: "Factura", sortValue: (i) => i.invoice_no, cell: (i) => <Link href={`/invoices/${i.id}`} className="font-medium underline-offset-4 hover:underline">{i.invoice_no}</Link> },
   { key: "ncf", header: "NCF", cell: (i) => <span className="font-mono text-xs">{i.ncf}</span> },
   { key: "customer_name", header: "Cliente", sortValue: (i) => i.customer_name ?? "", cell: (i) => i.customer_name ?? "-" },
   { key: "issue_date", header: "Fecha", sortValue: (i) => i.issue_date, cell: (i) => fmtDate(i.issue_date) },

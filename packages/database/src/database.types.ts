@@ -515,6 +515,7 @@ export type Database = {
           phone: string | null
           rnc_enc: string | null
           rnc_hash: string | null
+          rnc_verified: boolean
           updated_at: string
         }
         Insert: {
@@ -533,6 +534,7 @@ export type Database = {
           phone?: string | null
           rnc_enc?: string | null
           rnc_hash?: string | null
+          rnc_verified?: boolean
           updated_at?: string
         }
         Update: {
@@ -551,6 +553,7 @@ export type Database = {
           phone?: string | null
           rnc_enc?: string | null
           rnc_hash?: string | null
+          rnc_verified?: boolean
           updated_at?: string
         }
         Relationships: [
@@ -1573,20 +1576,27 @@ export type Database = {
       sale_orders: {
         Row: {
           branch_id: string | null
+          co2_amount: number
           contract_id: string | null
           created_at: string
           customer_id: string | null
           dealer_id: string
           delivery_date: string | null
           down_payment: number
+          exchange_rate: number | null
           financed_amount: number
+          financing_institution: string | null
           id: string
           interest_rate: number
           lead_id: string | null
+          marbete_amount: number
+          ncf_type: Database["public"]["Enums"]["ncf_type"] | null
           order_no: string
+          placa_amount: number
           sale_currency: Database["public"]["Enums"]["currency"]
           sale_date: string | null
           sale_price: number
+          sale_type: string
           salesperson_id: string | null
           status: Database["public"]["Enums"]["order_status"]
           term_months: number
@@ -1595,20 +1605,27 @@ export type Database = {
         }
         Insert: {
           branch_id?: string | null
+          co2_amount?: number
           contract_id?: string | null
           created_at?: string
           customer_id?: string | null
           dealer_id: string
           delivery_date?: string | null
           down_payment?: number
+          exchange_rate?: number | null
           financed_amount?: number
+          financing_institution?: string | null
           id?: string
           interest_rate?: number
           lead_id?: string | null
+          marbete_amount?: number
+          ncf_type?: Database["public"]["Enums"]["ncf_type"] | null
           order_no: string
+          placa_amount?: number
           sale_currency?: Database["public"]["Enums"]["currency"]
           sale_date?: string | null
           sale_price?: number
+          sale_type?: string
           salesperson_id?: string | null
           status?: Database["public"]["Enums"]["order_status"]
           term_months?: number
@@ -1617,20 +1634,27 @@ export type Database = {
         }
         Update: {
           branch_id?: string | null
+          co2_amount?: number
           contract_id?: string | null
           created_at?: string
           customer_id?: string | null
           dealer_id?: string
           delivery_date?: string | null
           down_payment?: number
+          exchange_rate?: number | null
           financed_amount?: number
+          financing_institution?: string | null
           id?: string
           interest_rate?: number
           lead_id?: string | null
+          marbete_amount?: number
+          ncf_type?: Database["public"]["Enums"]["ncf_type"] | null
           order_no?: string
+          placa_amount?: number
           sale_currency?: Database["public"]["Enums"]["currency"]
           sale_date?: string | null
           sale_price?: number
+          sale_type?: string
           salesperson_id?: string | null
           status?: Database["public"]["Enums"]["order_status"]
           term_months?: number
@@ -1973,6 +1997,8 @@ export type Database = {
         Row: {
           acquired_at: string | null
           branch_id: string | null
+          cif_usd: number | null
+          co2_g_km: number | null
           color: string | null
           created_at: string
           dealer_id: string
@@ -1999,6 +2025,8 @@ export type Database = {
         Insert: {
           acquired_at?: string | null
           branch_id?: string | null
+          cif_usd?: number | null
+          co2_g_km?: number | null
           color?: string | null
           created_at?: string
           dealer_id: string
@@ -2025,6 +2053,8 @@ export type Database = {
         Update: {
           acquired_at?: string | null
           branch_id?: string | null
+          cif_usd?: number | null
+          co2_g_km?: number | null
           color?: string | null
           created_at?: string
           dealer_id?: string
@@ -2373,4 +2403,3 @@ export const Constants = {
     },
   },
 } as const
-

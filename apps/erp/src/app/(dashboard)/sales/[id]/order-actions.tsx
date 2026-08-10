@@ -6,7 +6,7 @@ import {
   cancelSaleOrderAction, confirmSaleOrderAction, deliverSaleOrderAction, emitInvoiceAction
 } from "../actions";
 
-export function OrderActions({ orderId, status }: { orderId: string; status: string }) {
+export function OrderActions({ orderId, status, ncfType }: { orderId: string; status: string; ncfType?: string | null }) {
   const confirm = useToastAction(confirmSaleOrderAction);
   const cancel = useToastAction(cancelSaleOrderAction);
   const invoice = useToastAction(emitInvoiceAction);
@@ -24,7 +24,7 @@ export function OrderActions({ orderId, status }: { orderId: string; status: str
       {status === "confirmed" ? (
         <form action={invoice.submit}>
           <input type="hidden" name="order_id" value={orderId} />
-          <Button type="submit" variant="brand" disabled={invoice.pending}>Emitir factura NCF (B01)</Button>
+          <Button type="submit" variant="brand" disabled={invoice.pending}>Emitir factura NCF ({ncfType ?? "B01"})</Button>
         </form>
       ) : null}
 

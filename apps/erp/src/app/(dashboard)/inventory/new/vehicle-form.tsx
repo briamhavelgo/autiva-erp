@@ -103,6 +103,14 @@ export function VehicleForm() {
           </Select>
         </div>
         <div className="grid gap-2">
+          <Label htmlFor="cif_usd">CIF (USD)</Label>
+          <Input id="cif_usd" name="cif_usd" type="number" min={0} step="0.01" placeholder="Costo + seguro + flete (aduana)" />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="co2_g_km">Emisiones CO2 (g/km)</Label>
+          <Input id="co2_g_km" name="co2_g_km" type="number" min={0} placeholder="De la ficha técnica" />
+        </div>
+        <div className="grid gap-2">
           <Label htmlFor="list_price">Precio de lista</Label>
           <Input id="list_price" name="list_price" type="number" min={0} step="0.01" />
         </div>

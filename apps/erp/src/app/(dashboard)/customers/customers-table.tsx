@@ -15,6 +15,8 @@ export interface CustomerRow {
   phone: string | null;
   cedula_hash: string | null;
   cedula_verified: boolean;
+  rnc_hash: string | null;
+  rnc_verified: boolean;
 }
 
 const columns: Column<CustomerRow>[] = [
@@ -54,11 +56,22 @@ const columns: Column<CustomerRow>[] = [
   },
   {
     key: "cedula_verified",
-    header: "Verificada",
+    header: "Cédula",
     sortValue: (c) => String(c.cedula_verified),
     cell: (c) =>
       c.cedula_hash ? (
         <StatusBadge value={c.cedula_verified ? "Verificada" : "Pendiente"} variants={{ Verificada: "success", Pendiente: "warning" }} />
+      ) : (
+        "-"
+      )
+  },
+  {
+    key: "rnc_verified",
+    header: "RNC",
+    sortValue: (c) => String(c.rnc_verified),
+    cell: (c) =>
+      c.rnc_hash ? (
+        <StatusBadge value={c.rnc_verified ? "Verificado" : "Pendiente"} variants={{ Verificado: "success", Pendiente: "warning" }} />
       ) : (
         "-"
       )

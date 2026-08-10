@@ -3,9 +3,11 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { createSupabaseServerClient, type Currency } from "@autiva/database";
+import { createSupabaseServerClient, decryptPii, encryptPii, piiHash, type Currency } from "@autiva/database";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
+import { calcularFacturaDgii } from "@/lib/dgii-tax";
+import { verifyCustomerDocuments } from "@/lib/document-verification";
 
 export interface ActionResult {
   error?: string;
@@ -14,6 +16,21 @@ export interface ActionResult {
 
 function toNull<T>(v: T | undefined): T | null {
   return v === undefined || v === "" ? null : v;
+}
+
+export async function getCustomerDocAction(customerId: string): Promise<{ doc: string; is_company: boolean; verified: boolean } | null> {
+  const supabase = await createSupabaseServerClient();
+  const { data: c } = await supabase
+    .from("customers")
+    .select("is_company, cedula_enc, rnc_enc, cedula_verified, rnc_verified")
+    .eq("id", customerId)
+    .maybeSingle();
+  if (!c) return null;
+  try {
+    if (c.is_company && c.rnc_enc) return { doc: decryptPii(c.rnc_enc), is_company: true, verified: c.rnc_verified };
+    if (!c.is_company && c.cedula_enc) return { doc: decryptPii(c.cedula_enc), is_company: false, verified: c.cedula_verified };
+  } catch {}
+  return null;
 }
 
 const orderSchema = z.object({
@@ -25,8 +42,14 @@ const orderSchema = z.object({
   financed_amount: z.coerce.number().min(0).default(0),
   term_months: z.coerce.number().int().min(0).default(0),
   interest_rate: z.coerce.number().min(0).default(0),
+  tasa_cambio: z.coerce.number().min(0).optional(),
+  financing_institution: z.string().optional(),
   salesperson_id: z.string().optional(),
-  sale_date: z.string().optional()
+  sale_date: z.string().optional(),
+  sale_type: z.enum(["cash", "financed"]).default("financed"),
+  ncf_type: z.enum(["B01", "B02"]).optional(),
+  customer_doc: z.string().optional(),
+  save_doc_to_customer: z.coerce.boolean().optional()
 });
 
 async function nextOrderNo(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>, dealerId: string): Promise<string> {
@@ -47,11 +70,36 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   const supabase = await createSupabaseServerClient();
 
   // Validar que el vehículo siga disponible.
-  const { data: vehicle } = await supabase.from("vehicles").select("id, status").eq("id", d.vehicle_id).maybeSingle();
+  const { data: vehicle } = await supabase.from("vehicles").select("id, status, cif_usd, co2_g_km, year").eq("id", d.vehicle_id).maybeSingle();
   if (!vehicle) return { error: "Vehículo no encontrado" };
   if (vehicle.status !== "available" && vehicle.status !== "in_stock" && vehicle.status !== "reserved") {
     return { error: "El vehículo no está disponible para venta" };
   }
+
+  // Tasas DGII (fuente de verdad en el servidor). Requieren CIF + tasa de cambio.
+  const hasCif = Boolean(vehicle.cif_usd);
+  const tasaCambio = d.tasa_cambio ?? 0;
+  if (hasCif && tasaCambio <= 0) return { error: "Tasa de cambio requerida para calcular los impuestos DGII" };
+
+  const { placa, marbete, co2, totalRedondo } = calcularFacturaDgii({
+    cifUsd: vehicle.cif_usd,
+    tasaCambio,
+    co2GPerKm: vehicle.co2_g_km,
+    anioFabricacion: vehicle.year,
+    anioActual: new Date().getFullYear(),
+    precioVenta: d.sale_price,
+    moneda: d.sale_currency as "DOP" | "USD"
+  });
+
+  if (d.sale_currency === "USD" && tasaCambio <= 0 && (placa > 0 || marbete > 0 || co2 > 0)) {
+    return { error: "Tasa de cambio requerida para ventas en USD con tasas regulatorias" };
+  }
+
+  const downPayment = d.sale_type === "cash" ? totalRedondo : (d.down_payment ?? 0);
+  const autoFinanced = d.sale_type === "cash" ? 0 : Math.max(0, totalRedondo - downPayment);
+  const extra = d.sale_type === "cash" ? 0 : Math.max(0, (d.financed_amount ?? 0) - autoFinanced);
+  const co2Final = co2 + extra;
+  const financedAmount = d.sale_type === "cash" ? 0 : Math.max(autoFinanced, d.financed_amount ?? autoFinanced);
 
   const orderNo = await nextOrderNo(supabase, dealerId);
   const { data, error } = await supabase
@@ -64,17 +112,48 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
       status: "draft",
       sale_price: d.sale_price,
       sale_currency: d.sale_currency as Currency,
-      down_payment: d.down_payment,
-      financed_amount: d.financed_amount,
-      term_months: d.term_months,
-      interest_rate: d.interest_rate,
+       down_payment: downPayment,
+      financed_amount: financedAmount,
+      term_months: d.sale_type === "cash" ? 0 : d.term_months,
+      interest_rate: d.sale_type === "cash" ? 0 : d.interest_rate,
+      placa_amount: placa,
+      marbete_amount: marbete,
+      co2_amount: co2Final,
+      exchange_rate: hasCif ? tasaCambio : null,
+      financing_institution: d.sale_type === "cash" ? null : toNull(d.financing_institution),
       salesperson_id: toNull(d.salesperson_id),
-      sale_date: d.sale_date || new Date().toISOString().slice(0, 10)
+      sale_date: d.sale_date || new Date().toISOString().slice(0, 10),
+      sale_type: d.sale_type,
+      ncf_type: d.ncf_type ?? null
     })
     .select("id")
     .single();
 
   if (error) return { error: error.message };
+
+  if (d.save_doc_to_customer && d.customer_doc) {
+    const doc = d.customer_doc.replace(/\D/g, "");
+    if (doc.length === 9 || doc.length === 11) {
+      try {
+        const enc = encryptPii(doc);
+        const updates = doc.length === 9
+          ? { rnc_enc: enc.ciphertext, rnc_hash: enc.hash, is_company: true }
+          : { cedula_enc: enc.ciphertext, cedula_hash: enc.hash };
+        const { error: customerError } = await supabase
+          .from("customers")
+          .update({ ...updates, ...(doc.length === 9 ? { rnc_verified: false } : { cedula_verified: false }) })
+          .eq("id", d.customer_id)
+          .eq("dealer_id", dealerId);
+        if (customerError) return { error: `No se pudo guardar el documento: ${customerError.message}` };
+        try {
+          await verifyCustomerDocuments(supabase, d.customer_id);
+        } catch {
+          // La venta no depende de la disponibilidad del proveedor externo.
+        }
+      } catch {}
+    }
+  }
+
   await supabase.from("vehicles").update({ status: "reserved" }).eq("id", d.vehicle_id);
   await logAudit({ action: "create", entity: "sale_order", entityId: data.id, dealerId });
   revalidatePath("/sales");
@@ -128,30 +207,64 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
 
   const { data: order, error: orderError } = await supabase
     .from("sale_orders")
-    .select("*, customers!sale_orders_customer_id_fkey(full_name, is_company), vehicles!sale_orders_vehicle_id_fkey(make, model, year, vin)")
+    .select("*, customers!sale_orders_customer_id_fkey(full_name, is_company, rnc_enc), vehicles!sale_orders_vehicle_id_fkey(make, model, year, vin, cif_usd, co2_g_km)")
     .eq("id", orderId)
     .maybeSingle();
   if (orderError) return { error: orderError.message };
   if (!order) return { error: "Orden no encontrada" };
   if (order.status !== "confirmed" && order.status !== "draft") return { error: "La orden debe estar confirmada para facturar" };
 
-  const total = Number(order.sale_price);
-  const subtotal = Math.round((total / 1.18) * 100) / 100;
-  const itbis = Math.round((total - subtotal) * 100) / 100;
+  const vehicle = order.vehicles;
+  const price = Number(order.sale_price);
+  const tasaCambio = Number(order.exchange_rate ?? 0);
+
+  const { vehicleSubtotal, vehicleItbis } = calcularFacturaDgii({
+    cifUsd: vehicle?.cif_usd,
+    tasaCambio,
+    co2GPerKm: vehicle?.co2_g_km,
+    anioFabricacion: vehicle?.year,
+    anioActual: new Date().getFullYear(),
+    precioVenta: price,
+    moneda: order.sale_currency as "DOP" | "USD"
+  });
+
+  const placa = Number(order.placa_amount ?? 0);
+  const marbete = Number(order.marbete_amount ?? 0);
+  const co2 = Number(order.co2_amount ?? 0);
+
+  const lines: any[] = [
+    {
+      description: `Vehículo ${vehicle?.make} ${vehicle?.model} ${vehicle?.year ?? ""} · VIN ${vehicle?.vin}`,
+      qty: 1,
+      unit_price: vehicleSubtotal,
+      amount: vehicleSubtotal,
+      itbis: vehicleItbis
+    }
+  ];
+  if (placa > 0) lines.push({ description: "Primera Placa", qty: 1, unit_price: placa, amount: placa, itbis: 0 });
+  if (marbete > 0) lines.push({ description: "Marbete", qty: 1, unit_price: marbete, amount: marbete, itbis: 0 });
+  if (co2 > 0) lines.push({ description: "Emisiones CO2", qty: 1, unit_price: co2, amount: co2, itbis: 0 });
+
+  let rncHash: string | null = null;
+  try {
+    if (order.customers?.is_company && order.customers.rnc_enc) {
+      rncHash = piiHash(decryptPii(order.customers.rnc_enc));
+    }
+  } catch {
+    rncHash = null;
+  }
 
   const payload: any = {
     customer_name: order.customers?.full_name ?? "Consumidor Final",
-    customer_id_hash: order.customers?.is_company ? order.customers.full_name : null,
-    subtotal,
-    itbis,
-    total,
-    line_description: `Vehículo ${order.vehicles?.make} ${order.vehicles?.model} ${order.vehicles?.year} · VIN ${order.vehicles?.vin}`,
+    customer_id_hash: rncHash,
+    ncf_type: order.ncf_type ?? (order.customers?.is_company ? "B01" : "B02"),
+    lines,
     has_financing: false,
     has_commission: false
   };
 
-  // Financiamiento
-  if (Number(order.financed_amount) > 0 && Number(order.term_months) > 0) {
+  // Financiamiento (solo si sale_type = financed)
+  if (order.sale_type === "financed" && Number(order.financed_amount) > 0 && Number(order.term_months) > 0) {
     const principal = Number(order.financed_amount);
     const months = Number(order.term_months);
     const payment = annuityPayment(principal, Number(order.interest_rate), months);
@@ -184,7 +297,7 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
       payload.has_commission = true;
       payload.commission = {
         rate,
-        amount: Math.round((total * rate) / 100 * 100) / 100
+        amount: Math.round((price * rate) / 100 * 100) / 100
       };
     }
   }

@@ -3,6 +3,7 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { fmtDate } from "@/lib/format";
+import { VerifyDocumentsForm } from "./verify-documents-form";
 
 export default async function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -50,6 +51,15 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
               <span className="text-muted-foreground">RNC</span>
               <span className="font-mono">{rnc ?? "No registrado"}</span>
             </div>
+            {customer.rnc_hash ? (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Estado RNC</span>
+                <Badge variant={customer.rnc_verified ? "success" : "outline"}>
+                  {customer.rnc_verified ? "Verificado" : "Pendiente"}
+                </Badge>
+              </div>
+            ) : null}
+            {customer.cedula_hash || customer.rnc_hash ? <VerifyDocumentsForm customerId={customer.id} /> : null}
           </CardContent>
         </Card>
 

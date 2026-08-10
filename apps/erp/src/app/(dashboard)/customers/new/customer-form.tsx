@@ -1,13 +1,16 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { Button, Checkbox, Input, Label, Textarea } from "@autiva/ui/components";
+import { validateCedula, validateRnc } from "dgii-ts/validators";
 import { createCustomerAction, type ActionResult } from "../actions";
 
 const initialState: ActionResult = {};
 
 export function CustomerForm() {
   const [state, action, pending] = useActionState(createCustomerAction, initialState);
+  const [cedulaMessage, setCedulaMessage] = useState("");
+  const [rncMessage, setRncMessage] = useState("");
 
   return (
     <form action={action} className="space-y-6">
@@ -18,12 +21,20 @@ export function CustomerForm() {
         </div>
         <div className="grid gap-2">
           <Label htmlFor="cedula">Cédula</Label>
-          <Input id="cedula" name="cedula" placeholder="001-1234567-8" />
+          <Input id="cedula" name="cedula" placeholder="001-1234567-8" onBlur={(event) => {
+            const value = event.currentTarget.value.replace(/\D/g, "");
+            setCedulaMessage(value ? (validateCedula(value).valid ? "Formato válido" : "Formato inválido") : "");
+          }} />
+          {cedulaMessage ? <p className={cedulaMessage === "Formato válido" ? "text-xs text-success" : "text-xs text-destructive"}>{cedulaMessage}</p> : null}
           <p className="text-xs text-muted-foreground">Se cifra con AES-256-GCM antes de almacenarse.</p>
         </div>
         <div className="grid gap-2">
           <Label htmlFor="rnc">RNC (empresa)</Label>
-          <Input id="rnc" name="rnc" placeholder="131234567" />
+          <Input id="rnc" name="rnc" placeholder="131234567" onBlur={(event) => {
+            const value = event.currentTarget.value.replace(/\D/g, "");
+            setRncMessage(value ? (validateRnc(value).valid ? "Formato válido" : "Formato inválido") : "");
+          }} />
+          {rncMessage ? <p className={rncMessage === "Formato válido" ? "text-xs text-success" : "text-xs text-destructive"}>{rncMessage}</p> : null}
         </div>
         <div className="grid gap-2">
           <Label htmlFor="email">Email</Label>

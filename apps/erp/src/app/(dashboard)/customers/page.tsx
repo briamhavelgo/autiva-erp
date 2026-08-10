@@ -9,7 +9,7 @@ export default async function CustomersPage() {
 
   const { data: customers } = await supabase
     .from("customers")
-    .select("id, full_name, is_company, email, phone, cedula_hash, cedula_verified, created_at")
+    .select("id, full_name, is_company, email, phone, cedula_hash, cedula_verified, rnc_hash, rnc_verified, created_at")
     .order("created_at", { ascending: false })
     .limit(200);
 

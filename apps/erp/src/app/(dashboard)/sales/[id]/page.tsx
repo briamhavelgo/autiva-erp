@@ -57,7 +57,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     .maybeSingle();
   if (!order) notFound();
 
-  const { data: invoice } = await supabase.from("invoices").select("ncf, invoice_no, total, status").eq("order_id", id).maybeSingle();
+  const { data: invoice } = await supabase.from("invoices").select("id, ncf, invoice_no, total, status").eq("order_id", id).maybeSingle();
 
   return (
     <div className="space-y-6">
@@ -73,7 +73,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
 
       <OrderStepper status={order.status} />
 
-      <OrderActions orderId={order.id} status={order.status} />
+      <OrderActions orderId={order.id} status={order.status} ncfType={order.ncf_type} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
@@ -85,10 +85,28 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               <span className="font-mono text-xs">{order.vehicles?.vin ?? "-"}</span></p>
             <p className="flex justify-between"><span className="text-muted-foreground">Precio</span>
               <b>{fmtMoney(order.sale_price, order.sale_currency)}</b></p>
+            {Number(order.placa_amount) > 0 ? (
+              <p className="flex justify-between"><span className="text-muted-foreground">Primera Placa</span>
+                <span>{fmtMoney(order.placa_amount, order.sale_currency)}</span></p>
+            ) : null}
+            {Number(order.marbete_amount) > 0 ? (
+              <p className="flex justify-between"><span className="text-muted-foreground">Marbete</span>
+                <span>{fmtMoney(order.marbete_amount, order.sale_currency)}</span></p>
+            ) : null}
+            {Number(order.co2_amount) > 0 ? (
+              <p className="flex justify-between"><span className="text-muted-foreground">Emisiones CO2</span>
+                <span>{fmtMoney(order.co2_amount, order.sale_currency)}</span></p>
+            ) : null}
+            {order.financing_institution ? (
+              <p className="flex justify-between"><span className="text-muted-foreground">Institución financiera</span>
+                <span>{order.financing_institution}</span></p>
+            ) : null}
             <p className="flex justify-between"><span className="text-muted-foreground">Cuota inicial</span>
               <span>{fmtMoney(order.down_payment, order.sale_currency)}</span></p>
             <p className="flex justify-between"><span className="text-muted-foreground">Financiado</span>
               <span>{fmtMoney(order.financed_amount, order.sale_currency)} · {order.term_months} meses @ {order.interest_rate}%</span></p>
+            <p className="flex justify-between"><span className="text-muted-foreground">Tipo de venta</span>
+              <span>{order.sale_type === "cash" ? "Contado" : "Financiamiento"}{order.ncf_type ? ` · NCF ${order.ncf_type}` : ""}</span></p>
             <p className="flex justify-between"><span className="text-muted-foreground">Vendedor</span>
               <span>{order.profiles?.full_name ?? (order.leads?.name ? `Lead: ${order.leads.name}` : "-")}</span></p>
           </CardContent>
@@ -102,9 +120,15 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                 <p className="font-medium">{invoice.invoice_no}</p>
                 <p className="font-mono text-xs">{invoice.ncf}</p>
                 <p className="mt-1">{fmtMoney(invoice.total, order.sale_currency)}</p>
+                <Button asChild variant="outline" size="sm" className="mt-2">
+                  <Link href={`/invoices/${invoice.id}`}>
+                    <FileText />
+                    Ver factura
+                  </Link>
+                </Button>
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">Sin factura emitida. Confirma la orden y emite el NCF B01.</p>
+              <p className="text-sm text-muted-foreground">Sin factura emitida. Confirma la orden y emite el NCF.</p>
             )}
             {order.vehicles ? (
               <Button asChild variant="outline">

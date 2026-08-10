@@ -6,6 +6,15 @@ import { fmtMoney, fmtDate } from "@/lib/format";
 
 export const metadata = { title: "Contrato de compraventa" };
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function contractHtml(input: {
   dealer: { name: string; legal_name: string | null; rnc: string | null; address: string | null };
   orderNo: string;
@@ -18,34 +27,42 @@ function contractHtml(input: {
   financed: string;
   term: number;
   rate: number;
+  fees: { placa: string; marbete: string; co2: string; placaAmount: number; marbeteAmount: number; co2Amount: number };
+  financingInstitution: string | null;
   salesperson: string | null;
 }) {
   const buyerId = input.customer.cedula ? `Cédula No. ${input.customer.cedula}` : input.customer.rnc ? `RNC No. ${input.customer.rnc}` : "";
   return `
 <div style="font-family: Georgia, serif; line-height: 1.6; color: #111; max-width: 760px; margin: 40px auto; padding: 0 24px;">
   <div style="text-align: center; border-bottom: 2px solid #111; padding-bottom: 12px;">
-    <h1 style="margin: 0; font-size: 22px;">${input.dealer.name}</h1>
-    <p style="margin: 4px 0;">${input.dealer.legal_name ?? ""} · RNC ${input.dealer.rnc ?? "-"}</p>
-    <p style="margin: 4px 0;">${input.dealer.address ?? ""}</p>
+    <h1 style="margin: 0; font-size: 22px;">${escapeHtml(input.dealer.name)}</h1>
+    <p style="margin: 4px 0;">${escapeHtml(input.dealer.legal_name ?? "")} · RNC ${escapeHtml(input.dealer.rnc ?? "-")}</p>
+    <p style="margin: 4px 0;">${escapeHtml(input.dealer.address ?? "")}</p>
   </div>
   <h2 style="text-align: center; font-size: 18px; margin-top: 24px;">CONTRATO DE COMPRAVENTA DE VEHÍCULO</h2>
-  <p style="text-align: center;">Orden No. ${input.orderNo} · ${input.date}</p>
+  <p style="text-align: center;">Orden No. ${escapeHtml(input.orderNo)} · ${escapeHtml(input.date)}</p>
 
-  <p>Entre <b>${input.dealer.name}</b>, en lo adelante "EL VENDEDOR", y <b>${input.customer.full_name}</b>, ${buyerId}, en lo adelante "EL COMPRADOR", se celebra el presente contrato:</p>
+  <p>Entre <b>${escapeHtml(input.dealer.name)}</b>, en lo adelante "EL VENDEDOR", y <b>${escapeHtml(input.customer.full_name)}</b>, ${escapeHtml(buyerId)}, en lo adelante "EL COMPRADOR", se celebra el presente contrato:</p>
 
   <h3 style="font-size: 15px;">PRIMERO — OBJETO</h3>
   <p>El VENDEDOR vende al COMPRADOR el siguiente vehículo:</p>
   <ul>
-    <li>Marca/Modelo: <b>${input.vehicle.make} ${input.vehicle.model} ${input.vehicle.year ?? ""}</b></li>
-    <li>VIN: <b>${input.vehicle.vin}</b> · Stock: ${input.vehicle.stock_no}</li>
-    <li>Color: ${input.vehicle.color ?? "-"} · Millaje: ${input.vehicle.mileage.toLocaleString("es-DO")} km</li>
+    <li>Marca/Modelo: <b>${escapeHtml(input.vehicle.make)} ${escapeHtml(input.vehicle.model)} ${input.vehicle.year ?? ""}</b></li>
+    <li>VIN: <b>${escapeHtml(input.vehicle.vin)}</b> · Stock: ${escapeHtml(input.vehicle.stock_no)}</li>
+    <li>Color: ${escapeHtml(input.vehicle.color ?? "-")} · Millaje: ${input.vehicle.mileage.toLocaleString("es-DO")} km</li>
   </ul>
 
   <h3 style="font-size: 15px;">SEGUNDO — PRECIO Y FORMA DE PAGO</h3>
-  <p>El precio de venta es de <b>${input.price}</b> (${input.currency}), pagadero de la siguiente forma:</p>
+  <p>El precio de venta del vehículo es de <b>${escapeHtml(input.price)}</b> (${escapeHtml(input.currency)}). Adicionalmente, el COMPRADOR asume las siguientes tasas regulatorias:</p>
   <ul>
-    <li>Cuota inicial: ${input.downPayment}</li>
-    <li>Monto financiado: ${input.financed}</li>
+    ${input.fees.placaAmount > 0 ? `<li>Primera Placa: ${escapeHtml(input.fees.placa)}</li>` : ""}
+    ${input.fees.marbeteAmount > 0 ? `<li>Marbete: ${escapeHtml(input.fees.marbete)}</li>` : ""}
+    ${input.fees.co2Amount > 0 ? `<li>Emisiones CO2: ${escapeHtml(input.fees.co2)}</li>` : ""}
+  </ul>
+  <p>La forma de pago es la siguiente:</p>
+  <ul>
+    <li>Cuota inicial: ${escapeHtml(input.downPayment)}</li>
+    <li>Monto financiado: ${escapeHtml(input.financed)}${input.financingInstitution ? ` · ${escapeHtml(input.financingInstitution)}` : ""}</li>
     <li>Plazo: ${input.term} meses · Tasa anual: ${input.rate}%</li>
   </ul>
 
@@ -58,11 +75,11 @@ function contractHtml(input: {
   <div style="margin-top: 56px; display: flex; justify-content: space-between;">
     <div style="text-align: center; width: 45%;">
       <div style="border-top: 1px solid #111; padding-top: 8px;">EL VENDEDOR</div>
-      <p style="margin: 4px 0;">${input.salesperson ?? ""}</p>
+      <p style="margin: 4px 0;">${escapeHtml(input.salesperson ?? "")}</p>
     </div>
     <div style="text-align: center; width: 45%;">
       <div style="border-top: 1px solid #111; padding-top: 8px;">EL COMPRADOR</div>
-      <p style="margin: 4px 0;">${input.customer.full_name}</p>
+      <p style="margin: 4px 0;">${escapeHtml(input.customer.full_name)}</p>
     </div>
   </div>
 </div>`;
@@ -119,6 +136,15 @@ export default async function ContractPage({ params }: { params: Promise<{ order
     financed: fmtMoney(order.financed_amount, order.sale_currency),
     term: order.term_months,
     rate: order.interest_rate,
+    fees: {
+      placa: fmtMoney(order.placa_amount, order.sale_currency),
+      marbete: fmtMoney(order.marbete_amount, order.sale_currency),
+      co2: fmtMoney(order.co2_amount, order.sale_currency),
+      placaAmount: Number(order.placa_amount ?? 0),
+      marbeteAmount: Number(order.marbete_amount ?? 0),
+      co2Amount: Number(order.co2_amount ?? 0)
+    },
+    financingInstitution: order.financing_institution ?? null,
     salesperson: order.profiles?.full_name ?? null
   });
 

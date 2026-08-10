@@ -6,6 +6,7 @@ import { z } from "zod";
 import { createSupabaseServerClient, encryptPii, piiHash } from "@autiva/database";
 import { currentDealerId, logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
+import { verifyCustomerDocuments } from "@/lib/document-verification";
 
 export interface ActionResult {
   error?: string;
@@ -31,8 +32,8 @@ export const createCustomerAction = withPermission("customers", async (formData:
   const parsed = customerSchema.safeParse({
     full_name: formData.get("full_name"),
     is_company: formData.get("is_company") === "on",
-    cedula: formData.get("cedula") || "",
-    rnc: formData.get("rnc") || "",
+    cedula: String(formData.get("cedula") || "").replace(/\D/g, ""),
+    rnc: String(formData.get("rnc") || "").replace(/\D/g, ""),
     email: formData.get("email"),
     phone: formData.get("phone"),
     address: formData.get("address"),
@@ -71,6 +72,11 @@ export const createCustomerAction = withPermission("customers", async (formData:
     .single();
 
   if (error) return { error: error.message };
+  try {
+    await verifyCustomerDocuments(supabase, data.id);
+  } catch {
+    // La creación del cliente no depende de la disponibilidad del proveedor externo.
+  }
   await logAudit({ action: "create", entity: "customer", entityId: data.id, dealerId });
   revalidatePath("/customers");
   redirect(`/customers/${data.id}`);
@@ -90,3 +96,21 @@ export async function findCustomerByCedula(cedula: string) {
     .maybeSingle();
   return data;
 }
+
+export const verifyCustomerDocumentsAction = withPermission("customers", async (formData: FormData, dealerId: string) => {
+  const customerId = String(formData.get("customer_id") ?? "");
+  if (!customerId) return { error: "Cliente requerido" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: customer } = await supabase.from("customers").select("id").eq("id", customerId).eq("dealer_id", dealerId).maybeSingle();
+  if (!customer) return { error: "Cliente no encontrado" };
+
+  try {
+    await verifyCustomerDocuments(supabase, customerId);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "No se pudo verificar el cliente" };
+  }
+  revalidatePath(`/customers/${customerId}`);
+  revalidatePath("/customers");
+  return { success: "Verificación iniciada" };
+});
