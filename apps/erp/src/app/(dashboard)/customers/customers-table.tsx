@@ -6,6 +6,7 @@ import { Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { StatusBadge } from "@/components/status-badge";
 import { RoleGate } from "@/components/role-gate";
+import { formatCedula, formatPhone } from "@/lib/format";
 
 export interface CustomerRow {
   id: string;
@@ -13,7 +14,7 @@ export interface CustomerRow {
   is_company: boolean;
   email: string | null;
   phone: string | null;
-  cedula_hash: string | null;
+  cedula: string | null;
   cedula_verified: boolean;
   rnc_hash: string | null;
   rnc_verified: boolean;
@@ -41,7 +42,7 @@ const columns: Column<CustomerRow>[] = [
     header: "Contacto",
     cell: (c) => (
       <span className="text-muted-foreground">
-        {[c.email, c.phone].filter(Boolean).join(" · ") || "-"}
+        {[c.email, c.phone ? formatPhone(c.phone) : null].filter(Boolean).join(" · ") || "-"}
       </span>
     )
   },
@@ -50,7 +51,7 @@ const columns: Column<CustomerRow>[] = [
     header: "Cédula",
     cell: (c) => (
       <span className="font-mono text-xs">
-        {c.cedula_hash ? `${c.cedula_hash.slice(0, 8)}… (cifrada)` : "-"}
+         {formatCedula(c.cedula) || "-"}
       </span>
     )
   },
@@ -59,7 +60,7 @@ const columns: Column<CustomerRow>[] = [
     header: "Cédula",
     sortValue: (c) => String(c.cedula_verified),
     cell: (c) =>
-      c.cedula_hash ? (
+      c.cedula ? (
         <StatusBadge value={c.cedula_verified ? "Verificada" : "Pendiente"} variants={{ Verificada: "success", Pendiente: "warning" }} />
       ) : (
         "-"

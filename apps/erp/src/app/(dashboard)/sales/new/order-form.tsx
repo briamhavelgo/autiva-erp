@@ -4,9 +4,14 @@ import { useActionState, useMemo, useState, useTransition } from "react";
 import { Button, Checkbox, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { createSaleOrderAction, getCustomerDocAction, type ActionResult } from "../actions";
 import { calcularFacturaDgii } from "@/lib/dgii-tax";
-import { fmtMoney } from "@/lib/format";
+import { formatCedula, fmtMoney } from "@/lib/format";
 
 const initialState: ActionResult = {};
+
+function formatCustomerDoc(value: string): string {
+  const digits = value.replace(/\D/g, "");
+  return digits.length > 9 || value.includes("-") ? formatCedula(value) : digits;
+}
 
 interface VehicleOption {
   id: string;
@@ -69,7 +74,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
     fetchDoc(async () => {
       const doc = await getCustomerDocAction(customerId);
       if (doc) {
-        setCustomerDoc(doc.doc);
+        setCustomerDoc(doc.is_company ? doc.doc : formatCedula(doc.doc));
         setCustomerDocVerified(doc.verified);
         setNcfType(doc.is_company ? "B01" : "B02");
       }
@@ -117,7 +122,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
 
         <div className="grid gap-2">
           <Label>Documento fiscal (cédula/RNC)</Label>
-           <Input name="customer_doc" value={customerDoc} onChange={(e) => setCustomerDoc(e.target.value)} placeholder="000-1234567-8 o 131234567" />
+            <Input name="customer_doc" value={customerDoc} onChange={(e) => setCustomerDoc(formatCustomerDoc(e.target.value))} placeholder="000-1234567-8 o 131234567" />
            {customerDoc ? <p className={customerDocVerified ? "text-xs text-success" : "text-xs text-warning"}>{customerDocVerified ? "Documento verificado" : "Documento pendiente de verificación"}</p> : null}
           <div className="flex items-center gap-2">
             <Checkbox id="save_doc_to_customer" checked={saveDoc} onCheckedChange={(v) => setSaveDoc(Boolean(v))} />

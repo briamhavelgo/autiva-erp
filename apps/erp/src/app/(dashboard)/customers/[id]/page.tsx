@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, formatCedula, formatPhone } from "@/lib/format";
 import { VerifyDocumentsForm } from "./verify-documents-form";
 
 export default async function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -37,7 +37,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
           <CardContent className="space-y-3 text-sm">
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">Cédula</span>
-              <span className="font-mono">{cedula ?? "No registrada"}</span>
+              <span className="font-mono">{cedula ? formatCedula(cedula) : "No registrada"}</span>
             </div>
             {customer.cedula_hash ? (
               <div className="flex items-center justify-between">
@@ -67,7 +67,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
           <CardHeader><CardTitle>Contacto</CardTitle></CardHeader>
           <CardContent className="space-y-2 text-sm">
             <p><span className="text-muted-foreground">Email:</span> {customer.email ?? "-"}</p>
-            <p><span className="text-muted-foreground">Teléfono:</span> {customer.phone ?? "-"}</p>
+            <p><span className="text-muted-foreground">Teléfono:</span> {customer.phone ? formatPhone(customer.phone) : "-"}</p>
             <p><span className="text-muted-foreground">Dirección:</span> {customer.address ?? "-"}</p>
             {customer.notes ? <p className="pt-2 text-muted-foreground">{customer.notes}</p> : null}
           </CardContent>

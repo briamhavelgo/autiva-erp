@@ -35,7 +35,7 @@ export const createCustomerAction = withPermission("customers", async (formData:
     cedula: String(formData.get("cedula") || "").replace(/\D/g, ""),
     rnc: String(formData.get("rnc") || "").replace(/\D/g, ""),
     email: formData.get("email"),
-    phone: formData.get("phone"),
+    phone: String(formData.get("phone") || "").replace(/\D/g, ""),
     address: formData.get("address"),
     notes: formData.get("notes")
   });

@@ -22,6 +22,20 @@ export function fmtDateTime(date: string | null | undefined): string {
   return new Intl.DateTimeFormat("es-DO", { dateStyle: "short", timeStyle: "short" }).format(new Date(date));
 }
 
+export function formatCedula(value: string | null | undefined): string {
+  const digits = (value ?? "").replace(/\D/g, "").slice(0, 11);
+  return digits.replace(/^(\d{0,3})(\d{0,7})(\d{0,1}).*$/, (_, first, middle, last) =>
+    [first, middle, last].filter(Boolean).join("-")
+  );
+}
+
+export function formatPhone(value: string | null | undefined): string {
+  const digits = (value ?? "").replace(/\D/g, "").slice(0, 10);
+  return digits.replace(/^(\d{0,3})(\d{0,3})(\d{0,4}).*$/, (_, area, prefix, line) =>
+    [area, prefix, line].filter(Boolean).join("-")
+  );
+}
+
 export type BadgeVariant = "default" | "secondary" | "destructive" | "outline" | "success" | "warning" | "info" | "brand";
 
 export const VEHICLE_STATUS_LABELS: Record<string, string> = {
