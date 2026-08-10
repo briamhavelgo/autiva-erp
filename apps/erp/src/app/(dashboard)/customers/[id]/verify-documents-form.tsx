@@ -11,7 +11,7 @@ export function VerifyDocumentsForm({ customerId }: { customerId: string }) {
     <form action={action} className="space-y-2">
       <input type="hidden" name="customer_id" value={customerId} />
       <Button type="submit" variant="outline" size="sm" disabled={pending}>
-        {pending ? "Verificando…" : "Verificar ahora"}
+        {pending ? "Validando…" : "Validar ahora"}
       </Button>
       {state.error ? <p className="text-xs text-destructive">{state.error}</p> : null}
       {state.success ? <p className="text-xs text-muted-foreground">{state.success}</p> : null}

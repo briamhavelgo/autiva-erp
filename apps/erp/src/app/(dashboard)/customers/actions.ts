@@ -112,5 +112,5 @@ export const verifyCustomerDocumentsAction = withPermission("customers", async (
   }
   revalidatePath(`/customers/${customerId}`);
   revalidatePath("/customers");
-  return { success: "Verificación iniciada" };
+  return { success: "Documentos validados" };
 });

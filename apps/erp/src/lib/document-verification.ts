@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decryptPii } from "@autiva/database";
-import { verifyDocument } from "./dgii-providers";
+import { validateDocument } from "./document-validation";
 
 export async function verifyCustomerDocuments(supabase: SupabaseClient, customerId: string) {
   const { data: customer, error } = await supabase
@@ -14,12 +14,12 @@ export async function verifyCustomerDocuments(supabase: SupabaseClient, customer
   const updates: Record<string, boolean> = {};
   const results: Record<string, unknown> = {};
   if (customer.cedula_enc && !customer.cedula_verified) {
-    const result = await verifyDocument(decryptPii(customer.cedula_enc), "cedula");
+    const result = validateDocument(decryptPii(customer.cedula_enc), "cedula");
     results.cedula = result;
     if (result.verified) updates.cedula_verified = true;
   }
   if (customer.rnc_enc && !customer.rnc_verified) {
-    const result = await verifyDocument(decryptPii(customer.rnc_enc), "rnc");
+    const result = validateDocument(decryptPii(customer.rnc_enc), "rnc");
     results.rnc = result;
     if (result.verified) updates.rnc_verified = true;
   }
