@@ -82,6 +82,60 @@ export const createCustomerAction = withPermission("customers", async (formData:
   redirect(`/customers/${data.id}`);
 });
 
+async function parseCustomerForm(formData: FormData) {
+  return customerSchema.safeParse({
+    full_name: formData.get("full_name"),
+    is_company: formData.get("is_company") === "on",
+    cedula: String(formData.get("cedula") || "").replace(/\D/g, ""),
+    rnc: String(formData.get("rnc") || "").replace(/\D/g, ""),
+    email: formData.get("email"),
+    phone: String(formData.get("phone") || "").replace(/\D/g, ""),
+    address: formData.get("address"),
+    notes: formData.get("notes")
+  });
+}
+
+export const updateCustomerAction = withPermission("customers", async (formData: FormData, dealerId: string) => {
+  const customerId = String(formData.get("customer_id") ?? "");
+  if (!customerId) return { error: "Cliente requerido" };
+  const parsed = await parseCustomerForm(formData);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+  const d = parsed.data;
+  try {
+    const supabase = await createSupabaseServerClient();
+    const cedula = d.cedula ? encryptPii(d.cedula) : null;
+    const rnc = d.rnc ? encryptPii(d.rnc) : null;
+    const { error } = await supabase.from("customers").update({
+      full_name: d.full_name, is_company: Boolean(d.is_company),
+      cedula_enc: cedula?.ciphertext ?? null, cedula_hash: cedula?.hash ?? null,
+      rnc_enc: rnc?.ciphertext ?? null, rnc_hash: rnc?.hash ?? null,
+      cedula_verified: false, rnc_verified: false, email: toNull(d.email),
+      phone: toNull(d.phone), address: toNull(d.address), notes: toNull(d.notes)
+    }).eq("id", customerId).eq("dealer_id", dealerId);
+    if (error) return { error: error.message };
+    await logAudit({ action: "update", entity: "customer", entityId: customerId, dealerId });
+    revalidatePath(`/customers/${customerId}`);
+    revalidatePath("/customers");
+    return { success: "Cliente actualizado" };
+  } catch (e) {
+    return { error: `PII_KEY no configurada: ${(e as Error).message}` };
+  }
+});
+
+export const deleteCustomerAction = withPermission("customers", async (formData: FormData, dealerId: string) => {
+  const customerId = String(formData.get("customer_id") ?? "");
+  if (!customerId) return { error: "Cliente requerido" };
+  const supabase = await createSupabaseServerClient();
+  const { count, error: checkError } = await supabase.from("sale_orders").select("id", { count: "exact", head: true }).eq("customer_id", customerId).eq("dealer_id", dealerId);
+  if (checkError) return { error: "No se pudo validar las referencias del cliente" };
+  if ((count ?? 0) > 0) return { error: "No se puede eliminar: el cliente tiene ventas asociadas" };
+  const { error } = await supabase.from("customers").delete().eq("id", customerId).eq("dealer_id", dealerId);
+  if (error) return { error: error.message };
+  await logAudit({ action: "delete", entity: "customer", entityId: customerId, dealerId });
+  revalidatePath("/customers");
+  redirect("/customers");
+});
+
 /** Búsqueda de cliente por cédula exacta usando hash (nunca envía el plaintext a la BD). */
 export async function findCustomerByCedula(cedula: string) {
   const dealerId = await currentDealerId();

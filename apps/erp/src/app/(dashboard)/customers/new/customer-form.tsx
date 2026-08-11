@@ -8,21 +8,27 @@ import { formatCedula, formatPhone } from "@/lib/format";
 
 const initialState: ActionResult = {};
 
-export function CustomerForm() {
-  const [state, action, pending] = useActionState(createCustomerAction, initialState);
+type CustomerFormData = {
+  id?: string; full_name: string; is_company: boolean; cedula?: string | null; rnc?: string | null;
+  email: string | null; phone: string | null; address: string | null; notes: string | null;
+};
+
+export function CustomerForm({ customer, editAction }: { customer?: CustomerFormData; editAction?: typeof createCustomerAction }) {
+  const [state, action, pending] = useActionState(editAction ?? createCustomerAction, initialState);
   const [cedulaMessage, setCedulaMessage] = useState("");
   const [rncMessage, setRncMessage] = useState("");
 
   return (
     <form action={action} className="space-y-6">
+      {customer?.id ? <input type="hidden" name="customer_id" value={customer.id} /> : null}
       <div className="grid gap-4 md:grid-cols-2">
         <div className="grid gap-2">
           <Label htmlFor="full_name">Nombre completo *</Label>
-          <Input id="full_name" name="full_name" placeholder="Juan Pérez" required />
+          <Input id="full_name" name="full_name" placeholder="Juan Pérez" defaultValue={customer?.full_name} required />
         </div>
         <div className="grid gap-2">
           <Label htmlFor="cedula">Cédula</Label>
-          <Input id="cedula" name="cedula" placeholder="001-1234567-8" onChange={(event) => {
+          <Input id="cedula" name="cedula" placeholder="001-1234567-8" defaultValue={customer?.cedula ?? ""} onChange={(event) => {
             event.currentTarget.value = formatCedula(event.currentTarget.value);
           }} onBlur={(event) => {
             const value = event.currentTarget.value.replace(/\D/g, "");
@@ -33,7 +39,7 @@ export function CustomerForm() {
         </div>
         <div className="grid gap-2">
           <Label htmlFor="rnc">RNC (empresa)</Label>
-          <Input id="rnc" name="rnc" placeholder="131234567" onBlur={(event) => {
+          <Input id="rnc" name="rnc" placeholder="131234567" defaultValue={customer?.rnc ?? ""} onBlur={(event) => {
             const value = event.currentTarget.value.replace(/\D/g, "");
             setRncMessage(value ? (validateRnc(value).valid ? "Formato válido" : "Formato inválido") : "");
           }} />
@@ -41,29 +47,29 @@ export function CustomerForm() {
         </div>
         <div className="grid gap-2">
           <Label htmlFor="email">Email</Label>
-          <Input id="email" name="email" type="email" />
+          <Input id="email" name="email" type="email" defaultValue={customer?.email ?? ""} />
         </div>
         <div className="grid gap-2">
           <Label htmlFor="phone">Teléfono</Label>
-          <Input id="phone" name="phone" placeholder="809-555-0101" onChange={(event) => {
+          <Input id="phone" name="phone" placeholder="809-555-0101" defaultValue={customer?.phone ?? ""} onChange={(event) => {
             event.currentTarget.value = formatPhone(event.currentTarget.value);
           }} />
         </div>
         <div className="grid gap-2">
           <Label htmlFor="address">Dirección</Label>
-          <Input id="address" name="address" />
+          <Input id="address" name="address" defaultValue={customer?.address ?? ""} />
         </div>
       </div>
       <div className="flex items-center gap-2">
-        <Checkbox id="is_company" name="is_company" />
+        <Checkbox id="is_company" name="is_company" defaultChecked={customer?.is_company} />
         <Label htmlFor="is_company">Es empresa</Label>
       </div>
       <div className="grid gap-2">
         <Label htmlFor="notes">Notas</Label>
-        <Textarea id="notes" name="notes" rows={3} />
+        <Textarea id="notes" name="notes" rows={3} defaultValue={customer?.notes ?? ""} />
       </div>
       {state.error ? <p className="text-sm font-medium text-destructive">{state.error}</p> : null}
-      <Button type="submit" disabled={pending}>{pending ? "Guardando…" : "Guardar cliente"}</Button>
+      <Button type="submit" disabled={pending}>{pending ? "Guardando…" : customer ? "Actualizar cliente" : "Guardar cliente"}</Button>
     </form>
   );
 }

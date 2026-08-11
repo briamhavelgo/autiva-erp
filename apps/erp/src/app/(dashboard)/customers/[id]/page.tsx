@@ -4,6 +4,7 @@ import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { fmtDate, formatCedula, formatPhone } from "@/lib/format";
 import { VerifyDocumentsForm } from "./verify-documents-form";
+import { CustomerActions } from "./customer-actions";
 
 export default async function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -25,7 +26,10 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold">{customer.full_name}</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-semibold">{customer.full_name}</h1>
+          <CustomerActions customerId={customer.id} />
+        </div>
         <p className="text-sm text-muted-foreground">
           {customer.is_company ? "Empresa" : "Persona física"} · Registrado {fmtDate(customer.created_at)}
         </p>
