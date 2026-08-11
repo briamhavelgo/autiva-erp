@@ -1,17 +1,32 @@
 "use client";
 
+import Link from "next/link";
 import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
-import { addVehicleCostAction, createExitAction, returnExitAction, updateVehicleStatusAction } from "../actions";
+import { addVehicleCostAction, createExitAction, deleteVehicleAction, returnExitAction, updateVehicleStatusAction } from "../actions";
 import { useToastAction } from "@/lib/use-toast-action";
 import { fmtDateTime, VEHICLE_STATUS_LABELS } from "@/lib/format";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 export function VehicleActions({ vehicle }: { vehicle: { id: string; status: string } }) {
   const status = useToastAction(updateVehicleStatusAction);
   const cost = useToastAction(addVehicleCostAction);
   const exit = useToastAction(createExitAction);
+  const remove = useToastAction(deleteVehicleAction);
 
   return (
     <div className="space-y-8">
+      <div className="flex gap-2">
+        <Button asChild variant="outline" size="sm"><Link href={`/inventory/${vehicle.id}/edit`}>Editar vehículo</Link></Button>
+        <ConfirmDialog
+          title="Eliminar vehículo"
+          description="Solo se puede eliminar un vehículo sin operaciones ni movimientos asociados. Esta acción no se puede deshacer."
+          confirmLabel="Eliminar"
+          destructive
+          action={remove.submit}
+          hiddenInputs={[{ name: "vehicle_id", value: vehicle.id }]}
+          trigger={<Button type="button" variant="destructive" size="sm">Eliminar</Button>}
+        />
+      </div>
       <section className="rounded-lg border p-4">
         <h3 className="mb-3 text-sm font-semibold">Cambiar estado</h3>
         <form action={status.submit} className="flex items-end gap-3">

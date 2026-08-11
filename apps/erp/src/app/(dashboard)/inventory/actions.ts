@@ -81,6 +81,53 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
   redirect(`/inventory/${data.id}`);
 });
 
+export const updateVehicleAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+  const vehicleId = String(formData.get("vehicle_id") ?? "");
+  if (!vehicleId) return { error: "Vehículo requerido" };
+  const parsed = vehicleSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+
+  const d = parsed.data;
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.from("vehicles").update({
+    stock_no: d.stock_no, vin: d.vin.toUpperCase(), make: d.make, model: d.model,
+    year: d.year ?? null, color: toNullable(d.color), mileage: d.mileage,
+    engine: toNullable(d.engine), transmission: toNullable(d.transmission), status: d.status,
+    source: d.source, lot_number: toNullable(d.lot_number), purchase_price: d.purchase_price ?? null,
+    purchase_currency: d.purchase_currency as Currency, cif_usd: d.cif_usd ?? null,
+    co2_g_km: d.co2_g_km ?? null, list_price: d.list_price ?? null,
+    list_currency: d.list_currency as Currency, acquired_at: toNullable(d.acquired_at),
+    location: toNullable(d.location), description: toNullable(d.description)
+  }).eq("id", vehicleId).eq("dealer_id", dealerId);
+  if (error) return { error: error.message };
+  await logAudit({ action: "update", entity: "vehicle", entityId: vehicleId, dealerId });
+  revalidatePath(`/inventory/${vehicleId}`);
+  revalidatePath("/inventory");
+  return { success: "Vehículo actualizado" };
+});
+
+export const deleteVehicleAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+  const vehicleId = String(formData.get("vehicle_id") ?? "");
+  if (!vehicleId) return { error: "Vehículo requerido" };
+  const supabase = await createSupabaseServerClient();
+  const checks = await Promise.all([
+    supabase.from("sale_orders").select("id", { count: "exact", head: true }).eq("vehicle_id", vehicleId).eq("dealer_id", dealerId),
+    supabase.from("repair_orders").select("id", { count: "exact", head: true }).eq("vehicle_id", vehicleId).eq("dealer_id", dealerId),
+    supabase.from("vehicle_costs").select("id", { count: "exact", head: true }).eq("vehicle_id", vehicleId).eq("dealer_id", dealerId),
+    supabase.from("vehicle_exits").select("id", { count: "exact", head: true }).eq("vehicle_id", vehicleId).eq("dealer_id", dealerId),
+    supabase.from("consignments").select("id", { count: "exact", head: true }).eq("vehicle_id", vehicleId).eq("dealer_id", dealerId),
+    supabase.from("auctions").select("id", { count: "exact", head: true }).eq("vehicle_id", vehicleId).eq("dealer_id", dealerId)
+  ]);
+  if (checks.some((result) => result.error)) return { error: "No se pudo validar las referencias del vehículo" };
+  if (checks.some((result) => (result.count ?? 0) > 0)) return { error: "No se puede eliminar: el vehículo tiene operaciones o movimientos asociados" };
+
+  const { error } = await supabase.from("vehicles").delete().eq("id", vehicleId).eq("dealer_id", dealerId);
+  if (error) return { error: error.message };
+  await logAudit({ action: "delete", entity: "vehicle", entityId: vehicleId, dealerId });
+  revalidatePath("/inventory");
+  redirect("/inventory");
+});
+
 const costSchema = z.object({
   vehicle_id: z.string().min(1),
   type: z.string().min(1, "Tipo requerido"),
