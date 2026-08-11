@@ -17,20 +17,22 @@ export default async function NewOrderPage() {
   ]);
 
   return (
-    <div className="max-w-3xl">
+    <div className="space-y-6">
       <PageHeader title="Nueva orden de venta" description="Se crea en borrador; el vehículo queda reservado" />
-      <OrderForm
-        customers={customers ?? []}
-        vehicles={(vehicles ?? []).map((v) => ({
-          id: v.id,
-          label: `${v.stock_no} · ${v.make} ${v.model} ${v.year ?? ""}`,
-          cif_usd: v.cif_usd,
-          co2_g_km: v.co2_g_km,
-          year: v.year,
-          list_price: v.list_price
-        }))}
-        salespeople={salespeople ?? []}
-      />
+      <section className="w-full rounded-lg border bg-card p-6 shadow-sm">
+        <OrderForm
+          customers={customers ?? []}
+          vehicles={(vehicles ?? []).map((v) => ({
+            id: v.id,
+            label: `${v.stock_no} · ${v.make} ${v.model} ${v.year ?? ""}`,
+            cif_usd: v.cif_usd,
+            co2_g_km: v.co2_g_km,
+            year: v.year,
+            list_price: v.list_price
+          }))}
+          salespeople={salespeople ?? []}
+        />
+      </section>
     </div>
   );
 }

@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Nuevo lead | Autiva CRM" };
 
 export default function NewLeadPage() {
   return (
-    <main className="mx-auto max-w-2xl">
+    <main className="w-full">
       <Card>
         <CardHeader>
           <CardTitle className="text-2xl">Nuevo lead</CardTitle>
