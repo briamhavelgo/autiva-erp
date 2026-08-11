@@ -9,7 +9,7 @@ export default async function WorkshopPage() {
 
   const [{ data: orders }, { data: vehicles }, { data: mechanics }, { data: items }] = await Promise.all([
     supabase.from("repair_orders").select("*, vehicles(make, model, year, stock_no)").order("created_at", { ascending: false }).limit(50),
-    supabase.from("vehicles").select("id, stock_no, make, model, year").not("status", "in", "('sold','reserved')"),
+    supabase.from("vehicles").select("id, stock_no, make, model, year").not("status", "in", "(sold,reserved)"),
     supabase.from("profiles").select("id, full_name").eq("role", "mechanic"),
     supabase.from("repair_order_items").select("*, repair_orders(ro_no)").order("created_at", { ascending: false }).limit(50)
   ]);
