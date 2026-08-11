@@ -10,8 +10,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es" suppressHydrationWarning>
-      <body className="antialiased">
+    <html lang="es" suppressHydrationWarning className="h-screen overflow-hidden">
+      <body className="h-full antialiased">
         <Providers>
           {children}
           <Toaster position="top-right" />
