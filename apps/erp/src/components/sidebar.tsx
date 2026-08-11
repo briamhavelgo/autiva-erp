@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Car, ShoppingCart, BadgeDollarSign, Users, Wrench, Wallet, BookOpenCheck,
-  FileText, Building2, ShieldCheck, LayoutDashboard, Target, type LucideIcon
+  FileText, Building2, ShieldCheck, LayoutDashboard, Target, Settings, type LucideIcon
 } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
 import { canViewModule, canAccessCRM, type Module } from "@/lib/permissions";
@@ -43,7 +43,8 @@ const NAV: { section: string; items: NavItem[] }[] = [
     items: [
       { href: "/branches", label: "Oficinas y SOP", icon: Building2, module: "branches" },
       { href: "/users", label: "Usuarios y roles", icon: ShieldCheck, module: "users" },
-      { href: "/audit", label: "Auditoría", icon: BookOpenCheck, module: "audit" }
+      { href: "/audit", label: "Auditoría", icon: BookOpenCheck, module: "audit" },
+      { href: "/settings", label: "Configuración", icon: Settings, module: "settings" }
     ]
   }
 ];

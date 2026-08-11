@@ -22,6 +22,10 @@ export function fmtMoneyShort(amount: number | null | undefined, currency?: stri
   return `${fmtMoney(amount, currency)} ${currency ?? "DOP"}`;
 }
 
+export function formatCurrencyLabel(currency: string | null | undefined): string {
+  return currency === "USD" ? "Dólares Estadounidenses (USD)" : "Pesos Dominicanos (DOP)";
+}
+
 export function fmtDate(date: string | null | undefined): string {
   if (!date) return "-";
   return new Intl.DateTimeFormat("es-DO", { dateStyle: "medium" }).format(new Date(date));
@@ -39,11 +43,26 @@ export function formatCedula(value: string | null | undefined): string {
   );
 }
 
+export function formatRnc(value: string | null | undefined): string {
+  const digits = (value ?? "").replace(/\D/g, "").slice(0, 9);
+  return digits.replace(/^(\d{0,3})(\d{0,5})(\d{0,1}).*$/, (_, first, middle, last) =>
+    [first, middle, last].filter(Boolean).join("-")
+  );
+}
+
 export function formatPhone(value: string | null | undefined): string {
   const digits = (value ?? "").replace(/\D/g, "").slice(0, 10);
   return digits.replace(/^(\d{0,3})(\d{0,3})(\d{0,4}).*$/, (_, area, prefix, line) =>
     [area, prefix, line].filter(Boolean).join("-")
   );
+}
+
+export function formatPhoneList(value: string | null | undefined): string {
+  return (value ?? "")
+    .split(/\s*\/\s*/)
+    .map((phone) => formatPhone(phone))
+    .filter(Boolean)
+    .join(" / ");
 }
 
 export type BadgeVariant = "default" | "secondary" | "destructive" | "outline" | "success" | "warning" | "info" | "brand";

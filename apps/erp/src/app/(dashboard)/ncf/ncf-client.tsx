@@ -1,8 +1,6 @@
 "use client";
 
-import { Button } from "@autiva/ui/components";
 import Link from "next/link";
-import { Download } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { StatusBadge } from "@/components/status-badge";
 import { fmtMoney, fmtDate } from "@/lib/format";
@@ -61,32 +59,13 @@ const sequenceColumns: Column<SequenceRow>[] = [
 ];
 
 export function NcfClient({ invoices, sequences }: { invoices: InvoiceRow[]; sequences: SequenceRow[] }) {
-  const today = new Date().toISOString().slice(0, 10);
-  const monthAgo = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-
   return (
     <div className="space-y-6">
-      <section className="rounded-lg border border-brand/30 bg-brand/5 p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <div>
-            <h2 className="text-sm font-semibold">Exportar formato 606 (ventas)</h2>
-            <p className="text-xs text-muted-foreground">
-              Plano para el envío e-CF a la DGII. El 607 (compras) se agrega cuando existan compras facturadas.
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <Button asChild variant="outline" size="sm">
-              <a href={`/api/ncf/export606?from=${monthAgo}&to=${today}`}>
-                <Download /> Último mes
-              </a>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <a href={`/api/ncf/export606?to=${today}`}>
-                <Download /> Todo
-              </a>
-            </Button>
-          </div>
-        </div>
+      <section className="rounded-lg border border-warning/30 bg-warning/5 p-4">
+        <h2 className="text-sm font-semibold">Reportes DGII</h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          La exportación oficial 606/607 y la emisión e-CF estarán disponibles cuando se implemente el formato validado y la transmisión correspondiente. Las facturas actuales son NCF tradicionales.
+        </p>
       </section>
 
       <section>

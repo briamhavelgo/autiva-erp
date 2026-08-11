@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useMemo, useState, useTransition } from "react";
-import { Button, Checkbox, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
+import { Button, Checkbox, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
 import { createSaleOrderAction, getCustomerDocAction, type ActionResult } from "../actions";
 import { calcularFacturaDgii } from "@/lib/dgii-tax";
 import { formatCedula, fmtMoney, fmtMoneyDecimal } from "@/lib/format";
@@ -37,6 +37,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
   const [downPayment, setDownPayment] = useState(0);
   const [financedManual, setFinancedManual] = useState<number | null>(null);
   const [saleType, setSaleType] = useState("financed");
+  const [paymentMethod, setPaymentMethod] = useState("financiamiento");
   const [ncfType, setNcfType] = useState("");
   const [customerDoc, setCustomerDoc] = useState("");
   const [customerDocVerified, setCustomerDocVerified] = useState(false);
@@ -62,6 +63,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
 
   const cur = saleCurrency as "DOP" | "USD";
   const hasCif = Boolean(vehicle?.cif_usd);
+  const requiresExchangeRate = saleCurrency === "USD" || hasCif;
   const autoFinanced = Math.max(0, factura.totalRedondo - downPayment);
   const financedInput = saleType === "cash" ? 0 : (financedManual ?? autoFinanced);
   const extra = Math.max(0, financedInput - autoFinanced);
@@ -89,6 +91,10 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
   };
 
   const isFinanced = saleType === "financed";
+  const handleSaleTypeChange = (value: string) => {
+    setSaleType(value);
+    setPaymentMethod(value === "cash" ? "efectivo" : "financiamiento");
+  };
 
   return (
     <form action={action} className="space-y-6">
@@ -107,7 +113,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
 
         <div className="grid gap-2">
           <Label>Tipo de venta *</Label>
-          <Select name="sale_type" defaultValue="financed" onValueChange={setSaleType}>
+          <Select name="sale_type" defaultValue="financed" onValueChange={handleSaleTypeChange}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="financed">Financiamiento</SelectItem>
@@ -167,9 +173,9 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         </div>
 
         <div className="grid gap-2">
-          <Label htmlFor="tasa_cambio">Tasa de cambio USD→DOP{hasCif ? " *" : ""}</Label>
-          <Input id="tasa_cambio" name="tasa_cambio" type="number" min={0} step="0.01" required={hasCif} onChange={(e) => setTasaCambio(Number(e.target.value))} />
-          <p className="text-xs text-muted-foreground">Requerida para calcular Primera Placa y CO2 (17% y escala por emisiones del CIF).</p>
+          <Label htmlFor="tasa_cambio">Tasa de cambio USD→DOP{requiresExchangeRate ? " *" : ""}</Label>
+          <Input id="tasa_cambio" name="tasa_cambio" type="number" min={requiresExchangeRate ? 0.01 : 0} step="0.01" required={requiresExchangeRate} onChange={(e) => setTasaCambio(Number(e.target.value))} />
+          <p className="text-xs text-muted-foreground">Requerida para ventas en USD y para calcular Primera Placa y CO2 (17% y escala por emisiones del CIF).</p>
         </div>
 
         <div className="grid gap-2">
@@ -218,6 +224,35 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         <div className="grid gap-2">
           <Label htmlFor="sale_date">Fecha de venta</Label>
           <Input id="sale_date" name="sale_date" type="date" />
+        </div>
+
+        <div className="grid gap-2">
+          <Label htmlFor="due_date">Fecha límite de pago{isFinanced ? " *" : ""}</Label>
+          <Input id="due_date" name="due_date" type="date" required={isFinanced} />
+        </div>
+
+        <div className="grid gap-2">
+          <Label>Forma de pago</Label>
+          <Select name="payment_method" value={paymentMethod} onValueChange={setPaymentMethod}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="efectivo">Efectivo</SelectItem>
+              <SelectItem value="transferencia">Transferencia</SelectItem>
+              <SelectItem value="tarjeta">Tarjeta</SelectItem>
+              <SelectItem value="cheque">Cheque</SelectItem>
+              <SelectItem value="financiamiento">Financiamiento</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="grid gap-2">
+          <Label htmlFor="bank_origin_destination">Banco origen/destino</Label>
+          <Input id="bank_origin_destination" name="bank_origin_destination" placeholder="Requerido para transferencia o cheque" />
+        </div>
+
+        <div className="grid gap-2 md:col-span-2">
+          <Label htmlFor="notes">Notas comerciales</Label>
+          <Textarea id="notes" name="notes" rows={2} placeholder="Notas que aparecerán en la factura" />
         </div>
       </div>
 

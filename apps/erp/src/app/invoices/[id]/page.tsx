@@ -1,8 +1,9 @@
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
-import { PrintButton } from "@/components/print-button";
-import { fmtDate } from "@/lib/format";
+import { DownloadPdfButton, PrintButton } from "@/components/print-button";
+import { fmtDate, formatCedula, formatCurrencyLabel, formatPhoneList, formatRnc } from "@/lib/format";
+import { NCF_DESCRIPTORS, resolveCustomer, resolveIssuer } from "@/lib/fiscal-document";
 
 function fmt(n: number | null | undefined, currency: string): string {
   if (n == null) return "-";
@@ -15,13 +16,6 @@ function fmt(n: number | null | undefined, currency: string): string {
 }
 
 export const metadata = { title: "Factura" };
-
-const NCF_TITLES: Record<string, string> = {
-  B01: "FACTURA DE CRÉDITO FISCAL",
-  B02: "FACTURA DE CONSUMO ELECTRÓNICA",
-  B14: "FACTURA DE CONSUMO",
-  B15: "FACTURA DE CRÉDITO FISCAL ELECTRÓNICA"
-};
 
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -36,42 +30,44 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   if (!invoice) notFound();
 
   const dealerId = session.profile.dealer_id!;
-  const { data: dealer } = await supabase.from("dealers").select("name, legal_name, rnc, address, phone").eq("id", dealerId).maybeSingle();
+  const { data: dealer } = await supabase.from("dealers").select("name, legal_name, rnc, issuer_document_type, issuer_document, address, phone, email").eq("id", dealerId).maybeSingle();
 
   const order = invoice.sale_orders;
   const customer = order?.customers ?? null;
+  const customerSnapshot = resolveCustomer(invoice.customer_snapshot, customer);
 
   let docId: string | null = null;
   try {
-    if (customer?.cedula_enc) docId = `Cédula: ${decryptPii(customer.cedula_enc)}`;
+    if (customerSnapshot.document_enc) docId = `${customerSnapshot.document_type === "cedula" ? "Cédula" : "RNC"}: ${decryptPii(customerSnapshot.document_enc)}`;
+    else if (customer?.cedula_enc) docId = `Cédula: ${decryptPii(customer.cedula_enc)}`;
     else if (customer?.rnc_enc) docId = `RNC: ${decryptPii(customer.rnc_enc)}`;
   } catch {
     docId = null;
   }
 
   const currency = invoice.currency ?? order?.sale_currency ?? "DOP";
-  const title = NCF_TITLES[invoice.ncf_type] ?? "FACTURA";
+  const descriptor = NCF_DESCRIPTORS[invoice.ncf_type] ?? { code: invoice.ncf_type, title: "FACTURA", electronic: false as const };
+  const issuer = resolveIssuer(invoice.issuer_snapshot, dealer ?? {});
 
   return (
-    <div className="min-h-screen bg-muted/40 p-6">
+    <div className="print-page min-h-screen bg-muted/40 p-6">
       <div className="mx-auto max-w-3xl">
         <div className="mb-4 flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">Vista previa de la factura — la PII se descifra solo para esta visualización.</p>
-          <PrintButton />
+          <p className="text-sm text-muted-foreground print:hidden">Vista previa de la factura — la PII se descifra solo para esta visualización.</p>
+          <div className="flex gap-2"><PrintButton /><DownloadPdfButton href={`/api/invoices/${id}/pdf`} /></div>
         </div>
 
-        <div className="rounded-lg border bg-white p-8 shadow-sm print:border-0 print:shadow-none text-black">
+        <div className="paper-preview print-document rounded-lg border bg-white p-8 shadow-sm print:border-0 print:shadow-none text-black">
           <div className="border-b-2 border-slate-800 pb-4 text-center">
-            <h1 className="text-xl font-bold uppercase">{dealer?.name ?? "Autiva"}</h1>
-            <p className="text-sm">
-              {dealer?.legal_name ?? ""}
-              {dealer?.rnc ? ` · RNC ${dealer.rnc}` : ""}
-            </p>
-            <p className="text-sm">{dealer?.address ?? ""}{dealer?.phone ? ` · ${dealer.phone}` : ""}</p>
+            <h1 className="text-xl font-bold uppercase">{issuer.name || "Autiva"}</h1>
+            <p className="text-sm">{issuer.legal_name}{issuer.document ? ` · ${issuer.document_type === "rnc" ? "RNC" : "Cédula"} ${issuer.document_type === "rnc" ? formatRnc(issuer.document) : formatCedula(issuer.document)}` : ""}</p>
+            <p className="text-sm">{issuer.address}{issuer.phone ? ` · ${formatPhoneList(issuer.phone)}` : ""}</p>
+            {issuer.email ? <p className="text-sm">{issuer.email}</p> : null}
           </div>
 
-          <h2 className="mt-4 text-center text-lg font-semibold">{title}</h2>
-          <p className="mt-1 text-center font-mono text-sm">{invoice.ncf}</p>
+           <h2 className="mt-4 text-center text-lg font-semibold">{descriptor.title}</h2>
+           <p className="mt-1 text-center font-mono text-sm">Tipo: {descriptor.code} · NCF: {invoice.ncf}</p>
+           <p className="text-center text-sm">Moneda: {formatCurrencyLabel(invoice.currency)}</p>
 
           <div className="mt-6 grid grid-cols-2 gap-4 text-sm">
             <div>
@@ -82,9 +78,11 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
             </div>
             <div className="text-right">
               <p className="font-medium text-slate-500">Cliente</p>
-              <p>{invoice.customer_name}</p>
-              {docId ? <p>{docId}</p> : null}
-              {customer?.address ? <p>{customer.address}</p> : null}
+               <p>{customerSnapshot.full_name}</p>
+               {docId ? <p>{docId}</p> : null}
+               {customerSnapshot.address ? <p>{customerSnapshot.address}</p> : null}
+               {customerSnapshot.phone ? <p>{formatPhoneList(customerSnapshot.phone)}</p> : null}
+               {invoice.salesperson_name ? <p className="mt-1"><span className="font-medium text-slate-500">Vendedor:</span> {invoice.salesperson_name}</p> : null}
             </div>
           </div>
 
@@ -104,7 +102,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                   <td className="py-2">{line.description}</td>
                   <td className="py-2 text-center">{line.qty}</td>
                   <td className="py-2 text-right">{fmt(line.unit_price, currency)}</td>
-                  <td className="py-2 text-right">{fmt(line.itbis, currency)}</td>
+                   <td className="py-2 text-right">{line.is_exempt ? `Exento · ${fmt(line.itbis, currency)}` : `${line.itbis_rate}% · ${fmt(line.itbis, currency)}`}</td>
                   <td className="py-2 text-right">{fmt(line.amount + line.itbis, currency)}</td>
                 </tr>
               ))}
@@ -115,9 +113,11 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
             <div className="space-y-1">
               {order ? (
                 <>
-                  <p className="flex justify-between"><span>INICIAL</span><b>{fmt(order.down_payment, currency)}</b></p>
-                  <p className="flex justify-between"><span>MONTO A FINANCIAR</span><b>{fmt(order.financed_amount, currency)}</b></p>
-                  <p className="flex justify-between"><span>TRANSFERENCIA</span><b>{order.financing_institution ?? "-"}</b></p>
+                  <p className="flex justify-between"><span>CONDICIÓN</span><b>{invoice.payment_condition === "credit" ? "CRÉDITO" : "CONTADO"}</b></p>
+                  <p className="flex justify-between"><span>MÉTODO</span><b>{invoice.payment_method ?? "-"}</b></p>
+                  {invoice.bank_origin_destination ?? order.bank_origin_destination ? <p className="flex justify-between"><span>BANCO</span><b>{invoice.bank_origin_destination ?? order.bank_origin_destination}</b></p> : null}
+                  {invoice.payment_condition === "credit" ? <><p className="flex justify-between"><span>INICIAL</span><b>{fmt(order.down_payment, currency)}</b></p><p className="flex justify-between"><span>MONTO A FINANCIAR</span><b>{fmt(order.financed_amount, currency)}</b></p><p className="flex justify-between"><span>INSTITUCIÓN</span><b>{order.financing_institution ?? "-"}</b></p></> : null}
+                  <p className="flex justify-between"><span>VENCIMIENTO</span><b>{fmtDate(invoice.due_date)}</b></p>
                 </>
               ) : null}
             </div>
@@ -125,8 +125,9 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               <p className="flex justify-between"><span>SubTotal</span><span>{fmt(invoice.subtotal, currency)}</span></p>
               <p className="flex justify-between"><span>ITBIS</span><span>{fmt(invoice.itbis, currency)}</span></p>
               <p className="flex justify-between border-t border-slate-300 pt-1 text-base font-bold"><span>Total</span><span>{fmt(invoice.total, currency)}</span></p>
-            </div>
+           </div>
           </div>
+          {invoice.notes ? <p className="mt-5 border-t pt-3 text-sm"><span className="font-medium">Notas:</span> {invoice.notes}</p> : null}
         </div>
       </div>
     </div>

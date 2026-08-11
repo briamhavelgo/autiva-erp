@@ -3,11 +3,15 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { createSupabaseServerClient, decryptPii, encryptPii, piiHash, type Currency } from "@autiva/database";
+import { createSupabaseServerClient, decryptPii, encryptPii, type Currency } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { calcularFacturaDgii } from "@/lib/dgii-tax";
 import { verifyCustomerDocuments } from "@/lib/document-verification";
+import { missingIssuerFields } from "@/lib/fiscal-document";
+import { validateDocument } from "@/lib/document-validation";
+import { validateFiscalInvoice } from "@/lib/fiscal-accounting-validation";
 
 export interface ActionResult {
   error?: string;
@@ -47,6 +51,10 @@ const orderSchema = z.object({
   salesperson_id: z.string().optional(),
   sale_date: z.string().optional(),
   sale_type: z.enum(["cash", "financed"]).default("financed"),
+  due_date: z.string().optional(),
+  payment_method: z.string().trim().min(2).optional(),
+  bank_origin_destination: z.string().trim().optional(),
+  notes: z.string().trim().optional(),
   ncf_type: z.enum(["B01", "B02"]).optional(),
   customer_doc: z.string().optional(),
   save_doc_to_customer: z.coerce.boolean().optional()
@@ -76,10 +84,12 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     return { error: "El vehículo no está disponible para venta" };
   }
 
-  // Tasas DGII (fuente de verdad en el servidor). Requieren CIF + tasa de cambio.
+  // Tasas DGII (fuente de verdad en el servidor). USD y CIF requieren tasa.
   const hasCif = Boolean(vehicle.cif_usd);
   const tasaCambio = d.tasa_cambio ?? 0;
-  if (hasCif && tasaCambio <= 0) return { error: "Tasa de cambio requerida para calcular los impuestos DGII" };
+  if ((d.sale_currency === "USD" || hasCif) && tasaCambio <= 0) {
+    return { error: "Tasa de cambio requerida para esta venta" };
+  }
 
   const { placa, marbete, co2, totalRedondo } = calcularFacturaDgii({
     cifUsd: vehicle.cif_usd,
@@ -90,10 +100,6 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     precioVenta: d.sale_price,
     moneda: d.sale_currency as "DOP" | "USD"
   });
-
-  if (d.sale_currency === "USD" && tasaCambio <= 0 && (placa > 0 || marbete > 0 || co2 > 0)) {
-    return { error: "Tasa de cambio requerida para ventas en USD con tasas regulatorias" };
-  }
 
   const downPayment = d.sale_type === "cash" ? totalRedondo : (d.down_payment ?? 0);
   const autoFinanced = d.sale_type === "cash" ? 0 : Math.max(0, totalRedondo - downPayment);
@@ -119,11 +125,15 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
       placa_amount: placa,
       marbete_amount: marbete,
       co2_amount: co2Final,
-      exchange_rate: hasCif ? tasaCambio : null,
+       exchange_rate: d.sale_currency === "USD" || hasCif ? tasaCambio : null,
       financing_institution: d.sale_type === "cash" ? null : toNull(d.financing_institution),
       salesperson_id: toNull(d.salesperson_id),
       sale_date: d.sale_date || new Date().toISOString().slice(0, 10),
       sale_type: d.sale_type,
+      due_date: d.due_date || null,
+      payment_method: toNull(d.payment_method),
+      bank_origin_destination: toNull(d.bank_origin_destination),
+      notes: toNull(d.notes),
       ncf_type: d.ncf_type ?? null
     })
     .select("id")
@@ -205,9 +215,17 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
   const orderId = String(formData.get("order_id"));
   const supabase = await createSupabaseServerClient();
 
+  const { data: issuer } = await supabase
+    .from("dealers")
+    .select("name, legal_name, rnc, issuer_document_type, issuer_document, address, phone, email")
+    .eq("id", dealerId)
+    .maybeSingle();
+  const missing = missingIssuerFields(issuer ?? {});
+  if (missing.length > 0) return { error: "Completa los datos fiscales del emisor en Configuración antes de emitir facturas." };
+
   const { data: order, error: orderError } = await supabase
     .from("sale_orders")
-    .select("*, customers!sale_orders_customer_id_fkey(full_name, is_company, rnc_enc), vehicles!sale_orders_vehicle_id_fkey(make, model, year, vin, cif_usd, co2_g_km)")
+    .select("*, customers!sale_orders_customer_id_fkey(full_name, is_company, cedula_enc, cedula_hash, rnc_enc, rnc_hash, address, phone), vehicles!sale_orders_vehicle_id_fkey(make, model, year, vin, cif_usd, co2_g_km), profiles!sale_orders_salesperson_id_fkey(full_name)")
     .eq("id", orderId)
     .maybeSingle();
   if (orderError) return { error: orderError.message };
@@ -238,26 +256,63 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
       qty: 1,
       unit_price: vehicleSubtotal,
       amount: vehicleSubtotal,
-      itbis: vehicleItbis
+      itbis: vehicleItbis,
+      itbis_rate: 18,
+      is_exempt: false
     }
   ];
-  if (placa > 0) lines.push({ description: "Primera Placa", qty: 1, unit_price: placa, amount: placa, itbis: 0 });
-  if (marbete > 0) lines.push({ description: "Marbete", qty: 1, unit_price: marbete, amount: marbete, itbis: 0 });
-  if (co2 > 0) lines.push({ description: "Emisiones CO2", qty: 1, unit_price: co2, amount: co2, itbis: 0 });
+  if (placa > 0) lines.push({ description: "Primera Placa", qty: 1, unit_price: placa, amount: placa, itbis: 0, itbis_rate: 0, is_exempt: true });
+  if (marbete > 0) lines.push({ description: "Marbete", qty: 1, unit_price: marbete, amount: marbete, itbis: 0, itbis_rate: 0, is_exempt: true });
+  if (co2 > 0) lines.push({ description: "Emisiones CO2", qty: 1, unit_price: co2, amount: co2, itbis: 0, itbis_rate: 0, is_exempt: true });
 
-  let rncHash: string | null = null;
+  let customerDocument: { type: "rnc" | "cedula"; hash: string | null; value: string } | null = null;
   try {
-    if (order.customers?.is_company && order.customers.rnc_enc) {
-      rncHash = piiHash(decryptPii(order.customers.rnc_enc));
+    const candidate = order.customers?.is_company && order.customers.rnc_enc
+      ? { type: "rnc" as const, encrypted: order.customers.rnc_enc, hash: order.customers.rnc_hash }
+      : !order.customers?.is_company && order.customers?.cedula_enc
+        ? { type: "cedula" as const, encrypted: order.customers.cedula_enc, hash: order.customers.cedula_hash }
+        : order.customers?.rnc_enc
+          ? { type: "rnc" as const, encrypted: order.customers.rnc_enc, hash: order.customers.rnc_hash }
+          : order.customers?.cedula_enc
+            ? { type: "cedula" as const, encrypted: order.customers.cedula_enc, hash: order.customers.cedula_hash }
+            : null;
+    if (candidate) {
+      const value = decryptPii(candidate.encrypted);
+      if (validateDocument(value, candidate.type).verified) customerDocument = { type: candidate.type, hash: candidate.hash, value };
     }
   } catch {
-    rncHash = null;
+    customerDocument = null;
   }
+
+  const ncfType = order.ncf_type ?? (order.customers?.is_company ? "B01" : "B02");
+  const needsCustomerDocument = ncfType === "B01" || order.sale_type === "financed" || placa > 0 || marbete > 0 || co2 > 0;
+  if (needsCustomerDocument && !customerDocument) return { error: "El cliente debe tener una cédula o RNC válido para esta factura." };
+  if (ncfType === "B01" && customerDocument?.type !== "rnc") return { error: "Una Factura de Crédito Fiscal requiere el RNC del cliente." };
+  if (order.sale_type === "financed" && !order.due_date) return { error: "La fecha límite de pago es obligatoria para ventas a crédito." };
+
+  const fiscalValidation = validateFiscalInvoice({
+    emisor: { name: issuer?.name, legal_name: issuer?.legal_name, document_type: issuer?.issuer_document_type, document: issuer?.issuer_document, address: issuer?.address, phone: issuer?.phone, email: issuer?.email },
+    comprobante: { type: ncfType, ncf: `B${ncfType.slice(1)}${"0".repeat(8)}` },
+    cliente: { name: order.customers?.full_name, document_type: customerDocument?.type, document: customerDocument?.value, address: order.customers?.address, phone: order.customers?.phone },
+    fecha_emision: order.sale_date,
+    fecha_vencimiento: order.due_date,
+    condicion_pago: order.sale_type === "financed" ? "Crédito" : "Contado",
+    metodo_pago: order.payment_method,
+    monto_inicial: order.down_payment,
+    monto_financiar: order.financed_amount,
+    entidad_financiera: order.financing_institution,
+    banco_origen_destino: order.bank_origin_destination,
+    moneda: order.sale_currency,
+    exchange_rate: order.exchange_rate,
+    total: lines.reduce((sum, line) => sum + line.amount + line.itbis, 0),
+    lineas: lines.map((line) => ({ qty: line.qty, unit_price: line.unit_price, amount: line.amount, itbis: line.itbis, itbis_rate: line.itbis_rate, is_exempt: line.is_exempt, description: line.description }))
+  });
+  if (!fiscalValidation.es_valida) return { error: `Factura inválida: ${fiscalValidation.errores.join(", ")}` };
 
   const payload: any = {
     customer_name: order.customers?.full_name ?? "Consumidor Final",
-    customer_id_hash: rncHash,
-    ncf_type: order.ncf_type ?? (order.customers?.is_company ? "B01" : "B02"),
+    customer_id_hash: customerDocument?.type === "rnc" ? customerDocument.hash : null,
+    ncf_type: ncfType,
     lines,
     has_financing: false,
     has_commission: false
@@ -302,12 +357,13 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
     }
   }
 
-  const { data: rpcData, error: rpcError } = await supabase.rpc("emit_invoice_transaction", {
+  const adminSupabase = createSupabaseAdminClient();
+  const { data: rpcData, error: rpcError } = await adminSupabase.rpc("emit_invoice_transaction", {
     p_order_id: order.id,
     p_dealer_id: dealerId,
     p_payload: payload
   });
-  if (rpcError) return { error: `Facturación falló: ${rpcError.message}` };
+  if (rpcError || !rpcData) return { error: `Facturación falló: ${rpcError?.message ?? "No se recibió confirmación"}` };
 
   await logAudit({ action: "ncf", entity: "invoice", entityId: rpcData.invoice_id, meta: { ncf: rpcData.ncf }, dealerId });
   revalidatePath(`/sales/${orderId}`);

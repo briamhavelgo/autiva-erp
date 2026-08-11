@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii, piiHash } from "@autiva/database";
-import { PrintButton } from "@/components/print-button";
+import { DownloadPdfButton, PrintButton } from "@/components/print-button";
 import { fmtMoney, fmtDate } from "@/lib/format";
 
 export const metadata = { title: "Contrato de compraventa" };
@@ -33,52 +33,52 @@ function contractHtml(input: {
 }) {
   const buyerId = input.customer.cedula ? `Cédula No. ${input.customer.cedula}` : input.customer.rnc ? `RNC No. ${input.customer.rnc}` : "";
   return `
-<div style="font-family: Georgia, serif; line-height: 1.6; color: #111; max-width: 760px; margin: 40px auto; padding: 0 24px;">
-  <div style="text-align: center; border-bottom: 2px solid #111; padding-bottom: 12px;">
-    <h1 style="margin: 0; font-size: 22px;">${escapeHtml(input.dealer.name)}</h1>
-    <p style="margin: 4px 0;">${escapeHtml(input.dealer.legal_name ?? "")} · RNC ${escapeHtml(input.dealer.rnc ?? "-")}</p>
-    <p style="margin: 4px 0;">${escapeHtml(input.dealer.address ?? "")}</p>
+<div class="contract-content" style="font-family: Arial, sans-serif; font-size: 12px; line-height: 1.45; color: #111827; max-width: 760px; margin: 0 auto; padding: 42px;">
+  <div style="text-align: center; border-bottom: 2px solid #111827; padding-bottom: 10px;">
+    <h1 style="margin: 0; font-size: 21px; font-weight: 700;">${escapeHtml(input.dealer.name)}</h1>
+    <p style="font-size: 11px; margin: 3px 0;">${escapeHtml(input.dealer.legal_name ?? "")}${input.dealer.rnc ? ` · RNC ${escapeHtml(input.dealer.rnc)}` : ""}</p>
+    <p style="font-size: 11px; margin: 3px 0;">${escapeHtml(input.dealer.address ?? "")}</p>
   </div>
-  <h2 style="text-align: center; font-size: 18px; margin-top: 24px;">CONTRATO DE COMPRAVENTA DE VEHÍCULO</h2>
-  <p style="text-align: center;">Orden No. ${escapeHtml(input.orderNo)} · ${escapeHtml(input.date)}</p>
+  <h2 style="text-align: center; font-size: 16px; margin: 18px 0 4px; font-weight: 700;">CONTRATO DE COMPRAVENTA DE VEHÍCULO</h2>
+  <p style="text-align: center; margin: 0 0 18px;">Orden No. ${escapeHtml(input.orderNo)} · ${escapeHtml(input.date)}</p>
 
-  <p>Entre <b>${escapeHtml(input.dealer.name)}</b>, en lo adelante "EL VENDEDOR", y <b>${escapeHtml(input.customer.full_name)}</b>, ${escapeHtml(buyerId)}, en lo adelante "EL COMPRADOR", se celebra el presente contrato:</p>
+  <p style="margin: 10px 0;">Entre <b>${escapeHtml(input.dealer.name)}</b>, en lo adelante "EL VENDEDOR", y <b>${escapeHtml(input.customer.full_name)}</b>, ${escapeHtml(buyerId)}, en lo adelante "EL COMPRADOR", se celebra el presente contrato:</p>
 
-  <h3 style="font-size: 15px;">PRIMERO — OBJETO</h3>
-  <p>El VENDEDOR vende al COMPRADOR el siguiente vehículo:</p>
-  <ul>
-    <li>Marca/Modelo: <b>${escapeHtml(input.vehicle.make)} ${escapeHtml(input.vehicle.model)} ${input.vehicle.year ?? ""}</b></li>
-    <li>VIN: <b>${escapeHtml(input.vehicle.vin)}</b> · Stock: ${escapeHtml(input.vehicle.stock_no)}</li>
-    <li>Color: ${escapeHtml(input.vehicle.color ?? "-")} · Millaje: ${input.vehicle.mileage.toLocaleString("es-DO")} km</li>
+  <h3 style="font-size: 13px; margin: 15px 0 8px;">PRIMERO — OBJETO</h3>
+  <p style="margin: 10px 0;">El VENDEDOR vende al COMPRADOR el siguiente vehículo:</p>
+  <ul style="margin: 6px 0 12px; padding-left: 18px;">
+    <li style="margin: 4px 0;">Marca/Modelo: <b>${escapeHtml(input.vehicle.make)} ${escapeHtml(input.vehicle.model)} ${input.vehicle.year ?? ""}</b></li>
+    <li style="margin: 4px 0;">VIN: <b>${escapeHtml(input.vehicle.vin)}</b> · Stock: ${escapeHtml(input.vehicle.stock_no)}</li>
+    <li style="margin: 4px 0;">Color: ${escapeHtml(input.vehicle.color ?? "-")} · Millaje: ${input.vehicle.mileage.toLocaleString("es-DO")} km</li>
   </ul>
 
-  <h3 style="font-size: 15px;">SEGUNDO — PRECIO Y FORMA DE PAGO</h3>
-  <p>El precio de venta del vehículo es de <b>${escapeHtml(input.price)}</b> (${escapeHtml(input.currency)}). Adicionalmente, el COMPRADOR asume las siguientes tasas regulatorias:</p>
-  <ul>
-    ${input.fees.placaAmount > 0 ? `<li>Primera Placa: ${escapeHtml(input.fees.placa)}</li>` : ""}
-    ${input.fees.marbeteAmount > 0 ? `<li>Marbete: ${escapeHtml(input.fees.marbete)}</li>` : ""}
-    ${input.fees.co2Amount > 0 ? `<li>Emisiones CO2: ${escapeHtml(input.fees.co2)}</li>` : ""}
+  <h3 style="font-size: 13px; margin: 15px 0 8px;">SEGUNDO — PRECIO Y FORMA DE PAGO</h3>
+  <p style="margin: 10px 0;">El precio de venta del vehículo es de <b>${escapeHtml(input.price)}</b> (${escapeHtml(input.currency)}). Adicionalmente, el COMPRADOR asume las siguientes tasas regulatorias:</p>
+  <ul style="margin: 6px 0 12px; padding-left: 18px;">
+    ${input.fees.placaAmount > 0 ? `<li style="margin: 4px 0;">Primera Placa: ${escapeHtml(input.fees.placa)}</li>` : ""}
+    ${input.fees.marbeteAmount > 0 ? `<li style="margin: 4px 0;">Marbete: ${escapeHtml(input.fees.marbete)}</li>` : ""}
+    ${input.fees.co2Amount > 0 ? `<li style="margin: 4px 0;">Emisiones CO2: ${escapeHtml(input.fees.co2)}</li>` : ""}
   </ul>
-  <p>La forma de pago es la siguiente:</p>
-  <ul>
-    <li>Cuota inicial: ${escapeHtml(input.downPayment)}</li>
-    <li>Monto financiado: ${escapeHtml(input.financed)}${input.financingInstitution ? ` · ${escapeHtml(input.financingInstitution)}` : ""}</li>
-    <li>Plazo: ${input.term} meses · Tasa anual: ${input.rate}%</li>
+  <p style="margin: 10px 0;">La forma de pago es la siguiente:</p>
+  <ul style="margin: 6px 0 12px; padding-left: 18px;">
+    <li style="margin: 4px 0;">Cuota inicial: ${escapeHtml(input.downPayment)}</li>
+    <li style="margin: 4px 0;">Monto financiado: ${escapeHtml(input.financed)}${input.financingInstitution ? ` · ${escapeHtml(input.financingInstitution)}` : ""}</li>
+    <li style="margin: 4px 0;">Plazo: ${input.term} meses · Tasa anual: ${input.rate}%</li>
   </ul>
 
-  <h3 style="font-size: 15px;">TERCERO — ENTREGA</h3>
-  <p>El VENDEDOR entregará el vehículo libre de gravámenes, en el estado en que se encuentra, en la fecha acordada. El COMPRADOR declara haber inspeccionado el vehículo y acepta su estado.</p>
+  <h3 style="font-size: 13px; margin: 15px 0 8px;">TERCERO — ENTREGA</h3>
+  <p style="margin: 10px 0;">El VENDEDOR entregará el vehículo libre de gravámenes, en el estado en que se encuentra, en la fecha acordada. El COMPRADOR declara haber inspeccionado el vehículo y acepta su estado.</p>
 
-  <h3 style="font-size: 15px;">CUARTO — ACEPTACIÓN</h3>
-  <p>Las partes aceptan el presente contrato en todas sus partes.</p>
+  <h3 style="font-size: 13px; margin: 15px 0 8px;">CUARTO — ACEPTACIÓN</h3>
+  <p style="margin: 10px 0;">Las partes aceptan el presente contrato en todas sus partes.</p>
 
-  <div style="margin-top: 56px; display: flex; justify-content: space-between;">
-    <div style="text-align: center; width: 45%;">
-      <div style="border-top: 1px solid #111; padding-top: 8px;">EL VENDEDOR</div>
+  <div style="margin-top: 52px; display: flex; justify-content: space-between;">
+    <div style="text-align: center; width: 43%; border-top: 1px solid #111827; padding-top: 6px;">
+      <div>EL VENDEDOR</div>
       <p style="margin: 4px 0;">${escapeHtml(input.salesperson ?? "")}</p>
     </div>
-    <div style="text-align: center; width: 45%;">
-      <div style="border-top: 1px solid #111; padding-top: 8px;">EL COMPRADOR</div>
+    <div style="text-align: center; width: 43%; border-top: 1px solid #111827; padding-top: 6px;">
+      <div>EL COMPRADOR</div>
       <p style="margin: 4px 0;">${escapeHtml(input.customer.full_name)}</p>
     </div>
   </div>
@@ -169,13 +169,13 @@ export default async function ContractPage({ params }: { params: Promise<{ order
   }
 
   return (
-    <div className="min-h-screen bg-muted/40 p-6">
+    <div className="print-page min-h-screen bg-muted/40 p-6">
       <div className="mx-auto max-w-4xl">
         <div className="mb-4 flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">Contrato generado — la PII se descifra solo para esta visualización.</p>
-          <PrintButton />
+          <p className="text-sm text-muted-foreground print:hidden">Contrato generado — la PII se descifra solo para esta visualización.</p>
+          <div className="flex gap-2"><PrintButton /><DownloadPdfButton href={`/api/contracts/${orderId}/pdf`} /></div>
         </div>
-        <div dangerouslySetInnerHTML={{ __html: html }} className="rounded-lg border bg-white p-8 shadow-sm print:border-0 print:shadow-none" />
+        <div dangerouslySetInnerHTML={{ __html: html }} className="paper-preview print-document contract-document rounded-lg border bg-white p-0 shadow-sm print:border-0 print:shadow-none" />
       </div>
     </div>
   );

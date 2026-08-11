@@ -1,0 +1,159 @@
+import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { formatCedula, formatCurrencyLabel, formatPhoneList, formatRnc } from "@/lib/format";
+
+const styles = StyleSheet.create({
+  page: { padding: 42, fontFamily: "Helvetica", fontSize: 9, color: "#111827" },
+  header: { borderBottom: "2px solid #111827", paddingBottom: 10, textAlign: "center" },
+  dealer: { fontSize: 16, fontFamily: "Helvetica-Bold" },
+  small: { fontSize: 8, marginTop: 3 },
+  title: { marginTop: 16, textAlign: "center", fontSize: 13, fontFamily: "Helvetica-Bold" },
+  centered: { textAlign: "center", marginTop: 4 },
+  grid: { flexDirection: "row", justifyContent: "space-between", marginTop: 20 },
+  half: { width: "48%" },
+  label: { color: "#64748b", fontFamily: "Helvetica-Bold", marginBottom: 2 },
+  table: { marginTop: 18 },
+  row: { flexDirection: "row", borderBottom: "1px solid #cbd5e1", paddingVertical: 6 },
+  headerRow: { borderBottom: "1px solid #0f172a", fontFamily: "Helvetica-Bold" },
+  description: { width: "42%" },
+  qty: { width: "10%", textAlign: "center" },
+  amount: { width: "16%", textAlign: "right" },
+  totals: { marginTop: 18, marginLeft: "52%" },
+  totalRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 4 },
+  grandTotal: { borderTop: "1px solid #64748b", paddingTop: 5, marginTop: 5, fontFamily: "Helvetica-Bold", fontSize: 11 },
+  paragraph: { marginTop: 10, lineHeight: 1.45 },
+  sectionTitle: { marginTop: 15, fontFamily: "Helvetica-Bold", fontSize: 10 },
+  listItem: { marginTop: 4, marginLeft: 12 },
+  signatures: { flexDirection: "row", justifyContent: "space-between", marginTop: 52 },
+  signature: { width: "43%", textAlign: "center", borderTop: "1px solid #111827", paddingTop: 6 }
+});
+
+type Dealer = { name: string; legalName: string | null; rnc: string | null; documentType?: "rnc" | "cedula"; document?: string; address: string | null; phone?: string | null; email?: string | null };
+
+function DealerHeader({ dealer }: { dealer: Dealer }) {
+  return (
+    <View style={styles.header}>
+      <Text style={styles.dealer}>{dealer.name}</Text>
+      <Text style={styles.small}>{dealer.legalName ?? ""}{dealer.document ? ` · ${dealer.documentType === "cedula" ? "Cédula" : "RNC"} ${dealer.documentType === "cedula" ? formatCedula(dealer.document) : formatRnc(dealer.document)}` : dealer.rnc ? ` · RNC ${formatRnc(dealer.rnc)}` : ""}</Text>
+      <Text style={styles.small}>{dealer.address ?? ""}{dealer.phone ? ` · ${formatPhoneList(dealer.phone)}` : ""}</Text>
+      {dealer.email ? <Text style={styles.small}>{dealer.email}</Text> : null}
+    </View>
+  );
+}
+
+function money(value: number | null | undefined, currency: string): string {
+  if (value == null) return "-";
+  return new Intl.NumberFormat("es-DO", { style: "currency", currency: currency === "USD" ? "USD" : "DOP", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+}
+
+export type InvoicePdfProps = {
+  dealer: Dealer;
+  title: string;
+  ncfType: string;
+  invoiceNo: string;
+  ncf: string;
+  issueDate: string;
+  customerName: string;
+  customerDoc: string | null;
+  customerAddress: string | null;
+  customerPhone: string | null;
+  currency: string;
+  lines: Array<{ description: string; qty: number; unitPrice: number; itbis: number; itbisRate: number; isExempt: boolean; amount: number }>;
+  subtotal: number;
+  itbis: number;
+  total: number;
+  order: { downPayment: number | null; financed: number | null; financingInstitution: string | null } | null;
+  dueDate: string | null;
+  paymentCondition: string | null;
+  paymentMethod: string | null;
+  bankOriginDestination: string | null;
+  salesperson: string | null;
+  notes: string | null;
+};
+
+export function InvoicePdf({ dealer, title, ncfType, invoiceNo, ncf, issueDate, customerName, customerDoc, customerAddress, customerPhone, currency, lines, subtotal, itbis, total, order, dueDate, paymentCondition, paymentMethod, bankOriginDestination, salesperson, notes }: InvoicePdfProps) {
+  return (
+    <Document title={`${customerName} ${invoiceNo}`} author="Autiva">
+      <Page size="LETTER" style={styles.page}>
+        <DealerHeader dealer={dealer} />
+        <Text style={styles.title}>{title}</Text>
+        <Text style={styles.centered}>Tipo: {ncfType} · NCF: {ncf}</Text>
+        <Text style={styles.centered}>Moneda: {formatCurrencyLabel(currency)}</Text>
+        <View style={styles.grid}>
+          <View style={styles.half}>
+            <Text style={styles.label}>Factura</Text><Text>{invoiceNo}</Text>
+            <Text style={[styles.label, { marginTop: 8 }]}>Fecha de emisión</Text><Text>{issueDate}</Text>
+          </View>
+          <View style={[styles.half, { textAlign: "right" }]}>
+            <Text style={styles.label}>Cliente</Text><Text>{customerName}</Text>
+            {customerDoc ? <Text>{customerDoc}</Text> : null}
+            {customerAddress ? <Text>{customerAddress}</Text> : null}
+            {customerPhone ? <Text>{formatPhoneList(customerPhone)}</Text> : null}
+            {salesperson ? <Text style={{ marginTop: 4 }}>Vendedor: {salesperson}</Text> : null}
+          </View>
+        </View>
+        <View style={styles.table}>
+          <View style={[styles.row, styles.headerRow]}><Text style={styles.description}>Descripción</Text><Text style={styles.qty}>Cant.</Text><Text style={styles.amount}>Precio</Text><Text style={styles.amount}>ITBIS</Text><Text style={styles.amount}>Total</Text></View>
+          {lines.map((line, index) => <View key={`${line.description}-${index}`} style={styles.row}><Text style={styles.description}>{line.description}</Text><Text style={styles.qty}>{line.qty}</Text><Text style={styles.amount}>{money(line.unitPrice, currency)}</Text><Text style={styles.amount}>{line.isExempt ? `Exento ${money(line.itbis, currency)}` : `${line.itbisRate}% ${money(line.itbis, currency)}`}</Text><Text style={styles.amount}>{money(line.amount + line.itbis, currency)}</Text></View>)}
+        </View>
+        <View style={styles.grid}>
+          <View style={styles.half}>
+            <View style={styles.totalRow}><Text>CONDICIÓN</Text><Text>{paymentCondition === "credit" ? "CRÉDITO" : "CONTADO"}</Text></View>
+            <View style={styles.totalRow}><Text>MÉTODO</Text><Text>{paymentMethod ?? "-"}</Text></View>
+            {bankOriginDestination ? <View style={styles.totalRow}><Text>BANCO</Text><Text>{bankOriginDestination}</Text></View> : null}
+            {paymentCondition === "credit" && order ? <><View style={styles.totalRow}><Text>INICIAL</Text><Text>{money(order.downPayment, currency)}</Text></View><View style={styles.totalRow}><Text>MONTO A FINANCIAR</Text><Text>{money(order.financed, currency)}</Text></View><View style={styles.totalRow}><Text>INSTITUCIÓN</Text><Text>{order.financingInstitution ?? "-"}</Text></View></> : null}
+            <View style={styles.totalRow}><Text>VENCIMIENTO</Text><Text>{dueDate ?? "-"}</Text></View>
+          </View>
+          <View style={[styles.half, { textAlign: "right" }]}><View style={styles.totalRow}><Text>SubTotal</Text><Text>{money(subtotal, currency)}</Text></View><View style={styles.totalRow}><Text>ITBIS</Text><Text>{money(itbis, currency)}</Text></View><View style={[styles.totalRow, styles.grandTotal]}><Text>Total</Text><Text>{money(total, currency)}</Text></View></View>
+        </View>
+        {notes ? <Text style={{ marginTop: 16, borderTop: "1px solid #cbd5e1", paddingTop: 6 }}>Notas: {notes}</Text> : null}
+      </Page>
+    </Document>
+  );
+}
+
+export type ContractPdfProps = {
+  dealer: Dealer;
+  orderNo: string;
+  date: string;
+  customer: { fullName: string; document: string; address: string | null };
+  vehicle: { make: string; model: string; year: number | null; vin: string; stockNo: string; color: string | null; mileage: number };
+  price: string;
+  currency: string;
+  downPayment: string;
+  financed: string;
+  term: number;
+  rate: number;
+  fees: Array<{ label: string; amount: string }>;
+  financingInstitution: string | null;
+  salesperson: string | null;
+};
+
+export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, currency, downPayment, financed, term, rate, fees, financingInstitution, salesperson }: ContractPdfProps) {
+  return (
+    <Document title={`${customer.fullName} CONTRATO ${orderNo}`} author="Autiva">
+      <Page size="LETTER" style={styles.page}>
+        <DealerHeader dealer={dealer} />
+        <Text style={styles.title}>CONTRATO DE COMPRAVENTA DE VEHÍCULO</Text>
+        <Text style={styles.centered}>Orden No. {orderNo} · {date}</Text>
+        <Text style={styles.paragraph}>Entre <Text style={{ fontFamily: "Helvetica-Bold" }}>{dealer.name}</Text>, en lo adelante "EL VENDEDOR", y <Text style={{ fontFamily: "Helvetica-Bold" }}>{customer.fullName}</Text>, {customer.document}, en lo adelante "EL COMPRADOR", se celebra el presente contrato:</Text>
+        <Text style={styles.sectionTitle}>PRIMERO — OBJETO</Text>
+        <Text style={styles.paragraph}>El VENDEDOR vende al COMPRADOR el siguiente vehículo:</Text>
+        <Text style={styles.listItem}>• Marca/Modelo: {vehicle.make} {vehicle.model} {vehicle.year ?? ""}</Text>
+        <Text style={styles.listItem}>• VIN: {vehicle.vin} · Stock: {vehicle.stockNo}</Text>
+        <Text style={styles.listItem}>• Color: {vehicle.color ?? "-"} · Millaje: {vehicle.mileage.toLocaleString("es-DO")} km</Text>
+        <Text style={styles.sectionTitle}>SEGUNDO — PRECIO Y FORMA DE PAGO</Text>
+        <Text style={styles.paragraph}>El precio de venta del vehículo es de {price} ({currency}). Adicionalmente, el COMPRADOR asume las siguientes tasas regulatorias:</Text>
+        {fees.map((fee) => <Text key={fee.label} style={styles.listItem}>• {fee.label}: {fee.amount}</Text>)}
+        <Text style={styles.paragraph}>La forma de pago es la siguiente:</Text>
+        <Text style={styles.listItem}>• Cuota inicial: {downPayment}</Text>
+        <Text style={styles.listItem}>• Monto financiado: {financed}{financingInstitution ? ` · ${financingInstitution}` : ""}</Text>
+        <Text style={styles.listItem}>• Plazo: {term} meses · Tasa anual: {rate}%</Text>
+        <Text style={styles.sectionTitle}>TERCERO — ENTREGA</Text>
+        <Text style={styles.paragraph}>El VENDEDOR entregará el vehículo libre de gravámenes, en el estado en que se encuentra, en la fecha acordada. El COMPRADOR declara haber inspeccionado el vehículo y acepta su estado.</Text>
+        <Text style={styles.sectionTitle}>CUARTO — ACEPTACIÓN</Text>
+        <Text style={styles.paragraph}>Las partes aceptan el presente contrato en todas sus partes.</Text>
+        <View style={styles.signatures}><View style={styles.signature}><Text>EL VENDEDOR</Text><Text>{salesperson ?? ""}</Text></View><View style={styles.signature}><Text>EL COMPRADOR</Text><Text>{customer.fullName}</Text></View></View>
+      </Page>
+    </Document>
+  );
+}

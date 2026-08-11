@@ -14,7 +14,7 @@ export default async function NcfPage() {
 
   return (
     <div>
-      <PageHeader title="NCF / Facturación" description="Secuencias DGII B01, B02, B14, B15 y formatos 606/607" />
+      <PageHeader title="NCF / Facturación" description="Secuencias NCF tradicionales B01, B02, B14 y B15" />
       <NcfClient
         invoices={(invoices ?? []).map((i) => ({ id: i.id, invoice_no: i.invoice_no, ncf: i.ncf, customer_name: i.customer_name, issue_date: i.issue_date, total: i.total, currency: i.currency, status: i.status }))}
         sequences={(sequences ?? []).map((s) => ({

@@ -25,7 +25,8 @@ export type Module =
   | "ncf"
   | "branches"
   | "users"
-  | "audit";
+  | "audit"
+  | "settings";
 
 const MODULE_WRITE_ROLES: Record<Module, Role[]> = {
   inventory: ["owner", "admin", "manager", "sales"],
@@ -37,7 +38,8 @@ const MODULE_WRITE_ROLES: Record<Module, Role[]> = {
   ncf: ["owner", "admin", "manager", "finance"],
   branches: ["owner", "admin", "manager"],
   users: ["owner", "admin"],
-  audit: ["owner", "admin"]
+  audit: ["owner", "admin"],
+  settings: ["owner", "admin"]
 };
 
 export function canEditModule(role: string | null | undefined, module: Module): boolean {
@@ -56,7 +58,8 @@ export const MODULE_READ_ROLES: Record<Module, Role[]> = {
   ncf: ["owner", "admin", "manager", "viewer", "finance"],
   branches: ["owner", "admin", "manager", "viewer"],
   users: ["owner", "admin", "manager", "viewer"],
-  audit: ["owner", "admin", "manager", "viewer"]
+  audit: ["owner", "admin", "manager", "viewer"],
+  settings: ["owner", "admin"]
 };
 
 export function canViewModule(role: string | null | undefined, module: Module): boolean {
