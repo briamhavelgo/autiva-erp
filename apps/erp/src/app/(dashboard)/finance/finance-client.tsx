@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
+import { Button, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
 import { Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
@@ -259,7 +259,7 @@ export function FinanceClient({
                     <Select name="account_id" required>
                       <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
                       <SelectContent>
-                        {accountOptions.map((a) => <SelectItem key={a.id} value={a.id}>{a.label}</SelectItem>)}
+                        {accountOptions.length ? accountOptions.map((a) => <SelectItem key={a.id} value={a.id}>{a.label}</SelectItem>) : <SelectEmpty>Crea una cuenta bancaria antes de registrar movimientos.</SelectEmpty>}
                       </SelectContent>
                     </Select>
                   </div>
@@ -295,7 +295,7 @@ export function FinanceClient({
                       <Select name="cost_center_id">
                         <SelectTrigger><SelectValue placeholder="Ninguno" /></SelectTrigger>
                         <SelectContent>
-                          {costCenters.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                          {costCenters.length ? costCenters.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>) : <SelectEmpty>No hay centros de costo configurados.</SelectEmpty>}
                         </SelectContent>
                       </Select>
                     </div>
@@ -408,7 +408,7 @@ export function FinanceClient({
                     <Select name="supplier_id">
                       <SelectTrigger><SelectValue placeholder="Ninguno" /></SelectTrigger>
                       <SelectContent>
-                        {supplierOptions.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+                        {supplierOptions.length ? supplierOptions.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>) : <SelectEmpty>No hay proveedores registrados.</SelectEmpty>}
                       </SelectContent>
                     </Select>
                   </div>

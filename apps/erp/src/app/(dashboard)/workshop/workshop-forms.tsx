@@ -1,6 +1,6 @@
 "use client";
 
-import { Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Button } from "@autiva/ui/components";
+import { Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Button } from "@autiva/ui/components";
 import { useToastAction } from "@/lib/use-toast-action";
 import { addRepairItemAction, assignMechanicAction, setRepairStatusAction } from "./actions";
 
@@ -12,7 +12,7 @@ export function AssignMechanicForm({ orderId, mechanics }: { orderId: string; me
       <Select name="mechanic_id" required>
         <SelectTrigger className="h-8 w-36"><SelectValue placeholder="Mecánico" /></SelectTrigger>
         <SelectContent>
-          {mechanics.map((m) => <SelectItem key={m.id} value={m.id}>{m.full_name ?? "Sin nombre"}</SelectItem>)}
+          {mechanics.length ? mechanics.map((m) => <SelectItem key={m.id} value={m.id}>{m.full_name ?? "Sin nombre"}</SelectItem>) : <SelectEmpty>No hay mecánicos disponibles para asignar.</SelectEmpty>}
         </SelectContent>
       </Select>
       <Button type="submit" size="sm" variant="outline" disabled={pending}>+</Button>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
+import { Button, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
 import { Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
@@ -119,7 +119,7 @@ export function PurchasesClient({
                     <Select name="supplier_id" required>
                       <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
                       <SelectContent>
-                        {suppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+                        {suppliers.length ? suppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>) : <SelectEmpty>Registra un proveedor antes de crear la orden.</SelectEmpty>}
                       </SelectContent>
                     </Select>
                   </div>
@@ -229,7 +229,7 @@ export function PurchasesClient({
                     <Select name="vehicle_id" required>
                       <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
                       <SelectContent>
-                        {vehicleOptions.map((v) => <SelectItem key={v.id} value={v.id}>{v.label}</SelectItem>)}
+                        {vehicleOptions.length ? vehicleOptions.map((v) => <SelectItem key={v.id} value={v.id}>{v.label}</SelectItem>) : <SelectEmpty>Registra un vehículo antes de crear la consignación.</SelectEmpty>}
                       </SelectContent>
                     </Select>
                   </div>

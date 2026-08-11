@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useMemo, useState, useTransition } from "react";
-import { Button, Checkbox, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
+import { Button, Checkbox, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
 import { createSaleOrderAction, getCustomerDocAction, type ActionResult } from "../actions";
 import { calcularFacturaDgii } from "@/lib/dgii-tax";
 import { formatCedula, fmtMoney, fmtMoneyDecimal } from "@/lib/format";
@@ -104,9 +104,9 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
           <Select name="customer_id" required onValueChange={handleCustomerChange}>
             <SelectTrigger><SelectValue placeholder="Selecciona cliente" /></SelectTrigger>
             <SelectContent>
-              {customers.map((c) => (
+              {customers.length ? customers.map((c) => (
                 <SelectItem key={c.id} value={c.id}>{c.full_name}</SelectItem>
-              ))}
+              )) : <SelectEmpty>Registra un cliente antes de crear la venta.</SelectEmpty>}
             </SelectContent>
           </Select>
         </div>
@@ -149,9 +149,9 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
           <Select name="vehicle_id" required onValueChange={handleVehicleChange}>
             <SelectTrigger><SelectValue placeholder="Selecciona vehículo" /></SelectTrigger>
             <SelectContent>
-              {vehicles.map((v) => (
+              {vehicles.length ? vehicles.map((v) => (
                 <SelectItem key={v.id} value={v.id}>{v.label}</SelectItem>
-              ))}
+              )) : <SelectEmpty>No hay vehículos disponibles para vender.</SelectEmpty>}
             </SelectContent>
           </Select>
         </div>
@@ -214,9 +214,9 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
           <Select name="salesperson_id">
             <SelectTrigger><SelectValue placeholder="Sin asignar" /></SelectTrigger>
             <SelectContent>
-              {salespeople.map((s) => (
+              {salespeople.length ? salespeople.map((s) => (
                 <SelectItem key={s.id} value={s.id}>{s.full_name}</SelectItem>
-              ))}
+              )) : <SelectEmpty>No hay vendedores disponibles.</SelectEmpty>}
             </SelectContent>
           </Select>
         </div>

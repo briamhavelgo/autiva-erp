@@ -84,6 +84,10 @@ const SelectLabel = React.forwardRef<
 ));
 SelectLabel.displayName = SelectPrimitive.Label.displayName;
 
+function SelectEmpty({ children = "No hay opciones disponibles", className }: { children?: React.ReactNode; className?: string }) {
+  return <div className={cn("px-2 py-3 text-center text-sm text-muted-foreground", className)}>{children}</div>;
+}
+
 const SelectItem = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Item>,
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Item>
@@ -114,4 +118,4 @@ const SelectSeparator = React.forwardRef<
 ));
 SelectSeparator.displayName = SelectPrimitive.Separator.displayName;
 
-export { Select, SelectGroup, SelectValue, SelectTrigger, SelectContent, SelectLabel, SelectItem, SelectSeparator, SelectScrollUpButton, SelectScrollDownButton };
+export { Select, SelectGroup, SelectValue, SelectTrigger, SelectContent, SelectLabel, SelectEmpty, SelectItem, SelectSeparator, SelectScrollUpButton, SelectScrollDownButton };
