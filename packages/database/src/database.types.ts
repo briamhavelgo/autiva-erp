@@ -577,7 +577,10 @@ export type Database = {
         Row: {
           address: string | null
           created_at: string
+          email: string | null
           id: string
+          issuer_document: string | null
+          issuer_document_type: string
           legal_name: string | null
           limits: Json
           name: string
@@ -591,7 +594,10 @@ export type Database = {
         Insert: {
           address?: string | null
           created_at?: string
+          email?: string | null
           id?: string
+          issuer_document?: string | null
+          issuer_document_type?: string
           legal_name?: string | null
           limits?: Json
           name: string
@@ -605,7 +611,10 @@ export type Database = {
         Update: {
           address?: string | null
           created_at?: string
+          email?: string | null
           id?: string
+          issuer_document?: string | null
+          issuer_document_type?: string
           legal_name?: string | null
           limits?: Json
           name?: string
@@ -709,7 +718,9 @@ export type Database = {
           description: string
           id: string
           invoice_id: string
+          is_exempt: boolean
           itbis: number
+          itbis_rate: number
           qty: number
           unit_price: number
         }
@@ -719,7 +730,9 @@ export type Database = {
           description: string
           id?: string
           invoice_id: string
+          is_exempt?: boolean
           itbis?: number
+          itbis_rate?: number
           qty?: number
           unit_price?: number
         }
@@ -729,7 +742,9 @@ export type Database = {
           description?: string
           id?: string
           invoice_id?: string
+          is_exempt?: boolean
           itbis?: number
+          itbis_rate?: number
           qty?: number
           unit_price?: number
         }
@@ -752,64 +767,85 @@ export type Database = {
       }
       invoices: {
         Row: {
+          bank_origin_destination: string | null
           branch_id: string | null
           created_at: string
           currency: Database["public"]["Enums"]["currency"]
           customer_id: string | null
           customer_id_hash: string | null
           customer_name: string
+          customer_snapshot: Json
           dealer_id: string
           due_date: string | null
           id: string
           invoice_no: string
+          issuer_snapshot: Json
           issue_date: string
           itbis: number
           ncf: string
           ncf_type: Database["public"]["Enums"]["ncf_type"]
+          notes: string | null
           order_id: string | null
           sequence_id: string | null
+          payment_condition: string | null
+          payment_method: string | null
+          salesperson_name: string | null
           status: string
           subtotal: number
           total: number
         }
         Insert: {
+          bank_origin_destination?: string | null
           branch_id?: string | null
           created_at?: string
           currency?: Database["public"]["Enums"]["currency"]
           customer_id?: string | null
           customer_id_hash?: string | null
           customer_name: string
+          customer_snapshot?: Json
           dealer_id: string
           due_date?: string | null
           id?: string
           invoice_no: string
+          issuer_snapshot?: Json
           issue_date?: string
           itbis?: number
           ncf: string
           ncf_type: Database["public"]["Enums"]["ncf_type"]
+          notes?: string | null
           order_id?: string | null
           sequence_id?: string | null
+          payment_condition?: string | null
+          payment_method?: string | null
+          salesperson_name?: string | null
           status?: string
           subtotal?: number
           total?: number
         }
         Update: {
+          bank_origin_destination?: string | null
           branch_id?: string | null
           created_at?: string
           currency?: Database["public"]["Enums"]["currency"]
           customer_id?: string | null
           customer_id_hash?: string | null
           customer_name?: string
+          customer_snapshot?: Json
           dealer_id?: string
           due_date?: string | null
           id?: string
           invoice_no?: string
+          issuer_snapshot?: Json
           issue_date?: string
           itbis?: number
           ncf?: string
           ncf_type?: Database["public"]["Enums"]["ncf_type"]
+          notes?: string | null
           order_id?: string | null
           sequence_id?: string | null
+          payment_condition?: string | null
+          payment_method?: string | null
+          salesperson_name?: string | null
           status?: string
           subtotal?: number
           total?: number
@@ -1575,6 +1611,7 @@ export type Database = {
       }
       sale_orders: {
         Row: {
+          bank_origin_destination: string | null
           branch_id: string | null
           co2_amount: number
           contract_id: string | null
@@ -1583,6 +1620,7 @@ export type Database = {
           dealer_id: string
           delivery_date: string | null
           down_payment: number
+          due_date: string | null
           exchange_rate: number | null
           financed_amount: number
           financing_institution: string | null
@@ -1591,7 +1629,9 @@ export type Database = {
           lead_id: string | null
           marbete_amount: number
           ncf_type: Database["public"]["Enums"]["ncf_type"] | null
+          notes: string | null
           order_no: string
+          payment_method: string | null
           placa_amount: number
           sale_currency: Database["public"]["Enums"]["currency"]
           sale_date: string | null
@@ -1604,6 +1644,7 @@ export type Database = {
           vehicle_id: string | null
         }
         Insert: {
+          bank_origin_destination?: string | null
           branch_id?: string | null
           co2_amount?: number
           contract_id?: string | null
@@ -1612,6 +1653,7 @@ export type Database = {
           dealer_id: string
           delivery_date?: string | null
           down_payment?: number
+          due_date?: string | null
           exchange_rate?: number | null
           financed_amount?: number
           financing_institution?: string | null
@@ -1620,7 +1662,9 @@ export type Database = {
           lead_id?: string | null
           marbete_amount?: number
           ncf_type?: Database["public"]["Enums"]["ncf_type"] | null
+          notes?: string | null
           order_no: string
+          payment_method?: string | null
           placa_amount?: number
           sale_currency?: Database["public"]["Enums"]["currency"]
           sale_date?: string | null
@@ -1633,6 +1677,7 @@ export type Database = {
           vehicle_id?: string | null
         }
         Update: {
+          bank_origin_destination?: string | null
           branch_id?: string | null
           co2_amount?: number
           contract_id?: string | null
@@ -1641,6 +1686,7 @@ export type Database = {
           dealer_id?: string
           delivery_date?: string | null
           down_payment?: number
+          due_date?: string | null
           exchange_rate?: number | null
           financed_amount?: number
           financing_institution?: string | null
@@ -1649,7 +1695,9 @@ export type Database = {
           lead_id?: string | null
           marbete_amount?: number
           ncf_type?: Database["public"]["Enums"]["ncf_type"] | null
+          notes?: string | null
           order_no?: string
+          payment_method?: string | null
           placa_amount?: number
           sale_currency?: Database["public"]["Enums"]["currency"]
           sale_date?: string | null
