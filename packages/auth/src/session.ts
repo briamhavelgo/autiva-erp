@@ -26,6 +26,8 @@ export interface DealerInfo {
   slug: string;
   status: "trial" | "active" | "suspended";
   plan: string;
+  logo_url?: string | null;
+  theme_color?: string | null;
 }
 
 export interface Session {
@@ -56,7 +58,7 @@ export async function getSession(): Promise<Session | null> {
   if (profile.dealer_id) {
     const { data: d } = await supabase
       .from("dealers")
-      .select("id, name, slug, status, plan")
+      .select("id, name, slug, status, plan, logo_url, theme_color")
       .eq("id", profile.dealer_id)
       .maybeSingle();
     if (d) dealer = d;

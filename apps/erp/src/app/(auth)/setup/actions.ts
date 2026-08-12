@@ -8,28 +8,73 @@ export interface SetupState {
   error?: string;
 }
 
-const schema = z.object({
-  name: z.string().min(3, "Nombre del concesionario requerido"),
+const setupSchema = z.object({
+  name: z.string().min(2, "Nombre del concesionario requerido"),
   slug: z
     .string()
-    .min(3, "Slug requerido")
-    .regex(/^[a-z0-9-]+$/, "Solo minúsculas, números y guiones")
+    .min(2, "Slug requerido")
+    .regex(/^[a-z0-9-]+$/, "Solo minúsculas, números y guiones"),
+  legal_name: z.string().optional(),
+  issuer_document_type: z.enum(["rnc", "cedula"]).default("rnc"),
+  issuer_document: z.string().optional(),
+  phone: z.string().optional(),
+  email: z.string().email("Correo inválido").optional().or(z.literal("")),
+  address: z.string().optional(),
+  theme_color: z.enum(["sky", "emerald", "violet", "amber", "indigo", "rose"]).default("sky")
 });
 
+function toNullable(val: string | undefined): string | null {
+  return !val || val.trim() === "" ? null : val.trim();
+}
+
 export async function createDealerAction(_prev: SetupState, formData: FormData): Promise<SetupState> {
-  const parsed = schema.safeParse({
+  const rawData = {
     name: formData.get("name"),
-    slug: formData.get("slug")
-  });
+    slug: formData.get("slug"),
+    legal_name: formData.get("legal_name"),
+    issuer_document_type: formData.get("issuer_document_type") || "rnc",
+    issuer_document: formData.get("issuer_document"),
+    phone: formData.get("phone"),
+    email: formData.get("email"),
+    address: formData.get("address"),
+    theme_color: formData.get("theme_color") || "sky"
+  };
+
+  const parsed = setupSchema.safeParse(rawData);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
   const supabase = await createSupabaseServerClient();
+  let logoUrl: string | null = null;
+
+  const logoFile = formData.get("logo") as File | null;
+  if (logoFile && logoFile.size > 0) {
+    const cleanFileName = logoFile.name.replace(/[^a-zA-Z0-9_.-]/g, "_");
+    const storagePath = `public/logos/${Date.now()}-${cleanFileName}`;
+    const { error: uploadError } = await supabase.storage
+      .from("documents")
+      .upload(storagePath, logoFile, { contentType: logoFile.type, upsert: true });
+
+    if (!uploadError) {
+      const { data: publicUrlData } = supabase.storage.from("documents").getPublicUrl(storagePath);
+      logoUrl = publicUrlData.publicUrl;
+    }
+  }
+
   const { data: dealerId, error } = await supabase.rpc("create_dealer", {
     p_name: parsed.data.name,
-    p_slug: parsed.data.slug
+    p_slug: parsed.data.slug,
+    p_legal_name: toNullable(parsed.data.legal_name),
+    p_issuer_document_type: parsed.data.issuer_document_type,
+    p_issuer_document: toNullable(parsed.data.issuer_document),
+    p_phone: toNullable(parsed.data.phone),
+    p_email: toNullable(parsed.data.email),
+    p_address: toNullable(parsed.data.address),
+    p_logo_url: logoUrl,
+    p_theme_color: parsed.data.theme_color
   });
+
   if (error) return { error: error.message };
 
   if (dealerId) redirect("/");
-  return { error: "No se pudo crear el concesionario" };
+  return { error: "No se pudo crear el espacio del concesionario" };
 }

@@ -49,19 +49,25 @@ const NAV: { section: string; items: NavItem[] }[] = [
   }
 ];
 
-export function Sidebar({ plan, role }: { plan?: string; role?: string | null }) {
+export function Sidebar({ plan, role, logoUrl }: { plan?: string; role?: string | null; logoUrl?: string | null }) {
   const pathname = usePathname();
 
   return (
     <aside className="hidden w-64 shrink-0 flex-col border-r bg-card md:flex">
       <div className="flex h-14 items-center gap-2 border-b px-4">
-        <div className="flex h-7 w-7 items-center justify-center rounded-md bg-brand text-brand-foreground">
-          <Car className="h-4 w-4" />
-        </div>
-        <div>
-          <p className="text-sm font-semibold leading-none">Autiva</p>
-          <p className="text-[11px] text-muted-foreground">Autiva SaaS</p>
-        </div>
+        {logoUrl ? (
+          <img src={logoUrl} alt="Logo concesionario" className="h-8 max-w-[150px] object-contain" />
+        ) : (
+          <>
+            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-brand text-brand-foreground">
+              <Car className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold leading-none">Autiva</p>
+              <p className="text-[11px] text-muted-foreground">Autiva SaaS</p>
+            </div>
+          </>
+        )}
       </div>
       <nav className="flex-1 space-y-4 overflow-y-auto p-3">
         {plan === "pro" && canAccessCRM(role) ? (

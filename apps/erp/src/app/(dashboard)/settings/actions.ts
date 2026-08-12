@@ -14,7 +14,8 @@ const issuerSchema = z.object({
   document: z.string().trim().transform((value) => value.replace(/\D/g, "")),
   address: z.string().trim().min(5, "Dirección requerida"),
   phone: z.string().trim().refine((value) => value.split(" / ").every((phone) => phone.length >= 7), "Teléfono inválido").transform((value) => value.split(" / ").map((phone) => phone.replace(/\D/g, "")).join(" / ")),
-  email: z.string().trim().email("Correo electrónico inválido")
+  email: z.string().trim().email("Correo electrónico inválido"),
+  theme_color: z.enum(["sky", "emerald", "violet", "amber", "indigo", "rose"]).optional()
 }).superRefine((value, ctx) => {
   if (!validateDocument(value.document, value.document_type as DocumentKind).verified) {
     ctx.addIssue({ code: "custom", path: ["document"], message: value.document_type === "rnc" ? "RNC inválido" : "Cédula inválida" });
@@ -30,23 +31,45 @@ export const updateIssuerAction = withPermission("settings", async (formData: Fo
     document: formData.get("document"),
     address: formData.get("address"),
     phone: phones.join(" / "),
-    email: formData.get("email")
+    email: formData.get("email"),
+    theme_color: formData.get("theme_color") || undefined
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos del emisor inválidos" };
 
   const supabase = await createSupabaseServerClient();
+  let logoUrl: string | undefined = undefined;
+
+  const logoFile = formData.get("logo") as File | null;
+  if (logoFile && logoFile.size > 0) {
+    const cleanFileName = logoFile.name.replace(/[^a-zA-Z0-9_.-]/g, "_");
+    const storagePath = `public/logos/${Date.now()}-${cleanFileName}`;
+    const { error: uploadError } = await supabase.storage
+      .from("documents")
+      .upload(storagePath, logoFile, { contentType: logoFile.type, upsert: true });
+
+    if (!uploadError) {
+      const { data: publicUrlData } = supabase.storage.from("documents").getPublicUrl(storagePath);
+      logoUrl = publicUrlData.publicUrl;
+    }
+  }
+
+  const updateData: Record<string, unknown> = {
+    name: parsed.data.name,
+    legal_name: parsed.data.legal_name,
+    issuer_document_type: parsed.data.document_type,
+    issuer_document: parsed.data.document,
+    rnc: parsed.data.document_type === "rnc" ? parsed.data.document : null,
+    address: parsed.data.address,
+    phone: parsed.data.phone,
+    email: parsed.data.email
+  };
+
+  if (logoUrl !== undefined) updateData.logo_url = logoUrl;
+  if (parsed.data.theme_color) updateData.theme_color = parsed.data.theme_color;
+
   const { error } = await supabase
     .from("dealers")
-    .update({
-      name: parsed.data.name,
-      legal_name: parsed.data.legal_name,
-      issuer_document_type: parsed.data.document_type,
-      issuer_document: parsed.data.document,
-      rnc: parsed.data.document_type === "rnc" ? parsed.data.document : null,
-      address: parsed.data.address,
-      phone: parsed.data.phone,
-      email: parsed.data.email
-    })
+    .update(updateData)
     .eq("id", dealerId);
   if (error) return { error: error.message };
 
@@ -58,7 +81,8 @@ export const updateIssuerAction = withPermission("settings", async (formData: Fo
     dealerId,
     actorId: userId
   });
+
   revalidatePath("/settings");
-  revalidatePath("/invoices/[id]", "page");
-  return { success: "Datos del emisor actualizados" };
+  revalidatePath("/");
+  return { success: "Datos del emisor y personalización actualizados" };
 });
