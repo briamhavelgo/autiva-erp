@@ -583,6 +583,7 @@ export type Database = {
           issuer_document_type: string
           legal_name: string | null
           limits: Json
+          logo_url: string | null
           name: string
           phone: string | null
           plan: string
@@ -590,6 +591,7 @@ export type Database = {
           settings: Json
           slug: string
           status: Database["public"]["Enums"]["dealer_status"]
+          theme_color: string
         }
         Insert: {
           address?: string | null
@@ -600,6 +602,7 @@ export type Database = {
           issuer_document_type?: string
           legal_name?: string | null
           limits?: Json
+          logo_url?: string | null
           name: string
           phone?: string | null
           plan?: string
@@ -607,6 +610,7 @@ export type Database = {
           settings?: Json
           slug: string
           status?: Database["public"]["Enums"]["dealer_status"]
+          theme_color?: string
         }
         Update: {
           address?: string | null
@@ -617,6 +621,7 @@ export type Database = {
           issuer_document_type?: string
           legal_name?: string | null
           limits?: Json
+          logo_url?: string | null
           name?: string
           phone?: string | null
           plan?: string
@@ -624,6 +629,7 @@ export type Database = {
           settings?: Json
           slug?: string
           status?: Database["public"]["Enums"]["dealer_status"]
+          theme_color?: string
         }
         Relationships: []
       }
@@ -2060,6 +2066,7 @@ export type Database = {
           make: string
           mileage: number
           model: string
+          photos: string[]
           purchase_currency: Database["public"]["Enums"]["currency"]
           purchase_price: number | null
           source: string
@@ -2088,6 +2095,7 @@ export type Database = {
           make: string
           mileage?: number
           model: string
+          photos?: string[]
           purchase_currency?: Database["public"]["Enums"]["currency"]
           purchase_price?: number | null
           source?: string
@@ -2116,6 +2124,7 @@ export type Database = {
           make?: string
           mileage?: number
           model?: string
+          photos?: string[]
           purchase_currency?: Database["public"]["Enums"]["currency"]
           purchase_price?: number | null
           source?: string
@@ -2184,7 +2193,18 @@ export type Database = {
         Returns: undefined
       }
       create_dealer: {
-        Args: { p_name: string; p_slug: string }
+        Args: {
+          p_name: string
+          p_slug: string
+          p_legal_name?: string | null
+          p_issuer_document_type?: string | null
+          p_issuer_document?: string | null
+          p_phone?: string | null
+          p_email?: string | null
+          p_address?: string | null
+          p_logo_url?: string | null
+          p_theme_color?: string | null
+        }
         Returns: string
       }
       current_dealer_id: { Args: never; Returns: string }
