@@ -77,6 +77,7 @@ docs/                # Documento funcional-técnico (intención de producto)
 
 - **`AGENTS.md`** — guía de trabajo para agentes: layout, comandos, gotchas y reglas del repo (archivo vivo, se actualiza al final de cada tarea).
 - **`docs/documento-funcional-tecnico.md`** — especificación funcional/técnica de los 20 módulos.
+- **`docs/git-flow-ci-cd.md`** — ramas, CI/CD, secretos y protección de ramas.
 
 ## Notas
 
