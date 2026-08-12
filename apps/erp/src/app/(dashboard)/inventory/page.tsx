@@ -14,7 +14,7 @@ export default async function InventoryPage(props: { searchParams: Promise<Recor
 
   let queryBuilder = supabase
     .from("vehicles")
-    .select("id, stock_no, vin, make, model, year, color, mileage, status, list_price, list_currency", { count: "exact" });
+    .select("id, stock_no, vin, make, model, year, color, mileage, status, list_price, list_currency, photos", { count: "exact" });
 
   if (query) {
     queryBuilder = queryBuilder.or(`stock_no.ilike.%${query}%,vin.ilike.%${query}%,make.ilike.%${query}%,model.ilike.%${query}%`);

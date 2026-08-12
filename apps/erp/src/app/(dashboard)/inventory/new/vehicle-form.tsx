@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
 import { createVehicleAction, type ActionResult } from "../actions";
+import { ImageUploader } from "@/components/image-uploader";
 
 const initialState: ActionResult = {};
 
@@ -12,7 +13,7 @@ type VehicleFormData = {
   status: string; source: string; lot_number: string | null; acquired_at: string | null;
   location: string | null; purchase_price: number | null; purchase_currency: string;
   cif_usd: number | null; co2_g_km: number | null; list_price: number | null;
-  list_currency: string; description: string | null;
+  list_currency: string; description: string | null; photos?: string[];
 };
 
 export function VehicleForm({ vehicle, editAction }: { vehicle?: VehicleFormData; editAction?: typeof createVehicleAction }) {
@@ -135,6 +136,9 @@ export function VehicleForm({ vehicle, editAction }: { vehicle?: VehicleFormData
           </Select>
         </div>
       </div>
+
+      <ImageUploader existingPhotos={vehicle?.photos} maxPhotos={5} />
+
       <div className="grid gap-2">
         <Label htmlFor="description">Descripción</Label>
         <Textarea id="description" name="description" rows={3} defaultValue={vehicle?.description ?? ""} />
@@ -142,7 +146,7 @@ export function VehicleForm({ vehicle, editAction }: { vehicle?: VehicleFormData
 
       {state.error ? <p className="text-sm font-medium text-destructive">{state.error}</p> : null}
       <div className="flex gap-2">
-      <Button type="submit" disabled={pending}>{pending ? "Guardando…" : vehicle ? "Actualizar vehículo" : "Guardar vehículo"}</Button>
+        <Button type="submit" disabled={pending}>{pending ? "Guardando…" : vehicle ? "Actualizar vehículo" : "Guardar vehículo"}</Button>
         {!vehicle ? <Button type="reset" variant="outline">Limpiar</Button> : null}
       </div>
     </form>

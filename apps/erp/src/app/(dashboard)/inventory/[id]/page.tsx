@@ -4,6 +4,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { Badge, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { fmtMoney, fmtDate, VEHICLE_STATUS_LABELS } from "@/lib/format";
 import { VehicleActions, ExitsTable } from "./vehicle-actions";
+import { VehiclePhotosGallery } from "./vehicle-photos-gallery";
 
 export default async function VehicleDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -79,6 +80,14 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
           </CardContent>
         </Card>
 
+        <VehiclePhotosGallery vehicleId={vehicle.id} photos={vehicle.photos ?? []} />
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="lg:col-span-2 space-y-6">
+          <VehicleActions vehicle={{ id: vehicle.id, status: vehicle.status }} />
+        </div>
+
         <Card>
           <CardHeader>
             <CardTitle>Costos directos</CardTitle>
@@ -111,10 +120,6 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
             ) : null}
           </CardContent>
         </Card>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <VehicleActions vehicle={{ id: vehicle.id, status: vehicle.status }} />
       </div>
 
       <Card>

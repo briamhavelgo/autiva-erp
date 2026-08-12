@@ -2,7 +2,7 @@
 
 import { Button } from "@autiva/ui/components";
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { Plus, Car } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { StatusBadge } from "@/components/status-badge";
 import { RoleGate } from "@/components/role-gate";
@@ -20,9 +20,26 @@ export interface VehicleRow {
   status: string;
   list_price: number;
   list_currency: string;
+  photos?: string[];
 }
 
 const columns: Column<VehicleRow>[] = [
+  {
+    key: "photo",
+    header: "Foto",
+    cell: (v) => {
+      const firstPhoto = v.photos && v.photos.length > 0 ? v.photos[0] : null;
+      return firstPhoto ? (
+        <div className="h-10 w-10 overflow-hidden rounded border bg-muted shrink-0">
+          <img src={firstPhoto} alt={`${v.make} ${v.model}`} className="h-full w-full object-cover" />
+        </div>
+      ) : (
+        <div className="flex h-10 w-10 items-center justify-center rounded border bg-muted/50 text-muted-foreground shrink-0">
+          <Car className="h-5 w-5" />
+        </div>
+      );
+    }
+  },
   {
     key: "stock_no",
     header: "Stock",

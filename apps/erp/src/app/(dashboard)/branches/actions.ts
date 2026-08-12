@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@autiva/database";
 import { getSession, logAudit } from "@autiva/auth";
-import type { ActionResult } from "@/lib/use-toast-action";
 import { withPermission } from "@/lib/server-action";
 
 export const createBranchAction = withPermission("branches", async (formData: FormData, dealerId: string) => {
@@ -53,22 +52,79 @@ export const createDocumentAction = withPermission("branches", async (formData: 
   const name = String(formData.get("title") ?? "").trim();
   if (name.length < 2) return { error: "Título requerido" };
 
+  const file = formData.get("file") as File | null;
+  let filePath: string | null = String(formData.get("file_path") ?? "").trim() || null;
+  let mime: string | null = String(formData.get("mime_type") ?? "").trim() || null;
+  let size: number | null = null;
+
   const supabase = await createSupabaseServerClient();
+
+  if (file && file.size > 0) {
+    const cleanFileName = file.name.replace(/[^a-zA-Z0-9_.-]/g, "_");
+    const storagePath = `${dealerId}/documents/${Date.now()}-${cleanFileName}`;
+    const { error: uploadError } = await supabase.storage
+      .from("documents")
+      .upload(storagePath, file, { contentType: file.type, upsert: true });
+
+    if (uploadError) {
+      return { error: `Error al subir archivo: ${uploadError.message}` };
+    }
+
+    const { data: publicUrlData } = supabase.storage.from("documents").getPublicUrl(storagePath);
+    filePath = publicUrlData.publicUrl;
+    mime = file.type || mime;
+    size = file.size;
+  }
+
+  if (!filePath) {
+    return { error: "Debe seleccionar un archivo para subir" };
+  }
+
   const { data, error } = await supabase
     .from("documents")
     .insert({
       dealer_id: dealerId,
       name,
       category: String(formData.get("category") ?? "general").trim() || "general",
-      file_path: String(formData.get("file_path") ?? "").trim() || null,
-      mime: String(formData.get("mime_type") ?? "").trim() || null,
-      size: null,
+      file_path: filePath,
+      mime,
+      size,
       uploaded_by: (await getSession())?.profile?.id ?? null
     })
     .select("id")
     .single();
+
   if (error) return { error: error.message };
   await logAudit({ action: "create", entity: "document", entityId: data.id, dealerId });
   revalidatePath("/branches");
   return { success: "Documento registrado" };
+});
+
+export const deleteDocumentAction = withPermission("branches", async (formData: FormData, dealerId: string) => {
+  const docId = String(formData.get("document_id") ?? "");
+  if (!docId) return { error: "ID de documento requerido" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: doc, error: fetchError } = await supabase
+    .from("documents")
+    .select("id, file_path")
+    .eq("id", docId)
+    .eq("dealer_id", dealerId)
+    .single();
+
+  if (fetchError || !doc) return { error: "Documento no encontrado" };
+
+  if (doc.file_path) {
+    const match = doc.file_path.match(/\/documents\/(.+)$/);
+    if (match?.[1]) {
+      await supabase.storage.from("documents").remove([decodeURIComponent(match[1])]);
+    }
+  }
+
+  const { error: deleteError } = await supabase.from("documents").delete().eq("id", docId).eq("dealer_id", dealerId);
+  if (deleteError) return { error: deleteError.message };
+
+  await logAudit({ action: "delete", entity: "document", entityId: docId, dealerId });
+  revalidatePath("/branches");
+  return { success: "Documento eliminado" };
 });

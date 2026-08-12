@@ -40,12 +40,51 @@ function toNullable<T>(v: T | undefined): T | null {
   return v === undefined || v === "" ? null : v;
 }
 
+async function uploadVehiclePhotos(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  dealerId: string,
+  stockNo: string,
+  files: File[],
+  existingPhotos: string[] = []
+): Promise<{ photos: string[]; error?: string }> {
+  const validFiles = files.filter((f) => f && f.size > 0);
+  if (existingPhotos.length + validFiles.length > 5) {
+    return { photos: existingPhotos, error: "Excede el límite máximo de 5 fotos por vehículo." };
+  }
+
+  const uploadedUrls: string[] = [...existingPhotos];
+
+  for (let i = 0; i < validFiles.length; i++) {
+    const file = validFiles[i]!;
+    const cleanFileName = file.name.replace(/[^a-zA-Z0-9_.-]/g, "_");
+    const storagePath = `${dealerId}/vehicles/${stockNo}/${Date.now()}-${i}-${cleanFileName}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from("vehicle-photos")
+      .upload(storagePath, file, { contentType: file.type, upsert: true });
+
+    if (uploadError) {
+      return { photos: uploadedUrls, error: `Error al subir foto: ${uploadError.message}` };
+    }
+
+    const { data: publicUrlData } = supabase.storage.from("vehicle-photos").getPublicUrl(storagePath);
+    uploadedUrls.push(publicUrlData.publicUrl);
+  }
+
+  return { photos: uploadedUrls };
+}
+
 export const createVehicleAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
   const parsed = vehicleSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
   const d = parsed.data;
   const supabase = await createSupabaseServerClient();
+
+  const photoFiles = formData.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0);
+  const uploadResult = await uploadVehiclePhotos(supabase, dealerId, d.stock_no, photoFiles, []);
+  if (uploadResult.error) return { error: uploadResult.error };
+
   const { data, error } = await supabase
     .from("vehicles")
     .insert({
@@ -70,7 +109,8 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
       list_currency: d.list_currency as Currency,
       acquired_at: toNullable(d.acquired_at),
       location: toNullable(d.location),
-      description: toNullable(d.description)
+      description: toNullable(d.description),
+      photos: uploadResult.photos
     })
     .select("id")
     .single();
@@ -89,6 +129,18 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
 
   const d = parsed.data;
   const supabase = await createSupabaseServerClient();
+
+  const { data: existing } = await supabase
+    .from("vehicles")
+    .select("photos")
+    .eq("id", vehicleId)
+    .eq("dealer_id", dealerId)
+    .single();
+
+  const photoFiles = formData.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0);
+  const uploadResult = await uploadVehiclePhotos(supabase, dealerId, d.stock_no, photoFiles, existing?.photos ?? []);
+  if (uploadResult.error) return { error: uploadResult.error };
+
   const { error } = await supabase.from("vehicles").update({
     stock_no: d.stock_no, vin: d.vin.toUpperCase(), make: d.make, model: d.model,
     year: d.year ?? null, color: toNullable(d.color), mileage: d.mileage,
@@ -97,8 +149,10 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
     purchase_currency: d.purchase_currency as Currency, cif_usd: d.cif_usd ?? null,
     co2_g_km: d.co2_g_km ?? null, list_price: d.list_price ?? null,
     list_currency: d.list_currency as Currency, acquired_at: toNullable(d.acquired_at),
-    location: toNullable(d.location), description: toNullable(d.description)
+    location: toNullable(d.location), description: toNullable(d.description),
+    photos: uploadResult.photos
   }).eq("id", vehicleId).eq("dealer_id", dealerId);
+
   if (error) return { error: error.message };
   await logAudit({ action: "update", entity: "vehicle", entityId: vehicleId, dealerId });
   revalidatePath(`/inventory/${vehicleId}`);
@@ -106,10 +160,91 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
   return { success: "Vehículo actualizado" };
 });
 
+export const uploadVehiclePhotosAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+  const vehicleId = String(formData.get("vehicle_id") ?? "");
+  if (!vehicleId) return { error: "Vehículo requerido" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: vehicle, error: fetchError } = await supabase
+    .from("vehicles")
+    .select("stock_no, photos")
+    .eq("id", vehicleId)
+    .eq("dealer_id", dealerId)
+    .single();
+
+  if (fetchError || !vehicle) return { error: "Vehículo no encontrado" };
+
+  const photoFiles = formData.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0);
+  if (photoFiles.length === 0) return { error: "No se seleccionó ninguna foto" };
+
+  const uploadResult = await uploadVehiclePhotos(supabase, dealerId, vehicle.stock_no, photoFiles, vehicle.photos ?? []);
+  if (uploadResult.error) return { error: uploadResult.error };
+
+  const { error: updateError } = await supabase
+    .from("vehicles")
+    .update({ photos: uploadResult.photos })
+    .eq("id", vehicleId)
+    .eq("dealer_id", dealerId);
+
+  if (updateError) return { error: updateError.message };
+
+  await logAudit({ action: "update", entity: "vehicle", entityId: vehicleId, meta: { photoCount: uploadResult.photos.length }, dealerId });
+  revalidatePath(`/inventory/${vehicleId}`);
+  revalidatePath("/inventory");
+  return { success: "Fotos agregadas" };
+});
+
+export const deleteVehiclePhotoAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+  const vehicleId = String(formData.get("vehicle_id") ?? "");
+  const photoUrl = String(formData.get("photo_url") ?? "");
+  if (!vehicleId || !photoUrl) return { error: "Datos requeridos" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: vehicle, error: fetchError } = await supabase
+    .from("vehicles")
+    .select("photos")
+    .eq("id", vehicleId)
+    .eq("dealer_id", dealerId)
+    .single();
+
+  if (fetchError || !vehicle) return { error: "Vehículo no encontrado" };
+
+  const updatedPhotos = (vehicle.photos ?? []).filter((p) => p !== photoUrl);
+
+  const match = photoUrl.match(/\/vehicle-photos\/(.+)$/);
+  if (match?.[1]) {
+    await supabase.storage.from("vehicle-photos").remove([decodeURIComponent(match[1])]);
+  }
+
+  const { error: updateError } = await supabase
+    .from("vehicles")
+    .update({ photos: updatedPhotos })
+    .eq("id", vehicleId)
+    .eq("dealer_id", dealerId);
+
+  if (updateError) return { error: updateError.message };
+
+  await logAudit({ action: "update", entity: "vehicle", entityId: vehicleId, meta: { deletedPhoto: photoUrl }, dealerId });
+  revalidatePath(`/inventory/${vehicleId}`);
+  revalidatePath("/inventory");
+  return { success: "Foto eliminada" };
+});
+
 export const deleteVehicleAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
   const vehicleId = String(formData.get("vehicle_id") ?? "");
   if (!vehicleId) return { error: "Vehículo requerido" };
   const supabase = await createSupabaseServerClient();
+
+  const { data: v } = await supabase.from("vehicles").select("photos").eq("id", vehicleId).eq("dealer_id", dealerId).single();
+  if (v?.photos && v.photos.length > 0) {
+    for (const url of v.photos) {
+      const match = url.match(/\/vehicle-photos\/(.+)$/);
+      if (match?.[1]) {
+        await supabase.storage.from("vehicle-photos").remove([decodeURIComponent(match[1])]);
+      }
+    }
+  }
+
   const checks = await Promise.all([
     supabase.from("sale_orders").select("id", { count: "exact", head: true }).eq("vehicle_id", vehicleId).eq("dealer_id", dealerId),
     supabase.from("repair_orders").select("id", { count: "exact", head: true }).eq("vehicle_id", vehicleId).eq("dealer_id", dealerId),

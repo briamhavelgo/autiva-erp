@@ -1,12 +1,14 @@
 "use client";
 
 import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
-import { Plus } from "lucide-react";
+import { Plus, Download, Trash2, FileText } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RoleGate } from "@/components/role-gate";
 import { fmtDate } from "@/lib/format";
-import { createBranchAction, createDocumentAction, createSopAction } from "./actions";
+import { useToastAction } from "@/lib/use-toast-action";
+import { createBranchAction, createDocumentAction, createSopAction, deleteDocumentAction } from "./actions";
 
 export interface BranchRow {
   id: string;
@@ -27,8 +29,17 @@ export interface DocumentRow {
   id: string;
   name: string;
   category: string | null;
+  file_path: string | null;
   mime: string | null;
+  size: number | null;
   created_at: string;
+}
+
+function fmtSize(bytes: number | null): string {
+  if (!bytes) return "-";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 const branchColumns: Column<BranchRow>[] = [
@@ -44,12 +55,36 @@ const sopColumns: Column<SopRow>[] = [
   { key: "updated_at", header: "Actualizado", cell: (s) => <span className="text-xs text-muted-foreground">{s.updated_at ? fmtDate(s.updated_at) : "-"}</span> }
 ];
 
-const docColumns: Column<DocumentRow>[] = [
-  { key: "name", header: "Título", sortValue: (d) => d.name, cell: (d) => <span className="font-medium">{d.name}</span> },
-  { key: "category", header: "Categoría", sortValue: (d) => d.category ?? "", cell: (d) => <span className="capitalize">{d.category}</span> },
-  { key: "mime", header: "Tipo", cell: (d) => <span className="font-mono text-xs">{d.mime || "-"}</span> },
-  { key: "created_at", header: "Fecha", cell: (d) => <span className="text-xs">{fmtDate(d.created_at)}</span> }
-];
+function DocumentActions({ doc, role }: { doc: DocumentRow; role: string }) {
+  const deleteAction = useToastAction(deleteDocumentAction);
+
+  return (
+    <div className="flex items-center justify-end gap-2">
+      {doc.file_path ? (
+        <Button variant="ghost" size="icon" asChild title="Ver/Descargar archivo">
+          <a href={doc.file_path} target="_blank" rel="noopener noreferrer">
+            <Download className="h-4 w-4 text-brand" />
+          </a>
+        </Button>
+      ) : null}
+      <RoleGate role={role} module="branches">
+        <ConfirmDialog
+          title="¿Eliminar documento?"
+          description={`Esta acción eliminará el archivo "${doc.name}" permanentemente.`}
+          action={deleteAction.submit}
+          confirmLabel="Eliminar"
+          destructive
+          hiddenInputs={[{ name: "document_id", value: doc.id }]}
+          trigger={
+            <Button variant="ghost" size="icon" title="Eliminar documento">
+              <Trash2 className="h-4 w-4 text-destructive" />
+            </Button>
+          }
+        />
+      </RoleGate>
+    </div>
+  );
+}
 
 export function BranchesClient({
   branches,
@@ -62,6 +97,30 @@ export function BranchesClient({
   documents: DocumentRow[];
   role: string;
 }) {
+  const docColumns: Column<DocumentRow>[] = [
+    {
+      key: "name",
+      header: "Título",
+      sortValue: (d) => d.name,
+      cell: (d) => (
+        <div className="flex items-center gap-2 font-medium">
+          <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
+          <span>{d.name}</span>
+        </div>
+      )
+    },
+    { key: "category", header: "Categoría", sortValue: (d) => d.category ?? "", cell: (d) => <span className="capitalize">{d.category}</span> },
+    { key: "mime", header: "Tipo", cell: (d) => <span className="font-mono text-xs">{d.mime ? d.mime.split("/")[1] ?? d.mime : "-"}</span> },
+    { key: "size", header: "Tamaño", cell: (d) => <span className="text-xs text-muted-foreground">{fmtSize(d.size)}</span> },
+    { key: "created_at", header: "Fecha", cell: (d) => <span className="text-xs">{fmtDate(d.created_at)}</span> },
+    {
+      key: "actions",
+      header: "",
+      className: "text-right",
+      cell: (d) => <DocumentActions doc={d} role={role} />
+    }
+  ];
+
   return (
     <Tabs defaultValue="branches">
       <TabsList>
@@ -162,15 +221,15 @@ export function BranchesClient({
           toolbar={
             <RoleGate role={role} module="branches">
               <FormDialog
-                title="Registrar documento"
+                title="Subir documento"
                 action={createDocumentAction}
-                submitLabel="Registrar"
-                trigger={<Button><Plus /> Registrar documento</Button>}
+                submitLabel="Subir documento"
+                trigger={<Button><Plus /> Subir documento</Button>}
               >
                 <div className="space-y-3">
                   <div className="grid gap-2">
                     <Label htmlFor="doc-title">Título *</Label>
-                    <Input id="doc-title" name="title" required />
+                    <Input id="doc-title" name="title" placeholder="e.g. Contrato de Alquiler" required />
                   </div>
                   <div className="grid gap-2">
                     <Label>Categoría</Label>
@@ -180,16 +239,21 @@ export function BranchesClient({
                         <SelectItem value="general">General</SelectItem>
                         <SelectItem value="contrato">Contrato</SelectItem>
                         <SelectItem value="legal">Legal</SelectItem>
+                        <SelectItem value="financiero">Financiero</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="doc-url">URL / Ruta del archivo</Label>
-                    <Input id="doc-url" name="file_path" />
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="doc-mime">Tipo MIME</Label>
-                    <Input id="doc-mime" name="mime_type" placeholder="application/pdf" />
+                    <Label htmlFor="doc-file">Archivo *</Label>
+                    <Input
+                      id="doc-file"
+                      name="file"
+                      type="file"
+                      accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
+                      required
+                      className="cursor-pointer"
+                    />
+                    <p className="text-xs text-muted-foreground">PDF, DOCX, PNG o JPG hasta 10 MB</p>
                   </div>
                 </div>
               </FormDialog>
