@@ -1,0 +1,9 @@
+# Default owner for application changes.
+* @briamhavelgo
+
+# Sensitive areas require explicit owner review.
+/supabase/migrations/ @briamhavelgo
+/packages/database/ @briamhavelgo
+/packages/auth/ @briamhavelgo
+/apps/erp/src/lib/fiscal* @briamhavelgo
+/.github/ @briamhavelgo
