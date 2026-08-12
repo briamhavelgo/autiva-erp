@@ -4,9 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Car, ShoppingCart, BadgeDollarSign, Users, Wrench, Wallet, BookOpenCheck,
-  FileText, Building2, ShieldCheck, LayoutDashboard, Target, Settings, type LucideIcon
+  FileText, Building2, ShieldCheck, LayoutDashboard, Target, Settings,
+  ChevronsLeft, ChevronsRight, type LucideIcon
 } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
+import { Button, Sheet, SheetContent, SheetTitle } from "@autiva/ui/components";
 import { canViewModule, canAccessCRM, type Module } from "@/lib/permissions";
 
 interface NavItem {
@@ -49,72 +51,133 @@ const NAV: { section: string; items: NavItem[] }[] = [
   }
 ];
 
-export function Sidebar({ plan, role, logoUrl }: { plan?: string; role?: string | null; logoUrl?: string | null }) {
+interface SidebarProps {
+  plan?: string;
+  role?: string | null;
+  logoUrl?: string | null;
+  dealerName?: string;
+  collapsed: boolean;
+  onToggle: () => void;
+  mobileOpen: boolean;
+  onMobileClose: () => void;
+}
+
+function SidebarNav({ plan, role, collapsed, onMobileClose }: { plan?: string; role?: string | null; collapsed: boolean; onMobileClose: () => void }) {
   const pathname = usePathname();
 
   return (
-    <aside className="hidden w-64 shrink-0 flex-col border-r bg-card md:flex">
-      <div className="flex h-14 items-center gap-2 border-b px-4">
-        {logoUrl ? (
-          <img src={logoUrl} alt="Logo concesionario" className="h-8 max-w-[150px] object-contain" />
-        ) : (
-          <>
-            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-brand text-brand-foreground">
-              <Car className="h-4 w-4" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold leading-none">Autiva</p>
-              <p className="text-[11px] text-muted-foreground">Autiva SaaS</p>
-            </div>
-          </>
-        )}
-      </div>
-      <nav className="flex-1 space-y-4 overflow-y-auto p-3">
-        {plan === "pro" && canAccessCRM(role) ? (
-          <div>
-            <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Apps</p>
-            <div className="space-y-0.5">
-              <a
-                href={process.env.NEXT_PUBLIC_CRM_URL ?? "/"}
-                className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-              >
-                <Target className="h-4 w-4 shrink-0" />
-                <span className="flex-1 truncate">CRM</span>
-              </a>
-            </div>
+    <nav className="flex-1 space-y-4 overflow-y-auto p-3">
+      {plan === "pro" && canAccessCRM(role) ? (
+        <div>
+          {!collapsed && <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Apps</p>}
+          <div className="space-y-0.5">
+            <a
+              href={process.env.NEXT_PUBLIC_CRM_URL ?? "/"}
+              onClick={onMobileClose}
+              className={cn(
+                "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
+                collapsed && "justify-center px-0"
+              )}
+              title={collapsed ? "CRM" : undefined}
+            >
+              <Target className="h-4 w-4 shrink-0" />
+              {!collapsed && <span className="flex-1 truncate">CRM</span>}
+            </a>
           </div>
-        ) : null}
-        {NAV.map((group) => {
-          const visibleItems = group.items.filter(item => !item.module || canViewModule(role, item.module));
-          if (visibleItems.length === 0) return null;
+        </div>
+      ) : null}
+      {NAV.map((group) => {
+        const visibleItems = group.items.filter(item => !item.module || canViewModule(role, item.module));
+        if (visibleItems.length === 0) return null;
 
-          return (
-            <div key={group.section}>
+        return (
+          <div key={group.section}>
+            {!collapsed && (
               <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 {group.section}
               </p>
-              <div className="space-y-0.5">
-                {visibleItems.map((item) => {
-                  const active = pathname === item.href || pathname.startsWith(item.href + "/");
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      className={cn(
-                        "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
-                        active && "bg-brand-muted font-medium text-brand"
-                      )}
-                    >
-                      <item.icon className="h-4 w-4 shrink-0" />
-                      <span className="flex-1 truncate">{item.label}</span>
-                    </Link>
-                  );
-                })}
-              </div>
+            )}
+            <div className="space-y-0.5">
+              {visibleItems.map((item) => {
+                const active = pathname === item.href || pathname.startsWith(item.href + "/");
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={onMobileClose}
+                    className={cn(
+                      "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
+                      active && "bg-brand-muted font-medium text-brand",
+                      collapsed && "justify-center px-0"
+                    )}
+                    title={collapsed ? item.label : undefined}
+                  >
+                    <item.icon className="h-4 w-4 shrink-0" />
+                    {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+                  </Link>
+                );
+              })}
             </div>
-          );
-        })}
-      </nav>
-    </aside>
+          </div>
+        );
+      })}
+    </nav>
+  );
+}
+
+function SidebarLogo({ logoUrl, dealerName, collapsed }: { logoUrl?: string | null; dealerName?: string; collapsed: boolean }) {
+  return (
+    <div className={cn("flex h-14 shrink-0 items-center gap-2 border-b", collapsed ? "justify-center px-2" : "px-4")}>
+      {logoUrl ? (
+        <img src={logoUrl} alt="Logo concesionario" className="h-8 shrink-0 object-contain" />
+      ) : (
+        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-brand text-brand-foreground">
+          <Car className="h-4 w-4" />
+        </div>
+      )}
+      {!collapsed && (
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold leading-none">{dealerName || "Autiva"}</p>
+          <p className="text-[11px] text-muted-foreground">Autiva SaaS</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Sidebar({ plan, role, logoUrl, dealerName, collapsed, onToggle, mobileOpen, onMobileClose }: SidebarProps) {
+  return (
+    <>
+      {/* Desktop sidebar */}
+      <aside
+        className={cn(
+          "hidden h-full shrink-0 flex-col border-r bg-card transition-[width] duration-200 md:flex",
+          collapsed ? "w-[68px]" : "w-64"
+        )}
+      >
+        <SidebarLogo logoUrl={logoUrl} dealerName={dealerName} collapsed={collapsed} />
+        <SidebarNav plan={plan} role={role} collapsed={collapsed} onMobileClose={() => {}} />
+        <div className="border-t p-2">
+          <Button
+            variant="ghost"
+            size={collapsed ? "iconSm" : "sm"}
+            onClick={onToggle}
+            className={cn("w-full gap-2 text-muted-foreground", collapsed && "px-0")}
+            aria-label={collapsed ? "Expandir sidebar" : "Colapsar sidebar"}
+          >
+            {collapsed ? <ChevronsRight className="h-4 w-4" /> : <><ChevronsLeft className="h-4 w-4" /><span className="text-xs">Colapsar</span></>}
+          </Button>
+        </div>
+      </aside>
+
+      {/* Mobile sidebar */}
+      <Sheet open={mobileOpen} onOpenChange={(open) => { if (!open) onMobileClose(); }}>
+        <SheetContent side="left" className="w-64 p-0">
+          <SheetTitle className="sr-only">Menú de navegación</SheetTitle>
+          <SidebarLogo logoUrl={logoUrl} dealerName={dealerName} collapsed={false} />
+          <SidebarNav plan={plan} role={role} collapsed={false} onMobileClose={onMobileClose} />
+        </SheetContent>
+      </Sheet>
+    </>
   );
 }

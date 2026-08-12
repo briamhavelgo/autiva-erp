@@ -15,7 +15,6 @@ const issuerSchema = z.object({
   address: z.string().trim().min(5, "Dirección requerida"),
   phone: z.string().trim().refine((value) => value.split(" / ").every((phone) => phone.length >= 7), "Teléfono inválido").transform((value) => value.split(" / ").map((phone) => phone.replace(/\D/g, "")).join(" / ")),
   email: z.string().trim().email("Correo electrónico inválido"),
-  theme_color: z.enum(["sky", "emerald", "violet", "amber", "indigo", "rose"]).optional()
 }).superRefine((value, ctx) => {
   if (!validateDocument(value.document, value.document_type as DocumentKind).verified) {
     ctx.addIssue({ code: "custom", path: ["document"], message: value.document_type === "rnc" ? "RNC inválido" : "Cédula inválida" });
@@ -32,7 +31,6 @@ export const updateIssuerAction = withPermission("settings", async (formData: Fo
     address: formData.get("address"),
     phone: phones.join(" / "),
     email: formData.get("email"),
-    theme_color: formData.get("theme_color") || undefined
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos del emisor inválidos" };
 
@@ -67,7 +65,6 @@ export const updateIssuerAction = withPermission("settings", async (formData: Fo
   };
 
   if (logoUrl !== undefined) updateData.logo_url = logoUrl;
-  if (parsed.data.theme_color) updateData.theme_color = parsed.data.theme_color;
 
   const { error } = await supabase
     .from("dealers")

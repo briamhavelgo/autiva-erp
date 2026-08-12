@@ -1,17 +1,20 @@
 "use client";
 
-import { Moon, Sun, LogOut } from "lucide-react";
+import { Moon, Sun, LogOut, Menu } from "lucide-react";
 import { Button } from "@autiva/ui/components";
 import { useTheme } from "@/components/theme-provider";
 
 import { logoutAction } from "@/app/(auth)/login/actions";
 
-export function Header({ dealerName, userName, role, logoUrl }: { dealerName?: string; userName: string; role: string; logoUrl?: string | null }) {
+export function Header({ dealerName, userName, role, logoUrl, onMenuClick }: { dealerName?: string; userName: string; role: string; logoUrl?: string | null; onMenuClick: () => void }) {
   const { theme, setTheme } = useTheme();
 
   return (
     <header className="flex h-14 shrink-0 items-center justify-between border-b bg-card px-4">
       <div className="flex items-center gap-3">
+        <Button variant="ghost" size="iconSm" onClick={onMenuClick} className="md:hidden" aria-label="Abrir menú">
+          <Menu className="h-4 w-4" />
+        </Button>
         {logoUrl ? (
           <img src={logoUrl} alt="Logo" className="h-7 max-w-[120px] object-contain md:hidden" />
         ) : null}

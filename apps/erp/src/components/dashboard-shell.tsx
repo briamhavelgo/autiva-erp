@@ -1,0 +1,49 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { Header } from "@/components/header";
+import { Sidebar } from "@/components/sidebar";
+
+export function DashboardShell({
+  children,
+  plan,
+  role,
+  logoUrl,
+  dealerName,
+  userName
+}: {
+  children: ReactNode;
+  plan?: string;
+  role?: string | null;
+  logoUrl?: string | null;
+  dealerName?: string;
+  userName?: string;
+}) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  return (
+    <div className="flex h-screen min-h-0 flex-col overflow-hidden md:flex-row">
+      <Sidebar
+        plan={plan}
+        role={role}
+        logoUrl={logoUrl}
+        dealerName={dealerName}
+        collapsed={collapsed}
+        onToggle={() => setCollapsed((c) => !c)}
+        mobileOpen={mobileOpen}
+        onMobileClose={() => setMobileOpen(false)}
+      />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <Header
+          dealerName={dealerName}
+          userName={userName ?? ""}
+          role={role ?? "viewer"}
+          logoUrl={logoUrl}
+          onMenuClick={() => setMobileOpen(true)}
+        />
+        <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">{children}</main>
+      </div>
+    </div>
+  );
+}

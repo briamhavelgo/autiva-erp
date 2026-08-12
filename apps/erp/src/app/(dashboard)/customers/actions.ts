@@ -168,3 +168,28 @@ export const verifyCustomerDocumentsAction = withPermission("customers", async (
   revalidatePath("/customers");
   return { success: "Documentos validados" };
 });
+
+export const updateCustomerSatisfactionAction = withPermission("customers", async (formData: FormData, dealerId: string) => {
+  const customerId = String(formData.get("customer_id") ?? "");
+  const rating = String(formData.get("rating") ?? "5");
+  const feedback = String(formData.get("feedback") ?? "");
+  if (!customerId) return { error: "Cliente requerido" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: current } = await supabase.from("customers").select("notes").eq("id", customerId).eq("dealer_id", dealerId).single();
+  if (!current) return { error: "Cliente no encontrado" };
+
+  const timestamp = new Date().toLocaleDateString("es-DO");
+  const postSaleEntry = `[Post-Venta ${timestamp} - Calificación: ${rating}/5★] ${feedback}`;
+  const updatedNotes = current.notes ? `${current.notes}\n${postSaleEntry}` : postSaleEntry;
+
+  const { error } = await supabase.from("customers").update({
+    notes: updatedNotes
+  }).eq("id", customerId).eq("dealer_id", dealerId);
+
+  if (error) return { error: error.message };
+  await logAudit({ action: "update", entity: "customer_satisfaction", entityId: customerId, dealerId });
+  revalidatePath(`/customers/${customerId}`);
+  return { success: "Calificación y encuesta post-venta registradas" };
+});
+

@@ -70,14 +70,23 @@ export function DataTable<T extends AnyRow>({
   const [size, setSize] = useState(serverPagination ? urlSize : pageSize);
 
   useEffect(() => {
-    if (serverPagination) {
+    if (!serverPagination) return;
+
+    const currentPage = Math.max(0, urlPage);
+    const currentQuery = searchParams?.get("q") ?? "";
+    const currentSize = urlSize;
+    if (query === currentQuery && page === currentPage && size === currentSize) return;
+
+    const timeout = window.setTimeout(() => {
       const p = new URLSearchParams(searchParams?.toString());
       if (query) p.set("q", query); else p.delete("q");
       p.set("page", String(page + 1));
       p.set("size", String(size));
-      router.push(`${pathname}?${p.toString()}`);
-    }
-  }, [query, page, size, serverPagination, pathname, router, searchParams]);
+      router.replace(`${pathname}?${p.toString()}`);
+    }, 250);
+
+    return () => window.clearTimeout(timeout);
+  }, [query, page, size, serverPagination, pathname, router, searchParams, urlPage, urlSize]);
 
   const filtered = useMemo(() => {
     if (serverPagination) return data;

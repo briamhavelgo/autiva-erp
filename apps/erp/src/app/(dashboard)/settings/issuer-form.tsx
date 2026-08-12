@@ -2,12 +2,10 @@
 
 import { useState, ChangeEvent } from "react";
 import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea, Card, CardContent } from "@autiva/ui/components";
-import { Plus, Trash2, Upload, X, Palette, Building2 } from "lucide-react";
+import { Plus, Trash2, Upload, X, Building2 } from "lucide-react";
 import { useToastAction } from "@/lib/use-toast-action";
 import { formatCedula, formatPhone, formatRnc } from "@/lib/format";
 import { updateIssuerAction } from "./actions";
-import { ThemeSelector } from "@/components/theme-selector";
-import { type ColorTheme } from "@/components/theme-provider";
 
 type Issuer = {
   name: string;
@@ -144,21 +142,6 @@ export function IssuerForm({ issuer }: { issuer: Issuer }) {
               <p>Este logo se usará en el encabezado de la plataforma y en todos los comprobantes fiscales y contratos PDF generados.</p>
             </div>
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Sección 3: Tema de Color */}
-      <Card>
-        <CardContent className="pt-6 space-y-4">
-          <div className="flex items-center gap-2 border-b pb-3">
-            <Palette className="h-5 w-5 text-brand" />
-            <h3 className="font-semibold text-base">Tema de Color del Sistema</h3>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Personaliza el esquema de color corporativo de la interfaz. Los cambios se sincronizan en Light y Dark mode.
-          </p>
-
-          <ThemeSelector value={(issuer.theme_color as ColorTheme) || undefined} />
         </CardContent>
       </Card>
 

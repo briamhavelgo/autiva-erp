@@ -1,10 +1,24 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
-import { Badge, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
-import { fmtDate, formatCedula, formatPhone } from "@/lib/format";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
+import { fmtDate, fmtMoney, formatCedula, formatPhone } from "@/lib/format";
+import { StatusBadge } from "@/components/status-badge";
 import { VerifyDocumentsForm } from "./verify-documents-form";
 import { CustomerActions } from "./customer-actions";
+import { PostSaleForm } from "./post-sale-form";
+
+interface InvoiceRecord {
+  id: string;
+  invoice_no: string;
+  ncf: string;
+  total: number;
+  currency: string;
+  status: string;
+  order_id: string | null;
+  issue_date: string;
+}
 
 export default async function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -21,6 +35,27 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
     if (customer.rnc_enc) rnc = decryptPii(customer.rnc_enc);
   } catch {
     // clave ausente: no mostrar
+  }
+
+  // Cargar órdenes de venta vinculadas al cliente
+  const { data: rawOrders } = await supabase
+    .from("sale_orders")
+    .select("id, order_no, status, sale_price, sale_currency, sale_date, created_at, vehicles(make, model, year, vin)")
+    .eq("customer_id", id)
+    .order("created_at", { ascending: false });
+
+  // Cargar facturas NCF vinculadas al cliente
+  const { data: rawInvoices } = await supabase
+    .from("invoices")
+    .select("id, invoice_no, ncf, total, currency, status, order_id, issue_date")
+    .eq("customer_id", id)
+    .order("created_at", { ascending: false });
+
+  const invoiceMap = new Map<string, InvoiceRecord>();
+  if (rawInvoices) {
+    for (const inv of rawInvoices) {
+      if (inv.order_id) invoiceMap.set(inv.order_id, inv as InvoiceRecord);
+    }
   }
 
   return (
@@ -45,7 +80,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
             </div>
             {customer.cedula_hash ? (
               <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Estado</span>
+                <span className="text-muted-foreground">Estado Cédula</span>
                 <Badge variant={customer.cedula_verified ? "success" : "outline"}>
                   {customer.cedula_verified ? "Verificada" : "Pendiente"}
                 </Badge>
@@ -73,10 +108,86 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
             <p><span className="text-muted-foreground">Email:</span> {customer.email ?? "-"}</p>
             <p><span className="text-muted-foreground">Teléfono:</span> {customer.phone ? formatPhone(customer.phone) : "-"}</p>
             <p><span className="text-muted-foreground">Dirección:</span> {customer.address ?? "-"}</p>
-            {customer.notes ? <p className="pt-2 text-muted-foreground">{customer.notes}</p> : null}
+            {customer.notes ? (
+              <div className="pt-2">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Historial / Notas:</p>
+                <p className="text-xs whitespace-pre-line text-muted-foreground pt-1">{customer.notes}</p>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       </div>
+
+      {/* Expediente Único: Historial de Compras, Vehículos Adquiridos, Contratos Legales y Facturas NCF */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Historial de Compras, Contratos y Facturación (Expediente Unificado)</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {!rawOrders?.length ? (
+            <p className="text-sm text-muted-foreground py-4 text-center">Este cliente no posee compras u órdenes de venta registradas aún.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>No. Orden</TableHead>
+                  <TableHead>Vehículo Adquirido</TableHead>
+                  <TableHead>Monto / Moneda</TableHead>
+                  <TableHead>Estado</TableHead>
+                  <TableHead>Garantía Post-Venta</TableHead>
+                  <TableHead className="text-right">Documentos Legales y Fiscales</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rawOrders.map((o) => {
+                  const inv = invoiceMap.get(o.id);
+                  const v = o.vehicles as { make?: string; model?: string; year?: number; vin?: string } | null;
+                  const vehicleLabel = v ? `${v.make ?? ""} ${v.model ?? ""} (${v.year ?? ""})`.trim() : "Vehículo";
+                  return (
+                    <TableRow key={o.id}>
+                      <TableCell className="font-mono font-medium">{o.order_no}</TableCell>
+                      <TableCell>
+                        <p className="font-medium">{vehicleLabel}</p>
+                        {v?.vin ? <p className="text-xs font-mono text-muted-foreground">VIN: {v.vin}</p> : null}
+                      </TableCell>
+                      <TableCell className="font-medium">
+                        {fmtMoney(o.sale_price, o.sale_currency)}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge value={o.status} />
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="success" className="text-xs">
+                          Garantía 6 Meses / Cobertura Activa
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right space-x-2">
+                        <Button asChild variant="outline" size="sm">
+                          <Link href={`/contracts/${o.id}`} target="_blank">
+                            📄 Contrato Legal
+                          </Link>
+                        </Button>
+                        {inv ? (
+                          <Button asChild variant="brand" size="sm">
+                            <Link href={`/invoices/${inv.id}`} target="_blank">
+                              🧾 Factura NCF ({inv.ncf})
+                            </Link>
+                          </Button>
+                        ) : (
+                          <span className="text-xs text-muted-foreground italic">Sin NCF emitido</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Formulario de Calificación y Encuesta de Satisfacción Post-Venta */}
+      <PostSaleForm customerId={customer.id} />
     </div>
   );
 }

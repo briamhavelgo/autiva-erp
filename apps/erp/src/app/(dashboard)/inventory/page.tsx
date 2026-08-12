@@ -10,7 +10,9 @@ export default async function InventoryPage(props: { searchParams: Promise<Recor
 
   const page = Number(searchParams?.page) || 1;
   const size = Number(searchParams?.size) || 10;
-  const query = searchParams?.q ? String(searchParams.q).trim() : null;
+  const query = searchParams?.q
+    ? String(searchParams.q).replace(/[^\p{L}\p{N} -]/gu, "").trim() || null
+    : null;
 
   let queryBuilder = supabase
     .from("vehicles")

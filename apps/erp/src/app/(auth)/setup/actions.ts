@@ -20,7 +20,7 @@ const setupSchema = z.object({
   phone: z.string().optional(),
   email: z.string().email("Correo inválido").optional().or(z.literal("")),
   address: z.string().optional(),
-  theme_color: z.enum(["sky", "emerald", "violet", "amber", "indigo", "rose"]).default("sky")
+  theme_color: z.union([z.string().regex(/^#[0-9a-fA-F]{6}$/, "Color inválido"), z.literal("")]).default("#0ea5e9")
 });
 
 function toNullable(val: string | undefined): string | null {
@@ -37,7 +37,7 @@ export async function createDealerAction(_prev: SetupState, formData: FormData):
     phone: formData.get("phone"),
     email: formData.get("email"),
     address: formData.get("address"),
-    theme_color: formData.get("theme_color") || "sky"
+    theme_color: formData.get("theme_color") || "#0ea5e9"
   };
 
   const parsed = setupSchema.safeParse(rawData);
