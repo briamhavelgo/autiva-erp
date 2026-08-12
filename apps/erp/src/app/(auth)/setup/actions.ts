@@ -71,6 +71,8 @@ export async function createDealerAction(_prev: SetupState, formData: FormData):
     if (!uploadError) {
       const { data: publicUrlData } = supabase.storage.from("documents").getPublicUrl(storagePath);
       await supabase.from("dealers").update({ logo_url: publicUrlData.publicUrl }).eq("id", dealerId);
+    } else {
+      return { error: `Error subiendo logo: ${uploadError.message}` };
     }
   }
 

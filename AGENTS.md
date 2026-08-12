@@ -32,9 +32,10 @@ Run from repo root unless noted:
 - `pnpm dev` / `pnpm build` / `pnpm lint` / `pnpm typecheck` — turbo, all apps.
 - Per-package: `pnpm --filter @autiva/erp dev|typecheck|lint` (repeat for `@autiva/crm`, `@autiva/landing`, `@autiva/database`, `@autiva/auth`, `@autiva/ui`).
 - Verification order: `typecheck` → `lint` → `build`.
-- Supabase (must `cd supabase` first): `supabase start`, `supabase db reset` (re-applies migrations + seed, drops data), `supabase status -o env` (anon/service keys).
+- Supabase (must `cd supabase` first): `supabase start`, `supabase db reset` (re-applies migrations + seed, **drops all data**), `supabase migration up` (applies new migrations **without losing data**), `supabase status -o env` (anon/service keys).
 - `pnpm db:gen-types` — **do NOT run blindly**, see gotcha #1.
-- **Git Commits**: Always use the `/git-commit` skill or format commits manually following the Conventional Commits specification (`type[scope]: description`). When the diff contains multiple related areas, the skill must group files by logical change and create separate commits for each group; do not mix unrelated migrations, application code, UI, dependencies, documentation, or generated files in one commit. Before committing, inspect the complete diff and status, stage only the intended group, and use one Conventional Commit message per group.
+- **Git Commits**: NEVER run manual `git commit` commands using `run_command`. You must **ONLY** use the `/git-commit` skill or ask the user to commit. When the diff contains multiple related areas, the skill must group files by logical change and create separate commits for each group; do not mix unrelated migrations, application code, UI, dependencies, documentation, or generated files in one commit. Before committing, inspect the complete diff and status, stage only the intended group, and use one Conventional Commit message per group.
+- **Data Preservation**: To avoid losing development data when applying a new local migration, run `supabase migration up` instead of `supabase db reset`.
 
 ## Hard-won gotchas
 

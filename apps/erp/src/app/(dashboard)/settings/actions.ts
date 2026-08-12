@@ -50,6 +50,8 @@ export const updateIssuerAction = withPermission("settings", async (formData: Fo
     if (!uploadError) {
       const { data: publicUrlData } = supabase.storage.from("documents").getPublicUrl(storagePath);
       logoUrl = publicUrlData.publicUrl;
+    } else {
+      return { error: `Error subiendo logo: ${uploadError.message}` };
     }
   }
 
