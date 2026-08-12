@@ -12,6 +12,7 @@
     "@autiva/database": "workspace:*"
   },
   "devDependencies": {
+    "@autiva/config": "workspace:*",
     "@types/react": "^19.0.0",
     "typescript": "^5.7.0"
   },

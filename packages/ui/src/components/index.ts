@@ -21,6 +21,7 @@ export { Popover, PopoverTrigger, PopoverContent, PopoverAnchor } from "./popove
 export { Separator } from "./separator";
 export { Checkbox } from "./checkbox";
 export { Skeleton } from "./skeleton";
+export { Sheet, SheetPortal, SheetOverlay, SheetTrigger, SheetClose, SheetContent, SheetHeader, SheetFooter, SheetTitle, SheetDescription } from "./sheet";
 export { Toaster } from "./sonner";
 export { FormField, FormFieldLayout } from "./form";
 export { cn } from "../lib/utils";

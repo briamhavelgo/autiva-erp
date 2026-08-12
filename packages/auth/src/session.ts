@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { unstable_noStore as noStore } from "next/cache";
 import {
   createSupabaseServerClient,
   type UserRole,
@@ -38,6 +39,7 @@ export interface Session {
 
 /** Usuario autenticado (JWT validado) + perfil + dealer. */
 export async function getSession(): Promise<Session | null> {
+  noStore();
   const supabase = await createSupabaseServerClient();
   const {
     data: { user }
