@@ -15,13 +15,11 @@ export default async function SettingsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Configuración" description="Datos del emisor que aparecerán en las facturas." />
-      <section className="w-full rounded-lg border bg-card p-6 shadow-sm">
-        <div className="mb-6">
-          <h2 className="text-lg font-semibold">Datos fiscales del emisor</h2>
-          <p className="text-sm text-muted-foreground">Todos los campos son obligatorios para poder emitir facturas.</p>
-        </div>
-        {dealer ? <IssuerForm issuer={dealer} /> : <p>No se encontró el concesionario.</p>}
-      </section>
+      <div className="mb-6">
+        <h2 className="text-lg font-semibold">Datos fiscales del emisor</h2>
+        <p className="text-sm text-muted-foreground">Todos los campos son obligatorios para poder emitir facturas.</p>
+      </div>
+      {dealer ? <IssuerForm issuer={dealer} /> : <p>No se encontró el concesionario.</p>}
     </div>
   );
 }
