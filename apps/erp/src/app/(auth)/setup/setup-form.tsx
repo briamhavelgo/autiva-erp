@@ -139,6 +139,14 @@ export function SetupForm() {
         </div>
 
         <div className="flex items-center gap-4">
+          <input
+            id="logo-upload-setup"
+            type="file"
+            name="logo"
+            accept="image/png,image/jpeg,image/webp,image/svg+xml"
+            onChange={handleLogoChange}
+            className="hidden"
+          />
           {logoPreview ? (
             <div className="relative h-20 w-20 overflow-hidden rounded-lg border bg-muted p-1">
               <img src={logoPreview} alt="Logo preview" className="h-full w-full object-contain" />
@@ -152,16 +160,9 @@ export function SetupForm() {
               </button>
             </div>
           ) : (
-            <label className="flex h-20 w-20 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed hover:border-brand hover:bg-brand/5 transition-colors">
+            <label htmlFor="logo-upload-setup" className="flex h-20 w-20 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed hover:border-brand hover:bg-brand/5 transition-colors">
               <Upload className="h-6 w-6 text-muted-foreground mb-1" />
               <span className="text-[10px] text-muted-foreground">Subir Logo</span>
-              <input
-                type="file"
-                name="logo"
-                accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                onChange={handleLogoChange}
-                className="hidden"
-              />
             </label>
           )}
 
