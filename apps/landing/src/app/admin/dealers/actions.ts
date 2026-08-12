@@ -39,3 +39,23 @@ export async function updateDealerAction(_prev: AdminActionResult, formData: For
   revalidatePath(`/admin/dealers/${parsed.data.dealer_id}`);
   return { success: "Concesionario actualizado" };
 }
+
+export async function reloadIaCreditsAction(_prev: AdminActionResult, formData: FormData): Promise<AdminActionResult> {
+  const dealerId = String(formData.get("dealer_id") ?? "");
+  const amount = Number(formData.get("amount") || 500);
+  if (!dealerId) return { error: "Dealer inválido" };
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.from("audit_logs").insert({
+    dealer_id: dealerId,
+    action: "reload_ia_credits",
+    entity: "dealer",
+    entity_id: dealerId,
+    meta: { credits_added: amount }
+  });
+
+  if (error) return { error: error.message };
+  revalidatePath("/admin/subscriptions");
+  revalidatePath("/admin/dealers");
+  return { success: `Se recargaron +${amount} Créditos de IA al concesionario` };
+}

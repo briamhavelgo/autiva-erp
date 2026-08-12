@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { ArrowLeft, Car } from "lucide-react";
 import { DemoForm } from "./form";
 
-export const metadata: Metadata = { title: "Solicitar demo | Autiva" };
+export const metadata: Metadata = { title: "Solicitar demo" };
 
 export default function ContactoPage() {
   return (

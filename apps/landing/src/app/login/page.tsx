@@ -6,7 +6,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@autiva/ui/components";
 import { AuthForm } from "./form";
 
-export const metadata: Metadata = { title: "Acceso | Autiva" };
+export const metadata: Metadata = { title: "Acceso" };
 
 export default async function LoginPage() {
   const supabase = await createSupabaseServerClient();

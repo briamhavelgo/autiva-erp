@@ -34,7 +34,10 @@ export async function submitDemoRequest(_prev: DemoState, formData: FormData): P
     company: parsed.data.company?.trim() || null,
     message: parsed.data.message?.trim() || null
   });
-  if (error) return { error: error.message };
+  if (error) {
+    console.error("submitDemoRequest failed", error.code);
+    return { error: "No pudimos enviar la solicitud. Inténtalo de nuevo." };
+  }
 
   return { success: "¡Gracias! Recibimos tu solicitud y te contactaremos pronto." };
 }
