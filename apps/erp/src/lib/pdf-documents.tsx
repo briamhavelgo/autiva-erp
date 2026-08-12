@@ -1,9 +1,12 @@
-import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { Document, Page, StyleSheet, Text, View, Image } from "@react-pdf/renderer";
 import { formatCedula, formatCurrencyLabel, formatPhoneList, formatRnc } from "@/lib/format";
 
 const styles = StyleSheet.create({
   page: { padding: 42, fontFamily: "Helvetica", fontSize: 9, color: "#111827" },
-  header: { borderBottom: "2px solid #111827", paddingBottom: 10, textAlign: "center" },
+  header: { borderBottom: "2px solid #111827", paddingBottom: 10, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" },
+  headerInfo: { flex: 1 },
+  logoContainer: { width: 120, alignItems: "flex-end", justifyContent: "center" },
+  logo: { width: 100, height: 50, objectFit: "contain" },
   dealer: { fontSize: 16, fontFamily: "Helvetica-Bold" },
   small: { fontSize: 8, marginTop: 3 },
   title: { marginTop: 16, textAlign: "center", fontSize: 13, fontFamily: "Helvetica-Bold" },
@@ -27,15 +30,22 @@ const styles = StyleSheet.create({
   signature: { width: "43%", textAlign: "center", borderTop: "1px solid #111827", paddingTop: 6 }
 });
 
-type Dealer = { name: string; legalName: string | null; rnc: string | null; documentType?: "rnc" | "cedula"; document?: string; address: string | null; phone?: string | null; email?: string | null };
+type Dealer = { name: string; legalName: string | null; rnc: string | null; documentType?: "rnc" | "cedula"; document?: string; address: string | null; phone?: string | null; email?: string | null; logoUrl?: string | null };
 
 function DealerHeader({ dealer }: { dealer: Dealer }) {
   return (
     <View style={styles.header}>
-      <Text style={styles.dealer}>{dealer.name}</Text>
-      <Text style={styles.small}>{dealer.legalName ?? ""}{dealer.document ? ` · ${dealer.documentType === "cedula" ? "Cédula" : "RNC"} ${dealer.documentType === "cedula" ? formatCedula(dealer.document) : formatRnc(dealer.document)}` : dealer.rnc ? ` · RNC ${formatRnc(dealer.rnc)}` : ""}</Text>
-      <Text style={styles.small}>{dealer.address ?? ""}{dealer.phone ? ` · ${formatPhoneList(dealer.phone)}` : ""}</Text>
-      {dealer.email ? <Text style={styles.small}>{dealer.email}</Text> : null}
+      <View style={styles.headerInfo}>
+        <Text style={styles.dealer}>{dealer.name}</Text>
+        <Text style={styles.small}>{dealer.legalName ?? ""}{dealer.document ? ` · ${dealer.documentType === "cedula" ? "Cédula" : "RNC"} ${dealer.documentType === "cedula" ? formatCedula(dealer.document) : formatRnc(dealer.document)}` : dealer.rnc ? ` · RNC ${formatRnc(dealer.rnc)}` : ""}</Text>
+        <Text style={styles.small}>{dealer.address ?? ""}{dealer.phone ? ` · ${formatPhoneList(dealer.phone)}` : ""}</Text>
+        {dealer.email ? <Text style={styles.small}>{dealer.email}</Text> : null}
+      </View>
+      {dealer.logoUrl ? (
+        <View style={styles.logoContainer}>
+          <Image src={dealer.logoUrl} style={styles.logo} />
+        </View>
+      ) : null}
     </View>
   );
 }
