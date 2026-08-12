@@ -42,7 +42,7 @@ export const updateIssuerAction = withPermission("settings", async (formData: Fo
   const logoFile = formData.get("logo") as File | null;
   if (logoFile && logoFile.size > 0) {
     const cleanFileName = logoFile.name.replace(/[^a-zA-Z0-9_.-]/g, "_");
-    const storagePath = `public/logos/${Date.now()}-${cleanFileName}`;
+    const storagePath = `${dealerId}/logos/${Date.now()}-${cleanFileName}`;
     const { error: uploadError } = await supabase.storage
       .from("documents")
       .upload(storagePath, logoFile, { contentType: logoFile.type, upsert: true });

@@ -30,7 +30,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   if (!invoice) notFound();
 
   const dealerId = session.profile.dealer_id!;
-  const { data: dealer } = await supabase.from("dealers").select("name, legal_name, rnc, issuer_document_type, issuer_document, address, phone, email").eq("id", dealerId).maybeSingle();
+  const { data: dealer } = await supabase.from("dealers").select("name, legal_name, rnc, issuer_document_type, issuer_document, address, phone, email, logo_url").eq("id", dealerId).maybeSingle();
 
   const order = invoice.sale_orders;
   const customer = order?.customers ?? null;
@@ -58,11 +58,16 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         </div>
 
         <div className="paper-preview print-document rounded-lg border bg-white p-8 shadow-sm print:border-0 print:shadow-none text-black">
-          <div className="border-b-2 border-slate-800 pb-4 text-center">
-            <h1 className="text-xl font-bold uppercase">{issuer.name || "Autiva"}</h1>
-            <p className="text-sm">{issuer.legal_name}{issuer.document ? ` · ${issuer.document_type === "rnc" ? "RNC" : "Cédula"} ${issuer.document_type === "rnc" ? formatRnc(issuer.document) : formatCedula(issuer.document)}` : ""}</p>
-            <p className="text-sm">{issuer.address}{issuer.phone ? ` · ${formatPhoneList(issuer.phone)}` : ""}</p>
-            {issuer.email ? <p className="text-sm">{issuer.email}</p> : null}
+          <div className="flex items-center justify-between border-b-2 border-slate-800 pb-4">
+            <div className="text-left">
+              <h1 className="text-xl font-bold uppercase">{issuer.name || "Autiva"}</h1>
+              <p className="text-sm">{issuer.legal_name}{issuer.document ? ` · ${issuer.document_type === "rnc" ? "RNC" : "Cédula"} ${issuer.document_type === "rnc" ? formatRnc(issuer.document) : formatCedula(issuer.document)}` : ""}</p>
+              <p className="text-sm">{issuer.address}{issuer.phone ? ` · ${formatPhoneList(issuer.phone)}` : ""}</p>
+              {issuer.email ? <p className="text-sm">{issuer.email}</p> : null}
+            </div>
+            {dealer?.logo_url ? (
+              <img src={dealer.logo_url} alt="Logo" className="h-16 w-auto object-contain" />
+            ) : null}
           </div>
 
            <h2 className="mt-4 text-center text-lg font-semibold">{descriptor.title}</h2>

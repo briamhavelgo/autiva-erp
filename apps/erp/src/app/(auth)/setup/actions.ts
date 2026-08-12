@@ -44,22 +44,6 @@ export async function createDealerAction(_prev: SetupState, formData: FormData):
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
   const supabase = await createSupabaseServerClient();
-  let logoUrl: string | null = null;
-
-  const logoFile = formData.get("logo") as File | null;
-  if (logoFile && logoFile.size > 0) {
-    const cleanFileName = logoFile.name.replace(/[^a-zA-Z0-9_.-]/g, "_");
-    const storagePath = `public/logos/${Date.now()}-${cleanFileName}`;
-    const { error: uploadError } = await supabase.storage
-      .from("documents")
-      .upload(storagePath, logoFile, { contentType: logoFile.type, upsert: true });
-
-    if (!uploadError) {
-      const { data: publicUrlData } = supabase.storage.from("documents").getPublicUrl(storagePath);
-      logoUrl = publicUrlData.publicUrl;
-    }
-  }
-
   const { data: dealerId, error } = await supabase.rpc("create_dealer", {
     p_name: parsed.data.name,
     p_slug: parsed.data.slug,
@@ -69,12 +53,26 @@ export async function createDealerAction(_prev: SetupState, formData: FormData):
     p_phone: toNullable(parsed.data.phone),
     p_email: toNullable(parsed.data.email),
     p_address: toNullable(parsed.data.address),
-    p_logo_url: logoUrl,
+    p_logo_url: null,
     p_theme_color: parsed.data.theme_color
   });
 
   if (error) return { error: error.message };
+  if (!dealerId) return { error: "No se pudo crear el espacio del concesionario" };
 
-  if (dealerId) redirect("/");
-  return { error: "No se pudo crear el espacio del concesionario" };
+  const logoFile = formData.get("logo") as File | null;
+  if (logoFile && logoFile.size > 0) {
+    const cleanFileName = logoFile.name.replace(/[^a-zA-Z0-9_.-]/g, "_");
+    const storagePath = `${dealerId}/logos/${Date.now()}-${cleanFileName}`;
+    const { error: uploadError } = await supabase.storage
+      .from("documents")
+      .upload(storagePath, logoFile, { contentType: logoFile.type, upsert: true });
+
+    if (!uploadError) {
+      const { data: publicUrlData } = supabase.storage.from("documents").getPublicUrl(storagePath);
+      await supabase.from("dealers").update({ logo_url: publicUrlData.publicUrl }).eq("id", dealerId);
+    }
+  }
+
+  redirect("/");
 }

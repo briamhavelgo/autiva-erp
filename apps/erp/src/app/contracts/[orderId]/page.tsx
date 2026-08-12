@@ -16,7 +16,7 @@ function escapeHtml(value: string): string {
 }
 
 function contractHtml(input: {
-  dealer: { name: string; legal_name: string | null; rnc: string | null; address: string | null };
+  dealer: { name: string; legal_name: string | null; rnc: string | null; address: string | null; logo_url?: string | null };
   orderNo: string;
   date: string;
   customer: { full_name: string; cedula: string | null; rnc: string | null; address: string | null; phone: string | null };
@@ -34,10 +34,13 @@ function contractHtml(input: {
   const buyerId = input.customer.cedula ? `Cédula No. ${input.customer.cedula}` : input.customer.rnc ? `RNC No. ${input.customer.rnc}` : "";
   return `
 <div class="contract-content" style="font-family: Arial, sans-serif; font-size: 12px; line-height: 1.45; color: #111827; max-width: 760px; margin: 0 auto; padding: 42px;">
-  <div style="text-align: center; border-bottom: 2px solid #111827; padding-bottom: 10px;">
-    <h1 style="margin: 0; font-size: 21px; font-weight: 700;">${escapeHtml(input.dealer.name)}</h1>
-    <p style="font-size: 11px; margin: 3px 0;">${escapeHtml(input.dealer.legal_name ?? "")}${input.dealer.rnc ? ` · RNC ${escapeHtml(input.dealer.rnc)}` : ""}</p>
-    <p style="font-size: 11px; margin: 3px 0;">${escapeHtml(input.dealer.address ?? "")}</p>
+  <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #111827; padding-bottom: 10px;">
+    <div style="text-align: left;">
+      <h1 style="margin: 0; font-size: 21px; font-weight: 700;">${escapeHtml(input.dealer.name)}</h1>
+      <p style="font-size: 11px; margin: 3px 0;">${escapeHtml(input.dealer.legal_name ?? "")}${input.dealer.rnc ? ` · RNC ${escapeHtml(input.dealer.rnc)}` : ""}</p>
+      <p style="font-size: 11px; margin: 3px 0;">${escapeHtml(input.dealer.address ?? "")}</p>
+    </div>
+    ${input.dealer.logo_url ? `<img src="${escapeHtml(input.dealer.logo_url)}" alt="Logo" style="height: 64px; width: auto; object-fit: contain;" />` : ""}
   </div>
   <h2 style="text-align: center; font-size: 16px; margin: 18px 0 4px; font-weight: 700;">CONTRATO DE COMPRAVENTA DE VEHÍCULO</h2>
   <p style="text-align: center; margin: 0 0 18px;">Orden No. ${escapeHtml(input.orderNo)} · ${escapeHtml(input.date)}</p>
@@ -98,7 +101,7 @@ export default async function ContractPage({ params }: { params: Promise<{ order
   if (!order) notFound();
 
   const dealerId = session.profile.dealer_id!;
-  const { data: dealer } = await supabase.from("dealers").select("name, legal_name, rnc, address").eq("id", dealerId).maybeSingle();
+  const { data: dealer } = await supabase.from("dealers").select("name, legal_name, rnc, address, logo_url").eq("id", dealerId).maybeSingle();
   if (!dealer) notFound();
 
   let cedula: string | null = null;
