@@ -8,15 +8,29 @@ export default async function UsersPage() {
   const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
 
-  const { data: users } = await supabase
-    .from("profiles")
-    .select("id, full_name, role, is_active, created_at")
-    .order("created_at");
+  const [{ data: users }, { data: invitations }] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("id, full_name, role, is_active, created_at")
+      .order("created_at"),
+    supabase
+      .from("dealer_invitations")
+      .select("id, email, role, token, status, expires_at, created_at")
+      .eq("status", "pending")
+      .order("created_at", { ascending: false })
+  ]);
+
+  const landingUrl = process.env.NEXT_PUBLIC_LANDING_URL ?? "http://localhost:3000";
 
   return (
-    <div>
+    <div className="space-y-6">
       <PageHeader title="Usuarios y roles" description="Gestión del equipo del concesionario (RBAC)" />
-      <UsersClient users={(users ?? []) as never} canManage={canManageUsers(session.profile.role)} />
+      <UsersClient
+        users={(users ?? []) as never}
+        invitations={(invitations ?? []) as never}
+        canManage={canManageUsers(session.profile.role)}
+        landingUrl={landingUrl}
+      />
     </div>
   );
 }
