@@ -18,7 +18,7 @@ This rule applies to every response, including ones that only produce a summary.
 - `apps/crm` (port **3001**) — leads kanban (stages `new…won|lost`). **Solo plan `pro`** (middleware + layout guard); `starter` → redirect a ERP.
 - `apps/erp` (port **3002**) — the transactional ERP (inventory, sales, workshop, finance, NCF, etc.). Rediseñado con shadcn: `DataTable` (búsqueda/orden/paginación cliente), `FormDialog`/`ConfirmDialog` (crear/editar en modales), `StatusBadge`, gating visual por rol (`RoleGate` + `@/lib/permissions`), dashboard con charts recharts (`@autiva/ui` `Chart*`). Patrón de forms: server actions + `useActionState` (`@/lib/use-toast-action`) — **no usar react-hook-form**.
 - `packages/{auth,database,ui,config}` — shared clients, RLS/session helpers, components, tsconfig/eslint.
-- `supabase/migrations/` — `01_schema.sql`…`24_user_avatars.sql` + `04_seed.sql` (seed runs on `db reset`).
+- `supabase/migrations/` — `01_schema.sql`…`25_vehicle_import_taxes.sql` + `04_seed.sql` (seed runs on `db reset`).
 - `README.md` — entry point: overview, quickstart, scripts table. Points here for details.
 - `.github/` — CI para PRs, despliegues Vercel/Supabase, CODEOWNERS y plantilla de PR; el flujo operativo está en `docs/git-flow-ci-cd.md`.
 - `docs/documento-funcional-tecnico.md` — functional/technical spec (single source for product intent).
