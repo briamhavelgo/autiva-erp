@@ -2054,7 +2054,9 @@ export type Database = {
         Row: {
           acquired_at: string | null
           branch_id: string | null
+          cif_exchange_rate: number | null
           cif_usd: number | null
+          co2_amount: number | null
           co2_g_km: number | null
           color: string | null
           created_at: string
@@ -2067,9 +2069,11 @@ export type Database = {
           location: string | null
           lot_number: string | null
           make: string
+          marbete_amount: number | null
           mileage: number
           model: string
           photos: string[]
+          placa_amount: number | null
           purchase_currency: Database["public"]["Enums"]["currency"]
           purchase_price: number | null
           source: string
@@ -2083,7 +2087,9 @@ export type Database = {
         Insert: {
           acquired_at?: string | null
           branch_id?: string | null
+          cif_exchange_rate?: number | null
           cif_usd?: number | null
+          co2_amount?: number | null
           co2_g_km?: number | null
           color?: string | null
           created_at?: string
@@ -2096,9 +2102,11 @@ export type Database = {
           location?: string | null
           lot_number?: string | null
           make: string
+          marbete_amount?: number | null
           mileage?: number
           model: string
           photos?: string[]
+          placa_amount?: number | null
           purchase_currency?: Database["public"]["Enums"]["currency"]
           purchase_price?: number | null
           source?: string
@@ -2112,7 +2120,9 @@ export type Database = {
         Update: {
           acquired_at?: string | null
           branch_id?: string | null
+          cif_exchange_rate?: number | null
           cif_usd?: number | null
+          co2_amount?: number | null
           co2_g_km?: number | null
           color?: string | null
           created_at?: string
@@ -2125,9 +2135,11 @@ export type Database = {
           location?: string | null
           lot_number?: string | null
           make?: string
+          marbete_amount?: number | null
           mileage?: number
           model?: string
           photos?: string[]
+          placa_amount?: number | null
           purchase_currency?: Database["public"]["Enums"]["currency"]
           purchase_price?: number | null
           source?: string
