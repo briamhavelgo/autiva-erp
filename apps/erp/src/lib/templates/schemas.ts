@@ -98,6 +98,15 @@ export const vehicleRowSchema = z.object({
       const num = typeof v === "number" ? v : parseFloat(String(v).replace(/[^\d.-]/g, ""));
       return isNaN(num) || num < 0 ? null : num;
     }),
+  cif_exchange_rate: z
+    .union([z.number(), z.string()])
+    .optional()
+    .nullable()
+    .transform((v) => {
+      if (v === null || v === undefined || v === "") return null;
+      const num = typeof v === "number" ? v : parseFloat(String(v).replace(/[^\d.-]/g, ""));
+      return isNaN(num) || num < 0 ? null : num;
+    }),
   co2_g_km: z
     .union([z.number(), z.string()])
     .optional()
@@ -105,6 +114,33 @@ export const vehicleRowSchema = z.object({
     .transform((v) => {
       if (v === null || v === undefined || v === "") return null;
       const num = typeof v === "number" ? v : parseInt(String(v).replace(/\D/g, ""), 10);
+      return isNaN(num) || num < 0 ? null : num;
+    }),
+  placa_amount: z
+    .union([z.number(), z.string()])
+    .optional()
+    .nullable()
+    .transform((v) => {
+      if (v === null || v === undefined || v === "") return null;
+      const num = typeof v === "number" ? v : parseFloat(String(v).replace(/[^\d.-]/g, ""));
+      return isNaN(num) || num < 0 ? null : num;
+    }),
+  marbete_amount: z
+    .union([z.number(), z.string()])
+    .optional()
+    .nullable()
+    .transform((v) => {
+      if (v === null || v === undefined || v === "") return null;
+      const num = typeof v === "number" ? v : parseFloat(String(v).replace(/[^\d.-]/g, ""));
+      return isNaN(num) || num < 0 ? null : num;
+    }),
+  co2_amount: z
+    .union([z.number(), z.string()])
+    .optional()
+    .nullable()
+    .transform((v) => {
+      if (v === null || v === undefined || v === "") return null;
+      const num = typeof v === "number" ? v : parseFloat(String(v).replace(/[^\d.-]/g, ""));
       return isNaN(num) || num < 0 ? null : num;
     }),
   list_price: z
