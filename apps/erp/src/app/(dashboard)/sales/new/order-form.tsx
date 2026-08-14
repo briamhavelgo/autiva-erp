@@ -3,8 +3,8 @@
 import { useActionState, useMemo, useState, useTransition } from "react";
 import { Button, Checkbox, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
 import { createSaleOrderAction, getCustomerDocAction, type ActionResult } from "../actions";
-import { calcularFacturaDgii } from "@/lib/dgii-tax";
 import { formatCedula, fmtMoney, fmtMoneyDecimal } from "@/lib/format";
+import { calcularImpuestosVehiculo } from "@/lib/dgii-tax";
 
 const initialState: ActionResult = {};
 
@@ -17,9 +17,14 @@ interface VehicleOption {
   id: string;
   label: string;
   cif_usd: number | null;
+  cif_exchange_rate?: number | null;
   co2_g_km: number | null;
+  placa_amount?: number | null;
+  marbete_amount?: number | null;
+  co2_amount?: number | null;
   year: number | null;
   list_price: number | null;
+  list_currency: string;
 }
 
 interface Props {
@@ -31,9 +36,10 @@ interface Props {
 export function OrderForm({ customers, vehicles, salespeople }: Props) {
   const [state, action, pending] = useActionState(createSaleOrderAction, initialState);
   const [vehicleId, setVehicleId] = useState("");
-  const [salePrice, setSalePrice] = useState(0);
+  const [listPrice, setListPrice] = useState(0);
   const [tasaCambio, setTasaCambio] = useState<number | undefined>(undefined);
   const [saleCurrency, setSaleCurrency] = useState("DOP");
+  const [saleDate, setSaleDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [downPayment, setDownPayment] = useState(0);
   const [financedManual, setFinancedManual] = useState<number | null>(null);
   const [saleType, setSaleType] = useState("financed");
@@ -45,30 +51,6 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
   const [, fetchDoc] = useTransition();
 
   const vehicle = useMemo(() => vehicles.find((v) => v.id === vehicleId), [vehicles, vehicleId]);
-  const anioActual = new Date().getFullYear();
-
-  const factura = useMemo(
-    () =>
-      calcularFacturaDgii({
-        cifUsd: vehicle?.cif_usd,
-        tasaCambio: tasaCambio || 0,
-        co2GPerKm: vehicle?.co2_g_km,
-        anioFabricacion: vehicle?.year,
-        anioActual,
-        precioVenta: salePrice,
-        moneda: saleCurrency as "DOP" | "USD"
-      }),
-    [vehicle, tasaCambio, salePrice, saleCurrency, anioActual]
-  );
-
-  const cur = saleCurrency as "DOP" | "USD";
-  const hasCif = Boolean(vehicle?.cif_usd);
-  const requiresExchangeRate = saleCurrency === "USD" || hasCif;
-  const autoFinanced = Math.max(0, factura.totalRedondo - downPayment);
-  const financedInput = saleType === "cash" ? 0 : (financedManual ?? autoFinanced);
-  const extra = Math.max(0, financedInput - autoFinanced);
-  const co2Preview = factura.co2 + extra;
-  const totalPreview = factura.totalRedondo + extra;
 
   const handleCustomerChange = (customerId: string) => {
     setCustomerDoc("");
@@ -86,19 +68,87 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
 
   const handleVehicleChange = (id: string) => {
     setVehicleId(id);
-    const selectedVehicle = vehicles.find((v) => v.id === id);
-    setSalePrice(selectedVehicle?.list_price ? Math.round(selectedVehicle.list_price * 1.18 * 100) / 100 : 0);
+    const selected = vehicles.find((v) => v.id === id);
+    if (selected) {
+      setListPrice(selected.list_price ?? 0);
+      setSaleCurrency(selected.list_currency || "DOP");
+      if (selected.cif_exchange_rate) {
+        setTasaCambio(selected.cif_exchange_rate);
+      }
+    }
   };
 
   const isFinanced = saleType === "financed";
   const handleSaleTypeChange = (value: string) => {
     setSaleType(value);
     setPaymentMethod(value === "cash" ? "efectivo" : "financiamiento");
+    if (value === "cash") {
+      setDownPayment(listPrice);
+      setFinancedManual(0);
+    }
   };
+
+  // Cálculo de tasas del vehículo (en moneda de venta)
+  const taxes = useMemo(() => {
+    if (!vehicle) {
+      return { placa: 0, marbete: 0, co2: 0, totalTasas: 0 };
+    }
+
+    const cur = saleCurrency as "DOP" | "USD";
+    const tasa = tasaCambio || (vehicle.cif_exchange_rate ?? 0);
+
+    // Si el vehículo ya tiene los impuestos precalculados en DOP
+    let placaDop = vehicle.placa_amount ?? 0;
+    let marbeteDop = vehicle.marbete_amount ?? 0;
+    let co2Dop = vehicle.co2_amount ?? 0;
+
+    if (!placaDop && !marbeteDop && !co2Dop && (vehicle.cif_usd || vehicle.year)) {
+      const calc = calcularImpuestosVehiculo({
+        cifUsd: vehicle.cif_usd,
+        tasaCambio: tasa,
+        co2GPerKm: vehicle.co2_g_km,
+        anioFabricacion: vehicle.year,
+        monedaLista: "DOP"
+      });
+      placaDop = calc.placa;
+      marbeteDop = calc.marbete;
+      co2Dop = calc.co2;
+    }
+
+    if (cur === "USD" && tasa > 0) {
+      const placa = Math.round((placaDop / tasa) * 100) / 100;
+      const marbete = Math.round((marbeteDop / tasa) * 100) / 100;
+      const co2 = Math.round((co2Dop / tasa) * 100) / 100;
+      return { placa, marbete, co2, totalTasas: Math.round((placa + marbete + co2) * 100) / 100 };
+    }
+
+    const totalTasas = Math.round((placaDop + marbeteDop + co2Dop) * 100) / 100;
+    return { placa: placaDop, marbete: marbeteDop, co2: co2Dop, totalTasas };
+  }, [vehicle, saleCurrency, tasaCambio]);
+
+  // Precio de venta limpio del vehículo (con ITBIS) = Precio de Lista - Total Tasas
+  const precioVentaLimpio = Math.max(0, Math.round((listPrice - taxes.totalTasas) * 100) / 100);
+  const baseImponible = Math.round((precioVentaLimpio / 1.18) * 100) / 100;
+  const itbisVehiculo = Math.round((baseImponible * 0.18) * 100) / 100;
+
+  // Financiamiento
+  const cur = saleCurrency as "DOP" | "USD";
+  const autoFinanced = isFinanced ? Math.max(0, listPrice - downPayment) : 0;
+  const financedInput = isFinanced ? (financedManual !== null ? financedManual : autoFinanced) : 0;
+  const extraFinanced = isFinanced ? Math.max(0, financedInput - autoFinanced) : 0;
+  const co2ConExtra = taxes.co2 + extraFinanced;
+  const totalFactura = listPrice + extraFinanced;
 
   return (
     <form action={action} className="space-y-6">
+      {/* Campos ocultos enviados a la Server Action */}
+      <input type="hidden" name="sale_price" value={precioVentaLimpio} />
+      <input type="hidden" name="placa_amount" value={taxes.placa} />
+      <input type="hidden" name="marbete_amount" value={taxes.marbete} />
+      <input type="hidden" name="co2_amount" value={co2ConExtra} />
+
       <div className="grid gap-4 md:grid-cols-2">
+        {/* 1. Cliente y Documentos Fiscales */}
         <div className="grid gap-2">
           <Label>Cliente *</Label>
           <Select name="customer_id" required onValueChange={handleCustomerChange}>
@@ -112,12 +162,13 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         </div>
 
         <div className="grid gap-2">
-          <Label>Tipo de venta *</Label>
-          <Select name="sale_type" defaultValue="financed" onValueChange={handleSaleTypeChange}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+          <Label>Vehículo *</Label>
+          <Select name="vehicle_id" required onValueChange={handleVehicleChange}>
+            <SelectTrigger><SelectValue placeholder="Selecciona vehículo" /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="financed">Financiamiento</SelectItem>
-              <SelectItem value="cash">Contado (pago completo)</SelectItem>
+              {vehicles.length ? vehicles.map((v) => (
+                <SelectItem key={v.id} value={v.id}>{v.label}</SelectItem>
+              )) : <SelectEmpty>No hay vehículos disponibles para vender.</SelectEmpty>}
             </SelectContent>
           </Select>
         </div>
@@ -135,8 +186,17 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
 
         <div className="grid gap-2">
           <Label>Documento fiscal (cédula/RNC)</Label>
-            <Input name="customer_doc" value={customerDoc} onChange={(e) => setCustomerDoc(formatCustomerDoc(e.target.value))} placeholder="000-1234567-8 o 131234567" />
-           {customerDoc ? <p className={customerDocVerified ? "text-xs text-success" : "text-xs text-warning"}>{customerDocVerified ? "Documento verificado" : "Documento pendiente de verificación"}</p> : null}
+          <Input
+            name="customer_doc"
+            value={customerDoc}
+            onChange={(e) => setCustomerDoc(formatCustomerDoc(e.target.value))}
+            placeholder="000-1234567-8 o 131234567"
+          />
+          {customerDoc ? (
+            <p className={customerDocVerified ? "text-xs text-emerald-600 dark:text-emerald-400" : "text-xs text-amber-600 dark:text-amber-400"}>
+              {customerDocVerified ? "Documento verificado" : "Documento pendiente de verificación"}
+            </p>
+          ) : null}
           <div className="flex items-center gap-2">
             <Checkbox id="save_doc_to_customer" checked={saveDoc} onCheckedChange={(v) => setSaveDoc(Boolean(v))} />
             <Label htmlFor="save_doc_to_customer" className="text-xs text-muted-foreground">Guardar documento en la ficha del cliente</Label>
@@ -144,26 +204,27 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
           <input type="hidden" name="save_doc_to_customer" value={saveDoc ? "on" : ""} />
         </div>
 
+        {/* 2. Precios y Condiciones Comerciales */}
         <div className="grid gap-2">
-          <Label>Vehículo *</Label>
-          <Select name="vehicle_id" required onValueChange={handleVehicleChange}>
-            <SelectTrigger><SelectValue placeholder="Selecciona vehículo" /></SelectTrigger>
-            <SelectContent>
-              {vehicles.length ? vehicles.map((v) => (
-                <SelectItem key={v.id} value={v.id}>{v.label}</SelectItem>
-              )) : <SelectEmpty>No hay vehículos disponibles para vender.</SelectEmpty>}
-            </SelectContent>
-          </Select>
+          <Label htmlFor="list_price">Precio de lista (Público total) *</Label>
+          <Input
+            id="list_price"
+            name="list_price"
+            type="number"
+            min={1}
+            step="0.01"
+            required
+            value={listPrice || ""}
+            onChange={(e) => setListPrice(Number(e.target.value))}
+          />
+          <p className="text-xs text-muted-foreground">
+            Precio de venta limpio vehículo (con ITBIS): <b>{fmtMoney(precioVentaLimpio, cur)}</b>
+          </p>
         </div>
 
         <div className="grid gap-2">
-          <Label htmlFor="sale_price">Precio de venta (incl. ITBIS) *</Label>
-          <Input id="sale_price" name="sale_price" type="number" min={1} step="0.01" required value={salePrice || ""} onChange={(e) => setSalePrice(Number(e.target.value))} />
-        </div>
-
-        <div className="grid gap-2">
-          <Label>Moneda</Label>
-          <Select name="sale_currency" defaultValue="DOP" onValueChange={setSaleCurrency}>
+          <Label>Moneda de la venta</Label>
+          <Select name="sale_currency" value={saleCurrency} onValueChange={setSaleCurrency}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="DOP">DOP</SelectItem>
@@ -173,24 +234,72 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         </div>
 
         <div className="grid gap-2">
-          <Label htmlFor="tasa_cambio">Tasa de cambio USD→DOP{requiresExchangeRate ? " *" : ""}</Label>
-          <Input id="tasa_cambio" name="tasa_cambio" type="number" min={requiresExchangeRate ? 0.01 : 0} step="0.01" required={requiresExchangeRate} onChange={(e) => setTasaCambio(Number(e.target.value))} />
-          <p className="text-xs text-muted-foreground">Requerida para ventas en USD y para calcular Primera Placa y CO2 (17% y escala por emisiones del CIF).</p>
+          <Label htmlFor="tasa_cambio">Tasa de cambio USD→DOP</Label>
+          <Input
+            id="tasa_cambio"
+            name="tasa_cambio"
+            type="number"
+            min={0}
+            step="0.0001"
+            value={tasaCambio ?? ""}
+            onChange={(e) => setTasaCambio(e.target.value ? Number(e.target.value) : undefined)}
+            placeholder="Ej. 60.2500"
+          />
+          <p className="text-xs text-muted-foreground">Heredada del Banco Central en la importación del vehículo.</p>
+        </div>
+
+        <div className="grid gap-2">
+          <Label htmlFor="sale_date">Fecha de venta *</Label>
+          <Input
+            id="sale_date"
+            name="sale_date"
+            type="date"
+            required
+            value={saleDate}
+            onChange={(e) => setSaleDate(e.target.value)}
+          />
+        </div>
+
+        <div className="grid gap-2">
+          <Label>Tipo de venta *</Label>
+          <Select name="sale_type" value={saleType} onValueChange={handleSaleTypeChange}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="financed">Financiamiento</SelectItem>
+              <SelectItem value="cash">Contado (pago completo)</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
 
         <div className="grid gap-2">
           <Label htmlFor="down_payment">Cuota inicial</Label>
-          <Input id="down_payment" name="down_payment" type="number" min={0} step="0.01" defaultValue={0} onChange={(e) => setDownPayment(Number(e.target.value))} />
+          <Input
+            id="down_payment"
+            name="down_payment"
+            type="number"
+            min={0}
+            step="0.01"
+            value={downPayment || ""}
+            onChange={(e) => setDownPayment(Number(e.target.value))}
+          />
         </div>
 
         {isFinanced ? (
           <>
             <div className="grid gap-2">
-              <Label htmlFor="financed_amount">Monto a financiar</Label>
-              <Input id="financed_amount" name="financed_amount" type="number" min={0} step="0.01"
+              <Label htmlFor="financed_amount">Monto a financiar *</Label>
+              <Input
+                id="financed_amount"
+                name="financed_amount"
+                type="number"
+                min={0}
+                step="0.01"
                 value={financedManual !== null ? financedManual : (autoFinanced > 0 ? autoFinanced : "")}
-                onChange={(e) => setFinancedManual(Number(e.target.value) || 0)} />
-              <p className="text-xs text-muted-foreground">Auto: {fmtMoney(autoFinanced, cur)}. Si increases el monto, el excedente se suma a CO2.</p>
+                onChange={(e) => setFinancedManual(Number(e.target.value) || 0)}
+              />
+              <p className="text-xs text-muted-foreground">
+                Sugerido: {fmtMoney(autoFinanced, cur)} (Precio Lista − Inicial). {extraFinanced > 0 ? `Excedente financiado: +${fmtMoney(extraFinanced, cur)} sumado a CO2.` : ""}
+              </p>
             </div>
             <div className="grid gap-2">
               <Label htmlFor="financing_institution">Institución financiera</Label>
@@ -203,6 +312,10 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
             <div className="grid gap-2">
               <Label htmlFor="interest_rate">Tasa anual (%)</Label>
               <Input id="interest_rate" name="interest_rate" type="number" min={0} step="0.01" defaultValue={0} />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="due_date">Fecha límite de pago *</Label>
+              <Input id="due_date" name="due_date" type="date" required={isFinanced} />
             </div>
           </>
         ) : (
@@ -222,25 +335,15 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         </div>
 
         <div className="grid gap-2">
-          <Label htmlFor="sale_date">Fecha de venta</Label>
-          <Input id="sale_date" name="sale_date" type="date" />
-        </div>
-
-        <div className="grid gap-2">
-          <Label htmlFor="due_date">Fecha límite de pago{isFinanced ? " *" : ""}</Label>
-          <Input id="due_date" name="due_date" type="date" required={isFinanced} />
-        </div>
-
-        <div className="grid gap-2">
           <Label>Forma de pago</Label>
           <Select name="payment_method" value={paymentMethod} onValueChange={setPaymentMethod}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="efectivo">Efectivo</SelectItem>
+              <SelectItem value="financiamiento">Financiamiento</SelectItem>
               <SelectItem value="transferencia">Transferencia</SelectItem>
+              <SelectItem value="efectivo">Efectivo</SelectItem>
               <SelectItem value="tarjeta">Tarjeta</SelectItem>
               <SelectItem value="cheque">Cheque</SelectItem>
-              <SelectItem value="financiamiento">Financiamiento</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -256,23 +359,45 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         </div>
       </div>
 
-      <div className="rounded-lg border p-4 text-sm">
-        <p className="mb-2 font-medium">Impuestos DGII (automático, exentos de ITBIS)</p>
-        <div className="grid gap-2 md:grid-cols-4">
-          <p className="flex justify-between"><span className="text-muted-foreground">Primera Placa (17% CIF)</span><b>{fmtMoneyDecimal(factura.placa, cur)}</b></p>
-          <p className="flex justify-between"><span className="text-muted-foreground">Marbete</span><b>{fmtMoneyDecimal(factura.marbete, cur)}</b></p>
-          <p className="flex justify-between">
-            <span className="text-muted-foreground">Emisiones CO2</span>
-            <b>{extra > 0 ? <>{fmtMoneyDecimal(co2Preview, cur)} <span className="text-xs text-orange-600">(+{fmtMoneyDecimal(extra, cur)})</span></> : fmtMoneyDecimal(factura.co2, cur)}</b>
+      {/* Resumen Fiscal y Facturación NCF */}
+      <div className="rounded-lg border bg-card/60 p-4 text-sm shadow-sm space-y-3">
+        <h4 className="font-semibold">Resumen de Facturación e Impuestos DGII</h4>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <p className="flex justify-between border-b pb-1 sm:border-0 sm:pb-0">
+            <span className="text-muted-foreground">Primera Placa</span>
+            <b>{fmtMoneyDecimal(taxes.placa, cur)}</b>
           </p>
-          <p className="flex justify-between border-l pl-2">
-            <span className="text-muted-foreground">Total a facturar</span>
-            <b>{extra > 0 ? <>{fmtMoneyDecimal(totalPreview, cur)} <span className="text-xs text-orange-600">(+{fmtMoneyDecimal(extra, cur)})</span></> : fmtMoneyDecimal(factura.totalRedondo, cur)}</b>
+          <p className="flex justify-between border-b pb-1 sm:border-0 sm:pb-0">
+            <span className="text-muted-foreground">Marbete</span>
+            <b>{fmtMoneyDecimal(taxes.marbete, cur)}</b>
+          </p>
+          <p className="flex justify-between border-b pb-1 sm:border-0 sm:pb-0">
+            <span className="text-muted-foreground">Emisiones CO2</span>
+            <b>
+              {extraFinanced > 0 ? (
+                <span>{fmtMoneyDecimal(co2ConExtra, cur)} <span className="text-xs text-amber-600">(+{fmtMoneyDecimal(extraFinanced, cur)})</span></span>
+              ) : (
+                fmtMoneyDecimal(taxes.co2, cur)
+              )}
+            </b>
+          </p>
+          <p className="flex justify-between border-b pb-1 sm:border-0 sm:pb-0">
+            <span className="text-muted-foreground">Vehículo (con ITBIS)</span>
+            <span className="text-right">
+              <b className="text-emerald-600 dark:text-emerald-400 block">{fmtMoneyDecimal(precioVentaLimpio, cur)}</b>
+              <span className="text-[10px] text-muted-foreground block font-normal">Base {fmtMoney(baseImponible, cur)} + ITBIS {fmtMoney(itbisVehiculo, cur)}</span>
+            </span>
           </p>
         </div>
-        {!hasCif ? (
-          <p className="mt-2 text-xs text-muted-foreground">El vehículo no tiene CIF/CO2 registrado: las tasas se calculan en 0. Completa el CIF en el inventario para calcularlas.</p>
-        ) : null}
+
+        <div className="border-t pt-2 flex flex-wrap items-center justify-between font-medium">
+          <span className="text-muted-foreground">
+            Total Factura (= Precio de Lista{extraFinanced > 0 ? " + extra financiado" : ""}):
+          </span>
+          <span className="text-base font-bold text-primary">
+            {fmtMoney(totalFactura, cur)}
+          </span>
+        </div>
       </div>
 
       {state.error ? <p className="text-sm font-medium text-destructive">{state.error}</p> : null}
