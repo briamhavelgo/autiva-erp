@@ -6,6 +6,7 @@ import { z } from "zod";
 import { createSupabaseServerClient, type Currency, type VehicleStatus } from "@autiva/database";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
+import { calcularImpuestosVehiculo } from "@/lib/dgii-tax";
 
 export interface ActionResult {
   error?: string;
@@ -28,7 +29,11 @@ const vehicleSchema = z.object({
   purchase_price: z.coerce.number().min(0).optional(),
   purchase_currency: z.enum(["DOP", "USD"]).default("USD"),
   cif_usd: z.coerce.number().min(0).optional(),
+  cif_exchange_rate: z.coerce.number().min(0).optional(),
   co2_g_km: z.coerce.number().int().min(0).optional(),
+  placa_amount: z.coerce.number().min(0).optional(),
+  marbete_amount: z.coerce.number().min(0).optional(),
+  co2_amount: z.coerce.number().min(0).optional(),
   list_price: z.coerce.number().min(0).optional(),
   list_currency: z.enum(["DOP", "USD"]).default("DOP"),
   acquired_at: z.string().optional(),
@@ -85,6 +90,19 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
   const uploadResult = await uploadVehiclePhotos(supabase, dealerId, d.stock_no, photoFiles, []);
   if (uploadResult.error) return { error: uploadResult.error };
 
+  const impuestos = calcularImpuestosVehiculo({
+    cifUsd: d.cif_usd,
+    tasaCambio: d.cif_exchange_rate,
+    co2GPerKm: d.co2_g_km,
+    anioFabricacion: d.year,
+    precioLista: d.list_price,
+    monedaLista: d.list_currency as "DOP" | "USD"
+  });
+
+  const placaAmount = d.placa_amount !== undefined && !isNaN(d.placa_amount) ? d.placa_amount : impuestos.placa;
+  const marbeteAmount = d.marbete_amount !== undefined && !isNaN(d.marbete_amount) ? d.marbete_amount : impuestos.marbete;
+  const co2Amount = d.co2_amount !== undefined && !isNaN(d.co2_amount) ? d.co2_amount : impuestos.co2;
+
   const { data, error } = await supabase
     .from("vehicles")
     .insert({
@@ -104,7 +122,11 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
       purchase_price: d.purchase_price ?? null,
       purchase_currency: d.purchase_currency as Currency,
       cif_usd: d.cif_usd ?? null,
+      cif_exchange_rate: d.cif_exchange_rate ?? null,
       co2_g_km: d.co2_g_km ?? null,
+      placa_amount: placaAmount,
+      marbete_amount: marbeteAmount,
+      co2_amount: co2Amount,
       list_price: d.list_price ?? null,
       list_currency: d.list_currency as Currency,
       acquired_at: toNullable(d.acquired_at),
@@ -141,16 +163,31 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
   const uploadResult = await uploadVehiclePhotos(supabase, dealerId, d.stock_no, photoFiles, existing?.photos ?? []);
   if (uploadResult.error) return { error: uploadResult.error };
 
+  const impuestos = calcularImpuestosVehiculo({
+    cifUsd: d.cif_usd,
+    tasaCambio: d.cif_exchange_rate,
+    co2GPerKm: d.co2_g_km,
+    anioFabricacion: d.year,
+    precioLista: d.list_price,
+    monedaLista: d.list_currency as "DOP" | "USD"
+  });
+
+  const placaAmount = d.placa_amount !== undefined && !isNaN(d.placa_amount) ? d.placa_amount : impuestos.placa;
+  const marbeteAmount = d.marbete_amount !== undefined && !isNaN(d.marbete_amount) ? d.marbete_amount : impuestos.marbete;
+  const co2Amount = d.co2_amount !== undefined && !isNaN(d.co2_amount) ? d.co2_amount : impuestos.co2;
+
   const { error } = await supabase.from("vehicles").update({
     stock_no: d.stock_no, vin: d.vin.toUpperCase(), make: d.make, model: d.model,
     year: d.year ?? null, color: toNullable(d.color), mileage: d.mileage,
     engine: toNullable(d.engine), transmission: toNullable(d.transmission), status: d.status,
     source: d.source, lot_number: toNullable(d.lot_number), purchase_price: d.purchase_price ?? null,
-    purchase_currency: d.purchase_currency as Currency, cif_usd: d.cif_usd ?? null,
-    co2_g_km: d.co2_g_km ?? null, list_price: d.list_price ?? null,
-    list_currency: d.list_currency as Currency, acquired_at: toNullable(d.acquired_at),
-    location: toNullable(d.location), description: toNullable(d.description),
-    photos: uploadResult.photos
+    purchase_currency: d.purchase_currency as Currency,
+    cif_usd: d.cif_usd ?? null, cif_exchange_rate: d.cif_exchange_rate ?? null,
+    co2_g_km: d.co2_g_km ?? null,
+    placa_amount: placaAmount, marbete_amount: marbeteAmount, co2_amount: co2Amount,
+    list_price: d.list_price ?? null, list_currency: d.list_currency as Currency,
+    acquired_at: toNullable(d.acquired_at), location: toNullable(d.location),
+    description: toNullable(d.description), photos: uploadResult.photos
   }).eq("id", vehicleId).eq("dealer_id", dealerId);
 
   if (error) return { error: error.message };
@@ -415,6 +452,15 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
 
     if (existing) {
       if (options.upsertDuplicates) {
+        const rowImpuestos = calcularImpuestosVehiculo({
+          cifUsd: row.cif_usd,
+          tasaCambio: row.cif_exchange_rate,
+          co2GPerKm: row.co2_g_km,
+          anioFabricacion: row.year,
+          precioLista: row.list_price,
+          monedaLista: (row.list_currency || "DOP") as "DOP" | "USD"
+        });
+
         const updatePayload: Record<string, any> = {
           make: row.make,
           model: row.model,
@@ -429,7 +475,11 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
           purchase_price: row.purchase_price ?? null,
           purchase_currency: row.purchase_currency || "USD",
           cif_usd: row.cif_usd ?? null,
+          cif_exchange_rate: row.cif_exchange_rate ?? null,
           co2_g_km: row.co2_g_km ?? null,
+          placa_amount: row.placa_amount ?? rowImpuestos.placa,
+          marbete_amount: row.marbete_amount ?? rowImpuestos.marbete,
+          co2_amount: row.co2_amount ?? rowImpuestos.co2,
           list_price: row.list_price ?? null,
           list_currency: row.list_currency || "DOP",
           location: toNullable(row.location),
@@ -464,6 +514,15 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
     }
     existingStockNos.add(stockNo);
 
+    const rowImpuestos = calcularImpuestosVehiculo({
+      cifUsd: row.cif_usd,
+      tasaCambio: row.cif_exchange_rate,
+      co2GPerKm: row.co2_g_km,
+      anioFabricacion: row.year,
+      precioLista: row.list_price,
+      monedaLista: (row.list_currency || "DOP") as "DOP" | "USD"
+    });
+
     const insertPayload = {
       dealer_id: dealerId,
       branch_id: branchId,
@@ -482,7 +541,11 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
       purchase_price: row.purchase_price ?? null,
       purchase_currency: row.purchase_currency || "USD",
       cif_usd: row.cif_usd ?? null,
+      cif_exchange_rate: row.cif_exchange_rate ?? null,
       co2_g_km: row.co2_g_km ?? null,
+      placa_amount: row.placa_amount ?? rowImpuestos.placa,
+      marbete_amount: row.marbete_amount ?? rowImpuestos.marbete,
+      co2_amount: row.co2_amount ?? rowImpuestos.co2,
       list_price: row.list_price ?? null,
       list_currency: row.list_currency || "DOP",
       location: toNullable(row.location),

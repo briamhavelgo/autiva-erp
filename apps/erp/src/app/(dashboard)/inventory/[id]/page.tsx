@@ -75,7 +75,55 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
                 <dt className="text-muted-foreground">Costo compra</dt>
                 <dd className="font-medium">{fmtMoney(vehicle.purchase_price, vehicle.purchase_currency)}</dd>
               </div>
+              {vehicle.cif_usd ? (
+                <div>
+                  <dt className="text-muted-foreground">CIF (USD)</dt>
+                  <dd className="font-medium">{fmtMoney(vehicle.cif_usd, "USD")}</dd>
+                </div>
+              ) : null}
+              {vehicle.cif_exchange_rate ? (
+                <div>
+                  <dt className="text-muted-foreground">Tasa Banco Central</dt>
+                  <dd className="font-medium">RD$ {Number(vehicle.cif_exchange_rate).toFixed(4)}</dd>
+                </div>
+              ) : null}
+              {vehicle.co2_g_km != null ? (
+                <div>
+                  <dt className="text-muted-foreground">Emisiones CO2</dt>
+                  <dd className="font-medium">{vehicle.co2_g_km} g/km</dd>
+                </div>
+              ) : null}
             </dl>
+
+            {(vehicle.placa_amount || vehicle.marbete_amount || vehicle.co2_amount) ? (
+              <div className="mt-6 rounded-md border bg-muted/20 p-4">
+                <h4 className="text-xs font-semibold uppercase text-muted-foreground mb-3 tracking-wider">Tasas Regulatorias DGII</h4>
+                <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+                  <div>
+                    <span className="text-muted-foreground block">Primera Placa</span>
+                    <b className="text-sm font-semibold">{fmtMoney(vehicle.placa_amount, "DOP")}</b>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block">Marbete</span>
+                    <b className="text-sm font-semibold">{fmtMoney(vehicle.marbete_amount, "DOP")}</b>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block">Emisiones CO2</span>
+                    <b className="text-sm font-semibold">{fmtMoney(vehicle.co2_amount, "DOP")}</b>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block">Total Tasas</span>
+                    <b className="text-sm font-semibold text-primary">
+                      {fmtMoney(
+                        (Number(vehicle.placa_amount) || 0) + (Number(vehicle.marbete_amount) || 0) + (Number(vehicle.co2_amount) || 0),
+                        "DOP"
+                      )}
+                    </b>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
             {vehicle.description ? <p className="mt-4 text-sm text-muted-foreground">{vehicle.description}</p> : null}
           </CardContent>
         </Card>
