@@ -10,7 +10,9 @@ export function DashboardShell({
   role,
   logoUrl,
   dealerName,
-  userName
+  userName,
+  userEmail,
+  avatarUrl
 }: {
   children: ReactNode;
   plan?: string;
@@ -18,6 +20,8 @@ export function DashboardShell({
   logoUrl?: string | null;
   dealerName?: string;
   userName?: string;
+  userEmail?: string | null;
+  avatarUrl?: string | null;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -38,8 +42,10 @@ export function DashboardShell({
         <Header
           dealerName={dealerName}
           userName={userName ?? ""}
+          userEmail={userEmail}
           role={role ?? "viewer"}
           logoUrl={logoUrl}
+          avatarUrl={avatarUrl}
           onMenuClick={() => setMobileOpen(true)}
         />
         <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">{children}</main>

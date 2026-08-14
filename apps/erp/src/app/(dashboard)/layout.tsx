@@ -15,6 +15,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
         logoUrl={session.dealer?.logo_url}
         dealerName={session.dealer?.name}
         userName={session.user.full_name}
+        userEmail={session.user.email}
+        avatarUrl={session.profile.avatar_url}
       >
         {children}
       </DashboardShell>
