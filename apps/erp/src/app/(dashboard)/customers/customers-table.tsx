@@ -19,8 +19,11 @@ export interface CustomerRow {
   phone: string | null;
   cedula: string | null;
   cedula_verified: boolean;
+  rnc: string | null;
   rnc_hash: string | null;
   rnc_verified: boolean;
+  address?: string | null;
+  notes?: string | null;
 }
 
 const columns: Column<CustomerRow>[] = [

@@ -21,8 +21,18 @@ export interface VehicleRow {
   color: string | null;
   mileage: number;
   status: string;
+  engine?: string | null;
+  transmission?: string | null;
+  source?: string;
+  lot_number?: string | null;
+  purchase_price?: number | null;
+  purchase_currency?: string;
+  cif_usd?: number | null;
+  co2_g_km?: number | null;
   list_price: number;
   list_currency: string;
+  location?: string | null;
+  description?: string | null;
   photos?: string[];
 }
 
