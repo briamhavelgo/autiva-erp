@@ -6,7 +6,10 @@ import { Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { StatusBadge } from "@/components/status-badge";
 import { RoleGate } from "@/components/role-gate";
+import { ExportDropdown } from "@/components/templates/export-dropdown";
+import { ImportWizardDialog } from "@/components/templates/import-wizard-dialog";
 import { formatCedula, formatPhone } from "@/lib/format";
+import { importCustomersAction } from "./actions";
 
 export interface CustomerRow {
   id: string;
@@ -90,14 +93,21 @@ export function CustomersTable({ data, role }: { data: CustomerRow[]; role: stri
       emptyDescription="Registra tu primer cliente."
       pageSize={10}
       toolbar={
-        <RoleGate role={role} module="customers">
-          <Button asChild>
-            <Link href="/customers/new">
-              <Plus />
-              Nuevo cliente
-            </Link>
-          </Button>
-        </RoleGate>
+        <div className="flex items-center gap-2">
+          <ExportDropdown type="customers" data={data as never} />
+          <RoleGate role={role} module="customers">
+            <ImportWizardDialog
+              type="customers"
+              importAction={async (fd) => importCustomersAction(undefined as never, fd)}
+            />
+            <Button asChild>
+              <Link href="/customers/new">
+                <Plus />
+                Nuevo cliente
+              </Link>
+            </Button>
+          </RoleGate>
+        </div>
       }
     />
   );

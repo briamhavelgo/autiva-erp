@@ -6,7 +6,10 @@ import { Plus, Car } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { StatusBadge } from "@/components/status-badge";
 import { RoleGate } from "@/components/role-gate";
+import { ExportDropdown } from "@/components/templates/export-dropdown";
+import { ImportWizardDialog } from "@/components/templates/import-wizard-dialog";
 import { fmtMoney, VEHICLE_STATUS_LABELS, VEHICLE_STATUS_VARIANTS } from "@/lib/format";
+import { importVehiclesAction } from "./actions";
 
 export interface VehicleRow {
   id: string;
@@ -103,14 +106,21 @@ export function InventoryTable({ data, role, totalCount }: { data: VehicleRow[];
       serverPagination={true}
       totalServerCount={totalCount ?? 0}
       toolbar={
-        <RoleGate role={role} module="inventory">
-          <Button asChild>
-            <Link href="/inventory/new">
-              <Plus />
-              Nuevo vehículo
-            </Link>
-          </Button>
-        </RoleGate>
+        <div className="flex items-center gap-2">
+          <ExportDropdown type="inventory" data={data as never} />
+          <RoleGate role={role} module="inventory">
+            <ImportWizardDialog
+              type="inventory"
+              importAction={async (fd) => importVehiclesAction(undefined as never, fd)}
+            />
+            <Button asChild>
+              <Link href="/inventory/new">
+                <Plus />
+                Nuevo vehículo
+              </Link>
+            </Button>
+          </RoleGate>
+        </div>
       }
     />
   );
