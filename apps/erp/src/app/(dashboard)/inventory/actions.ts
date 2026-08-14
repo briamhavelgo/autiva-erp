@@ -348,3 +348,181 @@ export const updateVehicleStatusAction = withPermission("inventory", async (form
   revalidatePath(`/inventory/${vehicleId}`);
   return { success: `Estado actualizado a ${status}` };
 });
+
+export const importVehiclesAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+  const rawPayload = formData.get("payload");
+  if (!rawPayload) return { error: "No se proporcionaron datos de importación." };
+
+  let parsedPayload: { rows: any[]; options?: { upsertDuplicates?: boolean; defaultBranchId?: string } };
+  try {
+    parsedPayload = JSON.parse(String(rawPayload));
+  } catch {
+    return { error: "Formato de carga inválido." };
+  }
+
+  const { rows, options = {} } = parsedPayload;
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return { error: "El archivo no contiene registros para importar." };
+  }
+
+  const supabase = await createSupabaseServerClient();
+
+  // Get existing vehicles for this dealer to check duplicates
+  const { data: existingVehicles } = await supabase
+    .from("vehicles")
+    .select("id, vin, stock_no")
+    .eq("dealer_id", dealerId);
+
+  const existingByVin = new Map<string, { id: string; stock_no: string }>();
+  const existingStockNos = new Set<string>();
+
+  (existingVehicles ?? []).forEach((v) => {
+    existingByVin.set(v.vin.toUpperCase(), { id: v.id, stock_no: v.stock_no });
+    existingStockNos.add(v.stock_no);
+  });
+
+  // Get default branch if not specified
+  let branchId = options.defaultBranchId || null;
+  if (!branchId) {
+    const { data: branches } = await supabase
+      .from("branches")
+      .select("id")
+      .eq("dealer_id", dealerId)
+      .limit(1);
+    branchId = branches?.[0]?.id || null;
+  }
+
+  let created = 0;
+  let updated = 0;
+  let skipped = 0;
+  let failed = 0;
+  const errors: Array<{ row: number; message: string }> = [];
+
+  let nextStockIndex = existingStockNos.size + 1;
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const rowNumber = i + 1;
+    const vin = String(row.vin || "").trim().toUpperCase();
+
+    if (!vin || !row.make || !row.model) {
+      failed++;
+      errors.push({ row: rowNumber, message: "Campos requeridos incompletos (VIN, Marca o Modelo)." });
+      continue;
+    }
+
+    const existing = existingByVin.get(vin);
+
+    if (existing) {
+      if (options.upsertDuplicates) {
+        const updatePayload: Record<string, any> = {
+          make: row.make,
+          model: row.model,
+          year: row.year ?? null,
+          color: toNullable(row.color),
+          mileage: row.mileage ?? 0,
+          engine: toNullable(row.engine),
+          transmission: toNullable(row.transmission),
+          status: row.status || "available",
+          source: row.source || "purchase",
+          lot_number: toNullable(row.lot_number),
+          purchase_price: row.purchase_price ?? null,
+          purchase_currency: row.purchase_currency || "USD",
+          cif_usd: row.cif_usd ?? null,
+          co2_g_km: row.co2_g_km ?? null,
+          list_price: row.list_price ?? null,
+          list_currency: row.list_currency || "DOP",
+          location: toNullable(row.location),
+          description: toNullable(row.description)
+        };
+
+        const { error: updateError } = await supabase
+          .from("vehicles")
+          .update(updatePayload as never)
+          .eq("id", existing.id)
+          .eq("dealer_id", dealerId);
+
+        if (updateError) {
+          failed++;
+          errors.push({ row: rowNumber, message: `Error al actualizar VIN ${vin}: ${updateError.message}` });
+        } else {
+          updated++;
+        }
+      } else {
+        skipped++;
+      }
+      continue;
+    }
+
+    // Determine unique stock number
+    let stockNo = String(row.stock_no || "").trim();
+    if (!stockNo || existingStockNos.has(stockNo)) {
+      do {
+        stockNo = `STK-${new Date().getFullYear()}-${String(nextStockIndex).padStart(4, "0")}`;
+        nextStockIndex++;
+      } while (existingStockNos.has(stockNo));
+    }
+    existingStockNos.add(stockNo);
+
+    const insertPayload = {
+      dealer_id: dealerId,
+      branch_id: branchId,
+      stock_no: stockNo,
+      vin: vin,
+      make: row.make,
+      model: row.model,
+      year: row.year ?? null,
+      color: toNullable(row.color),
+      mileage: row.mileage ?? 0,
+      engine: toNullable(row.engine),
+      transmission: toNullable(row.transmission),
+      status: row.status || "available",
+      source: row.source || "purchase",
+      lot_number: toNullable(row.lot_number),
+      purchase_price: row.purchase_price ?? null,
+      purchase_currency: row.purchase_currency || "USD",
+      cif_usd: row.cif_usd ?? null,
+      co2_g_km: row.co2_g_km ?? null,
+      list_price: row.list_price ?? null,
+      list_currency: row.list_currency || "DOP",
+      location: toNullable(row.location),
+      description: toNullable(row.description)
+    };
+
+    const { data: inserted, error: insertError } = await supabase
+      .from("vehicles")
+      .insert(insertPayload as never)
+      .select("id")
+      .single();
+
+    if (insertError) {
+      failed++;
+      errors.push({ row: rowNumber, message: `Error al insertar VIN ${vin}: ${insertError.message}` });
+    } else {
+      created++;
+      existingByVin.set(vin, { id: inserted.id, stock_no: stockNo });
+    }
+  }
+
+  await logAudit({
+    action: "create",
+    entity: "vehicle",
+    dealerId,
+    meta: {
+      action_type: "bulk_import",
+      total: rows.length,
+      created,
+      updated,
+      skipped,
+      failed
+    }
+  });
+
+  revalidatePath("/inventory");
+
+  const summaryMsg = `Importación completada: ${created} creados, ${updated} actualizados, ${skipped} omitidos${failed > 0 ? `, ${failed} fallidos` : ""}.`;
+  return {
+    success: summaryMsg
+  };
+});
+
