@@ -8,7 +8,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { RoleGate } from "@/components/role-gate";
 import { ExportDropdown } from "@/components/templates/export-dropdown";
 import { ImportWizardDialog } from "@/components/templates/import-wizard-dialog";
-import { formatCedula, formatPhone } from "@/lib/format";
+import { formatCedula, formatPhone, formatRnc } from "@/lib/format";
 import { importCustomersAction } from "./actions";
 
 export interface CustomerRow {
@@ -53,11 +53,11 @@ const columns: Column<CustomerRow>[] = [
     )
   },
   {
-    key: "cedula",
-    header: "Cédula",
+    key: "document",
+    header: "Documento",
     cell: (c) => (
       <span className="font-mono text-xs">
-         {formatCedula(c.cedula) || "-"}
+        {(c.is_company ? formatRnc(c.rnc) : formatCedula(c.cedula)) || "-"}
       </span>
     )
   },
