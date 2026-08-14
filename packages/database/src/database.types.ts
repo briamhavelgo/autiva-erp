@@ -573,6 +573,63 @@ export type Database = {
           },
         ]
       }
+      dealer_invitations: {
+        Row: {
+          accepted_at: string | null
+          created_at: string
+          dealer_id: string
+          email: string
+          expires_at: string
+          id: string
+          invited_by: string | null
+          role: Database["public"]["Enums"]["user_role"]
+          status: string
+          token: string
+          updated_at: string
+        }
+        Insert: {
+          accepted_at?: string | null
+          created_at?: string
+          dealer_id: string
+          email: string
+          expires_at?: string
+          id?: string
+          invited_by?: string | null
+          role?: Database["public"]["Enums"]["user_role"]
+          status?: string
+          token: string
+          updated_at?: string
+        }
+        Update: {
+          accepted_at?: string | null
+          created_at?: string
+          dealer_id?: string
+          email?: string
+          expires_at?: string
+          id?: string
+          invited_by?: string | null
+          role?: Database["public"]["Enums"]["user_role"]
+          status?: string
+          token?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dealer_invitations_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dealer_invitations_invited_by_fkey"
+            columns: ["invited_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       dealers: {
         Row: {
           address: string | null
@@ -2210,10 +2267,35 @@ export type Database = {
         }
         Returns: string
       }
+      accept_dealer_invitation: {
+        Args: {
+          p_full_name: string
+          p_password: string
+          p_phone?: string | null
+          p_token: string
+        }
+        Returns: Json
+      }
       current_dealer_id: { Args: never; Returns: string }
       dealer_create_user: {
         Args: { p_email: string; p_full_name?: string; p_password: string; p_role?: string }
         Returns: string
+      }
+      dealer_invite_user: {
+        Args: { p_email: string; p_role?: string }
+        Returns: Json
+      }
+      dealer_resend_invitation: {
+        Args: { p_invitation_id: string }
+        Returns: Json
+      }
+      dealer_revoke_invitation: {
+        Args: { p_invitation_id: string }
+        Returns: Json
+      }
+      get_invitation_details: {
+        Args: { p_token: string }
+        Returns: Json
       }
       emit_invoice_transaction: {
         Args: { p_order_id: string; p_dealer_id: string; p_payload: Json }
