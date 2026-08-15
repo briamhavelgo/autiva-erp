@@ -7,6 +7,7 @@ import { createSupabaseServerClient, type Currency, type VehicleStatus } from "@
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { calcularImpuestosVehiculo } from "@/lib/dgii-tax";
+import { syncVehicleBaseCosts } from "@/lib/vehicle-costs-sync";
 
 export interface ActionResult {
   error?: string;
@@ -138,6 +139,16 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
     .single();
 
   if (error) return { error: error.message };
+
+  await syncVehicleBaseCosts(supabase, dealerId, data.id, {
+    purchasePrice: d.purchase_price,
+    purchaseCurrency: d.purchase_currency,
+    placaAmount,
+    marbeteAmount,
+    co2Amount,
+    date: d.acquired_at
+  });
+
   await logAudit({ action: "create", entity: "vehicle", entityId: data.id, dealerId });
   revalidatePath("/inventory");
   redirect(`/inventory/${data.id}`);
@@ -191,6 +202,16 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
   }).eq("id", vehicleId).eq("dealer_id", dealerId);
 
   if (error) return { error: error.message };
+
+  await syncVehicleBaseCosts(supabase, dealerId, vehicleId, {
+    purchasePrice: d.purchase_price,
+    purchaseCurrency: d.purchase_currency,
+    placaAmount,
+    marbeteAmount,
+    co2Amount,
+    date: d.acquired_at
+  });
+
   await logAudit({ action: "update", entity: "vehicle", entityId: vehicleId, dealerId });
   revalidatePath(`/inventory/${vehicleId}`);
   revalidatePath("/inventory");
@@ -317,6 +338,7 @@ export const addVehicleCostAction = withPermission("inventory", async (formData:
   const { error } = await supabase.from("vehicle_costs").insert({
     dealer_id: dealerId,
     vehicle_id: parsed.data.vehicle_id,
+    source_type: "manual",
     type: parsed.data.type,
     amount: parsed.data.amount,
     currency: parsed.data.currency as Currency,
@@ -327,6 +349,24 @@ export const addVehicleCostAction = withPermission("inventory", async (formData:
   await logAudit({ action: "create", entity: "vehicle_cost", entityId: parsed.data.vehicle_id, dealerId });
   revalidatePath(`/inventory/${parsed.data.vehicle_id}`);
   return { success: "Costo registrado" };
+});
+
+export const deleteVehicleCostAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+  const costId = String(formData.get("cost_id") ?? "");
+  const vehicleId = String(formData.get("vehicle_id") ?? "");
+  if (!costId || !vehicleId) return { error: "ID de costo y vehículo requeridos" };
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase
+    .from("vehicle_costs")
+    .delete()
+    .eq("id", costId)
+    .eq("dealer_id", dealerId);
+
+  if (error) return { error: error.message };
+  await logAudit({ action: "delete", entity: "vehicle_cost", entityId: costId, dealerId });
+  revalidatePath(`/inventory/${vehicleId}`);
+  return { success: "Costo eliminado" };
 });
 
 const exitSchema = z.object({
@@ -497,6 +537,14 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
           errors.push({ row: rowNumber, message: `Error al actualizar VIN ${vin}: ${updateError.message}` });
         } else {
           updated++;
+          await syncVehicleBaseCosts(supabase, dealerId, existing.id, {
+            purchasePrice: updatePayload.purchase_price,
+            purchaseCurrency: updatePayload.purchase_currency,
+            placaAmount: updatePayload.placa_amount,
+            marbeteAmount: updatePayload.marbete_amount,
+            co2Amount: updatePayload.co2_amount,
+            date: updatePayload.acquired_at
+          });
         }
       } else {
         skipped++;
@@ -549,7 +597,8 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
       list_price: row.list_price ?? null,
       list_currency: row.list_currency || "DOP",
       location: toNullable(row.location),
-      description: toNullable(row.description)
+      description: toNullable(row.description),
+      acquired_at: toNullable(row.acquired_at)
     };
 
     const { data: inserted, error: insertError } = await supabase
@@ -564,6 +613,14 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
     } else {
       created++;
       existingByVin.set(vin, { id: inserted.id, stock_no: stockNo });
+      await syncVehicleBaseCosts(supabase, dealerId, inserted.id, {
+        purchasePrice: insertPayload.purchase_price,
+        purchaseCurrency: insertPayload.purchase_currency,
+        placaAmount: insertPayload.placa_amount,
+        marbeteAmount: insertPayload.marbete_amount,
+        co2Amount: insertPayload.co2_amount,
+        date: insertPayload.acquired_at
+      });
     }
   }
 

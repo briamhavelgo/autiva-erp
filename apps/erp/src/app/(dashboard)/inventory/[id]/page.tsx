@@ -33,7 +33,7 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
     ["Color", vehicle.color],
     ["Motor", vehicle.engine],
     ["Transmisión", vehicle.transmission],
-    ["Millaje", `${vehicle.mileage.toLocaleString("es-DO")} km`],
+    ["Millaje", `${vehicle.mileage.toLocaleString("es-DO")} km (~${Math.round(vehicle.mileage / 1.60934).toLocaleString("es-DO")} mi)`],
     ["Origen", vehicle.source],
     ["Lote", vehicle.lot_number],
     ["Ubicación", vehicle.location],
@@ -137,33 +137,56 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
         </div>
 
         <Card>
-          <CardHeader>
-            <CardTitle>Costos directos</CardTitle>
+          <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <CardTitle>Costos directos acumulados</CardTitle>
+            <Badge variant="outline" className="text-xs font-normal">
+              {(costs ?? []).length} { (costs ?? []).length === 1 ? "registro" : "registros"}
+            </Badge>
           </CardHeader>
           <CardContent>
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Tipo</TableHead>
+                  <TableHead>Concepto</TableHead>
                   <TableHead className="text-right">Monto</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(costs ?? []).slice(0, 8).map((c) => (
+                {(costs ?? []).map((c) => (
                   <TableRow key={c.id}>
-                    <TableCell className="text-xs">{c.type}</TableCell>
-                    <TableCell className="text-right">{fmtMoney(c.amount, c.currency)}</TableCell>
+                    <TableCell className="py-2.5 text-xs">
+                      <div className="flex items-center gap-1.5 font-medium text-foreground">
+                        <span>{c.type}</span>
+                        {c.source_type && c.source_type !== "manual" ? (
+                          <span className="rounded bg-muted px-1.5 py-0.2 text-[10px] font-normal text-muted-foreground">Auto</span>
+                        ) : null}
+                      </div>
+                      {c.note ? <p className="text-[11px] text-muted-foreground truncate max-w-[200px]">{c.note}</p> : null}
+                    </TableCell>
+                    <TableCell className="py-2.5 text-right font-medium text-sm">
+                      {fmtMoney(c.amount, c.currency)}
+                    </TableCell>
                   </TableRow>
                 ))}
                 {!costs?.length ? (
-                  <TableRow><TableCell colSpan={2} className="text-muted-foreground">Sin costos</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={2} className="text-center py-4 text-muted-foreground text-xs">Sin costos registrados</TableCell></TableRow>
                 ) : null}
               </TableBody>
             </Table>
             {totals.DOP || totals.USD ? (
-              <div className="mt-3 space-y-1 border-t pt-3 text-sm">
-                {totals.DOP ? <p className="flex justify-between"><span>Costo total DOP</span><b>{fmtMoney(totals.DOP, "DOP")}</b></p> : null}
-                {totals.USD ? <p className="flex justify-between"><span>Costo total USD</span><b>{fmtMoney(totals.USD, "USD")}</b></p> : null}
+              <div className="mt-3 space-y-1.5 border-t pt-3 text-sm">
+                {totals.DOP ? (
+                  <p className="flex justify-between items-center text-xs">
+                    <span className="text-muted-foreground">Total acumulado DOP:</span>
+                    <b className="text-foreground font-semibold">{fmtMoney(totals.DOP, "DOP")}</b>
+                  </p>
+                ) : null}
+                {totals.USD ? (
+                  <p className="flex justify-between items-center text-xs">
+                    <span className="text-muted-foreground">Total acumulado USD:</span>
+                    <b className="text-foreground font-semibold">{fmtMoney(totals.USD, "USD")}</b>
+                  </p>
+                ) : null}
               </div>
             ) : null}
           </CardContent>
