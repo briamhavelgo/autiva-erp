@@ -1,20 +1,46 @@
 "use client";
 
-import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
-import { Plus } from "lucide-react";
+import {
+  Button,
+  Input,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Avatar,
+  AvatarFallback,
+  Badge,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent
+} from "@autiva/ui/components";
+import { UserPlus, Mail, Users, Clock, Send } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
 import { StatusBadge } from "@/components/status-badge";
-import { Avatar, AvatarFallback } from "@autiva/ui/components";
 import { ROLE_LABELS, ROLES } from "@/lib/permissions";
 import { UserRowActions } from "./user-row-actions";
-import { createUserAction } from "./actions";
+import { InvitationRowActions } from "./invitation-row-actions";
+import { inviteUserAction } from "./actions";
 
 interface UserRow {
   id: string;
   full_name: string;
   role: string;
   is_active: boolean;
+  created_at: string;
+}
+
+interface InvitationRow {
+  id: string;
+  email: string;
+  role: string;
+  token: string;
+  status: string;
+  expires_at: string;
   created_at: string;
 }
 
@@ -39,8 +65,26 @@ function initials(name: string) {
     .toUpperCase();
 }
 
-export function UsersClient({ users, canManage }: { users: UserRow[]; canManage: boolean }) {
-  const columns: Column<UserRow>[] = [
+function formatExpires(dateStr: string) {
+  const diff = new Date(dateStr).getTime() - Date.now();
+  const days = Math.ceil(diff / (1000 * 60 * 60 * 24));
+  if (days <= 0) return "Vence hoy";
+  if (days === 1) return "Vence mañana";
+  return `En ${days} días`;
+}
+
+export function UsersClient({
+  users,
+  invitations,
+  canManage,
+  landingUrl
+}: {
+  users: UserRow[];
+  invitations: InvitationRow[];
+  canManage: boolean;
+  landingUrl: string;
+}) {
+  const userColumns: Column<UserRow>[] = [
     {
       key: "name",
       header: "Usuario",
@@ -48,10 +92,12 @@ export function UsersClient({ users, canManage }: { users: UserRow[]; canManage:
       cell: (u) => (
         <div className="flex items-center gap-3">
           <Avatar className="h-9 w-9">
-            <AvatarFallback className="bg-brand-muted text-brand">{initials(u.full_name)}</AvatarFallback>
+            <AvatarFallback className="bg-brand-muted text-brand font-medium">
+              {initials(u.full_name || "Usuario")}
+            </AvatarFallback>
           </Avatar>
           <div>
-            <p className="font-medium">{u.full_name || "Sin nombre"}</p>
+            <p className="font-medium text-foreground">{u.full_name || "Sin nombre"}</p>
             <p className="text-xs text-muted-foreground">{u.id.slice(0, 8)}…</p>
           </div>
         </div>
@@ -71,7 +117,7 @@ export function UsersClient({ users, canManage }: { users: UserRow[]; canManage:
     },
     {
       key: "created_at",
-      header: "Creado",
+      header: "Miembro desde",
       sortValue: (u) => u.created_at,
       cell: (u) => new Date(u.created_at).toLocaleDateString("es-DO", { dateStyle: "medium" })
     },
@@ -82,57 +128,160 @@ export function UsersClient({ users, canManage }: { users: UserRow[]; canManage:
     }
   ];
 
-  return (
-    <DataTable
-      data={users}
-      columns={columns}
-      searchKeys={["full_name", "role"]}
-      searchPlaceholder="Buscar por nombre, email o rol…"
-      emptyTitle="Sin usuarios"
-      emptyDescription="Invita a tu equipo desde el botón de arriba."
-      pageSize={10}
-      toolbar={
-        canManage ? (
-          <FormDialog
-            title="Nuevo usuario"
-            description="Crea una cuenta para un miembro del concesionario."
-            action={createUserAction}
-            submitLabel="Crear usuario"
-            trigger={
-              <Button>
-                <Plus />
-                Nuevo usuario
-              </Button>
-            }
-          >
-            <div className="space-y-3">
-              <div className="grid gap-2">
-                <Label htmlFor="user-name">Nombre completo</Label>
-                <Input id="user-name" name="full_name" placeholder="Juan Pérez" />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="user-email">Email</Label>
-                <Input id="user-email" name="email" type="email" placeholder="juan@dealership.com" required />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="user-password">Contraseña</Label>
-                <Input id="user-password" name="password" type="password" minLength={8} placeholder="Mínimo 8 caracteres" required />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="user-role">Rol</Label>
-                <Select name="role" defaultValue="viewer">
-                  <SelectTrigger id="user-role"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {ROLES.map((r) => (
-                      <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          </FormDialog>
-        ) : null
+  const invitationColumns: Column<InvitationRow>[] = [
+    {
+      key: "email",
+      header: "Invitado",
+      sortValue: (i) => i.email,
+      cell: (i) => (
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-muted text-muted-foreground">
+            <Mail className="h-4 w-4" />
+          </div>
+          <div>
+            <p className="font-medium text-foreground">{i.email}</p>
+            <p className="text-xs text-muted-foreground">Invitación pendiente</p>
+          </div>
+        </div>
+      )
+    },
+    {
+      key: "role",
+      header: "Rol Asignado",
+      sortValue: (i) => i.role,
+      cell: (i) => <StatusBadge value={i.role} labels={ROLE_LABELS} variants={ROLE_VARIANTS} fallback="outline" />
+    },
+    {
+      key: "created_at",
+      header: "Fecha de Envío",
+      sortValue: (i) => i.created_at,
+      cell: (i) => new Date(i.created_at).toLocaleDateString("es-DO", { dateStyle: "medium" })
+    },
+    {
+      key: "expires_at",
+      header: "Validez",
+      sortValue: (i) => i.expires_at,
+      cell: (i) => (
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Clock className="h-3.5 w-3.5 text-amber-500" />
+          <span>{formatExpires(i.expires_at)}</span>
+        </div>
+      )
+    },
+    {
+      key: "actions",
+      header: "Acciones",
+      cell: (i) => (
+        <InvitationRowActions
+          invitationId={i.id}
+          email={i.email}
+          token={i.token}
+          landingUrl={landingUrl}
+          canManage={canManage}
+        />
+      )
+    }
+  ];
+
+  const inviteDialog = canManage ? (
+    <FormDialog
+      title="Invitar nuevo miembro"
+      description="Envía una invitación por correo electrónico para unirse a tu concesionario."
+      action={inviteUserAction}
+      submitLabel="Enviar invitación"
+      trigger={
+        <Button className="gap-2">
+          <UserPlus className="h-4 w-4" />
+          Invitar usuario
+        </Button>
       }
-    />
+    >
+      <div className="space-y-4">
+        <div className="grid gap-2">
+          <Label htmlFor="user-email">Correo electrónico <span className="text-destructive">*</span></Label>
+          <Input
+            id="user-email"
+            name="email"
+            type="email"
+            placeholder="usuario@dealership.com"
+            required
+            autoFocus
+          />
+          <p className="text-xs text-muted-foreground">
+            El invitado recibirá un enlace seguro para completar su registro y definir su contraseña.
+          </p>
+        </div>
+
+        <div className="grid gap-2">
+          <Label htmlFor="user-role">Rol asignado <span className="text-destructive">*</span></Label>
+          <Select name="role" defaultValue="viewer">
+            <SelectTrigger id="user-role">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ROLES.filter((r) => r.value !== "owner").map((r) => (
+                <SelectItem key={r.value} value={r.value}>
+                  {r.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+    </FormDialog>
+  ) : null;
+
+  return (
+    <Tabs defaultValue="members" className="w-full space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <TabsList className="grid w-full sm:w-auto grid-cols-2">
+          <TabsTrigger value="members" className="gap-2">
+            <Users className="h-4 w-4" />
+            <span>Miembros activos</span>
+            <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-xs font-normal">
+              {users.length}
+            </Badge>
+          </TabsTrigger>
+
+          <TabsTrigger value="invitations" className="gap-2">
+            <Send className="h-4 w-4" />
+            <span>Invitaciones pendientes</span>
+            {invitations.length > 0 && (
+              <Badge variant="brand" className="ml-1 px-1.5 py-0 text-xs font-normal">
+                {invitations.length}
+              </Badge>
+            )}
+          </TabsTrigger>
+        </TabsList>
+
+        <div className="flex items-center gap-2">
+          {inviteDialog}
+        </div>
+      </div>
+
+      <TabsContent value="members" className="m-0 focus-visible:outline-hidden">
+        <DataTable
+          data={users}
+          columns={userColumns}
+          searchKeys={["full_name", "role"]}
+          searchPlaceholder="Buscar por nombre o rol…"
+          emptyTitle="Sin usuarios"
+          emptyDescription="Invita a nuevos miembros a tu equipo desde el botón superior."
+          pageSize={10}
+        />
+      </TabsContent>
+
+      <TabsContent value="invitations" className="m-0 focus-visible:outline-hidden">
+        <DataTable
+          data={invitations}
+          columns={invitationColumns}
+          searchKeys={["email", "role"]}
+          searchPlaceholder="Buscar invitación por correo o rol…"
+          emptyTitle="No hay invitaciones pendientes"
+          emptyDescription="Todas las invitaciones enviadas han sido aceptadas o no hay invitaciones activas."
+          pageSize={10}
+        />
+      </TabsContent>
+    </Tabs>
   );
 }
