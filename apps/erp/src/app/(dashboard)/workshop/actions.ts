@@ -5,6 +5,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { logAudit } from "@autiva/auth";
 import type { ActionResult } from "@/lib/use-toast-action";
 import { withPermission } from "@/lib/server-action";
+import { syncRepairOrderCost } from "@/lib/vehicle-costs-sync";
 
 export const createRepairOrderAction = withPermission("workshop", async (formData: FormData, dealerId: string) => {
   const vehicleId = String(formData.get("vehicle_id") ?? "");
@@ -51,7 +52,9 @@ export const addRepairItemAction = withPermission("workshop", async (formData: F
     currency
   });
   if (error) return { error: error.message };
+  await syncRepairOrderCost(supabase, dealerId, orderId);
   revalidatePath("/workshop");
+  revalidatePath("/inventory");
   return { success: "Partida agregada" };
 });
 
@@ -77,7 +80,9 @@ export const setRepairStatusAction = withPermission("workshop", async (formData:
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.from("repair_orders").update({ status }).eq("id", orderId).eq("dealer_id", dealerId);
   if (error) return { error: error.message };
+  await syncRepairOrderCost(supabase, dealerId, orderId);
   await logAudit({ action: "status_change", entity: "repair_order", entityId: orderId, dealerId });
   revalidatePath("/workshop");
+  revalidatePath("/inventory");
   return { success: "Estado actualizado" };
 });
