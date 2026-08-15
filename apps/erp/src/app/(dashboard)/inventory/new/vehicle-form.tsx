@@ -30,6 +30,25 @@ export function VehicleForm({ vehicle, editAction }: { vehicle?: VehicleFormData
   const [year, setYear] = useState<number | undefined>(vehicle?.year ?? undefined);
   const [listPrice, setListPrice] = useState<number | undefined>(vehicle?.list_price ?? undefined);
   const [listCurrency, setListCurrency] = useState<"DOP" | "USD">((vehicle?.list_currency as "DOP" | "USD") ?? "DOP");
+  const [mileageUnit, setMileageUnit] = useState<"km" | "mi">("km");
+  const [inputMileage, setInputMileage] = useState<number | string>(vehicle?.mileage ?? "");
+
+  const handleUnitChange = (newUnit: "km" | "mi") => {
+    if (newUnit === mileageUnit) return;
+    const currentNum = Number(inputMileage) || 0;
+    if (currentNum > 0) {
+      if (newUnit === "mi") {
+        setInputMileage(Math.round(currentNum / 1.60934));
+      } else {
+        setInputMileage(Math.round(currentNum * 1.60934));
+      }
+    }
+    setMileageUnit(newUnit);
+  };
+
+  const rawNum = Number(inputMileage) || 0;
+  const kmValue = mileageUnit === "mi" ? Math.round(rawNum * 1.60934) : rawNum;
+  const miValue = mileageUnit === "km" ? Math.round(rawNum / 1.60934) : rawNum;
 
   const [rateLoading, startRateTransition] = useTransition();
   const [rateMessage, setRateMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
@@ -119,8 +138,36 @@ export function VehicleForm({ vehicle, editAction }: { vehicle?: VehicleFormData
           <Input id="color" name="color" defaultValue={vehicle?.color ?? ""} />
         </div>
         <div className="grid gap-2">
-          <Label htmlFor="mileage">Millaje (km)</Label>
-          <Input id="mileage" name="mileage" type="number" min={0} defaultValue={vehicle?.mileage ?? 0} />
+          <Label htmlFor="mileage-input">Millaje *</Label>
+          <div className="flex gap-2">
+            <Input
+              id="mileage-input"
+              type="number"
+              min={0}
+              placeholder={mileageUnit === "mi" ? "Ej. 45000" : "Ej. 72000"}
+              value={inputMileage}
+              onChange={(e) => setInputMileage(e.target.value === "" ? "" : Number(e.target.value))}
+              className="flex-1"
+              required
+            />
+            <Select value={mileageUnit} onValueChange={(val) => handleUnitChange(val as "km" | "mi")}>
+              <SelectTrigger className="w-28 shrink-0">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="km">km</SelectItem>
+                <SelectItem value="mi">Millas (mi)</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <input type="hidden" name="mileage" value={kmValue} />
+          {rawNum > 0 ? (
+            <span className="text-[11px] text-muted-foreground">
+              {mileageUnit === "mi"
+                ? `≈ ${kmValue.toLocaleString("es-DO")} km (se guardará en kilómetros)`
+                : `≈ ${miValue.toLocaleString("es-DO")} mi`}
+            </span>
+          ) : null}
         </div>
         <div className="grid gap-2">
           <Label htmlFor="engine">Motor</Label>

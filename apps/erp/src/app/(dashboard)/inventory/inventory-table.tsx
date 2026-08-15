@@ -84,7 +84,12 @@ const columns: Column<VehicleRow>[] = [
     key: "mileage",
     header: "Millaje",
     sortValue: (v) => v.mileage,
-    cell: (v) => `${v.mileage.toLocaleString("es-DO")} km`
+    cell: (v) => (
+      <div>
+        <span className="font-medium text-foreground">{v.mileage.toLocaleString("es-DO")} km</span>
+        <span className="block text-[11px] text-muted-foreground">~{Math.round(v.mileage / 1.60934).toLocaleString("es-DO")} mi</span>
+      </div>
+    )
   },
   {
     key: "status",

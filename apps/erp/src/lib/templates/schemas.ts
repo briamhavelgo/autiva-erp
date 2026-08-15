@@ -39,8 +39,12 @@ export const vehicleRowSchema = z.object({
     .nullable()
     .transform((v) => {
       if (v === null || v === undefined || v === "") return 0;
-      const num = typeof v === "number" ? v : parseInt(String(v).replace(/[^\d.-]/g, ""), 10);
-      return isNaN(num) || num < 0 ? 0 : num;
+      if (typeof v === "number") return v < 0 ? 0 : Math.round(v);
+      const str = String(v).trim().toLowerCase();
+      const isMiles = str.includes("mi") || str.includes("milla");
+      const num = parseInt(str.replace(/[^\d.-]/g, ""), 10);
+      if (isNaN(num) || num < 0) return 0;
+      return isMiles ? Math.round(num * 1.60934) : num;
     }),
   engine: z
     .string()
