@@ -40,13 +40,17 @@ export async function getCustomerDocAction(customerId: string): Promise<{ doc: s
 const orderSchema = z.object({
   customer_id: z.string().min(1, "Cliente requerido"),
   vehicle_id: z.string().min(1, "Vehículo requerido"),
-  sale_price: z.coerce.number().min(1, "Precio de venta inválido"),
+  sale_price: z.coerce.number().min(0, "Precio de venta inválido"),
+  list_price: z.coerce.number().min(0).optional(),
   sale_currency: z.enum(["DOP", "USD"]).default("DOP"),
   down_payment: z.coerce.number().min(0).default(0),
   financed_amount: z.coerce.number().min(0).default(0),
   term_months: z.coerce.number().int().min(0).default(0),
   interest_rate: z.coerce.number().min(0).default(0),
   tasa_cambio: z.coerce.number().min(0).optional(),
+  placa_amount: z.coerce.number().min(0).optional(),
+  marbete_amount: z.coerce.number().min(0).optional(),
+  co2_amount: z.coerce.number().min(0).optional(),
   financing_institution: z.string().optional(),
   salesperson_id: z.string().optional(),
   sale_date: z.string().optional(),
@@ -78,20 +82,24 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   const supabase = await createSupabaseServerClient();
 
   // Validar que el vehículo siga disponible.
-  const { data: vehicle } = await supabase.from("vehicles").select("id, status, cif_usd, co2_g_km, year").eq("id", d.vehicle_id).maybeSingle();
+  const { data: vehicle } = await supabase
+    .from("vehicles")
+    .select("id, status, cif_usd, cif_exchange_rate, co2_g_km, year, placa_amount, marbete_amount, co2_amount, list_price, list_currency")
+    .eq("id", d.vehicle_id)
+    .maybeSingle();
   if (!vehicle) return { error: "Vehículo no encontrado" };
   if (vehicle.status !== "available" && vehicle.status !== "in_stock" && vehicle.status !== "reserved") {
     return { error: "El vehículo no está disponible para venta" };
   }
 
-  // Tasas DGII (fuente de verdad en el servidor). USD y CIF requieren tasa.
+  // Tasas DGII (fuente de verdad en el servidor).
   const hasCif = Boolean(vehicle.cif_usd);
-  const tasaCambio = d.tasa_cambio ?? 0;
+  const tasaCambio = d.tasa_cambio || (vehicle.cif_exchange_rate ?? 0);
   if ((d.sale_currency === "USD" || hasCif) && tasaCambio <= 0) {
     return { error: "Tasa de cambio requerida para esta venta" };
   }
 
-  const { placa, marbete, co2, totalRedondo } = calcularFacturaDgii({
+  const { placa, marbete, co2 } = calcularFacturaDgii({
     cifUsd: vehicle.cif_usd,
     tasaCambio,
     co2GPerKm: vehicle.co2_g_km,
@@ -101,10 +109,15 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     moneda: d.sale_currency as "DOP" | "USD"
   });
 
-  const downPayment = d.sale_type === "cash" ? totalRedondo : (d.down_payment ?? 0);
-  const autoFinanced = d.sale_type === "cash" ? 0 : Math.max(0, totalRedondo - downPayment);
+  const finalPlaca = d.placa_amount !== undefined ? d.placa_amount : placa;
+  const finalMarbete = d.marbete_amount !== undefined ? d.marbete_amount : marbete;
+  const baseCo2 = d.co2_amount !== undefined ? d.co2_amount : co2;
+
+  const totalVenta = Math.round((d.sale_price + finalPlaca + finalMarbete + baseCo2) * 100) / 100;
+  const downPayment = d.sale_type === "cash" ? totalVenta : (d.down_payment ?? 0);
+  const autoFinanced = d.sale_type === "cash" ? 0 : Math.max(0, totalVenta - downPayment);
   const extra = d.sale_type === "cash" ? 0 : Math.max(0, (d.financed_amount ?? 0) - autoFinanced);
-  const co2Final = co2 + extra;
+  const co2Final = baseCo2 + extra;
   const financedAmount = d.sale_type === "cash" ? 0 : Math.max(autoFinanced, d.financed_amount ?? autoFinanced);
 
   const orderNo = await nextOrderNo(supabase, dealerId);
@@ -118,14 +131,14 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
       status: "draft",
       sale_price: d.sale_price,
       sale_currency: d.sale_currency as Currency,
-       down_payment: downPayment,
+      down_payment: downPayment,
       financed_amount: financedAmount,
       term_months: d.sale_type === "cash" ? 0 : d.term_months,
       interest_rate: d.sale_type === "cash" ? 0 : d.interest_rate,
-      placa_amount: placa,
-      marbete_amount: marbete,
+      placa_amount: finalPlaca,
+      marbete_amount: finalMarbete,
       co2_amount: co2Final,
-       exchange_rate: d.sale_currency === "USD" || hasCif ? tasaCambio : null,
+      exchange_rate: d.sale_currency === "USD" || hasCif ? tasaCambio : null,
       financing_institution: d.sale_type === "cash" ? null : toNull(d.financing_institution),
       salesperson_id: toNull(d.salesperson_id),
       sale_date: d.sale_date || new Date().toISOString().slice(0, 10),

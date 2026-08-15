@@ -32,6 +32,21 @@ describe("Template Schemas", () => {
       }
     });
 
+    it("should automatically convert miles to kilometers when mileage has 'mi' suffix", () => {
+      const input = {
+        vin: "4t1b11hk5mu123456",
+        make: "Toyota",
+        model: "RAV4",
+        mileage: "50,000 mi"
+      };
+
+      const result = vehicleRowSchema.safeParse(input);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.mileage).toBe(80467); // 50,000 * 1.60934
+      }
+    });
+
     it("should fail when VIN is shorter than 5 chars", () => {
       const input = {
         vin: "123",
