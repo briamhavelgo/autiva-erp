@@ -2008,6 +2008,8 @@ export type Database = {
           dealer_id: string
           id: string
           note: string | null
+          source_id: string | null
+          source_type: string
           type: string
           vehicle_id: string
         }
@@ -2019,6 +2021,8 @@ export type Database = {
           dealer_id: string
           id?: string
           note?: string | null
+          source_id?: string | null
+          source_type?: string
           type?: string
           vehicle_id: string
         }
@@ -2030,6 +2034,8 @@ export type Database = {
           dealer_id?: string
           id?: string
           note?: string | null
+          source_id?: string | null
+          source_type?: string
           type?: string
           vehicle_id?: string
         }
