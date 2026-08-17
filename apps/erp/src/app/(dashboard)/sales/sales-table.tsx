@@ -13,6 +13,9 @@ export interface OrderRow {
   order_no: string;
   status: string;
   sale_price: number;
+  subtotal: number;
+  itbis: number;
+  total: number;
   sale_currency: string;
   sale_date: string | null;
   customer_name: string | null;
@@ -49,11 +52,25 @@ const columns: Column<OrderRow>[] = [
     cell: (o) => fmtDate(o.sale_date)
   },
   {
-    key: "sale_price",
-    header: "Total",
-    sortValue: (o) => o.sale_price,
+    key: "subtotal",
+    header: "Subtotal",
+    sortValue: (o) => o.subtotal,
     className: "text-right",
-    cell: (o) => fmtMoney(o.sale_price, o.sale_currency)
+    cell: (o) => fmtMoney(o.subtotal || Math.round((o.sale_price / 1.18) * 100) / 100, o.sale_currency)
+  },
+  {
+    key: "itbis",
+    header: "ITBIS",
+    sortValue: (o) => o.itbis,
+    className: "text-right",
+    cell: (o) => fmtMoney(o.itbis || Math.round((o.sale_price / 1.18 * 0.18) * 100) / 100, o.sale_currency)
+  },
+  {
+    key: "total",
+    header: "Total",
+    sortValue: (o) => o.total,
+    className: "text-right",
+    cell: (o) => <span className="font-semibold">{fmtMoney(o.total || o.sale_price, o.sale_currency)}</span>
   },
   {
     key: "status",

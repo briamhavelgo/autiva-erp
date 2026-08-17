@@ -84,7 +84,7 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   // Validar que el vehículo siga disponible.
   const { data: vehicle } = await supabase
     .from("vehicles")
-    .select("id, status, cif_usd, cif_exchange_rate, co2_g_km, year, placa_amount, marbete_amount, co2_amount, list_price, list_currency")
+    .select("id, status, source, cif_usd, cif_exchange_rate, co2_g_km, year, placa_amount, placa_currency, marbete_amount, co2_amount, co2_currency, list_price, list_currency")
     .eq("id", d.vehicle_id)
     .maybeSingle();
   if (!vehicle) return { error: "Vehículo no encontrado" };
@@ -95,7 +95,9 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   // Tasas DGII (fuente de verdad en el servidor).
   const hasCif = Boolean(vehicle.cif_usd);
   const tasaCambio = d.tasa_cambio || (vehicle.cif_exchange_rate ?? 0);
-  if ((d.sale_currency === "USD" || hasCif) && tasaCambio <= 0) {
+  const storedCurrencyMismatch = vehicle.source === "dealer_purchase"
+    && [vehicle.placa_currency || "DOP", "DOP", vehicle.co2_currency || "DOP"].some((currency) => currency !== d.sale_currency);
+  if ((d.sale_currency === "USD" || hasCif || storedCurrencyMismatch) && tasaCambio <= 0) {
     return { error: "Tasa de cambio requerida para esta venta" };
   }
 
@@ -106,12 +108,17 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     anioFabricacion: vehicle.year,
     anioActual: new Date().getFullYear(),
     precioVenta: d.sale_price,
-    moneda: d.sale_currency as "DOP" | "USD"
+    moneda: d.sale_currency as "DOP" | "USD",
+    tasasGuardadas: vehicle.source === "dealer_purchase" ? {
+      placa: { amount: vehicle.placa_amount, currency: (vehicle.placa_currency || "DOP") as "DOP" | "USD" },
+      marbete: { amount: vehicle.marbete_amount, currency: "DOP" },
+      co2: { amount: vehicle.co2_amount, currency: (vehicle.co2_currency || "DOP") as "DOP" | "USD" }
+    } : undefined
   });
 
-  const finalPlaca = d.placa_amount !== undefined ? d.placa_amount : placa;
-  const finalMarbete = d.marbete_amount !== undefined ? d.marbete_amount : marbete;
-  const baseCo2 = d.co2_amount !== undefined ? d.co2_amount : co2;
+  const finalPlaca = vehicle.source === "dealer_purchase" ? placa : d.placa_amount !== undefined ? d.placa_amount : placa;
+  const finalMarbete = vehicle.source === "dealer_purchase" ? marbete : d.marbete_amount !== undefined ? d.marbete_amount : marbete;
+  const baseCo2 = vehicle.source === "dealer_purchase" ? co2 : d.co2_amount !== undefined ? d.co2_amount : co2;
 
   const totalVenta = Math.round((d.sale_price + finalPlaca + finalMarbete + baseCo2) * 100) / 100;
   const downPayment = d.sale_type === "cash" ? totalVenta : (d.down_payment ?? 0);
@@ -119,8 +126,13 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   const extra = d.sale_type === "cash" ? 0 : Math.max(0, (d.financed_amount ?? 0) - autoFinanced);
   const co2Final = baseCo2 + extra;
   const financedAmount = d.sale_type === "cash" ? 0 : Math.max(autoFinanced, d.financed_amount ?? autoFinanced);
-
+  
   const orderNo = await nextOrderNo(supabase, dealerId);
+  const vehicleSubtotal = Math.round((d.sale_price / 1.18) * 100) / 100;
+  const vehicleItbis = Math.round((vehicleSubtotal * 0.18) * 100) / 100;
+  const orderSubtotal = Math.round((vehicleSubtotal + finalPlaca + finalMarbete + co2Final) * 100) / 100;
+  const orderTotal = Math.round((orderSubtotal + vehicleItbis) * 100) / 100;
+
   const { data, error } = await supabase
     .from("sale_orders")
     .insert({
@@ -131,6 +143,9 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
       status: "draft",
       sale_price: d.sale_price,
       sale_currency: d.sale_currency as Currency,
+      subtotal: orderSubtotal,
+      itbis: vehicleItbis,
+      total: orderTotal,
       down_payment: downPayment,
       financed_amount: financedAmount,
       term_months: d.sale_type === "cash" ? 0 : d.term_months,
@@ -138,7 +153,7 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
       placa_amount: finalPlaca,
       marbete_amount: finalMarbete,
       co2_amount: co2Final,
-      exchange_rate: d.sale_currency === "USD" || hasCif ? tasaCambio : null,
+      exchange_rate: d.sale_currency === "USD" || hasCif || storedCurrencyMismatch ? tasaCambio : null,
       financing_institution: d.sale_type === "cash" ? null : toNull(d.financing_institution),
       salesperson_id: toNull(d.salesperson_id),
       sale_date: d.sale_date || new Date().toISOString().slice(0, 10),
@@ -238,7 +253,7 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
 
   const { data: order, error: orderError } = await supabase
     .from("sale_orders")
-    .select("*, customers!sale_orders_customer_id_fkey(full_name, is_company, cedula_enc, cedula_hash, rnc_enc, rnc_hash, address, phone), vehicles!sale_orders_vehicle_id_fkey(make, model, year, vin, cif_usd, co2_g_km), profiles!sale_orders_salesperson_id_fkey(full_name)")
+    .select("*, customers!sale_orders_customer_id_fkey(full_name, is_company, cedula_enc, cedula_hash, rnc_enc, rnc_hash, address, phone), vehicles!sale_orders_vehicle_id_fkey(make, model, year, vin, source, cif_usd, co2_g_km, placa_amount, placa_currency, marbete_amount, co2_amount, co2_currency), profiles!sale_orders_salesperson_id_fkey(full_name)")
     .eq("id", orderId)
     .maybeSingle();
   if (orderError) return { error: orderError.message };
@@ -256,7 +271,12 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
     anioFabricacion: vehicle?.year,
     anioActual: new Date().getFullYear(),
     precioVenta: price,
-    moneda: order.sale_currency as "DOP" | "USD"
+    moneda: order.sale_currency as "DOP" | "USD",
+    tasasGuardadas: vehicle?.source === "dealer_purchase" ? {
+      placa: { amount: vehicle.placa_amount, currency: (vehicle.placa_currency || "DOP") as "DOP" | "USD" },
+      marbete: { amount: vehicle.marbete_amount, currency: "DOP" },
+      co2: { amount: vehicle.co2_amount, currency: (vehicle.co2_currency || "DOP") as "DOP" | "USD" }
+    } : undefined
   });
 
   const placa = Number(order.placa_amount ?? 0);
