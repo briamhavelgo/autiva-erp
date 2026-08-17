@@ -2,6 +2,7 @@
 
 import { useState, ChangeEvent } from "react";
 import { Upload, X } from "lucide-react";
+import { HelpTooltip } from "@autiva/ui/components";
 
 interface ImageUploaderProps {
   existingPhotos?: string[];
@@ -46,7 +47,10 @@ export function ImageUploader({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>Fotos del vehículo ({totalCount} / {maxPhotos})</span>
+         <span className="flex items-center gap-1">
+           Fotos del vehículo ({totalCount} / {maxPhotos})
+           <HelpTooltip text="Agrega fotos claras del exterior e interior del vehículo para apoyar el inventario y la venta." />
+         </span>
         {totalCount >= maxPhotos ? (
           <span className="font-medium text-warning">Límite máximo de {maxPhotos} fotos alcanzado</span>
         ) : null}

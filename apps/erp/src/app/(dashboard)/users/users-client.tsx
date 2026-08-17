@@ -3,7 +3,6 @@
 import {
   Button,
   Input,
-  Label,
   Select,
   SelectContent,
   SelectItem,
@@ -20,6 +19,7 @@ import {
 import { UserPlus, Mail, Users, Clock, Send } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
+import { HelpLabel } from "@/components/help-label";
 import { StatusBadge } from "@/components/status-badge";
 import { ROLE_LABELS, ROLES } from "@/lib/permissions";
 import { UserRowActions } from "./user-row-actions";
@@ -198,7 +198,7 @@ export function UsersClient({
     >
       <div className="space-y-4">
         <div className="grid gap-2">
-          <Label htmlFor="user-email">Correo electrónico <span className="text-destructive">*</span></Label>
+           <HelpLabel htmlFor="user-email" help="Correo electrónico del invitado. Recibirá un enlace seguro para completar su registro y definir su contraseña.">Correo electrónico <span className="text-destructive">*</span></HelpLabel>
           <Input
             id="user-email"
             name="email"
@@ -212,8 +212,8 @@ export function UsersClient({
           </p>
         </div>
 
-        <div className="grid gap-2">
-          <Label htmlFor="user-role">Rol asignado <span className="text-destructive">*</span></Label>
+         <div className="grid gap-2">
+           <HelpLabel htmlFor="user-role" help="Rol que tendrá el usuario y que determina los módulos y acciones que puede utilizar.">Rol asignado <span className="text-destructive">*</span></HelpLabel>
           <Select name="role" defaultValue="viewer">
             <SelectTrigger id="user-role">
               <SelectValue />

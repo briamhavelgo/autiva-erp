@@ -1,12 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle, Button, Input, Label } from "@autiva/ui/components";
+import { Card, CardContent, CardHeader, CardTitle, Button, Input } from "@autiva/ui/components";
 import { Trash2, Plus, Image as ImageIcon, X } from "lucide-react";
 import { deleteVehiclePhotoAction, uploadVehiclePhotosAction } from "../actions";
 import { useToastAction } from "@/lib/use-toast-action";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
+import { HelpLabel } from "@/components/help-label";
 
 export function VehiclePhotosGallery({ vehicleId, photos = [] }: { vehicleId: string; photos: string[] }) {
   const [selectedPhoto, setSelectedPhoto] = useState<string | null>(photos[0] ?? null);
@@ -39,7 +40,7 @@ export function VehiclePhotosGallery({ vehicleId, photos = [] }: { vehicleId: st
           >
             <input type="hidden" name="vehicle_id" value={vehicleId} />
             <div className="grid gap-2">
-              <Label htmlFor="add-photos">Seleccionar fotos (JPG, PNG, WEBP)</Label>
+               <HelpLabel htmlFor="add-photos" help="Fotos adicionales del vehículo para completar su galería. Acepta JPG, PNG o WEBP, con un máximo de 5 MB por archivo.">Seleccionar fotos (JPG, PNG, WEBP)</HelpLabel>
               <Input
                 id="add-photos"
                 name="photos"

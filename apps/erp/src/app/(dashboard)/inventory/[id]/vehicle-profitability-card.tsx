@@ -15,7 +15,6 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
-  Label,
   Select,
   SelectContent,
   SelectItem,
@@ -35,6 +34,7 @@ import {
 import { useToastAction } from "@/lib/use-toast-action";
 import { updateVehicleListPriceAction } from "../actions";
 import { calcularRentabilidadVehiculo } from "@/lib/dgii-tax";
+import { HelpLabel } from "@/components/help-label";
 
 export interface StoredTaxItem {
   amount: number | null | undefined;
@@ -390,7 +390,7 @@ export function VehicleProfitabilityCard({
             <input type="hidden" name="vehicle_id" value={vehicleId} />
 
             <div className="space-y-2">
-              <Label htmlFor="modal-list-price">Precio de Lista (Público Final)</Label>
+               <HelpLabel htmlFor="modal-list-price" help="Precio público de venta del vehículo con ITBIS incluido. Se usa para recalcular el margen y beneficio proyectados.">Precio de Lista (Público Final)</HelpLabel>
               <div className="flex gap-2">
                 <Select
                   name="list_currency"
