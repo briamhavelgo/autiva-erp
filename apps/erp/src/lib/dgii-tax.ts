@@ -9,6 +9,18 @@ export interface FacturaDgiiInput {
   anioActual: number;
   precioVenta: number; // precio del vehículo con ITBIS en la moneda de la venta
   moneda: "DOP" | "USD";
+  tasasGuardadas?: StoredVehicleTaxes;
+}
+
+export interface StoredTaxAmount {
+  amount: number | null | undefined;
+  currency: "DOP" | "USD";
+}
+
+export interface StoredVehicleTaxes {
+  placa: StoredTaxAmount;
+  marbete: StoredTaxAmount;
+  co2: StoredTaxAmount;
 }
 
 export interface FacturaDgii {
@@ -26,25 +38,46 @@ function toMoneda(dop: number, tasa: number, moneda: "DOP" | "USD"): number {
   return moneda === "USD" && tasa > 0 ? round2(dop / tasa) : dop;
 }
 
-export function calcularFacturaDgii(p: FacturaDgiiInput): FacturaDgii {
-  const cifDop = (p.cifUsd ?? 0) * (p.tasaCambio ?? 0);
-  const placa = cifDop > 0 ? round2(cifDop * 0.17) : 0;
+function convertCurrency(amount: number, from: "DOP" | "USD", to: "DOP" | "USD", tasa: number): number {
+  if (from === to) return round2(amount);
+  if (tasa <= 0) return 0;
+  return from === "DOP" ? round2(amount / tasa) : round2(amount * tasa);
+}
 
-  let pctCo2 = 0;
-  const g = p.co2GPerKm ?? 0;
-  if (g > 380) pctCo2 = 0.03;
-  else if (g > 220) pctCo2 = 0.02;
-  else if (g >= 120) pctCo2 = 0.01;
-  const co2 = cifDop > 0 ? round2(cifDop * pctCo2) : 0;
-
-  const marbete = p.anioFabricacion
-    ? p.anioActual - p.anioFabricacion <= 5 ? 3000 : 1500
+export function calcularMarbete(anioFabricacion: number | null | undefined, anioActual = new Date().getFullYear()): number {
+  return anioFabricacion
+    ? anioActual - anioFabricacion <= 5 ? 3000 : 1500
     : 0;
+}
 
-  // Convertir tasas a la moneda de la venta antes de sumar.
-  const placaSC = toMoneda(placa, p.tasaCambio ?? 0, p.moneda);
-  const marbeteSC = toMoneda(marbete, p.tasaCambio ?? 0, p.moneda);
-  const co2SC = toMoneda(co2, p.tasaCambio ?? 0, p.moneda);
+export function calcularFacturaDgii(p: FacturaDgiiInput): FacturaDgii {
+  const tasa = p.tasaCambio ?? 0;
+  let placaSC: number;
+  let marbeteSC: number;
+  let co2SC: number;
+
+  if (p.tasasGuardadas) {
+    placaSC = convertCurrency(Number(p.tasasGuardadas.placa.amount) || 0, p.tasasGuardadas.placa.currency, p.moneda, tasa);
+    marbeteSC = convertCurrency(Number(p.tasasGuardadas.marbete.amount) || 0, p.tasasGuardadas.marbete.currency, p.moneda, tasa);
+    co2SC = convertCurrency(Number(p.tasasGuardadas.co2.amount) || 0, p.tasasGuardadas.co2.currency, p.moneda, tasa);
+  } else {
+    const cifDop = (p.cifUsd ?? 0) * tasa;
+    const placa = cifDop > 0 ? round2(cifDop * 0.17) : 0;
+
+    let pctCo2 = 0;
+    const g = p.co2GPerKm ?? 0;
+    if (g > 380) pctCo2 = 0.03;
+    else if (g > 220) pctCo2 = 0.02;
+    else if (g >= 120) pctCo2 = 0.01;
+    const co2 = cifDop > 0 ? round2(cifDop * pctCo2) : 0;
+    const marbete = calcularMarbete(p.anioFabricacion, p.anioActual);
+
+    // Convertir tasas a la moneda de la venta antes de sumar.
+    placaSC = toMoneda(placa, tasa, p.moneda);
+    marbeteSC = toMoneda(marbete, tasa, p.moneda);
+    co2SC = toMoneda(co2, tasa, p.moneda);
+  }
+
   const feesSC = placaSC + marbeteSC + co2SC;
 
   // precioVenta ya incluye ITBIS; extraer el precio sin ITBIS y el ITBIS del vehículo.
@@ -113,6 +146,51 @@ export interface VehiculoImpuestosResult {
   itbisVehiculo: number;
 }
 
+export interface CompraDealerInput {
+  precioCompra: number;
+  monedaCompra: "DOP" | "USD";
+  tasas: StoredVehicleTaxes;
+  tasaCambio: number;
+  precioLista?: number | null;
+}
+
+export interface CompraDealerResult {
+  tasasEnMonedaCompra: number;
+  precioLimpioConItbis: number;
+  baseImponibleSinItbis: number;
+  itbisVehiculo: number;
+  requiereTasaCambio: boolean;
+  conversionValida: boolean;
+}
+
+export function calcularPrecioCompraDealer(p: CompraDealerInput): CompraDealerResult {
+  const currencies = [p.tasas.placa.currency, p.tasas.marbete.currency, p.tasas.co2.currency];
+  const requiereTasaCambio = currencies.some((currency) => currency !== p.monedaCompra);
+  const conversionValida = !requiereTasaCambio || p.tasaCambio > 0;
+  const tasa = p.tasaCambio || 0;
+  const placa = convertCurrency(Number(p.tasas.placa.amount) || 0, p.tasas.placa.currency, p.monedaCompra, tasa);
+  const marbete = convertCurrency(Number(p.tasas.marbete.amount) || 0, p.tasas.marbete.currency, p.monedaCompra, tasa);
+  const co2 = convertCurrency(Number(p.tasas.co2.amount) || 0, p.tasas.co2.currency, p.monedaCompra, tasa);
+  const tasasEnMonedaCompra = round2(placa + marbete + co2);
+  const baseBruta = (p.precioLista !== undefined && p.precioLista !== null && p.precioLista > 0)
+    ? p.precioLista
+    : p.precioCompra;
+
+  // Al precio total se le restan marbete, co2 y placa (ya incluidos) para obtener el precio neto con ITBIS
+  const precioLimpioConItbis = round2(Math.max(0, baseBruta - tasasEnMonedaCompra));
+  const baseImponibleSinItbis = round2(precioLimpioConItbis / 1.18);
+  const itbisVehiculo = round2(baseImponibleSinItbis * 0.18);
+
+  return {
+    tasasEnMonedaCompra,
+    precioLimpioConItbis,
+    baseImponibleSinItbis,
+    itbisVehiculo,
+    requiereTasaCambio,
+    conversionValida
+  };
+}
+
 export function calcularImpuestosVehiculo(p: VehiculoImpuestosInput): VehiculoImpuestosResult {
   const anioActual = p.anioActual ?? new Date().getFullYear();
   const tasa = p.tasaCambio ?? 0;
@@ -126,9 +204,7 @@ export function calcularImpuestosVehiculo(p: VehiculoImpuestosInput): VehiculoIm
   else if (g >= 120) pctCo2 = 0.01;
   const co2 = cifDop > 0 ? round2(cifDop * pctCo2) : 0;
 
-  const marbete = p.anioFabricacion
-    ? anioActual - p.anioFabricacion <= 5 ? 3000 : 1500
-    : 0;
+  const marbete = calcularMarbete(p.anioFabricacion, anioActual);
 
   const totalTasasDop = round2(placa + marbete + co2);
   const totalTasasMoneda = p.monedaLista === "USD" && tasa > 0 ? round2(totalTasasDop / tasa) : totalTasasDop;
@@ -149,5 +225,130 @@ export function calcularImpuestosVehiculo(p: VehiculoImpuestosInput): VehiculoIm
     precioLimpioConItbis,
     baseImponibleSinItbis,
     itbisVehiculo
+  };
+}
+
+export interface RentabilidadVehiculoInput {
+  precioLista: number;
+  monedaLista: "DOP" | "USD";
+  precioCompra: number;
+  monedaCompra: "DOP" | "USD";
+  source: string;
+  tasaCambio?: number | null;
+  tasas: {
+    placa: { amount: number | null | undefined; currency: "DOP" | "USD" };
+    marbete: { amount: number | null | undefined; currency: "DOP" | "USD" };
+    co2: { amount: number | null | undefined; currency: "DOP" | "USD" };
+  };
+  costosAdicionales?: Array<{
+    amount: number | null | undefined;
+    currency: "DOP" | "USD";
+    type?: string;
+    source_type?: string | null;
+  }>;
+}
+
+export interface RentabilidadVehiculoResult {
+  moneda: "DOP" | "USD";
+  precioListaBruto: number;
+  tasasVenta: number;
+  precioVentaLimpioConItbis: number;
+  ventaSinItbis: number;
+  itbisVenta: number;
+
+  isDealerPurchase: boolean;
+  costoCompraBruto: number;
+  tasasCompra: number;
+  costoCompraLimpioConItbis: number;
+  compraSinItbis: number;
+  itbisCompra: number;
+
+  otrosCostosDirectos: number;
+  totalCostosSinItbis: number;
+
+  gananciaNeta: number;
+  isProfitable: boolean;
+  margenPct: number;
+  itbisDiferencial: number;
+}
+
+export function calcularRentabilidadVehiculo(p: RentabilidadVehiculoInput): RentabilidadVehiculoResult {
+  const moneda = p.monedaLista || p.monedaCompra || "DOP";
+  const tasa = Number(p.tasaCambio) || 0;
+
+  // Tasas DGII normalizadas a la moneda de referencia
+  const placa = convertCurrency(Number(p.tasas.placa.amount) || 0, p.tasas.placa.currency, moneda, tasa);
+  const marbete = convertCurrency(Number(p.tasas.marbete.amount) || 0, p.tasas.marbete.currency, moneda, tasa);
+  const co2 = convertCurrency(Number(p.tasas.co2.amount) || 0, p.tasas.co2.currency, moneda, tasa);
+  const totalTasas = round2(placa + marbete + co2);
+
+  // Venta (Precio de lista)
+  const precioListaBruto = round2(convertCurrency(Number(p.precioLista) || 0, p.monedaLista, moneda, tasa));
+  let precioVentaLimpioConItbis = 0;
+  let ventaSinItbis = 0;
+  let itbisVenta = 0;
+
+  if (precioListaBruto > 0) {
+    precioVentaLimpioConItbis = Math.max(0, round2(precioListaBruto - totalTasas));
+    ventaSinItbis = round2(precioVentaLimpioConItbis / 1.18);
+    itbisVenta = round2(ventaSinItbis * 0.18);
+  }
+
+  // Compra / Costo de Adquisición
+  const isDealerPurchase = p.source === "dealer_purchase";
+  const costoCompraBruto = round2(convertCurrency(Number(p.precioCompra) || 0, p.monedaCompra, moneda, tasa));
+  let costoCompraLimpioConItbis = 0;
+  let compraSinItbis = 0;
+  let itbisCompra = 0;
+
+  if (isDealerPurchase) {
+    costoCompraLimpioConItbis = Math.max(0, round2(costoCompraBruto - totalTasas));
+    compraSinItbis = round2(costoCompraLimpioConItbis / 1.18);
+    itbisCompra = round2(compraSinItbis * 0.18);
+  } else {
+    // Importación o compra FOB/exterior: no tiene ITBIS dominicano de origen
+    costoCompraLimpioConItbis = costoCompraBruto;
+    compraSinItbis = costoCompraBruto;
+    itbisCompra = 0;
+  }
+
+  // Otros Costos Directos (Taller, mejoras, etc.)
+  const otrosCostosDirectos = (p.costosAdicionales ?? []).reduce((acc, c) => {
+    // Excluir costos base de compra y tasas DGII
+    const st = c.source_type;
+    if (st === "vehicle_purchase" || st === "vehicle_tax_placa" || st === "vehicle_tax_marbete" || st === "vehicle_tax_co2") {
+      return acc;
+    }
+    const amt = convertCurrency(Number(c.amount) || 0, c.currency, moneda, tasa);
+    return acc + amt;
+  }, 0);
+
+  const otrosCostosRound = round2(otrosCostosDirectos);
+  const totalCostosSinItbis = round2(compraSinItbis + otrosCostosRound);
+
+  const gananciaNeta = round2(ventaSinItbis - totalCostosSinItbis);
+  const isProfitable = gananciaNeta >= 0;
+  const margenPct = ventaSinItbis > 0 ? round2((gananciaNeta / ventaSinItbis) * 100) : 0;
+  const itbisDiferencial = round2(itbisVenta - itbisCompra);
+
+  return {
+    moneda,
+    precioListaBruto,
+    tasasVenta: totalTasas,
+    precioVentaLimpioConItbis,
+    ventaSinItbis,
+    itbisVenta,
+    isDealerPurchase,
+    costoCompraBruto,
+    tasasCompra: totalTasas,
+    costoCompraLimpioConItbis,
+    compraSinItbis,
+    itbisCompra,
+    otrosCostosDirectos: otrosCostosRound,
+    totalCostosSinItbis,
+    gananciaNeta,
+    isProfitable,
+    margenPct,
+    itbisDiferencial
   };
 }

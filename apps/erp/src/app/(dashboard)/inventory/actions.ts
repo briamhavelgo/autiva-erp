@@ -4,9 +4,9 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createSupabaseServerClient, type Currency, type VehicleStatus } from "@autiva/database";
-import { logAudit } from "@autiva/auth";
+import { currentDealerId, logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
-import { calcularImpuestosVehiculo } from "@/lib/dgii-tax";
+import { calcularImpuestosVehiculo, calcularPrecioCompraDealer } from "@/lib/dgii-tax";
 import { syncVehicleBaseCosts } from "@/lib/vehicle-costs-sync";
 
 export interface ActionResult {
@@ -14,12 +14,14 @@ export interface ActionResult {
   success?: string;
 }
 
+const optionalMoney = z.preprocess((value) => value === "" ? undefined : value, z.coerce.number().min(0).optional());
+
 const vehicleSchema = z.object({
   stock_no: z.string().min(1, "Stock requerido"),
   vin: z.string().min(5, "VIN inválido").max(17),
   make: z.string().min(1, "Marca requerida"),
   model: z.string().min(1, "Modelo requerido"),
-  year: z.coerce.number().int().min(1900).max(2100).optional(),
+  year: z.preprocess((value) => value === "" ? undefined : value, z.coerce.number().int().min(1900).max(2100).optional()),
   color: z.string().optional(),
   mileage: z.coerce.number().int().min(0).default(0),
   engine: z.string().optional(),
@@ -27,23 +29,211 @@ const vehicleSchema = z.object({
   status: z.enum(["in_transit", "in_stock", "available", "reserved", "sold", "in_repair", "consigned", "in_auction", "lost"]).default("available"),
   source: z.string().default("purchase"),
   lot_number: z.string().optional(),
-  purchase_price: z.coerce.number().min(0).optional(),
+  purchase_price: optionalMoney,
   purchase_currency: z.enum(["DOP", "USD"]).default("USD"),
-  cif_usd: z.coerce.number().min(0).optional(),
-  cif_exchange_rate: z.coerce.number().min(0).optional(),
-  co2_g_km: z.coerce.number().int().min(0).optional(),
-  placa_amount: z.coerce.number().min(0).optional(),
-  marbete_amount: z.coerce.number().min(0).optional(),
-  co2_amount: z.coerce.number().min(0).optional(),
-  list_price: z.coerce.number().min(0).optional(),
+  supplier_id: z.string().optional(),
+  dealer_invoice_no: z.string().optional(),
+  cif_usd: optionalMoney,
+  cif_exchange_rate: optionalMoney,
+  co2_g_km: z.preprocess((value) => value === "" ? undefined : value, z.coerce.number().int().min(0).optional()),
+  placa_amount: optionalMoney,
+  placa_currency: z.enum(["DOP", "USD"]).default("DOP"),
+  marbete_amount: optionalMoney,
+  co2_amount: optionalMoney,
+  co2_currency: z.enum(["DOP", "USD"]).default("DOP"),
+  list_price: optionalMoney,
   list_currency: z.enum(["DOP", "USD"]).default("DOP"),
   acquired_at: z.string().optional(),
   location: z.string().optional(),
   description: z.string().optional()
+}).superRefine((value, ctx) => {
+  if (value.source !== "dealer_purchase") return;
+  if (!value.supplier_id) ctx.addIssue({ code: "custom", path: ["supplier_id"], message: "Dealer proveedor requerido" });
+  if (!value.dealer_invoice_no?.trim()) ctx.addIssue({ code: "custom", path: ["dealer_invoice_no"], message: "NCF o factura del dealer requerida" });
+  if (!value.year) ctx.addIssue({ code: "custom", path: ["year"], message: "Año de fabricación requerido" });
+  if (!value.purchase_price || value.purchase_price <= 0) ctx.addIssue({ code: "custom", path: ["purchase_price"], message: "Costo total de compra inválido" });
+  if (value.placa_amount === undefined) ctx.addIssue({ code: "custom", path: ["placa_amount"], message: "Monto de Primera Placa requerido" });
+  if (value.co2_amount === undefined) ctx.addIssue({ code: "custom", path: ["co2_amount"], message: "Monto de CO2 requerido" });
 });
 
 function toNullable<T>(v: T | undefined): T | null {
   return v === undefined || v === "" ? null : v;
+}
+
+type VehicleFinancials = {
+  placaAmount: number;
+  placaCurrency: Currency;
+  marbeteAmount: number;
+  co2Amount: number;
+  co2Currency: Currency;
+  listPrice: number | null;
+  listCurrency: Currency;
+};
+
+function calculateVehicleFinancials(d: z.infer<typeof vehicleSchema>): VehicleFinancials | { error: string } {
+  if (d.source === "dealer_purchase") {
+    const marbeteAmount = calcularImpuestosVehiculo({
+      cifUsd: 0,
+      tasaCambio: 0,
+      co2GPerKm: 0,
+      anioFabricacion: d.year
+    }).marbete;
+    const placaCurr = (d.placa_currency as Currency) || d.purchase_currency;
+    const co2Curr = (d.co2_currency as Currency) || d.purchase_currency;
+    const marbeteCurr = d.purchase_currency === "USD" && !d.cif_exchange_rate ? "USD" : "DOP";
+
+    const financials = calcularPrecioCompraDealer({
+      precioCompra: d.purchase_price ?? 0,
+      monedaCompra: d.purchase_currency,
+      tasaCambio: d.cif_exchange_rate ?? 0,
+      tasas: {
+        placa: { amount: d.placa_amount, currency: placaCurr },
+        marbete: { amount: marbeteAmount, currency: marbeteCurr },
+        co2: { amount: d.co2_amount, currency: co2Curr }
+      }
+    });
+
+    if (financials.requiereTasaCambio && !financials.conversionValida) {
+      return { error: "La tasa de cambio es requerida para convertir los costos de la factura del dealer si las monedas no coinciden." };
+    }
+    if (financials.precioLimpioConItbis <= 0) {
+      return { error: "Los costos de placa, marbete y CO2 no pueden superar el total de la factura del dealer." };
+    }
+
+    return {
+      placaAmount: d.placa_amount ?? 0,
+      placaCurrency: placaCurr,
+      marbeteAmount,
+      co2Amount: d.co2_amount ?? 0,
+      co2Currency: co2Curr,
+      listPrice: d.list_price ?? d.purchase_price ?? financials.precioLimpioConItbis,
+      listCurrency: (d.list_currency as Currency) || (d.purchase_currency as Currency)
+    };
+  }
+
+  const impuestos = calcularImpuestosVehiculo({
+    cifUsd: d.cif_usd,
+    tasaCambio: d.cif_exchange_rate,
+    co2GPerKm: d.co2_g_km,
+    anioFabricacion: d.year,
+    precioLista: d.list_price,
+    monedaLista: d.list_currency as "DOP" | "USD"
+  });
+
+  return {
+    placaAmount: d.placa_amount !== undefined && !isNaN(d.placa_amount) ? d.placa_amount : impuestos.placa,
+    placaCurrency: (d.placa_currency as Currency) || "DOP",
+    marbeteAmount: impuestos.marbete,
+    co2Amount: d.co2_amount !== undefined && !isNaN(d.co2_amount) ? d.co2_amount : impuestos.co2,
+    co2Currency: (d.co2_currency as Currency) || "DOP",
+    listPrice: d.list_price ?? null,
+    listCurrency: d.list_currency as Currency
+  };
+}
+
+async function nextPurchaseOrderNo(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  dealerId: string
+): Promise<string> {
+  const { count } = await supabase.from("purchase_orders").select("*", { count: "exact", head: true }).eq("dealer_id", dealerId);
+  return `PO-${String((count ?? 0) + 1).padStart(5, "0")}`;
+}
+
+async function syncDealerPurchaseOrder(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  dealerId: string,
+  vehicleId: string,
+  d: z.infer<typeof vehicleSchema>
+): Promise<{ error?: string }> {
+  const { data: supplier } = await supabase
+    .from("suppliers")
+    .select("id, is_dealer")
+    .eq("id", d.supplier_id ?? "")
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (!supplier?.is_dealer) return { error: "Selecciona un proveedor marcado como dealer." };
+
+  const tasa = d.cif_exchange_rate || 0;
+  const placa = (d.placa_currency === d.purchase_currency || !d.placa_currency)
+    ? (d.placa_amount ?? 0)
+    : d.purchase_currency === "USD" && tasa > 0
+      ? (d.placa_amount ?? 0) / tasa
+      : (d.placa_amount ?? 0) * tasa;
+  const marbete = (d.purchase_currency === "DOP" || tasa <= 0)
+    ? (d.marbete_amount ?? 0)
+    : (d.marbete_amount ?? 0) / tasa;
+  const co2 = (d.co2_currency === d.purchase_currency || !d.co2_currency)
+    ? (d.co2_amount ?? 0)
+    : d.purchase_currency === "USD" && tasa > 0
+      ? (d.co2_amount ?? 0) / tasa
+      : (d.co2_amount ?? 0) * tasa;
+
+  const totalTasas = Math.round((placa + marbete + co2) * 100) / 100;
+  const purchasePrice = d.purchase_price ?? 0;
+  const precioLimpioConItbis = Math.max(0, Math.round((purchasePrice - totalTasas) * 100) / 100);
+  const baseImponibleSinItbis = Math.round((precioLimpioConItbis / 1.18) * 100) / 100;
+  const itbisCompra = Math.round((baseImponibleSinItbis * 0.18) * 100) / 100;
+  const subtotalCompra = Math.round((purchasePrice - itbisCompra) * 100) / 100;
+
+  const poPayload = {
+    supplier_id: d.supplier_id!,
+    subtotal: subtotalCompra,
+    itbis: itbisCompra,
+    total: purchasePrice,
+    currency: d.purchase_currency as Currency,
+    dealer_invoice_no: d.dealer_invoice_no!.trim(),
+    status: "placed" as const,
+    placed_at: new Date().toISOString()
+  };
+  const itemPayload = {
+    amount: subtotalCompra,
+    itbis: itbisCompra,
+    currency: d.purchase_currency as Currency,
+    description: `${d.make} ${d.model} ${d.year ?? ""}`.trim()
+  };
+
+  const { data: item } = await supabase
+    .from("purchase_order_items")
+    .select("id, purchase_order_id")
+    .eq("dealer_id", dealerId)
+    .eq("vehicle_id", vehicleId)
+    .maybeSingle();
+
+  if (item) {
+    const { error: poError } = await supabase
+      .from("purchase_orders")
+      .update(poPayload)
+      .eq("id", item.purchase_order_id)
+      .eq("dealer_id", dealerId);
+    if (poError) return { error: poError.message };
+    const { error: itemError } = await supabase
+      .from("purchase_order_items")
+      .update(itemPayload)
+      .eq("id", item.id)
+      .eq("dealer_id", dealerId);
+    if (itemError) return { error: itemError.message };
+    return {};
+  }
+
+  const { data: order, error: orderError } = await supabase
+    .from("purchase_orders")
+    .insert({ dealer_id: dealerId, po_no: await nextPurchaseOrderNo(supabase, dealerId), ...poPayload })
+    .select("id")
+    .single();
+  if (orderError || !order) return { error: orderError?.message ?? "No se pudo crear la orden de compra." };
+
+  const { error: itemError } = await supabase.from("purchase_order_items").insert({
+    dealer_id: dealerId,
+    purchase_order_id: order.id,
+    vehicle_id: vehicleId,
+    ...itemPayload
+  });
+  if (itemError) {
+    await supabase.from("purchase_orders").delete().eq("id", order.id).eq("dealer_id", dealerId);
+    return { error: itemError.message };
+  }
+  await logAudit({ action: "create", entity: "purchase_order", entityId: order.id, dealerId });
+  return {};
 }
 
 async function uploadVehiclePhotos(
@@ -86,23 +276,12 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
 
   const d = parsed.data;
   const supabase = await createSupabaseServerClient();
+  const financials = calculateVehicleFinancials(d);
+  if ("error" in financials) return financials;
 
   const photoFiles = formData.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0);
   const uploadResult = await uploadVehiclePhotos(supabase, dealerId, d.stock_no, photoFiles, []);
   if (uploadResult.error) return { error: uploadResult.error };
-
-  const impuestos = calcularImpuestosVehiculo({
-    cifUsd: d.cif_usd,
-    tasaCambio: d.cif_exchange_rate,
-    co2GPerKm: d.co2_g_km,
-    anioFabricacion: d.year,
-    precioLista: d.list_price,
-    monedaLista: d.list_currency as "DOP" | "USD"
-  });
-
-  const placaAmount = d.placa_amount !== undefined && !isNaN(d.placa_amount) ? d.placa_amount : impuestos.placa;
-  const marbeteAmount = d.marbete_amount !== undefined && !isNaN(d.marbete_amount) ? d.marbete_amount : impuestos.marbete;
-  const co2Amount = d.co2_amount !== undefined && !isNaN(d.co2_amount) ? d.co2_amount : impuestos.co2;
 
   const { data, error } = await supabase
     .from("vehicles")
@@ -122,14 +301,18 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
       lot_number: toNullable(d.lot_number),
       purchase_price: d.purchase_price ?? null,
       purchase_currency: d.purchase_currency as Currency,
-      cif_usd: d.cif_usd ?? null,
+      supplier_id: d.source === "dealer_purchase" ? d.supplier_id! : null,
+      dealer_invoice_no: d.source === "dealer_purchase" ? d.dealer_invoice_no!.trim() : null,
+      cif_usd: d.source === "dealer_purchase" ? null : d.cif_usd ?? null,
       cif_exchange_rate: d.cif_exchange_rate ?? null,
-      co2_g_km: d.co2_g_km ?? null,
-      placa_amount: placaAmount,
-      marbete_amount: marbeteAmount,
-      co2_amount: co2Amount,
-      list_price: d.list_price ?? null,
-      list_currency: d.list_currency as Currency,
+      co2_g_km: d.source === "dealer_purchase" ? null : d.co2_g_km ?? null,
+      placa_amount: financials.placaAmount,
+      placa_currency: financials.placaCurrency,
+      marbete_amount: financials.marbeteAmount,
+      co2_amount: financials.co2Amount,
+      co2_currency: financials.co2Currency,
+      list_price: financials.listPrice,
+      list_currency: financials.listCurrency,
       acquired_at: toNullable(d.acquired_at),
       location: toNullable(d.location),
       description: toNullable(d.description),
@@ -140,17 +323,29 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
 
   if (error) return { error: error.message };
 
+  if (d.source === "dealer_purchase") {
+    const purchaseOrder = await syncDealerPurchaseOrder(supabase, dealerId, data.id, d);
+    if (purchaseOrder.error) {
+      await supabase.from("vehicles").delete().eq("id", data.id).eq("dealer_id", dealerId);
+      return purchaseOrder;
+    }
+  }
+
   await syncVehicleBaseCosts(supabase, dealerId, data.id, {
     purchasePrice: d.purchase_price,
     purchaseCurrency: d.purchase_currency,
-    placaAmount,
-    marbeteAmount,
-    co2Amount,
+    placaAmount: financials.placaAmount,
+    placaCurrency: financials.placaCurrency,
+    marbeteAmount: financials.marbeteAmount,
+    co2Amount: financials.co2Amount,
+    co2Currency: financials.co2Currency,
+    source: d.source,
     date: d.acquired_at
   });
 
   await logAudit({ action: "create", entity: "vehicle", entityId: data.id, dealerId });
   revalidatePath("/inventory");
+  if (d.source === "dealer_purchase") revalidatePath("/purchases");
   redirect(`/inventory/${data.id}`);
 });
 
@@ -162,6 +357,8 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
 
   const d = parsed.data;
   const supabase = await createSupabaseServerClient();
+  const financials = calculateVehicleFinancials(d);
+  if ("error" in financials) return financials;
 
   const { data: existing } = await supabase
     .from("vehicles")
@@ -169,23 +366,11 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
     .eq("id", vehicleId)
     .eq("dealer_id", dealerId)
     .single();
+  if (!existing) return { error: "Vehículo no encontrado" };
 
   const photoFiles = formData.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0);
   const uploadResult = await uploadVehiclePhotos(supabase, dealerId, d.stock_no, photoFiles, existing?.photos ?? []);
   if (uploadResult.error) return { error: uploadResult.error };
-
-  const impuestos = calcularImpuestosVehiculo({
-    cifUsd: d.cif_usd,
-    tasaCambio: d.cif_exchange_rate,
-    co2GPerKm: d.co2_g_km,
-    anioFabricacion: d.year,
-    precioLista: d.list_price,
-    monedaLista: d.list_currency as "DOP" | "USD"
-  });
-
-  const placaAmount = d.placa_amount !== undefined && !isNaN(d.placa_amount) ? d.placa_amount : impuestos.placa;
-  const marbeteAmount = d.marbete_amount !== undefined && !isNaN(d.marbete_amount) ? d.marbete_amount : impuestos.marbete;
-  const co2Amount = d.co2_amount !== undefined && !isNaN(d.co2_amount) ? d.co2_amount : impuestos.co2;
 
   const { error } = await supabase.from("vehicles").update({
     stock_no: d.stock_no, vin: d.vin.toUpperCase(), make: d.make, model: d.model,
@@ -193,28 +378,45 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
     engine: toNullable(d.engine), transmission: toNullable(d.transmission), status: d.status,
     source: d.source, lot_number: toNullable(d.lot_number), purchase_price: d.purchase_price ?? null,
     purchase_currency: d.purchase_currency as Currency,
-    cif_usd: d.cif_usd ?? null, cif_exchange_rate: d.cif_exchange_rate ?? null,
-    co2_g_km: d.co2_g_km ?? null,
-    placa_amount: placaAmount, marbete_amount: marbeteAmount, co2_amount: co2Amount,
-    list_price: d.list_price ?? null, list_currency: d.list_currency as Currency,
+    supplier_id: d.source === "dealer_purchase" ? d.supplier_id! : null,
+    dealer_invoice_no: d.source === "dealer_purchase" ? d.dealer_invoice_no!.trim() : null,
+    cif_usd: d.source === "dealer_purchase" ? null : d.cif_usd ?? null,
+    cif_exchange_rate: d.cif_exchange_rate ?? null,
+    co2_g_km: d.source === "dealer_purchase" ? null : d.co2_g_km ?? null,
+    placa_amount: financials.placaAmount,
+    placa_currency: financials.placaCurrency,
+    marbete_amount: financials.marbeteAmount,
+    co2_amount: financials.co2Amount,
+    co2_currency: financials.co2Currency,
+    list_price: financials.listPrice,
+    list_currency: financials.listCurrency,
     acquired_at: toNullable(d.acquired_at), location: toNullable(d.location),
     description: toNullable(d.description), photos: uploadResult.photos
   }).eq("id", vehicleId).eq("dealer_id", dealerId);
 
   if (error) return { error: error.message };
 
+  if (d.source === "dealer_purchase") {
+    const purchaseOrder = await syncDealerPurchaseOrder(supabase, dealerId, vehicleId, d);
+    if (purchaseOrder.error) return purchaseOrder;
+  }
+
   await syncVehicleBaseCosts(supabase, dealerId, vehicleId, {
     purchasePrice: d.purchase_price,
     purchaseCurrency: d.purchase_currency,
-    placaAmount,
-    marbeteAmount,
-    co2Amount,
+    placaAmount: financials.placaAmount,
+    placaCurrency: financials.placaCurrency,
+    marbeteAmount: financials.marbeteAmount,
+    co2Amount: financials.co2Amount,
+    co2Currency: financials.co2Currency,
+    source: d.source,
     date: d.acquired_at
   });
 
   await logAudit({ action: "update", entity: "vehicle", entityId: vehicleId, dealerId });
   revalidatePath(`/inventory/${vehicleId}`);
   revalidatePath("/inventory");
+  if (d.source === "dealer_purchase") revalidatePath("/purchases");
   return { success: "Vehículo actualizado" };
 });
 
@@ -488,6 +690,12 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
       continue;
     }
 
+    if (row.source === "dealer_purchase") {
+      failed++;
+      errors.push({ row: rowNumber, message: "Las compras a otro dealer deben registrarse desde Nuevo vehículo para crear su orden y capturar la factura." });
+      continue;
+    }
+
     const existing = existingByVin.get(vin);
 
     if (existing) {
@@ -644,5 +852,94 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
   return {
     success: summaryMsg
   };
+});
+
+export async function createQuickSupplierAction(
+  _prev: ActionResult,
+  formData: FormData
+): Promise<ActionResult & { supplier?: { id: string; name: string } }> {
+  const dealerId = await currentDealerId();
+  if (!dealerId) return { error: "Sin concesionario" };
+
+  const name = String(formData.get("name") ?? "").trim();
+  if (name.length < 2) return { error: "Nombre requerido (mínimo 2 caracteres)" };
+
+  const rnc = toNullable(String(formData.get("rnc") ?? "").trim());
+  const phone = toNullable(String(formData.get("phone") ?? "").trim());
+  const email = toNullable(String(formData.get("email") ?? "").trim());
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("suppliers")
+    .insert({
+      dealer_id: dealerId,
+      name,
+      rnc,
+      phone,
+      email,
+      is_dealer: true,
+      is_auction: false
+    })
+    .select("id, name")
+    .single();
+
+  if (error || !data) {
+    return { error: error?.message ?? "Error al crear el proveedor" };
+  }
+
+  await logAudit({ action: "create", entity: "supplier", entityId: data.id, dealerId });
+  revalidatePath("/inventory/new");
+  revalidatePath("/purchases");
+
+  return {
+    success: "Proveedor creado exitosamente",
+    supplier: {
+      id: data.id,
+      name: data.name
+    }
+  };
+}
+
+export const updateVehicleListPriceAction = withPermission("inventory", async (formData: FormData, dealerId: string): Promise<ActionResult> => {
+  const vehicleId = String(formData.get("vehicle_id") ?? "").trim();
+  const listPriceRaw = formData.get("list_price");
+  const listCurrencyRaw = String(formData.get("list_currency") ?? "DOP").toUpperCase();
+
+  if (!vehicleId) return { error: "ID del vehículo requerido" };
+
+  const listPrice = Number(listPriceRaw);
+  if (isNaN(listPrice) || listPrice < 0) {
+    return { error: "Precio de lista inválido (debe ser mayor o igual a 0)" };
+  }
+
+  const listCurrency: Currency = listCurrencyRaw === "USD" ? "USD" : "DOP";
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase
+    .from("vehicles")
+    .update({
+      list_price: listPrice,
+      list_currency: listCurrency,
+      updated_at: new Date().toISOString()
+    })
+    .eq("id", vehicleId)
+    .eq("dealer_id", dealerId);
+
+  if (error) {
+    return { error: `Error al actualizar precio de lista: ${error.message}` };
+  }
+
+  await logAudit({
+    action: "update",
+    entity: "vehicle",
+    entityId: vehicleId,
+    dealerId,
+    meta: { action_type: "update_list_price", list_price: listPrice, list_currency: listCurrency }
+  });
+
+  revalidatePath(`/inventory/${vehicleId}`);
+  revalidatePath("/inventory");
+
+  return { success: "Precio de lista actualizado correctamente" };
 });
 
