@@ -519,7 +519,7 @@ export function ImportWizardDialog({
         )}
 
         {/* DIALOG FOOTER */}
-        <DialogFooter className="flex items-center justify-between border-t pt-4">
+        <DialogFooter className="flex flex-row items-center justify-between sm:justify-between border-t pt-4 w-full">
           {step === 1 && (
             <>
               <Button variant="ghost" onClick={() => setOpen(false)}>
