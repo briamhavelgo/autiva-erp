@@ -70,6 +70,27 @@ describe("Template Schemas", () => {
       const result = vehicleRowSchema.safeParse(input);
       expect(result.success).toBe(false);
     });
+    it("should accept supplier_name, supplier_rnc and dealer_invoice_no for dealer purchases", () => {
+      const input = {
+        vin: "4t1b11hk5mu123456",
+        make: "Toyota",
+        model: "RAV4",
+        source: "dealer_purchase",
+        supplier_name: " Auto Bella SRL ",
+        supplier_rnc: "1-31-88899-9",
+        dealer_invoice_no: "b0100000123",
+        purchase_price: 25000
+      };
+
+      const result = vehicleRowSchema.safeParse(input);
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.data.source).toBe("dealer_purchase");
+        expect(result.data.supplier_name).toBe("Auto Bella SRL");
+        expect(result.data.supplier_rnc).toBe("131888999");
+        expect(result.data.dealer_invoice_no).toBe("B0100000123");
+      }
+    });
   });
 
   describe("customerRowSchema", () => {

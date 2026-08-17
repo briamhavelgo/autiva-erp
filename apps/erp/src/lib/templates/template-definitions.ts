@@ -130,6 +130,33 @@ export const INVENTORY_COLUMNS: TemplateColumnDefinition[] = [
     example: "USD"
   },
   {
+    key: "supplier_name",
+    header: "Proveedor / Dealer",
+    aliases: ["supplier_name", "proveedor", "supplier", "dealer", "nombre proveedor", "dealer vendedor"],
+    description: "Nombre del proveedor o dealer vendedor. Si no existe, se creará automáticamente.",
+    required: false,
+    type: "string",
+    example: "Auto Import Dominicana"
+  },
+  {
+    key: "supplier_rnc",
+    header: "RNC Proveedor",
+    aliases: ["supplier_rnc", "rnc proveedor", "rnc dealer", "rnc"],
+    description: "RNC o Cédula fiscal del proveedor para compras a dealers.",
+    required: false,
+    type: "string",
+    example: "131888999"
+  },
+  {
+    key: "dealer_invoice_no",
+    header: "Factura / NCF Compra",
+    aliases: ["dealer_invoice_no", "factura", "ncf", "no factura", "numero factura", "factura dealer", "ncf compra"],
+    description: "Número de factura fiscal (NCF) del dealer vendedor cuando aplica.",
+    required: false,
+    type: "string",
+    example: "B0100000543"
+  },
+  {
     key: "cif_usd",
     header: "Valor CIF (USD)",
     aliases: ["cif_usd", "cif", "valor cif", "cif usd", "aduanas cif"],
