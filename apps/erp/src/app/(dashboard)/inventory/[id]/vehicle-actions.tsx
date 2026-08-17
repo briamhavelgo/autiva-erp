@@ -52,16 +52,18 @@ export function VehicleActions({ vehicle }: { vehicle: { id: string; status: str
           <input type="hidden" name="vehicle_id" value={vehicle.id} />
           <div className="grid gap-2">
             <Label htmlFor="cost-type">Tipo</Label>
-            <Select name="type" defaultValue="other">
+            <Select name="type" defaultValue="Flete Marítimo">
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="purchase">Compra</SelectItem>
-                <SelectItem value="repair">Reparación</SelectItem>
-                <SelectItem value="tax">Impuesto</SelectItem>
-                <SelectItem value="transport">Transporte</SelectItem>
-                <SelectItem value="auction_fee">Fee subasta</SelectItem>
-                <SelectItem value="detail">Detailing</SelectItem>
-                <SelectItem value="other">Otro</SelectItem>
+                <SelectItem value="Flete Marítimo">Flete Marítimo / Exterior</SelectItem>
+                <SelectItem value="Gastos Aduanales">Gastos Aduanales / DGA</SelectItem>
+                <SelectItem value="Seguro de Carga">Seguro de Carga</SelectItem>
+                <SelectItem value="Grúa / Transporte">Grúa / Transporte Local</SelectItem>
+                <SelectItem value="Comisión de Subasta">Comisión de Subasta</SelectItem>
+                <SelectItem value="Reparación / Piezas">Reparación / Piezas</SelectItem>
+                <SelectItem value="Detailing / Limpieza">Detailing / Limpieza</SelectItem>
+                <SelectItem value="Gestoría / Traspaso">Gestoría / Traspaso</SelectItem>
+                <SelectItem value="Otro">Otro gasto directo</SelectItem>
               </SelectContent>
             </Select>
           </div>

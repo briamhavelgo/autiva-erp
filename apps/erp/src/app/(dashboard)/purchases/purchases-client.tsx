@@ -12,8 +12,11 @@ export interface OrderRow {
   po_no: string;
   supplier: string | null;
   placed_at: string | null;
+  subtotal: number;
+  itbis: number;
   total: number;
   currency: string;
+  dealer_invoice_no: string | null;
   status: string;
 }
 
@@ -42,13 +45,17 @@ export interface SupplierRow {
   phone: string | null;
   email: string | null;
   is_auction: boolean;
+  is_dealer: boolean;
 }
 
 const orderColumns: Column<OrderRow>[] = [
   { key: "po_no", header: "PO", sortValue: (o) => o.po_no, cell: (o) => <span className="font-medium">{o.po_no}</span> },
   { key: "supplier", header: "Proveedor", sortValue: (o) => o.supplier ?? "", cell: (o) => o.supplier ?? "-" },
   { key: "placed_at", header: "Fecha", sortValue: (o) => o.placed_at ?? "", cell: (o) => (o.placed_at ? fmtDate(o.placed_at) : "-") },
-  { key: "total", header: "Total", className: "text-right", sortValue: (o) => o.total, cell: (o) => fmtMoney(o.total, o.currency) },
+  { key: "dealer_invoice_no", header: "Factura", cell: (o) => <span className="font-mono text-xs">{o.dealer_invoice_no ?? "-"}</span> },
+  { key: "subtotal", header: "Subtotal", className: "text-right", sortValue: (o) => o.subtotal, cell: (o) => fmtMoney(o.subtotal, o.currency) },
+  { key: "itbis", header: "ITBIS", className: "text-right", sortValue: (o) => o.itbis, cell: (o) => fmtMoney(o.itbis, o.currency) },
+  { key: "total", header: "Total", className: "text-right", sortValue: (o) => o.total, cell: (o) => <span className="font-semibold">{fmtMoney(o.total, o.currency)}</span> },
   { key: "status", header: "Estado", sortValue: (o) => o.status, cell: (o) => <span className="capitalize">{o.status}</span> }
 ];
 
@@ -71,7 +78,7 @@ const supplierColumns: Column<SupplierRow>[] = [
   { key: "name", header: "Nombre", sortValue: (s) => s.name, cell: (s) => <span className="font-medium">{s.name}</span> },
   { key: "rnc", header: "RNC", cell: (s) => <span className="font-mono text-xs">{s.rnc ?? "-"}</span> },
   { key: "contact", header: "Contacto", cell: (s) => <span className="text-muted-foreground">{[s.phone, s.email].filter(Boolean).join(" · ") || "-"}</span> },
-  { key: "is_auction", header: "Tipo", cell: (s) => (s.is_auction ? "Subasta" : "Directo") }
+  { key: "is_auction", header: "Tipo", cell: (s) => (s.is_dealer ? "Dealer" : s.is_auction ? "Subasta" : "Directo") }
 ];
 
 export function PurchasesClient({
@@ -128,6 +135,10 @@ export function PurchasesClient({
                     <Input id="po-total" name="total" type="number" min={1} step="0.01" required />
                   </div>
                   <div className="grid gap-2">
+                    <Label htmlFor="po-itbis">ITBIS (opcional, calculado si hay factura)</Label>
+                    <Input id="po-itbis" name="itbis" type="number" min={0} step="0.01" placeholder="Auto o manual" />
+                  </div>
+                  <div className="grid gap-2">
                     <Label>Moneda</Label>
                     <Select name="currency" defaultValue="USD">
                       <SelectTrigger><SelectValue /></SelectTrigger>
@@ -136,6 +147,10 @@ export function PurchasesClient({
                         <SelectItem value="USD">USD</SelectItem>
                       </SelectContent>
                     </Select>
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="po-dealer-invoice">NCF o factura del dealer</Label>
+                    <Input id="po-dealer-invoice" name="dealer_invoice_no" placeholder="B0100000001" />
                   </div>
                 </div>
               </FormDialog>
@@ -301,6 +316,10 @@ export function PurchasesClient({
                   <div className="flex items-center gap-2">
                     <input id="sup-auction" name="is_auction" type="checkbox" className="h-4 w-4 rounded border-primary" />
                     <Label htmlFor="sup-auction">Es casa de subasta</Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input id="sup-dealer" name="is_dealer" type="checkbox" className="h-4 w-4 rounded border-primary" />
+                    <Label htmlFor="sup-dealer">Es otro dealer</Label>
                   </div>
                 </div>
               </FormDialog>

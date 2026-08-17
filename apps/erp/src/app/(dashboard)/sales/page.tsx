@@ -14,7 +14,7 @@ export default async function SalesPage(props: { searchParams: Promise<Record<st
 
   let queryBuilder = supabase
     .from("sale_orders")
-    .select("id, order_no, status, sale_price, sale_currency, sale_date, customers(full_name), vehicles(make, model, year)", { count: "exact" });
+    .select("id, order_no, status, sale_price, subtotal, itbis, total, sale_currency, sale_date, customers(full_name), vehicles(make, model, year)", { count: "exact" });
 
   if (query) {
     queryBuilder = queryBuilder.or(`order_no.ilike.%${query}%`);
@@ -29,6 +29,9 @@ export default async function SalesPage(props: { searchParams: Promise<Record<st
     order_no: o.order_no,
     status: o.status,
     sale_price: o.sale_price,
+    subtotal: o.subtotal,
+    itbis: o.itbis,
+    total: o.total || o.sale_price,
     sale_currency: o.sale_currency,
     sale_date: o.sale_date,
     customer_name: o.customers?.full_name ?? null,

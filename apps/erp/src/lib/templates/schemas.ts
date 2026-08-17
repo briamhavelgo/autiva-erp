@@ -93,6 +93,25 @@ export const vehicleRowSchema = z.object({
       const upper = (v || "").trim().toUpperCase();
       return upper === "DOP" ? "DOP" : "USD";
     }),
+  supplier_name: z
+    .string()
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.trim() ? v.trim() : null)),
+  supplier_rnc: z
+    .string()
+    .optional()
+    .nullable()
+    .transform((v) => {
+      if (!v) return null;
+      const clean = String(v).replace(/\D/g, "");
+      return clean.length >= 9 ? clean : null;
+    }),
+  dealer_invoice_no: z
+    .string()
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.trim() ? v.trim().toUpperCase() : null)),
   cif_usd: z
     .union([z.number(), z.string()])
     .optional()

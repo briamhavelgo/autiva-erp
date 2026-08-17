@@ -29,7 +29,8 @@ export async function createSupplierAction(_prev: ActionResult, formData: FormDa
       rnc: toNull(String(formData.get("rnc") ?? "")),
       phone: toNull(String(formData.get("phone") ?? "")),
       email: toNull(String(formData.get("email") ?? "")),
-      is_auction: formData.get("is_auction") === "on"
+      is_auction: formData.get("is_auction") === "on",
+      is_dealer: formData.get("is_dealer") === "on"
     })
     .select("id")
     .single();
@@ -46,8 +47,16 @@ export async function createPurchaseOrderAction(_prev: ActionResult, formData: F
   const supplierId = String(formData.get("supplier_id") ?? "");
   const total = Number(formData.get("total") ?? 0);
   const currency = String(formData.get("currency") ?? "USD") as Currency;
+  const dealerInvoiceNo = toNull(String(formData.get("dealer_invoice_no") ?? ""));
   if (!supplierId) return { error: "Proveedor requerido" };
   if (total <= 0) return { error: "Total inválido" };
+
+  const rawItbis = formData.get("itbis");
+  let itbis = rawItbis !== null && rawItbis !== "" ? Number(rawItbis) : 0;
+  if ((rawItbis === null || rawItbis === "") && dealerInvoiceNo) {
+    itbis = Math.round((total / 1.18 * 0.18) * 100) / 100;
+  }
+  const subtotal = Math.round((total - itbis) * 100) / 100;
 
   const supabase = await createSupabaseServerClient();
   const { count } = await supabase.from("purchase_orders").select("*", { count: "exact", head: true }).eq("dealer_id", dealerId);
@@ -58,8 +67,11 @@ export async function createPurchaseOrderAction(_prev: ActionResult, formData: F
       po_no: `PO-${String((count ?? 0) + 1).padStart(5, "0")}`,
       supplier_id: supplierId,
       status: "placed",
+      subtotal,
+      itbis,
       total,
       currency,
+      dealer_invoice_no: dealerInvoiceNo,
       placed_at: new Date().toISOString()
     })
     .select("id")

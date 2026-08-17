@@ -26,8 +26,11 @@ export default async function PurchasesPage() {
           po_no: o.po_no,
           supplier: o.suppliers?.name ?? null,
           placed_at: o.placed_at,
+          subtotal: o.subtotal,
+          itbis: o.itbis,
           total: o.total,
           currency: o.currency,
+          dealer_invoice_no: o.dealer_invoice_no,
           status: o.status
         }))}
         auctions={(auctions ?? []).map((a) => ({
@@ -50,9 +53,10 @@ export default async function PurchasesPage() {
           id: s.id,
           name: s.name,
           rnc: s.rnc,
-          phone: s.phone,
-          email: s.email,
-          is_auction: s.is_auction
+           phone: s.phone,
+           email: s.email,
+           is_auction: s.is_auction,
+           is_dealer: s.is_dealer
         }))}
         vehicleOptions={vehicleOptions}
       />

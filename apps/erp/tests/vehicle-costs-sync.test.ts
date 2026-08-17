@@ -4,9 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@autiva/database";
 
 describe("syncVehicleBaseCosts", () => {
-  it("inserts new costs for purchase price and DGII taxes when they don't exist yet", async () => {
+  it("deduce las tasas DGII del costo de compra cuando source es dealer_purchase", async () => {
     const insertedRows: any[] = [];
-    const updatedRows: any[] = [];
 
     const mockSupabase = {
       from: vi.fn().mockImplementation((table: string) => {
@@ -16,7 +15,7 @@ describe("syncVehicleBaseCosts", () => {
               eq: vi.fn().mockReturnValue({
                 eq: vi.fn().mockReturnValue({
                   in: vi.fn().mockResolvedValue({
-                    data: [], // no existing costs
+                    data: [],
                     error: null
                   })
                 })
@@ -26,13 +25,10 @@ describe("syncVehicleBaseCosts", () => {
               insertedRows.push(payload);
               return Promise.resolve({ error: null });
             }),
-            update: vi.fn().mockImplementation((payload) => {
-              updatedRows.push(payload);
-              return {
-                eq: vi.fn().mockReturnValue({
-                  eq: vi.fn().mockResolvedValue({ error: null })
-                })
-              };
+            update: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                eq: vi.fn().mockResolvedValue({ error: null })
+              })
             }),
             delete: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
@@ -46,11 +42,14 @@ describe("syncVehicleBaseCosts", () => {
     } as unknown as SupabaseClient<Database>;
 
     const res = await syncVehicleBaseCosts(mockSupabase, "dealer-123", "veh-456", {
-      purchasePrice: 15000,
+      purchasePrice: 20000,
       purchaseCurrency: "USD",
-      placaAmount: 153000,
-      marbeteAmount: 3000,
-      co2Amount: 9000,
+      placaAmount: 2000,
+      placaCurrency: "USD",
+      marbeteAmount: 50,
+      co2Amount: 400,
+      co2Currency: "USD",
+      source: "dealer_purchase",
       date: "2026-05-14"
     });
 
@@ -59,22 +58,66 @@ describe("syncVehicleBaseCosts", () => {
 
     const purchase = insertedRows.find((r) => r.source_type === "vehicle_purchase");
     expect(purchase).toBeDefined();
-    expect(purchase.amount).toBe(15000);
+    // 20,000 - (2000 + 50 + 400) = 17,550
+    expect(purchase.amount).toBe(17550);
     expect(purchase.currency).toBe("USD");
-    expect(purchase.date).toBe("2026-05-14");
+    expect(purchase.note).toContain("Factura − Tasas");
 
     const placa = insertedRows.find((r) => r.source_type === "vehicle_tax_placa");
     expect(placa).toBeDefined();
-    expect(placa.amount).toBe(153000);
-    expect(placa.currency).toBe("DOP");
+    expect(placa.amount).toBe(2000);
+    expect(placa.currency).toBe("USD");
+    expect(placa.note).toContain("factura del dealer");
 
     const marbete = insertedRows.find((r) => r.source_type === "vehicle_tax_marbete");
     expect(marbete).toBeDefined();
-    expect(marbete.amount).toBe(3000);
+    expect(marbete.amount).toBe(50);
 
     const co2 = insertedRows.find((r) => r.source_type === "vehicle_tax_co2");
     expect(co2).toBeDefined();
-    expect(co2.amount).toBe(9000);
+    expect(co2.amount).toBe(400);
+  });
+
+  it("mantiene el costo de compra completo sin deducciones en importaciones directas", async () => {
+    const insertedRows: any[] = [];
+
+    const mockSupabase = {
+      from: vi.fn().mockImplementation((table: string) => {
+        if (table === "vehicle_costs") {
+          return {
+            select: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                eq: vi.fn().mockReturnValue({
+                  in: vi.fn().mockResolvedValue({ data: [], error: null })
+                })
+              })
+            }),
+            insert: vi.fn().mockImplementation((payload) => {
+              insertedRows.push(payload);
+              return Promise.resolve({ error: null });
+            })
+          };
+        }
+        return {};
+      })
+    } as unknown as SupabaseClient<Database>;
+
+    const res = await syncVehicleBaseCosts(mockSupabase, "dealer-123", "veh-789", {
+      purchasePrice: 15000,
+      purchaseCurrency: "USD",
+      placaAmount: 153000,
+      placaCurrency: "DOP",
+      marbeteAmount: 3000,
+      co2Amount: 9000,
+      co2Currency: "DOP",
+      source: "purchase",
+      date: "2026-05-14"
+    });
+
+    expect(res.success).toBe(true);
+    const purchase = insertedRows.find((r) => r.source_type === "vehicle_purchase");
+    expect(purchase.amount).toBe(15000);
+    expect(purchase.note).toBe("Costo de adquisición del vehículo");
   });
 
   it("updates existing costs and deletes costs whose amount was reduced to 0", async () => {
@@ -124,19 +167,16 @@ describe("syncVehicleBaseCosts", () => {
       })
     } as unknown as SupabaseClient<Database>;
 
-    // Updating vehicle: purchase increased to 14000, placa to 120000, CO2 became 0, marbete is 3000 (new)
     const res = await syncVehicleBaseCosts(mockSupabase, "dealer-123", "veh-456", {
       purchasePrice: 14000,
       purchaseCurrency: "USD",
       placaAmount: 120000,
       marbeteAmount: 3000,
-      co2Amount: 0 // removed
+      co2Amount: 0
     });
 
     expect(res.success).toBe(true);
-    // CO2 should be deleted because amount is 0
     expect(deletedIds).toContain("cost-3");
-    // Purchase and Placa should be updated
     expect(updatedRows.some((r) => r.amount === 14000)).toBe(true);
     expect(updatedRows.some((r) => r.amount === 120000)).toBe(true);
   });
@@ -176,12 +216,14 @@ describe("syncRepairOrderCost", () => {
           return {
             select: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockResolvedValue({
-                  data: [
-                    { amount: 5000 },
-                    { amount: 2500 }
-                  ],
-                  error: null
+                eq: vi.fn().mockReturnValue({
+                  in: vi.fn().mockReturnValue({
+                    data: [
+                      { amount: 5000 },
+                      { amount: 2500 }
+                    ],
+                    error: null
+                  })
                 })
               })
             })
@@ -194,7 +236,7 @@ describe("syncRepairOrderCost", () => {
                 eq: vi.fn().mockReturnValue({
                   eq: vi.fn().mockReturnValue({
                     maybeSingle: vi.fn().mockResolvedValue({
-                      data: null, // does not exist yet
+                      data: null,
                       error: null
                     })
                   })

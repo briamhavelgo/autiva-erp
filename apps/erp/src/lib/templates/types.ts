@@ -27,8 +27,15 @@ export interface VehicleImportData {
   lot_number?: string | null;
   purchase_price?: number | null;
   purchase_currency: "DOP" | "USD";
+  supplier_name?: string | null;
+  supplier_rnc?: string | null;
+  dealer_invoice_no?: string | null;
   cif_usd?: number | null;
+  cif_exchange_rate?: number | null;
   co2_g_km?: number | null;
+  placa_amount?: number | null;
+  marbete_amount?: number | null;
+  co2_amount?: number | null;
   list_price?: number | null;
   list_currency: "DOP" | "USD";
   acquired_at?: string | null;

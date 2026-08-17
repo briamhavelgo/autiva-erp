@@ -83,7 +83,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               <span>{order.vehicles ? `${order.vehicles.make} ${order.vehicles.model} ${order.vehicles.year ?? ""}` : "-"}</span></p>
             <p className="flex justify-between"><span className="text-muted-foreground">VIN</span>
               <span className="font-mono text-xs">{order.vehicles?.vin ?? "-"}</span></p>
-            <p className="flex justify-between"><span className="text-muted-foreground">Precio</span>
+            <p className="flex justify-between"><span className="text-muted-foreground">Precio vehículo</span>
               <b>{fmtMoney(order.sale_price, order.sale_currency)}</b></p>
             {Number(order.placa_amount) > 0 ? (
               <p className="flex justify-between"><span className="text-muted-foreground">Primera Placa</span>
@@ -97,6 +97,22 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               <p className="flex justify-between"><span className="text-muted-foreground">Emisiones CO2</span>
                 <span>{fmtMoney(order.co2_amount, order.sale_currency)}</span></p>
             ) : null}
+
+            <div className="rounded-lg bg-muted/50 p-3 space-y-1.5 border my-2">
+              <p className="flex justify-between">
+                <span className="text-muted-foreground">Subtotal</span>
+                <span className="font-medium">{fmtMoney(order.subtotal || Math.round(((order.sale_price / 1.18) + (order.placa_amount || 0) + (order.marbete_amount || 0) + (order.co2_amount || 0)) * 100) / 100, order.sale_currency)}</span>
+              </p>
+              <p className="flex justify-between text-muted-foreground">
+                <span>ITBIS (18%)</span>
+                <span className="font-medium">{fmtMoney(order.itbis || Math.round(((order.sale_price / 1.18) * 0.18) * 100) / 100, order.sale_currency)}</span>
+              </p>
+              <p className="flex justify-between font-bold text-base border-t pt-1.5 text-foreground">
+                <span>Total Orden</span>
+                <span className="text-brand">{fmtMoney(order.total || Math.round((order.sale_price + (order.placa_amount || 0) + (order.marbete_amount || 0) + (order.co2_amount || 0)) * 100) / 100, order.sale_currency)}</span>
+              </p>
+            </div>
+
             {order.financing_institution ? (
               <p className="flex justify-between"><span className="text-muted-foreground">Institución financiera</span>
                 <span>{order.financing_institution}</span></p>

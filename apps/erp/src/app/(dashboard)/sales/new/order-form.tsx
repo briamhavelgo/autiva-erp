@@ -4,7 +4,7 @@ import { useActionState, useMemo, useState, useTransition } from "react";
 import { Button, Checkbox, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
 import { createSaleOrderAction, getCustomerDocAction, type ActionResult } from "../actions";
 import { formatCedula, fmtMoney, fmtMoneyDecimal } from "@/lib/format";
-import { calcularImpuestosVehiculo } from "@/lib/dgii-tax";
+import { calcularFacturaDgii, calcularImpuestosVehiculo } from "@/lib/dgii-tax";
 
 const initialState: ActionResult = {};
 
@@ -16,12 +16,15 @@ function formatCustomerDoc(value: string): string {
 interface VehicleOption {
   id: string;
   label: string;
+  source: string;
   cif_usd: number | null;
   cif_exchange_rate?: number | null;
   co2_g_km: number | null;
   placa_amount?: number | null;
+  placa_currency?: string;
   marbete_amount?: number | null;
   co2_amount?: number | null;
+  co2_currency?: string;
   year: number | null;
   list_price: number | null;
   list_currency: string;
@@ -83,7 +86,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
     setSaleType(value);
     setPaymentMethod(value === "cash" ? "efectivo" : "financiamiento");
     if (value === "cash") {
-      setDownPayment(listPrice);
+      setDownPayment(vehicle?.source === "dealer_purchase" ? listPrice + taxes.totalTasas : listPrice);
       setFinancedManual(0);
     }
   };
@@ -96,6 +99,24 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
 
     const cur = saleCurrency as "DOP" | "USD";
     const tasa = tasaCambio || (vehicle.cif_exchange_rate ?? 0);
+
+    if (vehicle.source === "dealer_purchase") {
+      const calc = calcularFacturaDgii({
+        cifUsd: null,
+        tasaCambio: tasa,
+        co2GPerKm: null,
+        anioFabricacion: vehicle.year,
+        anioActual: new Date().getFullYear(),
+        precioVenta: 0,
+        moneda: cur,
+        tasasGuardadas: {
+          placa: { amount: vehicle.placa_amount, currency: (vehicle.placa_currency || "DOP") as "DOP" | "USD" },
+          marbete: { amount: vehicle.marbete_amount, currency: "DOP" },
+          co2: { amount: vehicle.co2_amount, currency: (vehicle.co2_currency || "DOP") as "DOP" | "USD" }
+        }
+      });
+      return { placa: calc.placa, marbete: calc.marbete, co2: calc.co2, totalTasas: Math.round((calc.placa + calc.marbete + calc.co2) * 100) / 100 };
+    }
 
     // Si el vehículo ya tiene los impuestos precalculados en DOP
     let placaDop = vehicle.placa_amount ?? 0;
@@ -126,18 +147,21 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
     return { placa: placaDop, marbete: marbeteDop, co2: co2Dop, totalTasas };
   }, [vehicle, saleCurrency, tasaCambio]);
 
-  // Precio de venta limpio del vehículo (con ITBIS) = Precio de Lista - Total Tasas
-  const precioVentaLimpio = Math.max(0, Math.round((listPrice - taxes.totalTasas) * 100) / 100);
+  // En importados se quitan las tasas del precio público; en compras a dealer ya se guardó limpio.
+  const precioVentaLimpio = vehicle?.source === "dealer_purchase"
+    ? listPrice
+    : Math.max(0, Math.round((listPrice - taxes.totalTasas) * 100) / 100);
   const baseImponible = Math.round((precioVentaLimpio / 1.18) * 100) / 100;
   const itbisVehiculo = Math.round((baseImponible * 0.18) * 100) / 100;
 
   // Financiamiento
   const cur = saleCurrency as "DOP" | "USD";
-  const autoFinanced = isFinanced ? Math.max(0, listPrice - downPayment) : 0;
+  const totalBeforeExtra = vehicle?.source === "dealer_purchase" ? listPrice + taxes.totalTasas : listPrice;
+  const autoFinanced = isFinanced ? Math.max(0, totalBeforeExtra - downPayment) : 0;
   const financedInput = isFinanced ? (financedManual !== null ? financedManual : autoFinanced) : 0;
   const extraFinanced = isFinanced ? Math.max(0, financedInput - autoFinanced) : 0;
   const co2ConExtra = taxes.co2 + extraFinanced;
-  const totalFactura = listPrice + extraFinanced;
+  const totalFactura = totalBeforeExtra + extraFinanced;
 
   return (
     <form action={action} className="space-y-6">
@@ -206,7 +230,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
 
         {/* 2. Precios y Condiciones Comerciales */}
         <div className="grid gap-2">
-          <Label htmlFor="list_price">Precio de lista (Público total) *</Label>
+          <Label htmlFor="list_price">{vehicle?.source === "dealer_purchase" ? "Precio del vehículo (con ITBIS) *" : "Precio de lista (Público total) *"}</Label>
           <Input
             id="list_price"
             name="list_price"
@@ -218,7 +242,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
             onChange={(e) => setListPrice(Number(e.target.value))}
           />
           <p className="text-xs text-muted-foreground">
-            Precio de venta limpio vehículo (con ITBIS): <b>{fmtMoney(precioVentaLimpio, cur)}</b>
+            Precio de venta del vehículo (con ITBIS): <b>{fmtMoney(precioVentaLimpio, cur)}</b>
           </p>
         </div>
 
@@ -392,7 +416,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
 
         <div className="border-t pt-2 flex flex-wrap items-center justify-between font-medium">
           <span className="text-muted-foreground">
-            Total Factura (= Precio de Lista{extraFinanced > 0 ? " + extra financiado" : ""}):
+            Total Factura (= Vehículo + tasas{extraFinanced > 0 ? " + extra financiado" : ""}):
           </span>
           <span className="text-base font-bold text-primary">
             {fmtMoney(totalFactura, cur)}

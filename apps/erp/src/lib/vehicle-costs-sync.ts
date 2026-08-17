@@ -5,8 +5,11 @@ export interface SyncVehicleBaseCostsParams {
   purchasePrice?: number | null;
   purchaseCurrency?: Currency | string | null;
   placaAmount?: number | null;
+  placaCurrency?: Currency | string | null;
   marbeteAmount?: number | null;
   co2Amount?: number | null;
+  co2Currency?: Currency | string | null;
+  source?: string | null;
   date?: string | null;
 }
 
@@ -34,21 +37,28 @@ export async function syncVehicleBaseCosts(
       : new Date().toISOString().slice(0, 10);
 
     const purchaseCurr = ((params.purchaseCurrency as Currency) || "USD") as Currency;
+    const placaCurr = ((params.placaCurrency as Currency) || "DOP") as Currency;
+    const co2Curr = ((params.co2Currency as Currency) || "DOP") as Currency;
+    const dealerPurchase = params.source === "dealer_purchase";
+    const totalFees = (Number(params.placaAmount) || 0) + (Number(params.marbeteAmount) || 0) + (Number(params.co2Amount) || 0);
+    const purchaseAmount = dealerPurchase
+      ? Math.max(0, (Number(params.purchasePrice) || 0) - totalFees)
+      : Number(params.purchasePrice) || 0;
 
     const costsToSync: CostDefinition[] = [
       {
         sourceType: "vehicle_purchase",
         type: "Compra",
-        amount: Number(params.purchasePrice) || 0,
+        amount: purchaseAmount,
         currency: purchaseCurr,
-        note: "Costo de adquisición del vehículo"
+        note: dealerPurchase ? "Costo neto de adquisición del vehículo (Factura − Tasas)" : "Costo de adquisición del vehículo"
       },
       {
         sourceType: "vehicle_tax_placa",
         type: "Primera Placa",
         amount: Number(params.placaAmount) || 0,
-        currency: "DOP",
-        note: "Primera Placa DGII (17% CIF)"
+        currency: placaCurr,
+        note: dealerPurchase ? "Primera Placa según factura del dealer" : "Primera Placa DGII (17% CIF)"
       },
       {
         sourceType: "vehicle_tax_marbete",
@@ -61,8 +71,8 @@ export async function syncVehicleBaseCosts(
         sourceType: "vehicle_tax_co2",
         type: "Emisiones CO2",
         amount: Number(params.co2Amount) || 0,
-        currency: "DOP",
-        note: "Impuesto Emisiones CO2 DGII"
+        currency: co2Curr,
+        note: dealerPurchase ? "Emisiones CO2 según factura del dealer" : "Impuesto Emisiones CO2 DGII"
       }
     ];
 
