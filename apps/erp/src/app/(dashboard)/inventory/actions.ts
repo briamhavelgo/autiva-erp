@@ -139,57 +139,161 @@ async function nextPurchaseOrderNo(
   return `PO-${String((count ?? 0) + 1).padStart(5, "0")}`;
 }
 
-async function syncDealerPurchaseOrder(
+async function resolveSupplierId(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  dealerId: string,
+  source?: string | null,
+  supplierId?: string | null,
+  supplierName?: string | null,
+  supplierRnc?: string | null
+): Promise<string | null> {
+  if (supplierId) return supplierId;
+
+  if (supplierName && supplierName.trim()) {
+    const cleanName = supplierName.trim();
+    const { data: existing } = await supabase
+      .from("suppliers")
+      .select("id")
+      .eq("dealer_id", dealerId)
+      .ilike("name", cleanName)
+      .maybeSingle();
+
+    if (existing) return existing.id;
+
+    const { data: created, error } = await supabase
+      .from("suppliers")
+      .insert({
+        dealer_id: dealerId,
+        name: cleanName,
+        rnc: supplierRnc ? supplierRnc.replace(/\D/g, "") : null,
+        is_dealer: source === "dealer_purchase",
+        is_auction: source === "auction"
+      })
+      .select("id")
+      .single();
+
+    if (!error && created) return created.id;
+  }
+
+  let defaultName = "Importación Directa";
+  let isDealer = false;
+  let isAuction = false;
+
+  if (source === "auction") {
+    defaultName = "Subasta / Copart / Manheim";
+    isAuction = true;
+  } else if (source === "trade_in") {
+    defaultName = "Trade-in Clientes";
+  } else if (source === "dealer_purchase") {
+    defaultName = "Dealer Proveedor";
+    isDealer = true;
+  } else if (source === "consignment") {
+    defaultName = "Consignaciones";
+  }
+
+  const { data: existingDefault } = await supabase
+    .from("suppliers")
+    .select("id")
+    .eq("dealer_id", dealerId)
+    .eq("name", defaultName)
+    .maybeSingle();
+
+  if (existingDefault) return existingDefault.id;
+
+  const { data: createdDefault } = await supabase
+    .from("suppliers")
+    .insert({
+      dealer_id: dealerId,
+      name: defaultName,
+      is_dealer: isDealer,
+      is_auction: isAuction
+    })
+    .select("id")
+    .single();
+
+  return createdDefault?.id ?? null;
+}
+
+interface SyncVehiclePOParams {
+  make: string;
+  model: string;
+  year?: number | null;
+  source?: string | null;
+  purchase_price?: number | null;
+  purchase_currency?: string | null;
+  supplier_id?: string | null;
+  supplier_name?: string | null;
+  supplier_rnc?: string | null;
+  dealer_invoice_no?: string | null;
+  cif_exchange_rate?: number | null;
+  placa_amount?: number | null;
+  placa_currency?: string | null;
+  marbete_amount?: number | null;
+  co2_amount?: number | null;
+  co2_currency?: string | null;
+  date?: string | null;
+}
+
+async function syncVehiclePurchaseOrder(
   supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
   dealerId: string,
   vehicleId: string,
-  d: z.infer<typeof vehicleSchema>
+  p: SyncVehiclePOParams
 ): Promise<{ error?: string }> {
-  const { data: supplier } = await supabase
-    .from("suppliers")
-    .select("id, is_dealer")
-    .eq("id", d.supplier_id ?? "")
-    .eq("dealer_id", dealerId)
-    .maybeSingle();
-  if (!supplier?.is_dealer) return { error: "Selecciona un proveedor marcado como dealer." };
+  const purchasePrice = p.purchase_price ?? 0;
+  if (purchasePrice <= 0) return {};
 
-  const tasa = d.cif_exchange_rate || 0;
-  const placa = (d.placa_currency === d.purchase_currency || !d.placa_currency)
-    ? (d.placa_amount ?? 0)
-    : d.purchase_currency === "USD" && tasa > 0
-      ? (d.placa_amount ?? 0) / tasa
-      : (d.placa_amount ?? 0) * tasa;
-  const marbete = (d.purchase_currency === "DOP" || tasa <= 0)
-    ? (d.marbete_amount ?? 0)
-    : (d.marbete_amount ?? 0) / tasa;
-  const co2 = (d.co2_currency === d.purchase_currency || !d.co2_currency)
-    ? (d.co2_amount ?? 0)
-    : d.purchase_currency === "USD" && tasa > 0
-      ? (d.co2_amount ?? 0) / tasa
-      : (d.co2_amount ?? 0) * tasa;
+  const supplierId = await resolveSupplierId(
+    supabase,
+    dealerId,
+    p.source,
+    p.supplier_id,
+    p.supplier_name,
+    p.supplier_rnc
+  );
 
-  const totalTasas = Math.round((placa + marbete + co2) * 100) / 100;
-  const purchasePrice = d.purchase_price ?? 0;
-  const precioLimpioConItbis = Math.max(0, Math.round((purchasePrice - totalTasas) * 100) / 100);
-  const baseImponibleSinItbis = Math.round((precioLimpioConItbis / 1.18) * 100) / 100;
-  const itbisCompra = Math.round((baseImponibleSinItbis * 0.18) * 100) / 100;
-  const subtotalCompra = Math.round((purchasePrice - itbisCompra) * 100) / 100;
+  const cur = (p.purchase_currency as Currency) || "USD";
+  let subtotalCompra = purchasePrice;
+  let itbisCompra = 0;
+
+  if (p.source === "dealer_purchase") {
+    const tasa = p.cif_exchange_rate || 0;
+    const placa = (p.placa_currency === cur || !p.placa_currency)
+      ? (p.placa_amount ?? 0)
+      : cur === "USD" && tasa > 0
+        ? (p.placa_amount ?? 0) / tasa
+        : (p.placa_amount ?? 0) * tasa;
+    const marbete = (cur === "DOP" || tasa <= 0)
+      ? (p.marbete_amount ?? 0)
+      : (p.marbete_amount ?? 0) / tasa;
+    const co2 = (p.co2_currency === cur || !p.co2_currency)
+      ? (p.co2_amount ?? 0)
+      : cur === "USD" && tasa > 0
+        ? (p.co2_amount ?? 0) / tasa
+        : (p.co2_amount ?? 0) * tasa;
+
+    const totalTasas = Math.round((placa + marbete + co2) * 100) / 100;
+    const precioLimpioConItbis = Math.max(0, Math.round((purchasePrice - totalTasas) * 100) / 100);
+    const baseImponibleSinItbis = Math.round((precioLimpioConItbis / 1.18) * 100) / 100;
+    itbisCompra = Math.round((baseImponibleSinItbis * 0.18) * 100) / 100;
+    subtotalCompra = Math.round((purchasePrice - itbisCompra) * 100) / 100;
+  }
 
   const poPayload = {
-    supplier_id: d.supplier_id!,
+    supplier_id: supplierId,
     subtotal: subtotalCompra,
     itbis: itbisCompra,
     total: purchasePrice,
-    currency: d.purchase_currency as Currency,
-    dealer_invoice_no: d.dealer_invoice_no!.trim(),
+    currency: cur,
+    dealer_invoice_no: p.dealer_invoice_no ? p.dealer_invoice_no.trim() : null,
     status: "placed" as const,
-    placed_at: new Date().toISOString()
+    placed_at: p.date || new Date().toISOString()
   };
   const itemPayload = {
     amount: subtotalCompra,
     itbis: itbisCompra,
-    currency: d.purchase_currency as Currency,
-    description: `${d.make} ${d.model} ${d.year ?? ""}`.trim()
+    currency: cur,
+    description: `${p.make} ${p.model} ${p.year ?? ""}`.trim()
   };
 
   const { data: item } = await supabase
@@ -323,9 +427,25 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
 
   if (error) return { error: error.message };
 
-  if (d.source === "dealer_purchase") {
-    const purchaseOrder = await syncDealerPurchaseOrder(supabase, dealerId, data.id, d);
-    if (purchaseOrder.error) {
+  if ((d.purchase_price ?? 0) > 0) {
+    const purchaseOrder = await syncVehiclePurchaseOrder(supabase, dealerId, data.id, {
+      make: d.make,
+      model: d.model,
+      year: d.year,
+      source: d.source,
+      purchase_price: d.purchase_price,
+      purchase_currency: d.purchase_currency,
+      supplier_id: d.supplier_id,
+      dealer_invoice_no: d.dealer_invoice_no,
+      cif_exchange_rate: d.cif_exchange_rate,
+      placa_amount: financials.placaAmount,
+      placa_currency: financials.placaCurrency,
+      marbete_amount: financials.marbeteAmount,
+      co2_amount: financials.co2Amount,
+      co2_currency: financials.co2Currency,
+      date: d.acquired_at
+    });
+    if (purchaseOrder.error && d.source === "dealer_purchase") {
       await supabase.from("vehicles").delete().eq("id", data.id).eq("dealer_id", dealerId);
       return purchaseOrder;
     }
@@ -345,7 +465,7 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
 
   await logAudit({ action: "create", entity: "vehicle", entityId: data.id, dealerId });
   revalidatePath("/inventory");
-  if (d.source === "dealer_purchase") revalidatePath("/purchases");
+  revalidatePath("/purchases");
   redirect(`/inventory/${data.id}`);
 });
 
@@ -396,9 +516,25 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
 
   if (error) return { error: error.message };
 
-  if (d.source === "dealer_purchase") {
-    const purchaseOrder = await syncDealerPurchaseOrder(supabase, dealerId, vehicleId, d);
-    if (purchaseOrder.error) return purchaseOrder;
+  if ((d.purchase_price ?? 0) > 0) {
+    const purchaseOrder = await syncVehiclePurchaseOrder(supabase, dealerId, vehicleId, {
+      make: d.make,
+      model: d.model,
+      year: d.year,
+      source: d.source,
+      purchase_price: d.purchase_price,
+      purchase_currency: d.purchase_currency,
+      supplier_id: d.supplier_id,
+      dealer_invoice_no: d.dealer_invoice_no,
+      cif_exchange_rate: d.cif_exchange_rate,
+      placa_amount: financials.placaAmount,
+      placa_currency: financials.placaCurrency,
+      marbete_amount: financials.marbeteAmount,
+      co2_amount: financials.co2Amount,
+      co2_currency: financials.co2Currency,
+      date: d.acquired_at
+    });
+    if (purchaseOrder.error && d.source === "dealer_purchase") return purchaseOrder;
   }
 
   await syncVehicleBaseCosts(supabase, dealerId, vehicleId, {
@@ -416,7 +552,7 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
   await logAudit({ action: "update", entity: "vehicle", entityId: vehicleId, dealerId });
   revalidatePath(`/inventory/${vehicleId}`);
   revalidatePath("/inventory");
-  if (d.source === "dealer_purchase") revalidatePath("/purchases");
+  revalidatePath("/purchases");
   return { success: "Vehículo actualizado" };
 });
 
@@ -690,12 +826,6 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
       continue;
     }
 
-    if (row.source === "dealer_purchase") {
-      failed++;
-      errors.push({ row: rowNumber, message: "Las compras a otro dealer deben registrarse desde Nuevo vehículo para crear su orden y capturar la factura." });
-      continue;
-    }
-
     const existing = existingByVin.get(vin);
 
     if (existing) {
@@ -708,6 +838,15 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
           precioLista: row.list_price,
           monedaLista: (row.list_currency || "DOP") as "DOP" | "USD"
         });
+
+        const supplierId = await resolveSupplierId(
+          supabase,
+          dealerId,
+          row.source,
+          null,
+          row.supplier_name,
+          row.supplier_rnc
+        );
 
         const updatePayload: Record<string, any> = {
           make: row.make,
@@ -722,12 +861,16 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
           lot_number: toNullable(row.lot_number),
           purchase_price: row.purchase_price ?? null,
           purchase_currency: row.purchase_currency || "USD",
-          cif_usd: row.cif_usd ?? null,
+          supplier_id: supplierId,
+          dealer_invoice_no: toNullable(row.dealer_invoice_no),
+          cif_usd: row.source === "dealer_purchase" ? null : row.cif_usd ?? null,
           cif_exchange_rate: row.cif_exchange_rate ?? null,
-          co2_g_km: row.co2_g_km ?? null,
+          co2_g_km: row.source === "dealer_purchase" ? null : row.co2_g_km ?? null,
           placa_amount: row.placa_amount ?? rowImpuestos.placa,
+          placa_currency: (row.purchase_currency || "USD") as Currency,
           marbete_amount: row.marbete_amount ?? rowImpuestos.marbete,
           co2_amount: row.co2_amount ?? rowImpuestos.co2,
+          co2_currency: (row.purchase_currency || "USD") as Currency,
           list_price: row.list_price ?? null,
           list_currency: row.list_currency || "DOP",
           location: toNullable(row.location),
@@ -745,12 +888,35 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
           errors.push({ row: rowNumber, message: `Error al actualizar VIN ${vin}: ${updateError.message}` });
         } else {
           updated++;
+          if ((updatePayload.purchase_price ?? 0) > 0) {
+            await syncVehiclePurchaseOrder(supabase, dealerId, existing.id, {
+              make: updatePayload.make,
+              model: updatePayload.model,
+              year: updatePayload.year,
+              source: updatePayload.source,
+              purchase_price: updatePayload.purchase_price,
+              purchase_currency: updatePayload.purchase_currency,
+              supplier_id: supplierId,
+              dealer_invoice_no: updatePayload.dealer_invoice_no,
+              cif_exchange_rate: updatePayload.cif_exchange_rate,
+              placa_amount: updatePayload.placa_amount,
+              placa_currency: updatePayload.placa_currency,
+              marbete_amount: updatePayload.marbete_amount,
+              co2_amount: updatePayload.co2_amount,
+              co2_currency: updatePayload.co2_currency,
+              date: updatePayload.acquired_at
+            });
+          }
+
           await syncVehicleBaseCosts(supabase, dealerId, existing.id, {
             purchasePrice: updatePayload.purchase_price,
             purchaseCurrency: updatePayload.purchase_currency,
             placaAmount: updatePayload.placa_amount,
+            placaCurrency: updatePayload.placa_currency,
             marbeteAmount: updatePayload.marbete_amount,
             co2Amount: updatePayload.co2_amount,
+            co2Currency: updatePayload.co2_currency,
+            source: updatePayload.source,
             date: updatePayload.acquired_at
           });
         }
@@ -779,6 +945,15 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
       monedaLista: (row.list_currency || "DOP") as "DOP" | "USD"
     });
 
+    const supplierId = await resolveSupplierId(
+      supabase,
+      dealerId,
+      row.source,
+      null,
+      row.supplier_name,
+      row.supplier_rnc
+    );
+
     const insertPayload = {
       dealer_id: dealerId,
       branch_id: branchId,
@@ -796,12 +971,16 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
       lot_number: toNullable(row.lot_number),
       purchase_price: row.purchase_price ?? null,
       purchase_currency: row.purchase_currency || "USD",
-      cif_usd: row.cif_usd ?? null,
+      supplier_id: supplierId,
+      dealer_invoice_no: toNullable(row.dealer_invoice_no),
+      cif_usd: row.source === "dealer_purchase" ? null : row.cif_usd ?? null,
       cif_exchange_rate: row.cif_exchange_rate ?? null,
-      co2_g_km: row.co2_g_km ?? null,
+      co2_g_km: row.source === "dealer_purchase" ? null : row.co2_g_km ?? null,
       placa_amount: row.placa_amount ?? rowImpuestos.placa,
+      placa_currency: (row.purchase_currency || "USD") as Currency,
       marbete_amount: row.marbete_amount ?? rowImpuestos.marbete,
       co2_amount: row.co2_amount ?? rowImpuestos.co2,
+      co2_currency: (row.purchase_currency || "USD") as Currency,
       list_price: row.list_price ?? null,
       list_currency: row.list_currency || "DOP",
       location: toNullable(row.location),
@@ -821,12 +1000,36 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
     } else {
       created++;
       existingByVin.set(vin, { id: inserted.id, stock_no: stockNo });
+
+      if ((insertPayload.purchase_price ?? 0) > 0) {
+        await syncVehiclePurchaseOrder(supabase, dealerId, inserted.id, {
+          make: insertPayload.make,
+          model: insertPayload.model,
+          year: insertPayload.year,
+          source: insertPayload.source,
+          purchase_price: insertPayload.purchase_price,
+          purchase_currency: insertPayload.purchase_currency,
+          supplier_id: supplierId,
+          dealer_invoice_no: insertPayload.dealer_invoice_no,
+          cif_exchange_rate: insertPayload.cif_exchange_rate,
+          placa_amount: insertPayload.placa_amount,
+          placa_currency: insertPayload.placa_currency,
+          marbete_amount: insertPayload.marbete_amount,
+          co2_amount: insertPayload.co2_amount,
+          co2_currency: insertPayload.co2_currency,
+          date: insertPayload.acquired_at
+        });
+      }
+
       await syncVehicleBaseCosts(supabase, dealerId, inserted.id, {
         purchasePrice: insertPayload.purchase_price,
         purchaseCurrency: insertPayload.purchase_currency,
         placaAmount: insertPayload.placa_amount,
+        placaCurrency: insertPayload.placa_currency,
         marbeteAmount: insertPayload.marbete_amount,
         co2Amount: insertPayload.co2_amount,
+        co2Currency: insertPayload.co2_currency,
+        source: insertPayload.source,
         date: insertPayload.acquired_at
       });
     }
@@ -847,6 +1050,7 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
   });
 
   revalidatePath("/inventory");
+  revalidatePath("/purchases");
 
   const summaryMsg = `Importación completada: ${created} creados, ${updated} actualizados, ${skipped} omitidos${failed > 0 ? `, ${failed} fallidos` : ""}.`;
   return {
