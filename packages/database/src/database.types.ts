@@ -1273,6 +1273,7 @@ export type Database = {
           dealer_id: string
           description: string | null
           id: string
+          itbis: number
           purchase_order_id: string
           vehicle_id: string | null
         }
@@ -1282,6 +1283,7 @@ export type Database = {
           dealer_id: string
           description?: string | null
           id?: string
+          itbis?: number
           purchase_order_id: string
           vehicle_id?: string | null
         }
@@ -1291,6 +1293,7 @@ export type Database = {
           dealer_id?: string
           description?: string | null
           id?: string
+          itbis?: number
           purchase_order_id?: string
           vehicle_id?: string | null
         }
@@ -1322,39 +1325,48 @@ export type Database = {
         Row: {
           created_at: string
           currency: Database["public"]["Enums"]["currency"]
+          dealer_invoice_no: string | null
           dealer_id: string
           id: string
+          itbis: number
           notes: string | null
           placed_at: string | null
           po_no: string
           received_at: string | null
           status: Database["public"]["Enums"]["purchase_status"]
+          subtotal: number
           supplier_id: string | null
           total: number
         }
         Insert: {
           created_at?: string
           currency?: Database["public"]["Enums"]["currency"]
+          dealer_invoice_no?: string | null
           dealer_id: string
           id?: string
+          itbis?: number
           notes?: string | null
           placed_at?: string | null
           po_no: string
           received_at?: string | null
           status?: Database["public"]["Enums"]["purchase_status"]
+          subtotal?: number
           supplier_id?: string | null
           total?: number
         }
         Update: {
           created_at?: string
           currency?: Database["public"]["Enums"]["currency"]
+          dealer_invoice_no?: string | null
           dealer_id?: string
           id?: string
+          itbis?: number
           notes?: string | null
           placed_at?: string | null
           po_no?: string
           received_at?: string | null
           status?: Database["public"]["Enums"]["purchase_status"]
+          subtotal?: number
           supplier_id?: string | null
           total?: number
         }
@@ -1692,6 +1704,7 @@ export type Database = {
           financing_institution: string | null
           id: string
           interest_rate: number
+          itbis: number
           lead_id: string | null
           marbete_amount: number
           ncf_type: Database["public"]["Enums"]["ncf_type"] | null
@@ -1705,7 +1718,9 @@ export type Database = {
           sale_type: string
           salesperson_id: string | null
           status: Database["public"]["Enums"]["order_status"]
+          subtotal: number
           term_months: number
+          total: number
           updated_at: string
           vehicle_id: string | null
         }
@@ -1725,6 +1740,7 @@ export type Database = {
           financing_institution?: string | null
           id?: string
           interest_rate?: number
+          itbis?: number
           lead_id?: string | null
           marbete_amount?: number
           ncf_type?: Database["public"]["Enums"]["ncf_type"] | null
@@ -1738,7 +1754,9 @@ export type Database = {
           sale_type?: string
           salesperson_id?: string | null
           status?: Database["public"]["Enums"]["order_status"]
+          subtotal?: number
           term_months?: number
+          total?: number
           updated_at?: string
           vehicle_id?: string | null
         }
@@ -1758,6 +1776,7 @@ export type Database = {
           financing_institution?: string | null
           id?: string
           interest_rate?: number
+          itbis?: number
           lead_id?: string | null
           marbete_amount?: number
           ncf_type?: Database["public"]["Enums"]["ncf_type"] | null
@@ -1771,7 +1790,9 @@ export type Database = {
           sale_type?: string
           salesperson_id?: string | null
           status?: Database["public"]["Enums"]["order_status"]
+          subtotal?: number
           term_months?: number
+          total?: number
           updated_at?: string
           vehicle_id?: string | null
         }
@@ -1876,6 +1897,7 @@ export type Database = {
           email: string | null
           id: string
           is_auction: boolean
+          is_dealer: boolean
           name: string
           phone: string | null
           rnc: string | null
@@ -1887,6 +1909,7 @@ export type Database = {
           email?: string | null
           id?: string
           is_auction?: boolean
+          is_dealer?: boolean
           name: string
           phone?: string | null
           rnc?: string | null
@@ -1898,6 +1921,7 @@ export type Database = {
           email?: string | null
           id?: string
           is_auction?: boolean
+          is_dealer?: boolean
           name?: string
           phone?: string | null
           rnc?: string | null
@@ -2120,10 +2144,12 @@ export type Database = {
           cif_exchange_rate: number | null
           cif_usd: number | null
           co2_amount: number | null
+          co2_currency: Database["public"]["Enums"]["currency"]
           co2_g_km: number | null
           color: string | null
           created_at: string
           dealer_id: string
+          dealer_invoice_no: string | null
           description: string | null
           engine: string | null
           id: string
@@ -2137,11 +2163,13 @@ export type Database = {
           model: string
           photos: string[]
           placa_amount: number | null
+          placa_currency: Database["public"]["Enums"]["currency"]
           purchase_currency: Database["public"]["Enums"]["currency"]
           purchase_price: number | null
           source: string
           status: Database["public"]["Enums"]["vehicle_status"]
           stock_no: string
+          supplier_id: string | null
           transmission: string | null
           updated_at: string
           vin: string
@@ -2153,10 +2181,12 @@ export type Database = {
           cif_exchange_rate?: number | null
           cif_usd?: number | null
           co2_amount?: number | null
+          co2_currency?: Database["public"]["Enums"]["currency"]
           co2_g_km?: number | null
           color?: string | null
           created_at?: string
           dealer_id: string
+          dealer_invoice_no?: string | null
           description?: string | null
           engine?: string | null
           id?: string
@@ -2170,11 +2200,13 @@ export type Database = {
           model: string
           photos?: string[]
           placa_amount?: number | null
+          placa_currency?: Database["public"]["Enums"]["currency"]
           purchase_currency?: Database["public"]["Enums"]["currency"]
           purchase_price?: number | null
           source?: string
           status?: Database["public"]["Enums"]["vehicle_status"]
           stock_no: string
+          supplier_id?: string | null
           transmission?: string | null
           updated_at?: string
           vin: string
@@ -2186,10 +2218,12 @@ export type Database = {
           cif_exchange_rate?: number | null
           cif_usd?: number | null
           co2_amount?: number | null
+          co2_currency?: Database["public"]["Enums"]["currency"]
           co2_g_km?: number | null
           color?: string | null
           created_at?: string
           dealer_id?: string
+          dealer_invoice_no?: string | null
           description?: string | null
           engine?: string | null
           id?: string
@@ -2203,11 +2237,13 @@ export type Database = {
           model?: string
           photos?: string[]
           placa_amount?: number | null
+          placa_currency?: Database["public"]["Enums"]["currency"]
           purchase_currency?: Database["public"]["Enums"]["currency"]
           purchase_price?: number | null
           source?: string
           status?: Database["public"]["Enums"]["vehicle_status"]
           stock_no?: string
+          supplier_id?: string | null
           transmission?: string | null
           updated_at?: string
           vin?: string
