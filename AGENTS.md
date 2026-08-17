@@ -25,7 +25,7 @@ This rule applies to every response, including ones that only produce a summary.
 - `docs/auditoria-tecnica-erp.md` — Security and architecture audit report (DevSecOps baseline).
 - `docs/estado-del-proyecto-autiva.md` — Status comparison, missing vs completed features table & non-technical executive summary.
 - `docs/superpowers/specs/` — approved design specifications for scoped changes.
-- `qa/` — local Playwright QA reports and evidence; ignored by Git.
+- `qa/` — local Playwright QA reports and evidence (`qa/suite/` suites 00-13, master runner `node qa/run_all_erp_qa.mjs`, evidence in `qa/erp_evidence/`, functional findings in `qa/informe-auditoria-qa-erp.md`, UI/UX audit report in `qa/auditoria-ui-ux-erp.md`); ignored by Git.
 
 ## Commands
 

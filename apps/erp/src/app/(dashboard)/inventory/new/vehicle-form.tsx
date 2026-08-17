@@ -26,6 +26,7 @@ import { getBancoCentralRateAction } from "@/lib/banco-central";
 import { ImageUploader } from "@/components/image-uploader";
 import { calcularImpuestosVehiculo, calcularPrecioCompraDealer, CO2_OPTIONS, getCo2OptionValue } from "@/lib/dgii-tax";
 import { fmtMoneyDecimal } from "@/lib/format";
+import { CarFront, Calculator, CircleDollarSign, Image as ImageIcon } from "lucide-react";
 
 const initialState: ActionResult = {};
 

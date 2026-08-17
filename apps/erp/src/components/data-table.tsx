@@ -17,7 +17,7 @@ import {
   TableHeader,
   TableRow
 } from "@autiva/ui/components";
-import { ArrowDown, ArrowUp, ChevronsUpDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsUpDown, ChevronLeft, ChevronRight, Search, Inbox } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
 
 export interface Column<T> {
@@ -36,6 +36,8 @@ interface DataTableProps<T> {
   toolbar?: ReactNode;
   emptyTitle?: string;
   emptyDescription?: string;
+  emptyIcon?: ReactNode;
+  emptyAction?: ReactNode;
   pageSize?: number;
   serverPagination?: boolean;
   totalServerCount?: number;
@@ -51,6 +53,8 @@ export function DataTable<T extends AnyRow>({
   toolbar,
   emptyTitle = "Sin resultados",
   emptyDescription,
+  emptyIcon,
+  emptyAction,
   pageSize = 10,
   serverPagination = false,
   totalServerCount = 0
@@ -186,11 +190,17 @@ export function DataTable<T extends AnyRow>({
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan={columns.length} className="h-24 text-center">
-                  <p className="text-sm font-medium">{emptyTitle}</p>
-                  {emptyDescription ? (
-                    <p className="mt-1 text-sm text-muted-foreground">{emptyDescription}</p>
-                  ) : null}
+                <TableCell colSpan={columns.length} className="h-44 text-center py-8">
+                  <div className="flex flex-col items-center justify-center max-w-sm mx-auto space-y-2.5">
+                    <div className="rounded-full bg-muted/60 p-3 text-muted-foreground border shadow-xs">
+                      {emptyIcon ?? <Inbox className="h-6 w-6" />}
+                    </div>
+                    <p className="text-sm font-semibold text-foreground">{emptyTitle}</p>
+                    {emptyDescription ? (
+                      <p className="text-xs text-muted-foreground max-w-xs">{emptyDescription}</p>
+                    ) : null}
+                    {emptyAction ? <div className="pt-1">{emptyAction}</div> : null}
+                  </div>
                 </TableCell>
               </TableRow>
             )}
