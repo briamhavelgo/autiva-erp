@@ -175,6 +175,7 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
             precioCompra={Number(vehicle.purchase_price) || 0}
             monedaCompra={(vehicle.purchase_currency || "USD") as "DOP" | "USD"}
             tasaCambio={vehicle.cif_exchange_rate ? Number(vehicle.cif_exchange_rate) : undefined}
+            cifUsd={vehicle.cif_usd ? Number(vehicle.cif_usd) : undefined}
             tasas={{
               placa: { amount: Number(vehicle.placa_amount) || 0, currency: (vehicle.placa_currency || "DOP") as "DOP" | "USD" },
               marbete: { amount: Number(vehicle.marbete_amount) || 0, currency: "DOP" },

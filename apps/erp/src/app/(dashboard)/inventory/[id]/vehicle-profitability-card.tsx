@@ -49,6 +49,8 @@ export interface VehicleProfitabilityCardProps {
   precioCompra: number;
   monedaCompra: "DOP" | "USD";
   tasaCambio?: number | null;
+  cifUsd?: number | null;
+  co2GPerKm?: number | null;
   tasas: {
     placa: StoredTaxItem;
     marbete: StoredTaxItem;
@@ -72,6 +74,7 @@ export function VehicleProfitabilityCard({
   precioCompra,
   monedaCompra,
   tasaCambio,
+  cifUsd,
   tasas,
   costosRegistrados
 }: VehicleProfitabilityCardProps) {
@@ -303,14 +306,33 @@ export function VehicleProfitabilityCard({
                     </div>
                   </>
                 ) : (
-                  <div className="flex justify-between">
-                    <span>Costo Compra FOB / Exterior (Sin ITBIS):</span>
-                    <span className="font-medium text-foreground">{fmtMoneyDecimal(cardResult.compraSinItbis, moneda)}</span>
-                  </div>
+                  <>
+                    <div className="flex justify-between">
+                      <span>Costo Compra FOB / Exterior (Sin ITBIS):</span>
+                      <span className="font-medium text-foreground">{fmtMoneyDecimal(cardResult.compraSinItbis, moneda)}</span>
+                    </div>
+                    {!cardResult.isDealerPurchase && cifUsd && cifUsd > 0 ? (
+                      <div className="mt-1.5 rounded bg-muted/40 p-2 space-y-1 text-[11px] border border-dashed">
+                        <div className="flex justify-between font-medium text-foreground">
+                          <span>Referencia Aduanal CIF (USD):</span>
+                          <span>{fmtMoneyDecimal(cifUsd, "USD")}</span>
+                        </div>
+                        {tasaCambio && tasaCambio > 0 ? (
+                          <div className="flex justify-between text-muted-foreground text-[10px]">
+                            <span>Tasa de liquidación aduanal:</span>
+                            <span>RD$ {tasaCambio.toFixed(2)} / USD</span>
+                          </div>
+                        ) : null}
+                        <p className="text-[10px] text-muted-foreground pt-0.5 leading-snug">
+                          Base imponible utilizada para liquidar la 1ra Placa (17% del CIF) e Impuesto CO2 ante DGII / Aduanas.
+                        </p>
+                      </div>
+                    ) : null}
+                  </>
                 )}
                 {cardResult.otrosCostosDirectos > 0 ? (
                   <div className="flex justify-between">
-                    <span>(+) Otros costos directos (Taller/Mejoras):</span>
+                    <span>(+) Otros costos directos (Fletes/Aduana/Taller):</span>
                     <span className="font-medium text-foreground">+ {fmtMoneyDecimal(cardResult.otrosCostosDirectos, moneda)}</span>
                   </div>
                 ) : null}
