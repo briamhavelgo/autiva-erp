@@ -398,6 +398,17 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
             {fmtMoney(totalFactura, cur)}
           </span>
         </div>
+
+        {cur === "USD" && typeof tasaCambio === "number" && tasaCambio > 0 ? (
+          <div className="rounded-md bg-muted/60 border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-1">
+            <span className="text-muted-foreground">
+              Equivalente fiscal oficial DGII (Tasa Banco Central: RD$ {tasaCambio.toFixed(4)}):
+            </span>
+            <b className="text-foreground font-semibold">
+              RD$ {fmtMoney(totalFactura * tasaCambio, "DOP")}
+            </b>
+          </div>
+        ) : null}
       </div>
 
       {state.error ? <p className="text-sm font-medium text-destructive">{state.error}</p> : null}
