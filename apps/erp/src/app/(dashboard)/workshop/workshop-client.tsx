@@ -1,10 +1,11 @@
 "use client";
 
-import { Button, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
+import { Button, Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
 import { Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
 import { RoleGate } from "@/components/role-gate";
+import { HelpLabel } from "@/components/help-label";
 import { fmtMoney } from "@/lib/format";
 import { AssignMechanicForm, RepairActions, RepairItemsForm } from "./workshop-forms";
 import { createRepairOrderAction } from "./actions";
@@ -106,8 +107,8 @@ export function WorkshopClient({
                 trigger={<Button><Plus /> Nueva orden</Button>}
               >
                 <div className="space-y-3">
-                  <div className="grid gap-2">
-                    <Label>Vehículo *</Label>
+                   <div className="grid gap-2">
+                     <HelpLabel help="Vehículo que ingresa al taller para diagnóstico, mantenimiento o reparación.">Vehículo *</HelpLabel>
                     <Select name="vehicle_id" required>
                       <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
                       <SelectContent>
@@ -115,8 +116,8 @@ export function WorkshopClient({
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="ro-desc">Descripción</Label>
+                   <div className="grid gap-2">
+                     <HelpLabel htmlFor="ro-desc" help="Describe el problema reportado o el trabajo inicial que debe realizar el taller.">Descripción</HelpLabel>
                     <Input id="ro-desc" name="description" />
                   </div>
                 </div>

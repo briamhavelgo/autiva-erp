@@ -1,11 +1,12 @@
 "use client";
 
-import { Button, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
+import { Button, Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
 import { Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { RoleGate } from "@/components/role-gate";
+import { HelpLabel } from "@/components/help-label";
 import { fmtMoney, fmtDate } from "@/lib/format";
 import { ReceiptForm, SettlePayable } from "./finance-forms";
 import { createBankAccountAction, createCashBoxAction, createPayableAction, createTransactionAction } from "./actions";
@@ -208,20 +209,20 @@ export function FinanceClient({
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div className="grid gap-2">
-                      <Label htmlFor="ba-bank">Banco *</Label>
+                     <HelpLabel htmlFor="ba-bank" help="Nombre de la institución bancaria donde está la cuenta.">Banco *</HelpLabel>
                       <Input id="ba-bank" name="bank_name" required />
                     </div>
                     <div className="grid gap-2">
-                      <Label htmlFor="ba-name">Titular</Label>
+                     <HelpLabel htmlFor="ba-name" help="Persona o empresa titular de la cuenta bancaria.">Titular</HelpLabel>
                       <Input id="ba-name" name="account_name" />
                     </div>
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="ba-number">Número de cuenta</Label>
+                     <HelpLabel htmlFor="ba-number" help="Número de cuenta que se utilizará para identificar y conciliar los movimientos.">Número de cuenta</HelpLabel>
                     <Input id="ba-number" name="account_number" />
                   </div>
                   <div className="grid gap-2">
-                    <Label>Moneda</Label>
+                     <HelpLabel help="Moneda en la que se mantiene el saldo de la cuenta bancaria.">Moneda</HelpLabel>
                     <Select name="currency" defaultValue="DOP">
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
@@ -255,7 +256,7 @@ export function FinanceClient({
               >
                 <div className="space-y-3">
                   <div className="grid gap-2">
-                    <Label>Cuenta *</Label>
+                     <HelpLabel help="Cuenta bancaria afectada por el depósito o retiro.">Cuenta *</HelpLabel>
                     <Select name="account_id" required>
                       <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
                       <SelectContent>
@@ -265,7 +266,7 @@ export function FinanceClient({
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="grid gap-2">
-                      <Label>Tipo</Label>
+                       <HelpLabel help="Define si el movimiento aumenta el saldo (depósito) o lo reduce (retiro).">Tipo</HelpLabel>
                       <Select name="kind" defaultValue="deposit">
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
@@ -275,13 +276,13 @@ export function FinanceClient({
                       </Select>
                     </div>
                     <div className="grid gap-2">
-                      <Label htmlFor="tx-amount">Monto *</Label>
+                       <HelpLabel htmlFor="tx-amount" help="Valor del depósito o retiro en la moneda seleccionada.">Monto *</HelpLabel>
                       <Input id="tx-amount" name="amount" type="number" min={1} step="0.01" required />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="grid gap-2">
-                      <Label>Moneda</Label>
+                       <HelpLabel help="Moneda en la que se registra el movimiento bancario.">Moneda</HelpLabel>
                       <Select name="currency" defaultValue="DOP">
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
@@ -291,7 +292,7 @@ export function FinanceClient({
                       </Select>
                     </div>
                     <div className="grid gap-2">
-                      <Label>Centro de costo</Label>
+                       <HelpLabel help="Categoría o centro al que se imputa el movimiento para fines de control y análisis.">Centro de costo</HelpLabel>
                       <Select name="cost_center_id">
                         <SelectTrigger><SelectValue placeholder="Ninguno" /></SelectTrigger>
                         <SelectContent>
@@ -301,7 +302,7 @@ export function FinanceClient({
                     </div>
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="tx-concept">Concepto</Label>
+                     <HelpLabel htmlFor="tx-concept" help="Descripción breve que permite identificar el motivo del movimiento.">Concepto</HelpLabel>
                     <Input id="tx-concept" name="concept" />
                   </div>
                 </div>
@@ -328,16 +329,16 @@ export function FinanceClient({
               >
                 <div className="space-y-3">
                   <div className="grid gap-2">
-                    <Label htmlFor="cb-name">Nombre</Label>
+                     <HelpLabel htmlFor="cb-name" help="Nombre para identificar la caja, por ejemplo Caja principal o Caja de recepción.">Nombre</HelpLabel>
                     <Input id="cb-name" name="name" defaultValue="Caja principal" />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="grid gap-2">
-                      <Label htmlFor="cb-balance">Saldo inicial</Label>
+                       <HelpLabel htmlFor="cb-balance" help="Saldo con el que inicia la caja antes de registrar nuevos movimientos.">Saldo inicial</HelpLabel>
                       <Input id="cb-balance" name="balance" type="number" min={0} step="0.01" defaultValue={0} />
                     </div>
                     <div className="grid gap-2">
-                      <Label>Moneda</Label>
+                       <HelpLabel help="Moneda en la que se administra el saldo de la caja.">Moneda</HelpLabel>
                       <Select name="currency" defaultValue="DOP">
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
@@ -380,16 +381,16 @@ export function FinanceClient({
               >
                 <div className="space-y-3">
                   <div className="grid gap-2">
-                    <Label htmlFor="pa-desc">Descripción *</Label>
+                     <HelpLabel htmlFor="pa-desc" help="Detalle de la deuda, factura o compromiso que queda pendiente de pago.">Descripción *</HelpLabel>
                     <Input id="pa-desc" name="description" required />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="grid gap-2">
-                      <Label htmlFor="pa-amount">Monto *</Label>
+                       <HelpLabel htmlFor="pa-amount" help="Monto total pendiente de pago en la moneda seleccionada.">Monto *</HelpLabel>
                       <Input id="pa-amount" name="amount" type="number" min={1} step="0.01" required />
                     </div>
                     <div className="grid gap-2">
-                      <Label>Moneda</Label>
+                       <HelpLabel help="Moneda en la que se debe pagar la cuenta.">Moneda</HelpLabel>
                       <Select name="currency" defaultValue="DOP">
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
@@ -400,11 +401,11 @@ export function FinanceClient({
                     </div>
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="pa-due">Vence</Label>
+                     <HelpLabel htmlFor="pa-due" help="Fecha en que vence el compromiso de pago.">Vence</HelpLabel>
                     <Input id="pa-due" name="due_date" type="date" />
                   </div>
                   <div className="grid gap-2">
-                    <Label>Proveedor</Label>
+                     <HelpLabel help="Proveedor al que se le debe el monto. Es opcional para gastos sin proveedor asociado.">Proveedor</HelpLabel>
                     <Select name="supplier_id">
                       <SelectTrigger><SelectValue placeholder="Ninguno" /></SelectTrigger>
                       <SelectContent>

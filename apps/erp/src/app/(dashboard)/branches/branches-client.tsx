@@ -1,9 +1,10 @@
 "use client";
 
-import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
+import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
 import { Plus, Download, Trash2, FileText } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
+import { HelpLabel } from "@/components/help-label";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RoleGate } from "@/components/role-gate";
 import { fmtDate } from "@/lib/format";
@@ -147,16 +148,16 @@ export function BranchesClient({
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div className="grid gap-2">
-                      <Label htmlFor="br-name">Nombre *</Label>
+                       <HelpLabel htmlFor="br-name" help="Nombre con el que se identificará la oficina o sucursal.">Nombre *</HelpLabel>
                       <Input id="br-name" name="name" required />
                     </div>
                     <div className="grid gap-2">
-                      <Label htmlFor="br-phone">Teléfono</Label>
+                       <HelpLabel htmlFor="br-phone" help="Teléfono de contacto de la oficina o sucursal.">Teléfono</HelpLabel>
                       <Input id="br-phone" name="phone" />
                     </div>
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="br-address">Dirección</Label>
+                     <HelpLabel htmlFor="br-address" help="Dirección física donde opera la oficina o sucursal.">Dirección</HelpLabel>
                     <Input id="br-address" name="address" />
                   </div>
                 </div>
@@ -184,11 +185,11 @@ export function BranchesClient({
               >
                 <div className="space-y-3">
                   <div className="grid gap-2">
-                    <Label htmlFor="sop-title">Título *</Label>
+                     <HelpLabel htmlFor="sop-title" help="Nombre breve y reconocible del procedimiento operativo estándar.">Título *</HelpLabel>
                     <Input id="sop-title" name="title" required />
                   </div>
                   <div className="grid gap-2">
-                    <Label>Categoría</Label>
+                     <HelpLabel help="Área del concesionario a la que pertenece el procedimiento.">Categoría</HelpLabel>
                     <Select name="category" defaultValue="operaciones">
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
@@ -201,7 +202,7 @@ export function BranchesClient({
                     </Select>
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="sop-content">Contenido</Label>
+                     <HelpLabel htmlFor="sop-content" help="Pasos, responsables y reglas que componen el procedimiento.">Contenido</HelpLabel>
                     <Textarea id="sop-content" name="content" rows={4} />
                   </div>
                 </div>
@@ -228,11 +229,11 @@ export function BranchesClient({
               >
                 <div className="space-y-3">
                   <div className="grid gap-2">
-                    <Label htmlFor="doc-title">Título *</Label>
+                     <HelpLabel htmlFor="doc-title" help="Nombre con el que se identificará el documento dentro del repositorio.">Título *</HelpLabel>
                     <Input id="doc-title" name="title" placeholder="e.g. Contrato de Alquiler" required />
                   </div>
                   <div className="grid gap-2">
-                    <Label>Categoría</Label>
+                     <HelpLabel help="Clasificación que facilita encontrar el documento posteriormente.">Categoría</HelpLabel>
                     <Select name="category" defaultValue="general">
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
@@ -244,7 +245,7 @@ export function BranchesClient({
                     </Select>
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="doc-file">Archivo *</Label>
+                     <HelpLabel htmlFor="doc-file" help="Archivo que se guardará en el repositorio. Acepta PDF, DOCX, PNG o JPG de hasta 10 MB.">Archivo *</HelpLabel>
                     <Input
                       id="doc-file"
                       name="file"

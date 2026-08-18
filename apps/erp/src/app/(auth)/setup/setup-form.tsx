@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, useActionState, ChangeEvent } from "react";
-import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
+import { Button, HelpTooltip, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { Building2, Upload, X, Palette, FileText } from "lucide-react";
 import { createDealerAction, type SetupState } from "./actions";
 import { ThemeSelector } from "@/components/theme-selector";
+import { HelpLabel } from "@/components/help-label";
+import { REFERENCE_LINKS } from "@/lib/reference-links";
 
 const initialState: SetupState = {};
 
@@ -65,7 +67,7 @@ export function SetupForm() {
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="grid gap-2">
-            <Label htmlFor="name">Nombre comercial *</Label>
+             <HelpLabel htmlFor="name" help="Nombre con el que se conocerá tu concesionario dentro del ERP y en sus documentos.">Nombre comercial *</HelpLabel>
             <Input
               id="name"
               name="name"
@@ -77,7 +79,7 @@ export function SetupForm() {
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="slug">Identificador URL (slug) *</Label>
+             <HelpLabel htmlFor="slug" help="Identificador único del espacio de trabajo en la URL. Se genera desde el nombre comercial y puede ajustarse si está disponible.">Identificador URL (slug) *</HelpLabel>
             <Input
               id="slug"
               name="slug"
@@ -90,12 +92,12 @@ export function SetupForm() {
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="legal_name">Razón Social (opcional)</Label>
+             <HelpLabel htmlFor="legal_name" help="Nombre legal registrado ante la DGII. Es opcional durante el setup, pero se requiere para emitir documentos fiscales.">Razón Social (opcional)</HelpLabel>
             <Input id="legal_name" name="legal_name" placeholder="Autos del Caribe SRL" />
           </div>
 
           <div className="grid gap-2">
-            <Label>Tipo de Documento Emisor</Label>
+             <HelpLabel help="Selecciona si el concesionario se identifica fiscalmente con RNC o con cédula.">Tipo de Documento Emisor</HelpLabel>
             <Select name="issuer_document_type" value={docType} onValueChange={(v) => setDocType(v as "rnc" | "cedula")}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -106,7 +108,7 @@ export function SetupForm() {
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="issuer_document">{docType === "rnc" ? "Número de RNC" : "Número de Cédula"}</Label>
+             <HelpLabel htmlFor="issuer_document" help={docType === "rnc" ? "RNC de 9 dígitos del concesionario." : "Cédula dominicana de 11 dígitos del emisor."} href={docType === "rnc" ? REFERENCE_LINKS.rnc : REFERENCE_LINKS.cedula} linkLabel={`Consultar ${docType === "rnc" ? "RNC" : "cédula"} en DGII`}>{docType === "rnc" ? "Número de RNC" : "Número de Cédula"}</HelpLabel>
             <Input
               id="issuer_document"
               name="issuer_document"
@@ -115,17 +117,17 @@ export function SetupForm() {
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="phone">Teléfono de contacto</Label>
+             <HelpLabel htmlFor="phone" help="Teléfono principal para contactar al concesionario.">Teléfono de contacto</HelpLabel>
             <Input id="phone" name="phone" placeholder="809-555-0100" />
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="email">Correo oficial</Label>
+             <HelpLabel htmlFor="email" help="Correo oficial del concesionario para comunicaciones y documentos.">Correo oficial</HelpLabel>
             <Input id="email" name="email" type="email" placeholder="contacto@autosdelcaribe.com" />
           </div>
 
           <div className="grid gap-2 md:col-span-2">
-            <Label htmlFor="address">Dirección física</Label>
+             <HelpLabel htmlFor="address" help="Dirección física o fiscal del concesionario.">Dirección física</HelpLabel>
             <Input id="address" name="address" placeholder="Av. 27 de Febrero #45, Santo Domingo" />
           </div>
         </div>
@@ -162,7 +164,10 @@ export function SetupForm() {
           ) : (
             <label htmlFor="logo-upload-setup" className="flex h-20 w-20 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed hover:border-brand hover:bg-brand/5 transition-colors">
               <Upload className="h-6 w-6 text-muted-foreground mb-1" />
-              <span className="text-[10px] text-muted-foreground">Subir Logo</span>
+               <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                 Subir Logo
+                 <HelpTooltip text="Logo que aparecerá en el encabezado del ERP, facturas y contratos PDF." />
+               </span>
             </label>
           )}
 
@@ -180,9 +185,10 @@ export function SetupForm() {
           <h2 className="text-base font-semibold">3. Color del Sistema</h2>
         </div>
 
-        <p className="text-xs text-muted-foreground">
-          Selecciona el tema de color principal de tu concesionario. Al hacer clic en un color, la interfaz cambiará en vivo para que puedas probarlo.
-        </p>
+         <p className="flex items-center gap-1 text-xs text-muted-foreground">
+           Selecciona el tema de color principal de tu concesionario. Al hacer clic en un color, la interfaz cambiará en vivo para que puedas probarlo.
+           <HelpTooltip text="El tema se aplica a la interfaz del concesionario y puede cambiarse más adelante desde la configuración." />
+         </p>
 
         <ThemeSelector />
       </section>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@autiva/ui/components";
+import { Button, HelpTooltip, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@autiva/ui/components";
 import { useToastAction } from "@/lib/use-toast-action";
 import { toggleUserActiveAction, updateUserRoleAction } from "./actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -29,14 +29,17 @@ export function UserRowActions({
     <div className="flex items-center gap-3">
       <form action={roleState.submit} className="flex items-center gap-2">
         <input type="hidden" name="user_id" value={user.id} />
-        <Select name="role" defaultValue={role}>
-          <SelectTrigger className="h-8 w-40"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {ROLES.map((r) => (
-              <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="flex items-center gap-1">
+          <HelpTooltip text="Rol que tendrá el usuario. Cada rol determina los módulos y acciones que puede utilizar." />
+          <Select name="role" defaultValue={role}>
+            <SelectTrigger className="h-8 w-40"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {ROLES.map((r) => (
+                <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         <Button type="submit" size="sm" variant="outline" disabled={roleState.pending}>
           Guardar
         </Button>
@@ -53,11 +56,14 @@ export function UserRowActions({
           { name: "is_active", value: isActive ? "off" : "on" }
         ]}
         trigger={
-          <Switch
-            checked={isActive}
-            className={cn(!isActive && "data-[state=checked]:bg-destructive")}
-            aria-label={isActive ? "Desactivar usuario" : "Activar usuario"}
-          />
+          <div className="flex items-center gap-1">
+            <HelpTooltip text="Activa o desactiva el acceso del usuario al concesionario sin eliminar su historial." />
+            <Switch
+              checked={isActive}
+              className={cn(!isActive && "data-[state=checked]:bg-destructive")}
+              aria-label={isActive ? "Desactivar usuario" : "Activar usuario"}
+            />
+          </div>
         }
       />
     </div>

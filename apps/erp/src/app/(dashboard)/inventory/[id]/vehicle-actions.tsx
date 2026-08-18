@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
+import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { addVehicleCostAction, createExitAction, deleteVehicleAction, returnExitAction, updateVehicleStatusAction } from "../actions";
 import { useToastAction } from "@/lib/use-toast-action";
 import { fmtDateTime, VEHICLE_STATUS_LABELS } from "@/lib/format";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { HelpLabel } from "@/components/help-label";
 
 export function VehicleActions({ vehicle }: { vehicle: { id: string; status: string } }) {
   const status = useToastAction(updateVehicleStatusAction);
@@ -32,7 +33,7 @@ export function VehicleActions({ vehicle }: { vehicle: { id: string; status: str
         <form action={status.submit} className="flex items-end gap-3">
           <input type="hidden" name="vehicle_id" value={vehicle.id} />
           <div className="grid gap-2">
-            <Label>Estado</Label>
+             <HelpLabel help="Estado operativo al que quieres mover el vehículo dentro del inventario.">Estado</HelpLabel>
             <Select name="status" defaultValue={vehicle.status}>
               <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -51,7 +52,7 @@ export function VehicleActions({ vehicle }: { vehicle: { id: string; status: str
         <form action={cost.submit} className="grid gap-3 md:grid-cols-4">
           <input type="hidden" name="vehicle_id" value={vehicle.id} />
           <div className="grid gap-2">
-            <Label htmlFor="cost-type">Tipo</Label>
+             <HelpLabel htmlFor="cost-type" help="Categoría del costo directo que se agregará al vehículo, como flete, aduana, seguro, reparación o transporte.">Tipo</HelpLabel>
             <Select name="type" defaultValue="Flete Marítimo">
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -68,11 +69,11 @@ export function VehicleActions({ vehicle }: { vehicle: { id: string; status: str
             </Select>
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="cost-amount">Monto</Label>
+             <HelpLabel htmlFor="cost-amount" help="Valor del costo directo en la moneda seleccionada.">Monto</HelpLabel>
             <Input id="cost-amount" name="amount" type="number" min={0} step="0.01" required />
           </div>
           <div className="grid gap-2">
-            <Label>Moneda</Label>
+             <HelpLabel help="Moneda en la que se registró el costo directo.">Moneda</HelpLabel>
             <Select name="currency" defaultValue="DOP">
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -82,11 +83,11 @@ export function VehicleActions({ vehicle }: { vehicle: { id: string; status: str
             </Select>
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="cost-date">Fecha</Label>
+             <HelpLabel htmlFor="cost-date" help="Fecha en la que se incurrió en el costo.">Fecha</HelpLabel>
             <Input id="cost-date" name="date" type="date" />
           </div>
           <div className="md:col-span-4 grid gap-2">
-            <Label htmlFor="cost-note">Nota</Label>
+             <HelpLabel htmlFor="cost-note" help="Detalle opcional que ayuda a identificar o justificar el costo.">Nota</HelpLabel>
             <Input id="cost-note" name="note" />
           </div>
           <div>
@@ -100,7 +101,7 @@ export function VehicleActions({ vehicle }: { vehicle: { id: string; status: str
         <form action={exit.submit} className="grid gap-3 md:grid-cols-3">
           <input type="hidden" name="vehicle_id" value={vehicle.id} />
           <div className="grid gap-2">
-            <Label>Motivo</Label>
+             <HelpLabel help="Razón por la que el vehículo sale temporalmente del inventario, como prueba de manejo o entrega.">Motivo</HelpLabel>
             <Select name="reason" defaultValue="test_drive">
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -111,19 +112,19 @@ export function VehicleActions({ vehicle }: { vehicle: { id: string; status: str
             </Select>
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="exit-customer">Cliente</Label>
+             <HelpLabel htmlFor="exit-customer" help="Cliente que utiliza o recibe el vehículo durante la salida.">Cliente</HelpLabel>
             <Input id="exit-customer" name="customer_name" />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="exit-driver">Chofer</Label>
+             <HelpLabel htmlFor="exit-driver" help="Persona que conducirá el vehículo durante la salida.">Chofer</HelpLabel>
             <Input id="exit-driver" name="driver_name" />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="exit-phone">Teléfono cliente</Label>
+             <HelpLabel htmlFor="exit-phone" help="Teléfono del cliente asociado a la salida.">Teléfono cliente</HelpLabel>
             <Input id="exit-phone" name="customer_phone" />
           </div>
           <div className="grid gap-2 md:col-span-2">
-            <Label htmlFor="exit-notes">Notas</Label>
+             <HelpLabel htmlFor="exit-notes" help="Información adicional sobre la salida, destino o condiciones de devolución.">Notas</HelpLabel>
             <Input id="exit-notes" name="notes" />
           </div>
           <div>

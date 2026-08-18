@@ -25,6 +25,7 @@ import {
   TabsList,
   TabsTrigger,
   TabsContent,
+  HelpTooltip,
   Switch,
   Label
 } from "@autiva/ui/components";
@@ -302,7 +303,11 @@ export function ImportWizardDialog({
         {step === 2 && (
           <div className="space-y-4 my-2 overflow-y-auto flex-1 pr-1">
             {/* File Dropzone */}
-            <div
+             <div className="flex items-center justify-center gap-1 text-sm font-medium">
+               Archivo de importación
+               <HelpTooltip text="Selecciona un archivo .xlsx, .xls o .csv basado en la plantilla oficial descargada en el paso anterior. El contenido se valida antes de guardarse." />
+             </div>
+             <div
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
@@ -373,9 +378,10 @@ export function ImportWizardDialog({
                       checked={upsertDuplicates}
                       onCheckedChange={setUpsertDuplicates}
                     />
-                    <Label htmlFor="upsert-toggle" className="text-xs cursor-pointer">
-                      Actualizar existentes si ya existe en el sistema
-                    </Label>
+                     <Label htmlFor="upsert-toggle" className="text-xs cursor-pointer">
+                       Actualizar existentes si ya existe en el sistema
+                     </Label>
+                     <HelpTooltip text="Si está activo, una fila con el mismo VIN o documento actualizará el registro existente; si está desactivado, se reportará como duplicado." />
                   </div>
                 </div>
 

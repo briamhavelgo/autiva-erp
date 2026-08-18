@@ -1,10 +1,12 @@
 "use client";
 
 import { useActionState, useMemo, useState, useTransition } from "react";
-import { Button, Checkbox, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
+import { Button, Checkbox, HelpTooltip, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
 import { createSaleOrderAction, getCustomerDocAction, type ActionResult } from "../actions";
 import { formatCedula, fmtMoney, fmtMoneyDecimal } from "@/lib/format";
 import { calcularFacturaDgii, calcularImpuestosVehiculo } from "@/lib/dgii-tax";
+import { HelpLabel } from "@/components/help-label";
+import { REFERENCE_LINKS } from "@/lib/reference-links";
 
 const initialState: ActionResult = {};
 
@@ -174,7 +176,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
       <div className="grid gap-4 md:grid-cols-2">
         {/* 1. Cliente y Documentos Fiscales */}
         <div className="grid gap-2">
-          <Label>Cliente *</Label>
+           <HelpLabel help="Cliente que realiza la compra y a cuyo nombre se registrará la orden.">Cliente *</HelpLabel>
           <Select name="customer_id" required onValueChange={handleCustomerChange}>
             <SelectTrigger><SelectValue placeholder="Selecciona cliente" /></SelectTrigger>
             <SelectContent>
@@ -186,7 +188,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         </div>
 
         <div className="grid gap-2">
-          <Label>Vehículo *</Label>
+           <HelpLabel help="Vehículo disponible del inventario que se está vendiendo.">Vehículo *</HelpLabel>
           <Select name="vehicle_id" required onValueChange={handleVehicleChange}>
             <SelectTrigger><SelectValue placeholder="Selecciona vehículo" /></SelectTrigger>
             <SelectContent>
@@ -198,7 +200,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         </div>
 
         <div className="grid gap-2">
-          <Label>Tipo de facturación *</Label>
+           <HelpLabel help="Selecciona B01 para una empresa con crédito fiscal o B02 para una persona física/venta de consumo." href={REFERENCE_LINKS.ncfTypes} linkLabel="Consultar tipos de NCF en DGII">Tipo de facturación *</HelpLabel>
           <Select name="ncf_type" value={ncfType} onValueChange={setNcfType}>
             <SelectTrigger><SelectValue placeholder="Selecciona tipo" /></SelectTrigger>
             <SelectContent>
@@ -209,7 +211,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         </div>
 
         <div className="grid gap-2">
-          <Label>Documento fiscal (cédula/RNC)</Label>
+           <HelpLabel help="Cédula dominicana del comprador persona o RNC del comprador empresa. Se valida y se cifra al guardarse." href={REFERENCE_LINKS.cedula} linkLabel="Consultar documentos en DGII">Documento fiscal (cédula/RNC)</HelpLabel>
           <Input
             name="customer_doc"
             value={customerDoc}
@@ -223,14 +225,15 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
           ) : null}
           <div className="flex items-center gap-2">
             <Checkbox id="save_doc_to_customer" checked={saveDoc} onCheckedChange={(v) => setSaveDoc(Boolean(v))} />
-            <Label htmlFor="save_doc_to_customer" className="text-xs text-muted-foreground">Guardar documento en la ficha del cliente</Label>
+             <Label htmlFor="save_doc_to_customer" className="text-xs text-muted-foreground">Guardar documento en la ficha del cliente</Label>
+             <HelpTooltip text="Si está activo, el documento capturado también actualizará la ficha del cliente seleccionado." />
           </div>
           <input type="hidden" name="save_doc_to_customer" value={saveDoc ? "on" : ""} />
         </div>
 
         {/* 2. Precios y Condiciones Comerciales */}
         <div className="grid gap-2">
-          <Label htmlFor="list_price">{vehicle?.source === "dealer_purchase" ? "Precio del vehículo (con ITBIS) *" : "Precio de lista (Público total) *"}</Label>
+           <HelpLabel htmlFor="list_price" help="Precio total que pagará el cliente por el vehículo. Incluye ITBIS; las tasas se desglosan en el resumen fiscal." href={REFERENCE_LINKS.itbis} linkLabel="Consultar ITBIS en DGII">{vehicle?.source === "dealer_purchase" ? "Precio del vehículo (con ITBIS) *" : "Precio de lista (Público total) *"}</HelpLabel>
           <Input
             id="list_price"
             name="list_price"
@@ -247,7 +250,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         </div>
 
         <div className="grid gap-2">
-          <Label>Moneda de la venta</Label>
+           <HelpLabel help="Moneda en la que se cotiza y factura la venta.">Moneda de la venta</HelpLabel>
           <Select name="sale_currency" value={saleCurrency} onValueChange={setSaleCurrency}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -258,7 +261,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         </div>
 
         <div className="grid gap-2">
-          <Label htmlFor="tasa_cambio">Tasa de cambio USD→DOP</Label>
+           <HelpLabel htmlFor="tasa_cambio" help="Pesos dominicanos por cada dólar usados para expresar el equivalente fiscal y convertir las tasas cuando la venta es en USD." href={REFERENCE_LINKS.bancoCentral} linkLabel="Consultar Banco Central">Tasa de cambio USD→DOP</HelpLabel>
           <Input
             id="tasa_cambio"
             name="tasa_cambio"
@@ -273,7 +276,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         </div>
 
         <div className="grid gap-2">
-          <Label htmlFor="sale_date">Fecha de venta *</Label>
+           <HelpLabel htmlFor="sale_date" help="Fecha en que se formaliza la venta y se crea la orden.">Fecha de venta *</HelpLabel>
           <Input
             id="sale_date"
             name="sale_date"
@@ -285,7 +288,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         </div>
 
         <div className="grid gap-2">
-          <Label>Tipo de venta *</Label>
+           <HelpLabel help="Contado registra el pago completo; financiamiento registra una cuota inicial y un monto pendiente.">Tipo de venta *</HelpLabel>
           <Select name="sale_type" value={saleType} onValueChange={handleSaleTypeChange}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -296,7 +299,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         </div>
 
         <div className="grid gap-2">
-          <Label htmlFor="down_payment">Cuota inicial</Label>
+           <HelpLabel htmlFor="down_payment" help="Monto que el cliente paga al inicio. Reduce el monto que queda financiado.">Cuota inicial</HelpLabel>
           <Input
             id="down_payment"
             name="down_payment"
@@ -311,7 +314,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         {isFinanced ? (
           <>
             <div className="grid gap-2">
-              <Label htmlFor="financed_amount">Monto a financiar *</Label>
+               <HelpLabel htmlFor="financed_amount" help="Monto que financiará la institución. El valor sugerido es el precio total menos la cuota inicial; cualquier excedente se registra como CO2 adicional según la regla del negocio.">Monto a financiar *</HelpLabel>
               <Input
                 id="financed_amount"
                 name="financed_amount"
@@ -326,19 +329,19 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
               </p>
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="financing_institution">Institución financiera</Label>
+               <HelpLabel htmlFor="financing_institution" help="Banco o financiera que otorga el crédito al cliente.">Institución financiera</HelpLabel>
               <Input id="financing_institution" name="financing_institution" type="text" placeholder="Banco, financiera…" />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="term_months">Plazo (meses)</Label>
+               <HelpLabel htmlFor="term_months" help="Cantidad de meses pactados para pagar el financiamiento.">Plazo (meses)</HelpLabel>
               <Input id="term_months" name="term_months" type="number" min={0} defaultValue={0} />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="interest_rate">Tasa anual (%)</Label>
+               <HelpLabel htmlFor="interest_rate" help="Tasa de interés anual indicada por la institución financiera.">Tasa anual (%)</HelpLabel>
               <Input id="interest_rate" name="interest_rate" type="number" min={0} step="0.01" defaultValue={0} />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="due_date">Fecha límite de pago *</Label>
+               <HelpLabel htmlFor="due_date" help="Fecha límite para el pago asociado a la orden financiada.">Fecha límite de pago *</HelpLabel>
               <Input id="due_date" name="due_date" type="date" required={isFinanced} />
             </div>
           </>
@@ -347,7 +350,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         )}
 
         <div className="grid gap-2">
-          <Label>Vendedor</Label>
+           <HelpLabel help="Vendedor responsable de la operación. Se utiliza para trazabilidad y comisiones.">Vendedor</HelpLabel>
           <Select name="salesperson_id">
             <SelectTrigger><SelectValue placeholder="Sin asignar" /></SelectTrigger>
             <SelectContent>
@@ -359,7 +362,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         </div>
 
         <div className="grid gap-2">
-          <Label>Forma de pago</Label>
+           <HelpLabel help="Medio usado para recibir el pago: financiamiento, transferencia, efectivo, tarjeta o cheque.">Forma de pago</HelpLabel>
           <Select name="payment_method" value={paymentMethod} onValueChange={setPaymentMethod}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -373,12 +376,12 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         </div>
 
         <div className="grid gap-2">
-          <Label htmlFor="bank_origin_destination">Banco origen/destino</Label>
+           <HelpLabel htmlFor="bank_origin_destination" help="Nombre del banco desde donde sale o hacia donde llega el dinero. Es necesario para transferencias y cheques.">Banco origen/destino</HelpLabel>
           <Input id="bank_origin_destination" name="bank_origin_destination" placeholder="Requerido para transferencia o cheque" />
         </div>
 
         <div className="grid gap-2 md:col-span-2">
-          <Label htmlFor="notes">Notas comerciales</Label>
+           <HelpLabel htmlFor="notes" help="Notas comerciales que deben quedar asociadas a la orden y pueden aparecer en la factura.">Notas comerciales</HelpLabel>
           <Textarea id="notes" name="notes" rows={2} placeholder="Notas que aparecerán en la factura" />
         </div>
       </div>

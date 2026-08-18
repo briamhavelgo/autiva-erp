@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState, useTransition } from "react";
+import { useActionState, useMemo, useState, useTransition, type ReactNode } from "react";
 import { Building2, Plus, Ship } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@autiva/ui/lib/utils";
@@ -12,8 +12,8 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  HelpTooltip,
   Input,
-  Label,
   Select,
   SelectContent,
   SelectItem,
@@ -24,9 +24,10 @@ import {
 import { createVehicleAction, createQuickSupplierAction, type ActionResult } from "../actions";
 import { getBancoCentralRateAction } from "@/lib/banco-central";
 import { ImageUploader } from "@/components/image-uploader";
+import { HelpLabel } from "@/components/help-label";
 import { calcularImpuestosVehiculo, calcularPrecioCompraDealer, CO2_OPTIONS, getCo2OptionValue } from "@/lib/dgii-tax";
 import { fmtMoneyDecimal } from "@/lib/format";
-import { CarFront, Calculator, CircleDollarSign, Image as ImageIcon } from "lucide-react";
+import { REFERENCE_LINKS } from "@/lib/reference-links";
 
 const initialState: ActionResult = {};
 
@@ -43,6 +44,18 @@ type VehicleFormData = {
 
 type DealerSupplier = { id: string; name: string };
 type AcquisitionMode = "import" | "purchase";
+
+function FormSection({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+  return (
+    <section className="space-y-4 rounded-xl border bg-card/50 p-5 shadow-sm">
+      <div className="border-b pb-3">
+        <h3 className="text-base font-semibold text-foreground">{title}</h3>
+        <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+      </div>
+      {children}
+    </section>
+  );
+}
 
 export function VehicleForm({
   vehicle,
@@ -248,11 +261,12 @@ export function VehicleForm({
         {/* Switch Superior: Importación vs Compra */}
         <div className="rounded-xl border bg-muted/40 p-2 shadow-sm">
           <div className="flex items-center justify-between px-2 pb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <span className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Modalidad de ingreso
+              <HelpTooltip text="Define si el vehículo entra por importación o por compra local, canje o consignación." />
             </span>
             <span className="text-xs font-medium text-muted-foreground">
-              {acquisitionMode === "import" ? "Vehículo importado (Directo / Subasta DGII)" : "Compra a dealer, canje o consignación"}
+              {acquisitionMode === "import" ? "Vehículo importado (Directo / Subasta DGII)" : "Compra a dealer o concesionario, canje o consignación"}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -306,25 +320,29 @@ export function VehicleForm({
           </>
         )}
 
-        <div className="grid gap-4 md:grid-cols-2">
+        <FormSection
+          title="Identificación del vehículo"
+          description="Datos básicos para identificar el vehículo dentro del inventario."
+        >
+          <div className="grid gap-4 md:grid-cols-2">
           <div className="grid gap-2">
-            <Label htmlFor="stock_no">Stock *</Label>
+            <HelpLabel htmlFor="stock_no" help="Identificador interno único del vehículo dentro del inventario.">Stock *</HelpLabel>
             <Input id="stock_no" name="stock_no" placeholder="A-0004" defaultValue={vehicle?.stock_no} required />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="vin">VIN *</Label>
+            <HelpLabel htmlFor="vin" help="Código de identificación del fabricante, normalmente de 17 caracteres alfanuméricos.">VIN *</HelpLabel>
             <Input id="vin" name="vin" placeholder="1HGCM82633A004352" maxLength={17} defaultValue={vehicle?.vin} required />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="make">Marca *</Label>
+            <HelpLabel htmlFor="make" help="Marca del fabricante del vehículo, por ejemplo Toyota, Honda o Hyundai.">Marca *</HelpLabel>
             <Input id="make" name="make" placeholder="Toyota" defaultValue={vehicle?.make} required />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="model">Modelo *</Label>
+            <HelpLabel htmlFor="model" help="Modelo específico del vehículo según la documentación o el fabricante.">Modelo *</HelpLabel>
             <Input id="model" name="model" placeholder="Corolla" defaultValue={vehicle?.model} required />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="year">Año de fabricación *</Label>
+            <HelpLabel htmlFor="year" help="Año en que se fabricó el vehículo. Se utiliza para calcular el marbete y otros datos fiscales." href={REFERENCE_LINKS.marbete} linkLabel="Consultar referencia del marbete">Año de fabricación *</HelpLabel>
             <Input
               id="year"
               name="year"
@@ -337,11 +355,19 @@ export function VehicleForm({
             />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="color">Color</Label>
-            <Input id="color" name="color" defaultValue={vehicle?.color ?? ""} />
+             <HelpLabel htmlFor="color" help="Color exterior del vehículo tal como aparece en sus documentos.">Color</HelpLabel>
+             <Input id="color" name="color" defaultValue={vehicle?.color ?? ""} />
+           </div>
           </div>
-          <div className="grid gap-2">
-            <Label htmlFor="mileage-input">Millaje *</Label>
+        </FormSection>
+
+        <FormSection
+          title="Características y estado"
+          description="Información técnica, kilometraje y estado operativo actual."
+        >
+          <div className="grid gap-4 md:grid-cols-2">
+           <div className="grid gap-2">
+             <HelpLabel htmlFor="mileage-input" help="Kilometraje actual del vehículo. Aunque lo introduzcas en millas, se guardará en kilómetros.">Millaje *</HelpLabel>
             <div className="flex gap-2">
               <Input
                 id="mileage-input"
@@ -373,15 +399,15 @@ export function VehicleForm({
             ) : null}
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="engine">Motor</Label>
+            <HelpLabel htmlFor="engine" help="Capacidad o descripción del motor, por ejemplo 2.0 L o V6.">Motor</HelpLabel>
             <Input id="engine" name="engine" placeholder="2.0 L" defaultValue={vehicle?.engine ?? ""} />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="transmission">Transmisión</Label>
+            <HelpLabel htmlFor="transmission" help="Tipo de transmisión del vehículo, por ejemplo automática o manual.">Transmisión</HelpLabel>
             <Input id="transmission" name="transmission" placeholder="Automática" defaultValue={vehicle?.transmission ?? ""} />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="status">Estado</Label>
+            <HelpLabel htmlFor="status" help="Estado operativo actual del vehículo dentro del inventario.">Estado</HelpLabel>
             <Select name="status" defaultValue={vehicle?.status ?? "available"}>
               <SelectTrigger><SelectValue placeholder="Estado" /></SelectTrigger>
               <SelectContent>
@@ -396,33 +422,41 @@ export function VehicleForm({
             </Select>
           </div>
 
-          {/* Selector de Origen filtrado por Modo con opciones principales */}
-          <div className="grid gap-2">
-            <Label htmlFor="source">Origen *</Label>
-            <Select name="source" value={source} onValueChange={setSource}>
-              <SelectTrigger><SelectValue placeholder="Origen" /></SelectTrigger>
-              <SelectContent>
-                {acquisitionMode === "import" ? (
-                  <>
-                    <SelectItem value="purchase">Importación directa</SelectItem>
-                    <SelectItem value="auction_copart">Subasta Copart</SelectItem>
-                    <SelectItem value="auction_manheim">Subasta Manheim</SelectItem>
-                  </>
-                ) : (
-                  <>
-                    <SelectItem value="dealer_purchase">Compra a otro dealer</SelectItem>
-                    <SelectItem value="trade_in">Canje (trade-in)</SelectItem>
-                    <SelectItem value="consignment">Consignación</SelectItem>
-                  </>
-                )}
-              </SelectContent>
-            </Select>
           </div>
+        </FormSection>
+
+          {/* Selector de Origen filtrado por Modo con opciones principales */}
+        <FormSection
+          title="Adquisición y procedencia"
+          description="Indica de dónde viene el vehículo y registra los datos de la compra o subasta."
+        >
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid gap-2">
+              <HelpLabel htmlFor="source" help="Indica cómo fue adquirido el vehículo: importación, subasta, compra a dealer, canje o consignación.">Origen *</HelpLabel>
+              <Select key={acquisitionMode} name="source" value={source} onValueChange={setSource}>
+                <SelectTrigger><SelectValue placeholder="Origen" /></SelectTrigger>
+                <SelectContent>
+                  {acquisitionMode === "import" ? (
+                    <>
+                      <SelectItem value="purchase">Importación directa</SelectItem>
+                      <SelectItem value="auction_copart">Subasta Copart</SelectItem>
+                      <SelectItem value="auction_manheim">Subasta Manheim</SelectItem>
+                    </>
+                  ) : (
+                    <>
+                      <SelectItem value="dealer_purchase">Compra a otro dealer</SelectItem>
+                      <SelectItem value="trade_in">Canje (trade-in)</SelectItem>
+                      <SelectItem value="consignment">Consignación</SelectItem>
+                    </>
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
 
           {/* Campo Lote: Solo visible cuando el origen es Subasta */}
           {isAuction ? (
             <div className="grid gap-2">
-              <Label htmlFor="lot_number">Lote (subasta) *</Label>
+              <HelpLabel htmlFor="lot_number" help="Número de lote asignado por la casa o plataforma de subasta.">Lote (subasta) *</HelpLabel>
               <Input id="lot_number" name="lot_number" placeholder="Ej. 39201764" defaultValue={vehicle?.lot_number ?? ""} required={isAuction} />
             </div>
           ) : null}
@@ -432,7 +466,7 @@ export function VehicleForm({
             <>
               <div className="grid gap-2">
                 <div className="flex items-center justify-between">
-                  <Label>Dealer proveedor *</Label>
+                  <HelpLabel help="Dealer al que se le compró el vehículo. Debe estar registrado como proveedor.">Dealer o Concesionario proveedor *</HelpLabel>
                   <Button
                     type="button"
                     variant="ghost"
@@ -445,7 +479,7 @@ export function VehicleForm({
                   </Button>
                 </div>
                 <Select name="supplier_id" value={supplierId} onValueChange={setSupplierId} required>
-                  <SelectTrigger><SelectValue placeholder="Selecciona el dealer vendedor" /></SelectTrigger>
+                  <SelectTrigger><SelectValue placeholder="Selecciona el dealer o concesionario vendedor" /></SelectTrigger>
                   <SelectContent>
                     {suppliersList.length ? suppliersList.map((supplier) => (
                       <SelectItem key={supplier.id} value={supplier.id}>{supplier.name}</SelectItem>
@@ -454,7 +488,7 @@ export function VehicleForm({
                 </Select>
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="dealer_invoice_no">NCF o factura del dealer *</Label>
+                <HelpLabel htmlFor="dealer_invoice_no" help="Número de NCF o factura emitida por el dealer vendedor. Usa el número tal como aparece en el documento." href={REFERENCE_LINKS.ncf} linkLabel="Validar NCF en DGII">NCF o factura del dealer *</HelpLabel>
                 <Input id="dealer_invoice_no" name="dealer_invoice_no" placeholder="B0100000001" defaultValue={vehicle?.dealer_invoice_no ?? ""} required />
               </div>
             </>
@@ -462,7 +496,7 @@ export function VehicleForm({
 
           {/* Fecha de Adquisición */}
           <div className="grid gap-2">
-            <Label htmlFor="acquired_at">Fecha de adquisición *</Label>
+            <HelpLabel htmlFor="acquired_at" help="Fecha en que adquiriste el vehículo. En importaciones se usa para consultar la tasa del Banco Central.">Fecha de adquisición *</HelpLabel>
             <Input
               id="acquired_at"
               name="acquired_at"
@@ -484,11 +518,18 @@ export function VehicleForm({
             ) : null}
           </div>
 
-          {/* Campos de Importación (Tasa BC, CIF, CO2) */}
+          </div>
+        </FormSection>
+
+        {acquisitionMode === "import" || isDealerPurchase ? (
+          <FormSection
+            title="Impuestos y datos fiscales"
+            description="Completa los datos de importación o registra las tasas que aparecen en la factura del dealer."
+          >
           {acquisitionMode === "import" ? (
-            <>
+            <div className="grid gap-4 md:grid-cols-2">
               <div className="grid gap-2">
-                <Label htmlFor="cif_exchange_rate">Tasa de cambio Banco Central (USD→DOP) *</Label>
+                <HelpLabel htmlFor="cif_exchange_rate" help="Tasa de pesos dominicanos por dólar usada para convertir el CIF y las tasas de importación. Se consulta automáticamente para la fecha de adquisición." href={REFERENCE_LINKS.bancoCentral} linkLabel="Consultar Banco Central">Tasa de cambio Banco Central (USD→DOP) *</HelpLabel>
                 <div className="flex gap-2">
                   <Input
                     id="cif_exchange_rate"
@@ -507,7 +548,7 @@ export function VehicleForm({
                 </div>
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="cif_usd">CIF (USD) *</Label>
+                <HelpLabel htmlFor="cif_usd" help="Valor aduanal en dólares que suma costo, seguro y flete. Es la base para calcular la Primera Placa y el impuesto de CO2." href={REFERENCE_LINKS.cif} linkLabel="Consultar calculadora de Aduanas">CIF (USD) *</HelpLabel>
                 <Input
                   id="cif_usd"
                   name="cif_usd"
@@ -521,7 +562,7 @@ export function VehicleForm({
                 />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="co2_g_km">Emisiones de CO2 *</Label>
+                <HelpLabel htmlFor="co2_g_km" help="Rango de emisiones del vehículo en gramos de CO2 por kilómetro. Selecciona el valor según la marca, modelo y motor; determina el porcentaje del impuesto por emisiones." href={REFERENCE_LINKS.co2} linkLabel="Consultar tabla de CO2 en DGII">Emisiones de CO2 *</HelpLabel>
                 <Select
                   name="co2_g_km"
                   defaultValue={getCo2OptionValue(co2GPerKm)}
@@ -537,11 +578,11 @@ export function VehicleForm({
                   </SelectContent>
                 </Select>
               </div>
-            </>
+            </div>
           ) : isDealerPurchase ? (
-            <>
+            <div className="grid gap-4 md:grid-cols-2">
               <div className="grid gap-2">
-                <Label htmlFor="placa_amount">Primera Placa (factura del dealer) *</Label>
+                <HelpLabel htmlFor="placa_amount" help="Monto de la Primera Placa que aparece en la factura del dealer. En una importación directa se calcula automáticamente como 17% del CIF." href={REFERENCE_LINKS.vehiculos} linkLabel="Consultar información de vehículos DGII">Primera Placa (factura del dealer) *</HelpLabel>
                 <div className="flex gap-2">
                   <Input id="placa_amount" name="placa_amount" type="number" min={0} step="0.01" value={placaAmount ?? ""} onChange={(e) => setPlacaAmount(e.target.value ? Number(e.target.value) : undefined)} required />
                   <Select name="placa_currency" value={placaCurrency} onValueChange={(value) => setPlacaCurrency(value as "DOP" | "USD")}>
@@ -551,7 +592,7 @@ export function VehicleForm({
                 </div>
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="co2_amount">Emisiones CO2 (factura del dealer) *</Label>
+                <HelpLabel htmlFor="co2_amount" help="Monto del impuesto por emisiones de CO2 que aparece en la factura del dealer. Registra el monto y la moneda del documento." href={REFERENCE_LINKS.co2} linkLabel="Consultar tabla de CO2 en DGII">Emisiones CO2 (factura del dealer) *</HelpLabel>
                 <div className="flex gap-2">
                   <Input id="co2_amount" name="co2_amount" type="number" min={0} step="0.01" value={co2Amount ?? ""} onChange={(e) => setCo2Amount(e.target.value ? Number(e.target.value) : undefined)} required />
                   <Select name="co2_currency" value={co2Currency} onValueChange={(value) => setCo2Currency(value as "DOP" | "USD")}>
@@ -560,19 +601,27 @@ export function VehicleForm({
                   </Select>
                 </div>
               </div>
-            </>
+            </div>
           ) : null}
 
+          </FormSection>
+        ) : null}
+
+        <FormSection
+          title="Ubicación y precios"
+          description="Registra dónde se encuentra el vehículo y sus valores de compra y venta."
+        >
+          <div className="grid gap-4 md:grid-cols-2">
           <div className="grid gap-2">
-            <Label htmlFor="location">Ubicación</Label>
+            <HelpLabel htmlFor="location" help="Ubicación física del vehículo dentro del concesionario, patio o almacén.">Ubicación</HelpLabel>
             <Input id="location" name="location" placeholder="Patio principal" defaultValue={vehicle?.location ?? ""} />
           </div>
 
           {/* Costos y Precios */}
           <div className="grid gap-2">
-            <Label htmlFor="purchase_price">
-              {isDealerPurchase ? "Total factura del dealer *" : acquisitionMode === "import" ? "Costo de compra (opcional)" : "Costo de compra *"}
-            </Label>
+            <HelpLabel htmlFor="purchase_price" help="Costo total pagado por adquirir el vehículo. En compra a dealer corresponde al total de su factura.">
+              {isDealerPurchase ? "Total factura de compra *" : acquisitionMode === "import" ? "Costo de compra (opcional)" : "Costo de compra *"}
+            </HelpLabel>
             <Input
               id="purchase_price"
               name="purchase_price"
@@ -591,7 +640,7 @@ export function VehicleForm({
             />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="purchase_currency">Moneda de compra</Label>
+            <HelpLabel htmlFor="purchase_currency" help="Moneda en la que se registró el costo de compra.">Moneda de compra</HelpLabel>
             <Select name="purchase_currency" value={purchaseCurrency} onValueChange={(value) => setPurchaseCurrency(value as "DOP" | "USD")}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -602,7 +651,7 @@ export function VehicleForm({
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="list_price">Precio de lista (Público final) *</Label>
+            <HelpLabel htmlFor="list_price" help="Precio público de venta del vehículo. Se registra con ITBIS incluido y es la referencia para la venta al cliente.">Precio de lista (Público final) *</HelpLabel>
             <Input
               id="list_price"
               name="list_price"
@@ -617,7 +666,7 @@ export function VehicleForm({
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="list_currency">Moneda de lista</Label>
+            <HelpLabel htmlFor="list_currency" help="Moneda en la que se publica el precio de venta al cliente.">Moneda de lista</HelpLabel>
             <Select
               name="list_currency"
               value={listCurrency}
@@ -628,12 +677,18 @@ export function VehicleForm({
                 <SelectItem value="DOP">DOP</SelectItem>
                 <SelectItem value="USD">USD</SelectItem>
               </SelectContent>
-            </Select>
+           </Select>
+         </div>
           </div>
-        </div>
+        </FormSection>
 
         {/* Desgloses Financieros */}
-        {isDealerPurchase ? (
+        {isDealerPurchase || acquisitionMode === "import" ? (
+          <FormSection
+            title="Resumen de costos e impuestos"
+            description="Revisa el impacto de las tasas y el desglose fiscal antes de guardar el vehículo."
+          >
+          {isDealerPurchase ? (
           <div className="rounded-lg border bg-card/60 p-5 text-sm shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between border-b pb-2">
               <h4 className="font-semibold text-foreground">Desglose de Compra y Precio de Lista</h4>
@@ -731,13 +786,20 @@ export function VehicleForm({
             </div>
           </div>
         ) : null}
+          </FormSection>
+        ) : null}
 
-        <ImageUploader existingPhotos={vehicle?.photos} maxPhotos={5} />
+        <FormSection
+          title="Material comercial"
+          description="Agrega fotos y notas que ayuden a presentar y dar seguimiento al vehículo."
+        >
+          <ImageUploader existingPhotos={vehicle?.photos} maxPhotos={5} />
 
-        <div className="grid gap-2">
-          <Label htmlFor="description">Descripción</Label>
-          <Textarea id="description" name="description" rows={3} defaultValue={vehicle?.description ?? ""} />
-        </div>
+          <div className="grid gap-2">
+            <HelpLabel htmlFor="description" help="Información adicional útil para ventas, inventario o taller, como accesorios, daños o condiciones especiales.">Descripción</HelpLabel>
+            <Textarea id="description" name="description" rows={3} defaultValue={vehicle?.description ?? ""} />
+          </div>
+        </FormSection>
 
         {state.error ? <p className="text-sm font-medium text-destructive">{state.error}</p> : null}
         <div className="flex gap-2">
@@ -757,7 +819,7 @@ export function VehicleForm({
           </DialogHeader>
           <form onSubmit={handleCreateQuickSupplier} className="space-y-4">
             <div className="grid gap-2">
-              <Label htmlFor="quick-supplier-name">Nombre comercial o razón social *</Label>
+              <HelpLabel htmlFor="quick-supplier-name" help="Nombre comercial o razón social del proveedor dealer que vas a registrar.">Nombre comercial o razón social *</HelpLabel>
               <Input
                 id="quick-supplier-name"
                 placeholder="Ej. Auto Mayorista del Caribe SRL"
@@ -767,7 +829,7 @@ export function VehicleForm({
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="quick-supplier-rnc">RNC / Cédula</Label>
+              <HelpLabel htmlFor="quick-supplier-rnc" help="RNC del proveedor empresa o cédula del proveedor persona. Registra solo el documento que figure en su factura." href={REFERENCE_LINKS.rnc} linkLabel="Consultar RNC en DGII">RNC / Cédula</HelpLabel>
               <Input
                 id="quick-supplier-rnc"
                 placeholder="101000001"
@@ -776,7 +838,7 @@ export function VehicleForm({
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="quick-supplier-phone">Teléfono</Label>
+              <HelpLabel htmlFor="quick-supplier-phone" help="Teléfono principal de contacto del proveedor.">Teléfono</HelpLabel>
               <Input
                 id="quick-supplier-phone"
                 placeholder="809-555-0100"
@@ -785,7 +847,7 @@ export function VehicleForm({
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="quick-supplier-email">Correo electrónico</Label>
+              <HelpLabel htmlFor="quick-supplier-email" help="Correo electrónico de contacto del proveedor.">Correo electrónico</HelpLabel>
               <Input
                 id="quick-supplier-email"
                 type="email"
