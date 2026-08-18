@@ -1,0 +1,200 @@
+# Guía de Despliegue en Vercel (Monorepo Autiva SaaS)
+
+Esta guía explica paso a paso cómo desplegar las aplicaciones del monorepo **Autiva SaaS** (`apps/landing`, `apps/erp` y `apps/crm`) en **Vercel**, ya sea utilizando los subdominios gratuitos predeterminados (`*.vercel.app`) o un dominio personalizado con Single Sign-On (SSO) compartido.
+
+---
+
+## 📑 Tabla de Contenidos
+
+1. [Arquitectura de Despliegue](#1-arquitectura-de-despliegue)
+2. [Configuración de los Proyectos en Vercel](#2-configuración-de-los-proyectos-en-vercel)
+3. [Variables de Entorno por Aplicación](#3-variables-de-entorno-por-aplicación)
+4. [Configuración en Supabase Dashboard](#4-configuración-en-supabase-dashboard)
+5. [Automatización CI/CD con GitHub Actions](#5-automatización-cicd-con-github-actions)
+6. [Dominio Personalizado vs Subdominios `*.vercel.app`](#6-dominio-personalizado-vs-subdominios-vercelapp)
+7. [Solución de Problemas Frecuentes (Troubleshooting)](#7-solución-de-problemas-frecuentes-troubleshooting)
+
+---
+
+## 1. Arquitectura de Despliegue
+
+El monorepo está construido con **Turborepo** y **pnpm**. En Vercel, cada aplicación del directorio `apps/` se despliega como un **proyecto independiente** conectado al mismo repositorio de GitHub:
+
+```
+Repositorio GitHub (briamhavelgo/autiva-erp)
+  ├── apps/landing ──► Proyecto Vercel: autiva-landing  (https://autiva-landing.vercel.app)
+  ├── apps/erp     ──► Proyecto Vercel: autiva-erp      (https://autiva-erp.vercel.app)
+  └── apps/crm     ──► Proyecto Vercel: autiva-crm      (https://autiva-crm.vercel.app)
+```
+
+Cada proyecto compila su respectiva aplicación Next.js y consume los paquetes compartidos en `packages/` (`@autiva/database`, `@autiva/auth`, `@autiva/ui`, `@autiva/config`).
+
+---
+
+## 2. Configuración de los Proyectos en Vercel
+
+Debes importar el repositorio en Vercel **tres veces**, una por cada aplicación:
+
+### A. Proyecto Landing (`apps/landing`)
+- **Project Name**: `autiva-landing` (o el nombre de tu preferencia)
+- **Framework Preset**: `Next.js`
+- **Root Directory**: `apps/landing`
+- **Include files outside of the Root Directory**: `Activado (Checked)`
+
+### B. Proyecto ERP (`apps/erp`)
+- **Project Name**: `autiva-erp`
+- **Framework Preset**: `Next.js`
+- **Root Directory**: `apps/erp`
+- **Include files outside of the Root Directory**: `Activado (Checked)`
+
+### C. Proyecto CRM (`apps/crm`)
+- **Project Name**: `autiva-crm`
+- **Framework Preset**: `Next.js`
+- **Root Directory**: `apps/crm`
+- **Include files outside of the Root Directory**: `Activado (Checked)`
+
+> **Nota sobre Build & Install Commands:** Deja los valores por defecto. Vercel detecta automáticamente Turborepo y pnpm a través de `package.json` y `turbo.json`.
+
+---
+
+## 3. Variables de Entorno por Aplicación
+
+Configura las siguientes variables en cada proyecto de Vercel (**Settings -> Environment Variables**), seleccionando los entornos **Production**, **Preview** y **Development**.
+
+### 1. `apps/landing` (Marketing, SuperAdmin y Auth Central)
+
+| Variable | Tipo | Ejemplo de Valor | Descripción |
+| :--- | :--- | :--- | :--- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Público | `https://xxxx.supabase.co` | URL del proyecto Supabase. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Público | `eyJhbGciOi...` | Clave anónima pública de Supabase. |
+| `NEXT_PUBLIC_LANDING_URL` | Público | `https://autiva-landing.vercel.app` | URL pública de la landing. |
+| `NEXT_PUBLIC_ERP_URL` | Público | `https://autiva-erp.vercel.app` | Redirección de login/setup al ERP. |
+| `NEXT_PUBLIC_CRM_URL` | Público | `https://autiva-crm.vercel.app` | Enlace al CRM desde el menú de usuario. |
+| `COOKIE_DOMAIN` | Vacío | *(No definir si usas .vercel.app)* | Dejar vacío en subdominios Vercel. |
+
+---
+
+### 2. `apps/erp` (ERP Transaccional e Inventario)
+
+| Variable | Tipo | Ejemplo de Valor | Descripción |
+| :--- | :--- | :--- | :--- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Público | `https://xxxx.supabase.co` | URL del proyecto Supabase. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Público | `eyJhbGciOi...` | Clave anónima pública de Supabase. |
+| `SUPABASE_SERVICE_ROLE_KEY` | **Secreto** | `eyJhbGciOi...` | **Obligatorio.** Clave de servicio para emisión atómica de facturas e invitaciones. |
+| `PII_KEY` | **Secreto** | `64 caracteres hex` | **Obligatorio.** Clave AES-256-GCM para cifrado de cédulas/RNCs. |
+| `NEXT_PUBLIC_LANDING_URL` | Público | `https://autiva-landing.vercel.app` | Redirección hacia login centralizado. |
+| `NEXT_PUBLIC_ERP_URL` | Público | `https://autiva-erp.vercel.app` | URL pública propia del ERP. |
+| `NEXT_PUBLIC_CRM_URL` | Público | `https://autiva-crm.vercel.app` | Enlace al CRM para planes `pro`. |
+| `COOKIE_DOMAIN` | Vacío | *(No definir si usas .vercel.app)* | Dejar vacío en subdominios Vercel. |
+
+> **Generar `PII_KEY`:**
+> Ejecuta en tu terminal local:
+> ```bash
+> node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+> ```
+> *Copia el valor resultante (64 caracteres) y guárdalo como `PII_KEY`. No lo cambies una vez guardes datos cifrados.*
+
+---
+
+### 3. `apps/crm` (CRM de Leads)
+
+| Variable | Tipo | Ejemplo de Valor | Descripción |
+| :--- | :--- | :--- | :--- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Público | `https://xxxx.supabase.co` | URL del proyecto Supabase. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Público | `eyJhbGciOi...` | Clave anónima pública de Supabase. |
+| `NEXT_PUBLIC_LANDING_URL` | Público | `https://autiva-landing.vercel.app` | Redirección de login central. |
+| `NEXT_PUBLIC_ERP_URL` | Público | `https://autiva-erp.vercel.app` | Redirección de fallback para cuentas sin plan `pro`. |
+| `NEXT_PUBLIC_CRM_URL` | Público | `https://autiva-crm.vercel.app` | URL pública propia del CRM. |
+| `COOKIE_DOMAIN` | Vacío | *(No definir si usas .vercel.app)* | Dejar vacío en subdominios Vercel. |
+
+---
+
+## 4. Configuración en Supabase Dashboard
+
+Para permitir que el flujo de autenticación, confirmación de correo y redirecciones funcione correctamente, configura las URLs autorizadas en tu proyecto de Supabase:
+
+1. Ve a **Supabase Dashboard -> Authentication -> URL Configuration**.
+2. **Site URL**: Configura la URL de tu landing:
+   ```
+   https://autiva-landing.vercel.app
+   ```
+3. **Redirect URLs**: Añade las siguientes rutas comodín para permitir autenticación cruzada:
+   - `https://autiva-landing.vercel.app/**`
+   - `https://autiva-erp.vercel.app/**`
+   - `https://autiva-crm.vercel.app/**`
+   - `http://localhost:3000/**` *(para desarrollo local)*
+   - `http://localhost:3001/**` *(para desarrollo local)*
+   - `http://localhost:3002/**` *(para desarrollo local)*
+
+---
+
+## 5. Automatización CI/CD con GitHub Actions
+
+El repositorio incluye el workflow [`.github/workflows/deploy-vercel.yml`](../.github/workflows/deploy-vercel.yml) que despliega automáticamente las tres aplicaciones cuando se hace merge a `staging` o `main`.
+
+### A. Configurar Entornos en GitHub
+1. Ve a **GitHub -> Tu Repositorio -> Settings -> Environments**.
+2. Crea dos entornos:
+   - `staging`
+   - `production` (puedes activar *Required reviewers* para requerir aprobación antes de desplegar a producción).
+
+### B. Secretos Requeridos en GitHub
+Configura estos secretos en cada entorno (`staging` y `production`):
+
+| Secreto de GitHub | Dónde encontrarlo |
+| :--- | :--- |
+| `VERCEL_TOKEN` | [Vercel Account Tokens](https://vercel.com/account/tokens) -> Create Token. |
+| `VERCEL_ORG_ID` | Vercel -> Tu cuenta/equipo -> **Settings -> General -> Your ID / Team ID**. |
+| `VERCEL_PROJECT_ID_LANDING` | Vercel -> Proyecto Landing -> **Settings -> General -> Project ID**. |
+| `VERCEL_PROJECT_ID_ERP` | Vercel -> Proyecto ERP -> **Settings -> General -> Project ID**. |
+| `VERCEL_PROJECT_ID_CRM` | Vercel -> Proyecto CRM -> **Settings -> General -> Project ID**. |
+
+### C. Secretos para Migraciones Automáticas de Supabase ([`deploy-supabase.yml`](../.github/workflows/deploy-supabase.yml))
+| Secreto de GitHub | Dónde encontrarlo |
+| :--- | :--- |
+| `SUPABASE_ACCESS_TOKEN` | [Supabase Account Access Tokens](https://supabase.com/dashboard/account/tokens). |
+| `SUPABASE_PROJECT_REF` | Supabase -> Tu Proyecto -> **Project Settings -> General -> Reference ID**. |
+| `SUPABASE_DB_PASSWORD` | Contraseña de la base de datos PostgreSQL de Supabase. |
+
+---
+
+## 6. Dominio Personalizado vs Subdominios `*.vercel.app`
+
+### Despliegue con subdominios `*.vercel.app` (Sin Dominio Propio)
+- Los subdominios de Vercel (`*.vercel.app`) están en la **Public Suffix List (PSL)** de los navegadores.
+- **Regla fundamental**: `COOKIE_DOMAIN` debe dejarse **vacío** o no definirse.
+- Si colocas `COOKIE_DOMAIN=.vercel.app`, el navegador rechazará todas las cookies por protección de seguridad y el login no funcionará.
+- Al no compartir cookies entre subdominios `*.vercel.app`, la sesión es independiente por origen.
+
+### Despliegue con Dominio Personalizado (Recomendado para Producción)
+Cuando adquieras tu propio dominio (ej. `autiva.do`), configúralo en Vercel de la siguiente manera:
+
+1. **Landing / Web**: `autiva.do` y `www.autiva.do`
+2. **ERP**: `app.autiva.do` (o `erp.autiva.do`)
+3. **CRM**: `crm.autiva.do`
+4. **Variable `COOKIE_DOMAIN`**: En los tres proyectos de Vercel, agrega:
+   ```env
+   COOKIE_DOMAIN=.autiva.do
+   ```
+   *(El punto inicial permite compartir la cookie de sesión de Supabase de manera transparente entre todos los subdominios de `autiva.do`).*
+5. Actualiza las variables `NEXT_PUBLIC_LANDING_URL`, `NEXT_PUBLIC_ERP_URL` y `NEXT_PUBLIC_CRM_URL` con las nuevas URLs del dominio.
+
+---
+
+## 7. Solución de Problemas Frecuentes (Troubleshooting)
+
+### 🔴 Error: "Invalid credentials" o el login recarga la página sin iniciar sesión
+- **Causa**: Se configuró `COOKIE_DOMAIN=.vercel.app` en un despliegue sin dominio personalizado.
+- **Solución**: Elimina la variable `COOKIE_DOMAIN` en Vercel y vuelve a desplegar.
+
+### 🔴 Error: "PII_KEY is not set or invalid" al guardar clientes o facturas
+- **Causa**: Falta la variable `PII_KEY` en el proyecto `autiva-erp` o tiene una longitud distinta de 64 caracteres hexadecimales.
+- **Solución**: Genera una clave con `crypto.randomBytes(32).toString('hex')` y colócala en `apps/erp`.
+
+### 🔴 Error al emitir factura o invitar usuarios en el ERP
+- **Causa**: Falta `SUPABASE_SERVICE_ROLE_KEY` en `apps/erp`.
+- **Solución**: Copia la clave `service_role` desde *Supabase -> Project Settings -> API* y agrégala a las variables de entorno del ERP en Vercel.
+
+### 🔴 Error de Build: "Cannot find package @autiva/ui" en Vercel
+- **Causa**: La casilla *"Include files outside of the Root Directory"* no fue activada en la configuración del proyecto en Vercel.
+- **Solución**: Ve a **Vercel -> Project Settings -> General -> Root Directory** y asegúrate de que la opción esté marcada para permitir resolver workspaces del monorepo.
