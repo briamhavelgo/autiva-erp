@@ -142,14 +142,23 @@ export function VehicleForm({
   };
 
   const handleModeChange = (newMode: AcquisitionMode) => {
+    if (newMode === acquisitionMode) return;
     setAcquisitionMode(newMode);
 
     if (newMode === "import") {
-      setSource("purchase");
-      setPurchaseCurrency("USD");
+      if (source !== "purchase" && source !== "auction_copart" && source !== "auction_manheim") {
+        setSource("purchase");
+      }
+      if (purchaseCurrency !== "USD") {
+        setPurchaseCurrency("USD");
+      }
     } else {
-      setSource("dealer_purchase");
-      setPurchaseCurrency("DOP");
+      if (source === "purchase" || source === "auction_copart" || source === "auction_manheim") {
+        setSource("dealer_purchase");
+      }
+      if (purchaseCurrency !== "DOP") {
+        setPurchaseCurrency("DOP");
+      }
       setPlacaCurrency("DOP");
       setCo2Currency("DOP");
     }

@@ -198,7 +198,7 @@ export function UsersClient({
     >
       <div className="space-y-4">
         <div className="grid gap-2">
-           <HelpLabel htmlFor="user-email" help="Correo electrónico del invitado. Recibirá un enlace seguro para completar su registro y definir su contraseña.">Correo electrónico <span className="text-destructive">*</span></HelpLabel>
+           <HelpLabel htmlFor="user-email" help="Correo electrónico del invitado. Recibirá un enlace seguro para completar su registro y definir su contraseña.">Correo electrónico *</HelpLabel>
           <Input
             id="user-email"
             name="email"
@@ -213,7 +213,7 @@ export function UsersClient({
         </div>
 
          <div className="grid gap-2">
-           <HelpLabel htmlFor="user-role" help="Rol que tendrá el usuario y que determina los módulos y acciones que puede utilizar.">Rol asignado <span className="text-destructive">*</span></HelpLabel>
+           <HelpLabel htmlFor="user-role" help="Rol que tendrá el usuario y que determina los módulos y acciones que puede utilizar.">Rol asignado *</HelpLabel>
           <Select name="role" defaultValue="viewer">
             <SelectTrigger id="user-role">
               <SelectValue />
