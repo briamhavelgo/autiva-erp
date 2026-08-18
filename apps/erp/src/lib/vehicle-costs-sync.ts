@@ -1,0 +1,243 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Currency, Database } from "@autiva/database";
+
+export interface SyncVehicleBaseCostsParams {
+  purchasePrice?: number | null;
+  purchaseCurrency?: Currency | string | null;
+  placaAmount?: number | null;
+  placaCurrency?: Currency | string | null;
+  marbeteAmount?: number | null;
+  co2Amount?: number | null;
+  co2Currency?: Currency | string | null;
+  source?: string | null;
+  date?: string | null;
+}
+
+interface CostDefinition {
+  sourceType: string;
+  type: string;
+  amount: number;
+  currency: Currency;
+  note: string;
+}
+
+/**
+ * Sincroniza de forma idempotente los costos base de un vehículo
+ * (Costo de compra, 1ra Placa, Marbete, Emisiones CO2) en la tabla vehicle_costs.
+ */
+export async function syncVehicleBaseCosts(
+  supabase: SupabaseClient<Database>,
+  dealerId: string,
+  vehicleId: string,
+  params: SyncVehicleBaseCostsParams
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const baseDate = params.date && params.date.trim()
+      ? params.date.trim().slice(0, 10)
+      : new Date().toISOString().slice(0, 10);
+
+    const purchaseCurr = ((params.purchaseCurrency as Currency) || "USD") as Currency;
+    const placaCurr = ((params.placaCurrency as Currency) || "DOP") as Currency;
+    const co2Curr = ((params.co2Currency as Currency) || "DOP") as Currency;
+    const dealerPurchase = params.source === "dealer_purchase";
+    const totalFees = (Number(params.placaAmount) || 0) + (Number(params.marbeteAmount) || 0) + (Number(params.co2Amount) || 0);
+    const purchaseAmount = dealerPurchase
+      ? Math.max(0, (Number(params.purchasePrice) || 0) - totalFees)
+      : Number(params.purchasePrice) || 0;
+
+    const costsToSync: CostDefinition[] = [
+      {
+        sourceType: "vehicle_purchase",
+        type: "Compra",
+        amount: purchaseAmount,
+        currency: purchaseCurr,
+        note: dealerPurchase ? "Costo neto de adquisición del vehículo (Factura − Tasas)" : "Costo de adquisición del vehículo"
+      },
+      {
+        sourceType: "vehicle_tax_placa",
+        type: "Primera Placa",
+        amount: Number(params.placaAmount) || 0,
+        currency: placaCurr,
+        note: dealerPurchase ? "Primera Placa según factura del dealer" : "Primera Placa DGII (17% CIF)"
+      },
+      {
+        sourceType: "vehicle_tax_marbete",
+        type: "Marbete",
+        amount: Number(params.marbeteAmount) || 0,
+        currency: "DOP",
+        note: "Marbete DGII"
+      },
+      {
+        sourceType: "vehicle_tax_co2",
+        type: "Emisiones CO2",
+        amount: Number(params.co2Amount) || 0,
+        currency: co2Curr,
+        note: dealerPurchase ? "Emisiones CO2 según factura del dealer" : "Impuesto Emisiones CO2 DGII"
+      }
+    ];
+
+    // Consultamos los costos existentes del vehículo vinculados a estas fuentes automáticas
+    const { data: existingCosts, error: fetchErr } = await supabase
+      .from("vehicle_costs")
+      .select("id, source_type, amount, currency")
+      .eq("dealer_id", dealerId)
+      .eq("vehicle_id", vehicleId)
+      .in("source_type", costsToSync.map((c) => c.sourceType));
+
+    if (fetchErr) {
+      console.error("[vehicle-costs-sync] Error fetching existing costs:", fetchErr);
+      return { success: false, error: fetchErr.message };
+    }
+
+    const existingMap = new Map(existingCosts?.map((c) => [c.source_type, c]));
+
+    for (const cost of costsToSync) {
+      const existing = existingMap.get(cost.sourceType);
+
+      if (cost.amount > 0) {
+        if (existing) {
+          const { error: updateErr } = await supabase
+            .from("vehicle_costs")
+            .update({
+              type: cost.type,
+              amount: cost.amount,
+              currency: cost.currency,
+              date: baseDate,
+              note: cost.note
+            })
+            .eq("id", existing.id)
+            .eq("dealer_id", dealerId);
+
+          if (updateErr) {
+            console.error(`[vehicle-costs-sync] Error updating ${cost.sourceType}:`, updateErr);
+          }
+        } else {
+          const { error: insertErr } = await supabase
+            .from("vehicle_costs")
+            .insert({
+              dealer_id: dealerId,
+              vehicle_id: vehicleId,
+              source_type: cost.sourceType,
+              source_id: vehicleId,
+              type: cost.type,
+              amount: cost.amount,
+              currency: cost.currency,
+              date: baseDate,
+              note: cost.note
+            });
+
+          if (insertErr) {
+            console.error(`[vehicle-costs-sync] Error inserting ${cost.sourceType}:`, insertErr);
+          }
+        }
+      } else if (existing) {
+        // Si el monto pasó a ser 0 o nulo, removemos el registro automático anterior
+        await supabase
+          .from("vehicle_costs")
+          .delete()
+          .eq("id", existing.id)
+          .eq("dealer_id", dealerId);
+      }
+    }
+
+    return { success: true };
+  } catch (err: any) {
+    console.error("[vehicle-costs-sync] Unexpected error syncing vehicle base costs:", err);
+    return { success: false, error: err.message };
+  }
+}
+
+/**
+ * Sincroniza el costo acumulado de una orden de taller en vehicle_costs.
+ */
+export async function syncRepairOrderCost(
+  supabase: SupabaseClient<Database>,
+  dealerId: string,
+  repairOrderId: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { data: order, error: orderErr } = await supabase
+      .from("repair_orders")
+      .select("id, dealer_id, vehicle_id, ro_no, status, diagnosis, total, labor_cost, parts_cost, currency, entered_at")
+      .eq("id", repairOrderId)
+      .eq("dealer_id", dealerId)
+      .maybeSingle();
+
+    if (orderErr || !order) {
+      return { success: false, error: orderErr?.message || "Orden de reparación no encontrada" };
+    }
+
+    // Si la orden fue cancelada, eliminamos el costo asociado
+    if (order.status === "cancelled") {
+      await supabase
+        .from("vehicle_costs")
+        .delete()
+        .eq("dealer_id", dealerId)
+        .eq("source_type", "repair_order")
+        .eq("source_id", repairOrderId);
+      return { success: true };
+    }
+
+    // Calcular el total de la orden sumando items
+    const { data: items } = await supabase
+      .from("repair_order_items")
+      .select("amount")
+      .eq("repair_order_id", repairOrderId)
+      .eq("dealer_id", dealerId);
+
+    const itemsTotal = (items ?? []).reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    const totalAmount = itemsTotal > 0 ? itemsTotal : Number(order.total) || (Number(order.labor_cost) + Number(order.parts_cost)) || 0;
+
+    const baseDate = order.entered_at
+      ? order.entered_at.slice(0, 10)
+      : new Date().toISOString().slice(0, 10);
+
+    const { data: existing } = await supabase
+      .from("vehicle_costs")
+      .select("id")
+      .eq("dealer_id", dealerId)
+      .eq("source_type", "repair_order")
+      .eq("source_id", repairOrderId)
+      .maybeSingle();
+
+    if (totalAmount > 0) {
+      const note = `Orden de taller #${order.ro_no}${order.diagnosis ? ": " + order.diagnosis : ""}`;
+      const payload = {
+        type: "Taller",
+        amount: totalAmount,
+        currency: (order.currency as Currency) || "DOP",
+        date: baseDate,
+        note
+      };
+
+      if (existing) {
+        await supabase
+          .from("vehicle_costs")
+          .update(payload)
+          .eq("id", existing.id)
+          .eq("dealer_id", dealerId);
+      } else {
+        await supabase
+          .from("vehicle_costs")
+          .insert({
+            dealer_id: dealerId,
+            vehicle_id: order.vehicle_id,
+            source_type: "repair_order",
+            source_id: repairOrderId,
+            ...payload
+          });
+      }
+    } else if (existing) {
+      await supabase
+        .from("vehicle_costs")
+        .delete()
+        .eq("id", existing.id)
+        .eq("dealer_id", dealerId);
+    }
+
+    return { success: true };
+  } catch (err: any) {
+    console.error("[vehicle-costs-sync] Unexpected error syncing repair order cost:", err);
+    return { success: false, error: err.message };
+  }
+}

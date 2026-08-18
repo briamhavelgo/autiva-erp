@@ -4,6 +4,8 @@ import {
   ArrowRight, Check, ShieldCheck, Building2, Landmark
 } from "lucide-react";
 import { Button } from "@autiva/ui/components";
+import { getLandingUserSession } from "@/lib/session";
+import { UserMenu } from "@/components/user-menu";
 
 const NAV = [
   { href: "#producto", label: "Producto" },
@@ -77,7 +79,12 @@ const JSON_LD = {
   ]
 };
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  const session = await getLandingUserSession();
+  const erpUrl = process.env.NEXT_PUBLIC_ERP_URL ?? "http://localhost:3002";
+  const destinationHref = session?.isSuperadmin ? "/admin" : erpUrl;
+  const destinationLabel = session?.isSuperadmin ? "Panel Admin" : "Ir al ERP";
+
   return (
     <div className="min-h-screen bg-[#070b12] text-white">
       <script
@@ -105,12 +112,30 @@ export default function LandingPage() {
             ))}
           </nav>
           <div className="flex items-center gap-3">
-            <Button asChild variant="ghost" size="sm" className="hidden text-white/70 hover:bg-white/10 hover:text-white sm:inline-flex">
-              <Link href="/login">Acceso</Link>
-            </Button>
-            <Button asChild size="sm" className="bg-brand text-brand-foreground hover:bg-brand/90">
-              <Link href="/contacto">Solicitar demo</Link>
-            </Button>
+            {session ? (
+              <>
+                <Button asChild size="sm" className="bg-brand text-brand-foreground hover:bg-brand/90">
+                  <a href={destinationHref}>{destinationLabel}</a>
+                </Button>
+                <UserMenu
+                  userName={session.profile?.full_name || "Usuario"}
+                  userEmail={session.user.email}
+                  role={session.profile?.role}
+                  dealerName={session.dealer?.name}
+                  avatarUrl={session.profile?.avatar_url}
+                  isSuperAdmin={session.isSuperadmin}
+                />
+              </>
+            ) : (
+              <>
+                <Button asChild variant="ghost" size="sm" className="hidden text-white/70 hover:bg-white/10 hover:text-white sm:inline-flex">
+                  <Link href="/login">Acceso</Link>
+                </Button>
+                <Button asChild size="sm" className="bg-brand text-brand-foreground hover:bg-brand/90">
+                  <Link href="/contacto">Solicitar demo</Link>
+                </Button>
+              </>
+            )}
           </div>
         </div>
       </header>

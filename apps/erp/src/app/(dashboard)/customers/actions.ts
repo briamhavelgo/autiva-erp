@@ -24,7 +24,7 @@ const customerSchema = z.object({
   notes: z.string().optional()
 });
 
-function toNull(v: string | undefined): string | null {
+function toNull(v: string | null | undefined): string | null {
   return v && v.trim() ? v.trim() : null;
 }
 
@@ -192,4 +192,196 @@ export const updateCustomerSatisfactionAction = withPermission("customers", asyn
   revalidatePath(`/customers/${customerId}`);
   return { success: "Calificación y encuesta post-venta registradas" };
 });
+
+export const importCustomersAction = withPermission("customers", async (formData: FormData, dealerId: string) => {
+  const rawPayload = formData.get("payload");
+  if (!rawPayload) return { error: "No se proporcionaron datos de importación." };
+
+  let parsedPayload: { rows: any[]; options?: { upsertDuplicates?: boolean; defaultBranchId?: string } };
+  try {
+    parsedPayload = JSON.parse(String(rawPayload));
+  } catch {
+    return { error: "Formato de carga inválido." };
+  }
+
+  const { rows, options = {} } = parsedPayload;
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return { error: "El archivo no contiene registros para importar." };
+  }
+
+  const supabase = await createSupabaseServerClient();
+
+  // Get default branch if not specified
+  let branchId = options.defaultBranchId || null;
+  if (!branchId) {
+    const { data: branches } = await supabase
+      .from("branches")
+      .select("id")
+      .eq("dealer_id", dealerId)
+      .limit(1);
+    branchId = branches?.[0]?.id || null;
+  }
+
+  // Get existing customers for this dealer
+  const { data: existingCustomers } = await supabase
+    .from("customers")
+    .select("id, full_name, cedula_hash, rnc_hash, email, phone")
+    .eq("dealer_id", dealerId);
+
+  const existingByCedulaHash = new Map<string, string>();
+  const existingByRncHash = new Map<string, string>();
+  const existingByName = new Map<string, string>();
+
+  (existingCustomers ?? []).forEach((c) => {
+    if (c.cedula_hash) existingByCedulaHash.set(c.cedula_hash, c.id);
+    if (c.rnc_hash) existingByRncHash.set(c.rnc_hash, c.id);
+    if (c.full_name) existingByName.set(c.full_name.trim().toLowerCase(), c.id);
+  });
+
+  let created = 0;
+  let updated = 0;
+  let skipped = 0;
+  let failed = 0;
+  const errors: Array<{ row: number; message: string }> = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const rowNumber = i + 1;
+    const fullName = String(row.full_name || "").trim();
+
+    if (!fullName) {
+      failed++;
+      errors.push({ row: rowNumber, message: "Nombre o razón social requerido." });
+      continue;
+    }
+
+    const cleanCedula = row.cedula ? String(row.cedula).replace(/\D/g, "") : null;
+    const cleanRnc = row.rnc ? String(row.rnc).replace(/\D/g, "") : null;
+
+    let cedulaEnc: { ciphertext: string; hash: string } | null = null;
+    let rncEnc: { ciphertext: string; hash: string } | null = null;
+
+    try {
+      if (cleanCedula) cedulaEnc = encryptPii(cleanCedula);
+      if (cleanRnc) rncEnc = encryptPii(cleanRnc);
+    } catch (e) {
+      failed++;
+      errors.push({ row: rowNumber, message: `Error al cifrar documentos PII: ${(e as Error).message}` });
+      continue;
+    }
+
+    // Match duplicate by cedula hash, rnc hash, or name
+    let matchedId: string | undefined;
+    if (cedulaEnc?.hash && existingByCedulaHash.has(cedulaEnc.hash)) {
+      matchedId = existingByCedulaHash.get(cedulaEnc.hash);
+    } else if (rncEnc?.hash && existingByRncHash.has(rncEnc.hash)) {
+      matchedId = existingByRncHash.get(rncEnc.hash);
+    } else if (!cleanCedula && !cleanRnc && existingByName.has(fullName.toLowerCase())) {
+      matchedId = existingByName.get(fullName.toLowerCase());
+    }
+
+    if (matchedId) {
+      if (options.upsertDuplicates) {
+        const updatePayload: Record<string, any> = {
+          full_name: fullName,
+          is_company: Boolean(row.is_company),
+          email: toNull(row.email),
+          phone: toNull(row.phone ? String(row.phone).replace(/\D/g, "") : null),
+          address: toNull(row.address),
+          notes: toNull(row.notes)
+        };
+
+        if (cedulaEnc) {
+          updatePayload.cedula_enc = cedulaEnc.ciphertext;
+          updatePayload.cedula_hash = cedulaEnc.hash;
+        }
+        if (rncEnc) {
+          updatePayload.rnc_enc = rncEnc.ciphertext;
+          updatePayload.rnc_hash = rncEnc.hash;
+        }
+
+        const { error: updateError } = await supabase
+          .from("customers")
+          .update(updatePayload as never)
+          .eq("id", matchedId)
+          .eq("dealer_id", dealerId);
+
+        if (updateError) {
+          failed++;
+          errors.push({ row: rowNumber, message: `Error al actualizar cliente '${fullName}': ${updateError.message}` });
+        } else {
+          updated++;
+          try {
+            await verifyCustomerDocuments(supabase, matchedId);
+          } catch {
+            // Document verification fallback
+          }
+        }
+      } else {
+        skipped++;
+      }
+      continue;
+    }
+
+    // Insert new customer
+    const insertPayload = {
+      dealer_id: dealerId,
+      branch_id: branchId,
+      full_name: fullName,
+      is_company: Boolean(row.is_company),
+      cedula_enc: cedulaEnc?.ciphertext ?? null,
+      cedula_hash: cedulaEnc?.hash ?? null,
+      rnc_enc: rncEnc?.ciphertext ?? null,
+      rnc_hash: rncEnc?.hash ?? null,
+      email: toNull(row.email),
+      phone: toNull(row.phone ? String(row.phone).replace(/\D/g, "") : null),
+      address: toNull(row.address),
+      notes: toNull(row.notes)
+    };
+
+    const { data: inserted, error: insertError } = await supabase
+      .from("customers")
+      .insert(insertPayload as never)
+      .select("id")
+      .single();
+
+    if (insertError) {
+      failed++;
+      errors.push({ row: rowNumber, message: `Error al crear cliente '${fullName}': ${insertError.message}` });
+    } else {
+      created++;
+      if (cedulaEnc?.hash) existingByCedulaHash.set(cedulaEnc.hash, inserted.id);
+      if (rncEnc?.hash) existingByRncHash.set(rncEnc.hash, inserted.id);
+      existingByName.set(fullName.toLowerCase(), inserted.id);
+
+      try {
+        await verifyCustomerDocuments(supabase, inserted.id);
+      } catch {
+        // Document verification fallback
+      }
+    }
+  }
+
+  await logAudit({
+    action: "create",
+    entity: "customer",
+    dealerId,
+    meta: {
+      action_type: "bulk_import",
+      total: rows.length,
+      created,
+      updated,
+      skipped,
+      failed
+    }
+  });
+
+  revalidatePath("/customers");
+
+  const summaryMsg = `Importación completada: ${created} creados, ${updated} actualizados, ${skipped} omitidos${failed > 0 ? `, ${failed} fallidos` : ""}.`;
+  return {
+    success: summaryMsg
+  };
+});
+
 

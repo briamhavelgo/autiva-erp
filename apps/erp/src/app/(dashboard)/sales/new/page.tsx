@@ -11,7 +11,7 @@ export default async function NewOrderPage() {
     supabase.from("customers").select("id, full_name").order("full_name"),
     supabase
       .from("vehicles")
-      .select("id, stock_no, make, model, year, cif_usd, co2_g_km, list_price")
+      .select("id, stock_no, make, model, year, source, cif_usd, cif_exchange_rate, co2_g_km, placa_amount, placa_currency, marbete_amount, co2_amount, co2_currency, list_price, list_currency")
       .in("status", ["available", "in_stock", "reserved"]),
     supabase.from("profiles").select("id, full_name").in("role", ["owner", "admin", "manager", "sales"])
   ]);
@@ -22,12 +22,20 @@ export default async function NewOrderPage() {
       <OrderForm
         customers={customers ?? []}
         vehicles={(vehicles ?? []).map((v) => ({
-          id: v.id,
-          label: `${v.stock_no} · ${v.make} ${v.model} ${v.year ?? ""}`,
-          cif_usd: v.cif_usd,
+           id: v.id,
+           label: `${v.stock_no} · ${v.make} ${v.model} ${v.year ?? ""}`,
+           source: v.source,
+           cif_usd: v.cif_usd,
+          cif_exchange_rate: v.cif_exchange_rate,
           co2_g_km: v.co2_g_km,
+           placa_amount: v.placa_amount,
+           placa_currency: v.placa_currency,
+           marbete_amount: v.marbete_amount,
+           co2_amount: v.co2_amount,
+           co2_currency: v.co2_currency,
           year: v.year,
-          list_price: v.list_price
+          list_price: v.list_price,
+          list_currency: v.list_currency
         }))}
         salespeople={salespeople ?? []}
       />

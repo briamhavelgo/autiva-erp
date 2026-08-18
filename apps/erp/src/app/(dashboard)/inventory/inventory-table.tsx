@@ -6,7 +6,10 @@ import { Plus, Car } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { StatusBadge } from "@/components/status-badge";
 import { RoleGate } from "@/components/role-gate";
+import { ExportDropdown } from "@/components/templates/export-dropdown";
+import { ImportWizardDialog } from "@/components/templates/import-wizard-dialog";
 import { fmtMoney, VEHICLE_STATUS_LABELS, VEHICLE_STATUS_VARIANTS } from "@/lib/format";
+import { importVehiclesAction } from "./actions";
 
 export interface VehicleRow {
   id: string;
@@ -18,8 +21,18 @@ export interface VehicleRow {
   color: string | null;
   mileage: number;
   status: string;
+  engine?: string | null;
+  transmission?: string | null;
+  source?: string;
+  lot_number?: string | null;
+  purchase_price?: number | null;
+  purchase_currency?: string;
+  cif_usd?: number | null;
+  co2_g_km?: number | null;
   list_price: number;
   list_currency: string;
+  location?: string | null;
+  description?: string | null;
   photos?: string[];
 }
 
@@ -71,7 +84,12 @@ const columns: Column<VehicleRow>[] = [
     key: "mileage",
     header: "Millaje",
     sortValue: (v) => v.mileage,
-    cell: (v) => `${v.mileage.toLocaleString("es-DO")} km`
+    cell: (v) => (
+      <div>
+        <span className="font-medium text-foreground">{v.mileage.toLocaleString("es-DO")} km</span>
+        <span className="block text-[11px] text-muted-foreground">~{Math.round(v.mileage / 1.60934).toLocaleString("es-DO")} mi</span>
+      </div>
+    )
   },
   {
     key: "status",
@@ -103,14 +121,21 @@ export function InventoryTable({ data, role, totalCount }: { data: VehicleRow[];
       serverPagination={true}
       totalServerCount={totalCount ?? 0}
       toolbar={
-        <RoleGate role={role} module="inventory">
-          <Button asChild>
-            <Link href="/inventory/new">
-              <Plus />
-              Nuevo vehículo
-            </Link>
-          </Button>
-        </RoleGate>
+        <div className="flex items-center gap-2">
+          <ExportDropdown type="inventory" data={data as never} />
+          <RoleGate role={role} module="inventory">
+            <ImportWizardDialog
+              type="inventory"
+              importAction={async (fd) => importVehiclesAction(undefined as never, fd)}
+            />
+            <Button asChild>
+              <Link href="/inventory/new">
+                <Plus />
+                Nuevo vehículo
+              </Link>
+            </Button>
+          </RoleGate>
+        </div>
       }
     />
   );

@@ -1,19 +1,24 @@
 "use client";
 
-import { Button, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
+import { Button, Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
 import { Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
 import { RoleGate } from "@/components/role-gate";
+import { HelpLabel } from "@/components/help-label";
 import { fmtMoney, fmtDate } from "@/lib/format";
+import { REFERENCE_LINKS } from "@/lib/reference-links";
 import { createAuctionAction, createConsignmentAction, createPurchaseOrderAction, createSupplierAction } from "./actions";
 
 export interface OrderRow {
   po_no: string;
   supplier: string | null;
   placed_at: string | null;
+  subtotal: number;
+  itbis: number;
   total: number;
   currency: string;
+  dealer_invoice_no: string | null;
   status: string;
 }
 
@@ -42,13 +47,17 @@ export interface SupplierRow {
   phone: string | null;
   email: string | null;
   is_auction: boolean;
+  is_dealer: boolean;
 }
 
 const orderColumns: Column<OrderRow>[] = [
   { key: "po_no", header: "PO", sortValue: (o) => o.po_no, cell: (o) => <span className="font-medium">{o.po_no}</span> },
   { key: "supplier", header: "Proveedor", sortValue: (o) => o.supplier ?? "", cell: (o) => o.supplier ?? "-" },
   { key: "placed_at", header: "Fecha", sortValue: (o) => o.placed_at ?? "", cell: (o) => (o.placed_at ? fmtDate(o.placed_at) : "-") },
-  { key: "total", header: "Total", className: "text-right", sortValue: (o) => o.total, cell: (o) => fmtMoney(o.total, o.currency) },
+  { key: "dealer_invoice_no", header: "Factura", cell: (o) => <span className="font-mono text-xs">{o.dealer_invoice_no ?? "-"}</span> },
+  { key: "subtotal", header: "Subtotal", className: "text-right", sortValue: (o) => o.subtotal, cell: (o) => fmtMoney(o.subtotal, o.currency) },
+  { key: "itbis", header: "ITBIS", className: "text-right", sortValue: (o) => o.itbis, cell: (o) => fmtMoney(o.itbis, o.currency) },
+  { key: "total", header: "Total", className: "text-right", sortValue: (o) => o.total, cell: (o) => <span className="font-semibold">{fmtMoney(o.total, o.currency)}</span> },
   { key: "status", header: "Estado", sortValue: (o) => o.status, cell: (o) => <span className="capitalize">{o.status}</span> }
 ];
 
@@ -71,7 +80,7 @@ const supplierColumns: Column<SupplierRow>[] = [
   { key: "name", header: "Nombre", sortValue: (s) => s.name, cell: (s) => <span className="font-medium">{s.name}</span> },
   { key: "rnc", header: "RNC", cell: (s) => <span className="font-mono text-xs">{s.rnc ?? "-"}</span> },
   { key: "contact", header: "Contacto", cell: (s) => <span className="text-muted-foreground">{[s.phone, s.email].filter(Boolean).join(" · ") || "-"}</span> },
-  { key: "is_auction", header: "Tipo", cell: (s) => (s.is_auction ? "Subasta" : "Directo") }
+  { key: "is_auction", header: "Tipo", cell: (s) => (s.is_dealer ? "Dealer o Concesionario" : s.is_auction ? "Subasta" : "Directo") }
 ];
 
 export function PurchasesClient({
@@ -115,7 +124,7 @@ export function PurchasesClient({
               >
                 <div className="space-y-3">
                   <div className="grid gap-2">
-                    <Label>Proveedor *</Label>
+                    <HelpLabel help="Proveedor al que se le está solicitando o comprando mercancía o servicios.">Proveedor *</HelpLabel>
                     <Select name="supplier_id" required>
                       <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
                       <SelectContent>
@@ -124,11 +133,15 @@ export function PurchasesClient({
                     </Select>
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="po-total">Total *</Label>
+                    <HelpLabel htmlFor="po-total" help="Monto total de la orden de compra en la moneda seleccionada.">Total *</HelpLabel>
                     <Input id="po-total" name="total" type="number" min={1} step="0.01" required />
                   </div>
                   <div className="grid gap-2">
-                    <Label>Moneda</Label>
+                    <HelpLabel htmlFor="po-itbis" help="Monto de ITBIS incluido en la factura. Si no se registra, el sistema puede calcularlo cuando existan los datos fiscales necesarios." href={REFERENCE_LINKS.itbis} linkLabel="Consultar ITBIS en DGII">ITBIS (opcional, calculado si hay factura)</HelpLabel>
+                    <Input id="po-itbis" name="itbis" type="number" min={0} step="0.01" placeholder="Auto o manual" />
+                  </div>
+                  <div className="grid gap-2">
+                    <HelpLabel help="Moneda en la que está expresada la orden y su total.">Moneda</HelpLabel>
                     <Select name="currency" defaultValue="USD">
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
@@ -136,6 +149,10 @@ export function PurchasesClient({
                         <SelectItem value="USD">USD</SelectItem>
                       </SelectContent>
                     </Select>
+                  </div>
+                  <div className="grid gap-2">
+                    <HelpLabel htmlFor="po-dealer-invoice" help="Número de NCF o factura que respalda la compra al proveedor o dealer." href={REFERENCE_LINKS.ncf} linkLabel="Validar NCF en DGII">NCF o factura del dealer</HelpLabel>
+                    <Input id="po-dealer-invoice" name="dealer_invoice_no" placeholder="B0100000001" />
                   </div>
                 </div>
               </FormDialog>
@@ -161,7 +178,7 @@ export function PurchasesClient({
               >
                 <div className="space-y-3">
                   <div className="grid gap-2">
-                    <Label>Plataforma</Label>
+                    <HelpLabel help="Casa o plataforma donde se realizó la subasta del vehículo.">Plataforma</HelpLabel>
                     <Select name="venue" defaultValue="Copart">
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
@@ -173,26 +190,26 @@ export function PurchasesClient({
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="grid gap-2">
-                      <Label htmlFor="auc-ext">ID externo</Label>
+                      <HelpLabel htmlFor="auc-ext" help="Identificador de la operación dentro de la plataforma de subasta.">ID externo</HelpLabel>
                       <Input id="auc-ext" name="external_id" />
                     </div>
                     <div className="grid gap-2">
-                      <Label htmlFor="auc-lot">Lote</Label>
+                      <HelpLabel htmlFor="auc-lot" help="Número de lote asignado por la plataforma de subasta.">Lote</HelpLabel>
                       <Input id="auc-lot" name="lot_number" />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="grid gap-2">
-                      <Label htmlFor="auc-bid">Oferta (USD)</Label>
+                      <HelpLabel htmlFor="auc-bid" help="Monto ofertado o adjudicado en la subasta, expresado en la moneda seleccionada.">Oferta (USD)</HelpLabel>
                       <Input id="auc-bid" name="bid_amount" type="number" min={0} step="0.01" />
                     </div>
                     <div className="grid gap-2">
-                      <Label htmlFor="auc-date">Fecha subasta</Label>
+                      <HelpLabel htmlFor="auc-date" help="Fecha en la que se realizó o se adjudicó la subasta.">Fecha subasta</HelpLabel>
                       <Input id="auc-date" name="auction_date" type="date" />
                     </div>
                   </div>
                   <div className="grid gap-2">
-                    <Label>Moneda</Label>
+                    <HelpLabel help="Moneda en la que la plataforma reporta la oferta o el costo de la subasta.">Moneda</HelpLabel>
                     <Select name="currency" defaultValue="USD">
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
@@ -225,7 +242,7 @@ export function PurchasesClient({
               >
                 <div className="space-y-3">
                   <div className="grid gap-2">
-                    <Label>Vehículo *</Label>
+                    <HelpLabel help="Vehículo del inventario que se recibe o se administra bajo consignación.">Vehículo *</HelpLabel>
                     <Select name="vehicle_id" required>
                       <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
                       <SelectContent>
@@ -235,21 +252,21 @@ export function PurchasesClient({
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="grid gap-2">
-                      <Label htmlFor="con-owner">Propietario *</Label>
+                      <HelpLabel htmlFor="con-owner" help="Nombre de la persona o empresa propietaria del vehículo consignado.">Propietario *</HelpLabel>
                       <Input id="con-owner" name="owner_name" required />
                     </div>
                     <div className="grid gap-2">
-                      <Label htmlFor="con-phone">Teléfono</Label>
+                      <HelpLabel htmlFor="con-phone" help="Teléfono de contacto del propietario del vehículo.">Teléfono</HelpLabel>
                       <Input id="con-phone" name="owner_phone" />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="grid gap-2">
-                      <Label htmlFor="con-rate">Comisión (%)</Label>
+                      <HelpLabel htmlFor="con-rate" help="Porcentaje de la venta que corresponde al concesionario por gestionar la consignación.">Comisión (%)</HelpLabel>
                       <Input id="con-rate" name="commission_rate" type="number" defaultValue={10} />
                     </div>
                     <div className="grid gap-2">
-                      <Label htmlFor="con-sellby">Vender antes de</Label>
+                      <HelpLabel htmlFor="con-sellby" help="Fecha objetivo o límite acordada con el propietario para vender el vehículo.">Vender antes de</HelpLabel>
                       <Input id="con-sellby" name="sell_by" type="date" />
                     </div>
                   </div>
@@ -280,27 +297,31 @@ export function PurchasesClient({
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <div className="grid gap-2">
-                      <Label htmlFor="sup-name">Nombre *</Label>
+                      <HelpLabel htmlFor="sup-name" help="Nombre comercial o razón social del proveedor.">Nombre *</HelpLabel>
                       <Input id="sup-name" name="name" required />
                     </div>
                     <div className="grid gap-2">
-                      <Label htmlFor="sup-rnc">RNC</Label>
+                      <HelpLabel htmlFor="sup-rnc" help="RNC de 9 dígitos del proveedor empresa." href={REFERENCE_LINKS.rnc} linkLabel="Consultar RNC en DGII">RNC</HelpLabel>
                       <Input id="sup-rnc" name="rnc" />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="grid gap-2">
-                      <Label htmlFor="sup-phone">Teléfono</Label>
+                      <HelpLabel htmlFor="sup-phone" help="Teléfono principal del proveedor.">Teléfono</HelpLabel>
                       <Input id="sup-phone" name="phone" />
                     </div>
                     <div className="grid gap-2">
-                      <Label htmlFor="sup-email">Email</Label>
+                      <HelpLabel htmlFor="sup-email" help="Correo electrónico principal del proveedor.">Email</HelpLabel>
                       <Input id="sup-email" name="email" type="email" />
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <input id="sup-auction" name="is_auction" type="checkbox" className="h-4 w-4 rounded border-primary" />
-                    <Label htmlFor="sup-auction">Es casa de subasta</Label>
+                    <HelpLabel htmlFor="sup-auction" help="Marca esta opción si el proveedor es una casa o plataforma de subastas.">Es casa de subasta</HelpLabel>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input id="sup-dealer" name="is_dealer" type="checkbox" className="h-4 w-4 rounded border-primary" />
+                    <HelpLabel htmlFor="sup-dealer" help="Marca esta opción si el proveedor es otro concesionario de vehículos.">Es otro dealer</HelpLabel>
                   </div>
                 </div>
               </FormDialog>

@@ -1,8 +1,9 @@
 "use client";
 
-import { Button, Card, CardContent, CardHeader, CardTitle, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
+import { Button, Card, CardContent, CardHeader, CardTitle, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
 import { useToastAction } from "@/lib/use-toast-action";
 import { updateCustomerSatisfactionAction } from "../actions";
+import { HelpLabel } from "@/components/help-label";
 
 export function PostSaleForm({ customerId }: { customerId: string }) {
   const { submit, pending } = useToastAction(updateCustomerSatisfactionAction);
@@ -17,7 +18,7 @@ export function PostSaleForm({ customerId }: { customerId: string }) {
           <input type="hidden" name="customer_id" value={customerId} />
 
           <div className="space-y-2">
-            <Label htmlFor="rating">Calificación General (1 a 5 estrellas)</Label>
+             <HelpLabel htmlFor="rating" help="Valoración general de la experiencia del cliente, desde 1 (deficiente) hasta 5 (excelente).">Calificación General (1 a 5 estrellas)</HelpLabel>
             <Select name="rating" defaultValue="5">
               <SelectTrigger id="rating">
                 <SelectValue />
@@ -33,7 +34,7 @@ export function PostSaleForm({ customerId }: { customerId: string }) {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="feedback">Comentarios de la Encuesta / Experiencia Post-Venta</Label>
+             <HelpLabel htmlFor="feedback" help="Comentarios concretos del cliente sobre la entrega, atención recibida, garantía o cualquier aspecto de la experiencia.">Comentarios de la Encuesta / Experiencia Post-Venta</HelpLabel>
             <Textarea
               id="feedback"
               name="feedback"

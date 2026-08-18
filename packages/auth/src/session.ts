@@ -16,9 +16,12 @@ export interface SessionUser {
 export interface Profile {
   id: string;
   dealer_id: string | null;
+  branch_id?: string | null;
   role: UserRole;
   is_active: boolean;
   full_name: string;
+  phone?: string | null;
+  avatar_url?: string | null;
 }
 
 export interface DealerInfo {
@@ -48,7 +51,7 @@ export async function getSession(): Promise<Session | null> {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("id, dealer_id, role, is_active, full_name")
+    .select("id, dealer_id, branch_id, role, is_active, full_name, phone, avatar_url")
     .eq("id", user.id)
     .maybeSingle();
 

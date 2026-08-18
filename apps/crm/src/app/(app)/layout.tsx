@@ -13,7 +13,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex min-h-screen flex-col">
-      <Header dealerName={session.dealer?.name} userName={session.user.full_name} role={session.profile.role} />
+      <Header
+        dealerName={session.dealer?.name}
+        userName={session.user.full_name}
+        userEmail={session.user.email}
+        role={session.profile.role}
+        avatarUrl={session.profile.avatar_url}
+      />
       <main className="flex-1 p-6">{children}</main>
     </div>
   );
