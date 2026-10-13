@@ -1,10 +1,10 @@
-import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
+import { requireModuleEdit } from "@/lib/module-access";
 import { OrderForm } from "./order-form";
 
 export default async function NewOrderPage() {
-  await requireActiveDealer();
+  await requireModuleEdit("sales");
   const supabase = await createSupabaseServerClient();
 
   const [{ data: customers }, { data: vehicles }, { data: salespeople }] = await Promise.all([
