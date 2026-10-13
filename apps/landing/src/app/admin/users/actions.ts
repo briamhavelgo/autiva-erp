@@ -77,13 +77,15 @@ export async function resetPasswordAction(_prev: AdminActionResult, formData: Fo
 
 import { USER_ROLES } from "@/lib/format";
 
+const dealerIdSchema = z.string().regex(/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i, "Dealer inválido");
+
 const createUserSchema = z
   .object({
     email: z.string().email("Email inválido"),
     password: z.string().min(8, "Mínimo 8 caracteres"),
     full_name: z.string().trim().min(1, "Nombre requerido"),
     role: z.enum(USER_ROLES, { message: "Rol inválido" }),
-    dealer_id: z.string().uuid("Dealer inválido").or(z.literal("")),
+    dealer_id: dealerIdSchema.or(z.literal("")),
     is_superadmin: z.enum(["on"]).optional()
   })
   .superRefine((data, ctx) => {
@@ -126,7 +128,7 @@ export async function createUserAction(_prev: AdminActionResult, formData: FormD
 const assignSchema = z.object({
   user_id: z.string().uuid("Usuario inválido"),
   role: z.enum(USER_ROLES, { message: "Rol inválido" }),
-  dealer_id: z.string().uuid("Dealer inválido").or(z.literal(""))
+  dealer_id: dealerIdSchema.or(z.literal(""))
 });
 
 export async function assignUserAction(_prev: AdminActionResult, formData: FormData): Promise<AdminActionResult> {

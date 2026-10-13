@@ -9,8 +9,10 @@ export interface AdminActionResult {
   success?: string;
 }
 
+const dealerIdSchema = z.string().regex(/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i, "Dealer inválido");
+
 const updateSchema = z.object({
-  dealer_id: z.string().uuid("Dealer inválido"),
+  dealer_id: dealerIdSchema,
   plan: z.enum(["starter", "pro"]).optional(),
   status: z.enum(["trial", "active", "suspended"]).optional(),
   name: z.string().min(3, "Nombre del concesionario requerido").optional()
