@@ -11,3 +11,4 @@ supabase/.branches/
 .DS_Store
 *.log
 qa/
+.playwright-mcp/
