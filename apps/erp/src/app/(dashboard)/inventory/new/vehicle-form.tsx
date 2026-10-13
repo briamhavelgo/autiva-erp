@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useMemo, useState, useTransition, type ReactNode } from "react";
+import { useMemo, useState, useTransition, type ReactNode } from "react";
+import { useToastAction } from "@/lib/use-toast-action";
 import { Building2, Plus, Ship } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@autiva/ui/lib/utils";
@@ -16,12 +17,13 @@ import {
   Input,
   Select,
   SelectContent,
+  SelectEmpty,
   SelectItem,
   SelectTrigger,
   SelectValue,
   Textarea
 } from "@autiva/ui/components";
-import { createVehicleAction, createQuickSupplierAction, type ActionResult } from "../actions";
+import { createVehicleAction, createQuickSupplierAction } from "../actions";
 import { getBancoCentralRateAction } from "@/lib/banco-central";
 import { ImageUploader } from "@/components/image-uploader";
 import { HelpLabel } from "@/components/help-label";
@@ -29,13 +31,11 @@ import { calcularImpuestosVehiculo, calcularPrecioCompraDealer, CO2_OPTIONS, get
 import { fmtMoneyDecimal } from "@/lib/format";
 import { REFERENCE_LINKS } from "@/lib/reference-links";
 
-const initialState: ActionResult = {};
-
 type VehicleFormData = {
   id?: string; stock_no: string; vin: string; make: string; model: string; year: number | null;
   color: string | null; mileage: number; engine: string | null; transmission: string | null;
   status: string; source: string; lot_number: string | null; acquired_at: string | null;
-  location: string | null; purchase_price: number | null; purchase_currency: string;
+  location: string | null; branch_id?: string | null; purchase_price: number | null; purchase_currency: string;
   cif_usd: number | null; cif_exchange_rate?: number | null; co2_g_km: number | null;
   supplier_id?: string | null; dealer_invoice_no?: string | null;
   placa_amount?: number | null; placa_currency?: string; marbete_amount?: number | null; co2_amount?: number | null; co2_currency?: string;
@@ -60,13 +60,16 @@ function FormSection({ title, description, children }: { title: string; descript
 export function VehicleForm({
   vehicle,
   editAction,
-  dealerSuppliers = []
+  dealerSuppliers = [],
+  branches = []
 }: {
   vehicle?: VehicleFormData;
   editAction?: typeof createVehicleAction;
   dealerSuppliers?: DealerSupplier[];
+  branches?: { id: string; name: string; is_main: boolean }[];
 }) {
-  const [state, action, pending] = useActionState(editAction ?? createVehicleAction, initialState);
+  const submitAction = editAction ?? createVehicleAction;
+  const { state, submit: action, pending } = useToastAction(submitAction);
 
   const initialMode: AcquisitionMode = useMemo(() => {
     if (!vehicle) return "import";
@@ -408,18 +411,25 @@ export function VehicleForm({
           </div>
           <div className="grid gap-2">
             <HelpLabel htmlFor="status" help="Estado operativo actual del vehículo dentro del inventario.">Estado</HelpLabel>
-            <Select name="status" defaultValue={vehicle?.status ?? "available"}>
-              <SelectTrigger><SelectValue placeholder="Estado" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="in_transit">En tránsito</SelectItem>
-                <SelectItem value="in_stock">En stock</SelectItem>
-                <SelectItem value="available">Disponible</SelectItem>
-                <SelectItem value="reserved">Reservado</SelectItem>
-                <SelectItem value="in_repair">En taller</SelectItem>
-                <SelectItem value="consigned">Consignado</SelectItem>
-                <SelectItem value="in_auction">En subasta</SelectItem>
-              </SelectContent>
-            </Select>
+            {vehicle?.status === "sold" ? (
+              <>
+                <input type="hidden" name="status" value="sold" />
+                <Input id="status" value="Vendido" readOnly disabled />
+              </>
+            ) : (
+              <Select name="status" defaultValue={vehicle?.status ?? "available"}>
+                <SelectTrigger><SelectValue placeholder="Estado" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="in_transit">En tránsito</SelectItem>
+                  <SelectItem value="in_stock">En stock</SelectItem>
+                  <SelectItem value="available">Disponible</SelectItem>
+                  <SelectItem value="reserved">Reservado</SelectItem>
+                  <SelectItem value="in_repair">En taller</SelectItem>
+                  <SelectItem value="consigned">Consignado</SelectItem>
+                  <SelectItem value="in_auction">En subasta</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
           </div>
 
           </div>
@@ -615,6 +625,15 @@ export function VehicleForm({
           <div className="grid gap-2">
             <HelpLabel htmlFor="location" help="Ubicación física del vehículo dentro del concesionario, patio o almacén.">Ubicación</HelpLabel>
             <Input id="location" name="location" placeholder="Patio principal" defaultValue={vehicle?.location ?? ""} />
+          </div>
+          <div className="grid gap-2">
+            <HelpLabel htmlFor="branch_id" help="Sucursal a la que pertenece el vehículo dentro del concesionario.">Sucursal</HelpLabel>
+            <Select name="branch_id" defaultValue={vehicle?.branch_id ?? branches.find((b) => b.is_main)?.id ?? branches[0]?.id}>
+              <SelectTrigger><SelectValue placeholder="Sucursal" /></SelectTrigger>
+              <SelectContent>
+                {branches.length ? branches.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>) : <SelectEmpty>No hay sucursales registradas.</SelectEmpty>}
+              </SelectContent>
+            </Select>
           </div>
 
           {/* Costos y Precios */}
