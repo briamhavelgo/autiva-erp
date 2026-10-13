@@ -1,8 +1,12 @@
+import { redirect } from "next/navigation";
+import { getSession } from "@autiva/auth";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@autiva/ui/components";
 import { SetupForm } from "./setup-form";
 import { Car } from "lucide-react";
 
-export default function SetupPage() {
+export default async function SetupPage() {
+  const session = await getSession();
+  if (session?.dealer) redirect("/");
   return (
     <main className="flex min-h-screen items-center justify-center bg-muted/30 p-4 sm:p-6 md:p-8">
       <Card className="w-full max-w-2xl shadow-lg border-muted">
