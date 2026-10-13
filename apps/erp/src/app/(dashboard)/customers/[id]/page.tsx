@@ -157,8 +157,8 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
                         <StatusBadge value={o.status} />
                       </TableCell>
                       <TableCell>
-                        <Badge variant="success" className="text-xs">
-                          Garantía 6 Meses / Cobertura Activa
+                        <Badge variant="outline" className="text-xs">
+                          Sin registrar
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right space-x-2">
