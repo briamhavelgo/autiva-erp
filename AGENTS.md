@@ -18,7 +18,7 @@ This rule applies to every response, including ones that only produce a summary.
 - `apps/crm` (port **3001**) — leads kanban (stages `new…won|lost`). **Solo plan `pro`** (middleware + layout guard); `starter` → redirect a ERP.
 - `apps/erp` (port **3002**) — the transactional ERP (inventory, sales, workshop, finance, NCF, users con gestión de miembros activos e invitaciones pendientes en tabs, etc.). Rediseñado con shadcn: `DataTable` (búsqueda/orden/paginación cliente), `FormDialog`/`ConfirmDialog` (crear/editar en modales), `StatusBadge`, gating visual por rol (`RoleGate` + `@/lib/permissions`), dashboard con charts recharts (`@autiva/ui` `Chart*`). Patrón de forms: server actions + `useActionState` (`@/lib/use-toast-action`) — **no usar react-hook-form**.
 - `packages/{auth,database,ui,config}` — shared clients, RLS/session helpers, components, tsconfig/eslint.
-- `supabase/migrations/` — `01_schema.sql`…`29_orders_itbis.sql` + `04_seed.sql` (seed runs on `db reset`).
+- `supabase/migrations/` — schema and migrations `01`…`32`; `supabase/seed.sql` contains local-only fixtures loaded by `db reset`, never by remote `db push`. Migrations 30/32 enforce that invoiced vehicles stay sold; 31 fills missing audit actors from `auth.uid()`.
 - `README.md` — entry point: overview, quickstart, scripts table. Points here for details.
 - `.github/` — CI para PRs, despliegues Vercel/Supabase, CODEOWNERS y plantilla de PR; el flujo operativo está en `docs/git-flow-ci-cd.md`.
 - `docs/documento-funcional-tecnico.md` — functional/technical spec (single source for product intent).
@@ -114,3 +114,14 @@ Python Playwright 1.62.0 is installed for the local user and Chromium dependenci
 - `.github/workflows/deploy-vercel.yml` despliega landing, CRM y ERP en Vercel para `staging` y `main`; requiere secrets por environment.
 - `.github/workflows/deploy-supabase.yml` aplica migraciones al proyecto Supabase del environment correspondiente. Producción debe tener aprobación manual en GitHub.
 - No se debe agregar `SUPABASE_SERVICE_ROLE_KEY` a estos workflows: las migraciones usan `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF` y `SUPABASE_DB_PASSWORD`.
+
+<!-- BEGIN:turborepo-agent-rules -->
+
+# This is NOT the Turborepo you know
+
+Turborepo configuration, task behavior, and CLI commands can vary between installed versions and may differ from your training data. Resolve the `turbo` package from this file's directory or relevant workspace; in monorepos, it may not be visible from the repository root. For example, run `node -p "require.resolve('turbo/package.json')"` from a workspace that depends on `turbo`.
+
+Read `docs/README.md` inside that installed package first, then read the relevant pages from its `docs/` directory before changing Turborepo configuration or commands. Heed deprecation notices. These bundled docs match the installed package version and are available without network access.
+
+This block is written and re-added by `turbo` before repository-scoped commands when an AI agent is detected. In the Turborepo source repository, its template is defined in `crates/turborepo-cli/src/cli/agent_guidance.rs`. Removing the managed block while updates are enabled means a later qualifying invocation will add it again. Set `"agentGuidance": false` in the root `turbo.json` or `turbo.jsonc` to opt out; this does not remove an existing block. Keep the block committed with your work to avoid an uncommitted change on the next agent invocation.
+<!-- END:turborepo-agent-rules -->

@@ -126,6 +126,18 @@ Para permitir que el flujo de autenticación, confirmación de correo y redirecc
    - `http://localhost:3001/**` *(para desarrollo local)*
    - `http://localhost:3002/**` *(para desarrollo local)*
 
+### Crear el primer SuperAdmin de producción
+
+Los usuarios de desarrollo y los datos demo viven en `supabase/seed.sql`; `supabase db push` no ejecuta ese archivo. En un proyecto remoto nuevo, crea primero el usuario autorizado desde **Supabase Dashboard -> Authentication -> Users** y luego marca su metadata de aplicación desde **SQL Editor**:
+
+```sql
+update auth.users
+set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"superadmin":true}'::jsonb
+where email = 'admin@tu-dominio.do';
+```
+
+Usa una cuenta de producción propia, no `admin@autiva.io` ni la contraseña de desarrollo. Cierra e inicia sesión de nuevo para que Supabase emita un JWT con el permiso `superadmin`.
+
 ---
 
 ## 5. Automatización CI/CD con GitHub Actions

@@ -1,29 +1,7 @@
 -- =====================================================================
--- 05_superadmin.sql — Superadmin (landing) + aprovisionamiento de demos.
+-- 05_superadmin.sql — Función provision_demo (solo superadmin).
+-- El usuario superadmin local de desarrollo vive en supabase/seed.sql.
 -- =====================================================================
-
--- Usuario superadmin local (solo dev). Para habilitar otro, marca
--- app_metadata.superadmin = true y vuelve a iniciar sesión.
-insert into auth.users (
-  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
-  confirmation_token, recovery_token, email_change_token_new, email_change,
-  phone_change_token, email_change_token_current, reauthentication_token,
-  raw_app_meta_data, raw_user_meta_data, created_at, updated_at
-)
-select
-  '00000000-0000-0000-0000-000000000000',
-  '11111111-1111-1111-1111-111111111111',
-  'authenticated',
-  'authenticated',
-  'admin@autiva.io',
-  extensions.crypt('Admin123!', extensions.gen_salt('bf')),
-  now(),
-  '', '', '', '', '', '', '',
-  '{"provider":"email","providers":["email"],"superadmin":true}',
-  '{"full_name":"Super Admin"}',
-  now(),
-  now()
-where not exists (select 1 from auth.users where email = 'admin@autiva.io');
 
 -- Aprovisiona un concesionario demo completo para un usuario (crea la cuenta
 -- si no existe). Solo superadmin. security definer: el trigger de auth.users
