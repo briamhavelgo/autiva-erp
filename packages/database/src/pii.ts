@@ -46,6 +46,27 @@ export function decryptPii(stored: string): string {
   return Buffer.concat([decipher.update(Buffer.from(data, "base64")), decipher.final()]).toString("utf8");
 }
 
+/**
+ * AES-256-GCM sin normalización — para secretos que deben conservarse byte a byte
+ * (p. ej. certificados .p12 en base64 y passphrases). Mismo formato "iv:tag:data".
+ */
+export function encryptSecret(plaintext: string): string {
+  const key = getKey();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const data = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return [iv.toString("base64"), tag.toString("base64"), data.toString("base64")].join(":");
+}
+
+export function decryptSecret(stored: string): string {
+  const [iv, tag, data] = stored.split(":");
+  if (!iv || !tag || !data) throw new Error("secreto cifrado inválido");
+  const decipher = crypto.createDecipheriv("aes-256-gcm", getKey(), Buffer.from(iv, "base64"));
+  decipher.setAuthTag(Buffer.from(tag, "base64"));
+  return Buffer.concat([decipher.update(Buffer.from(data, "base64")), decipher.final()]).toString("utf8");
+}
+
 /** Genera una clave AES-256-GCM nueva (hex). Útil para .env y tests. */
 export function generatePiiKey(): string {
   return crypto.randomBytes(KEY_BYTES).toString("hex");
