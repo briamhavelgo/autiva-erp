@@ -1,9 +1,15 @@
+import Link from "next/link";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { redirect } from "next/navigation";
 import { canEditModule } from "@/lib/permissions";
 import { PageHeader } from "@/components/page-header";
+import { Button } from "@autiva/ui/components";
+import { fmtMoney } from "@/lib/format";
+import { findPendingVehiclePurchases, type VehiclePurchaseOrderRow } from "@/lib/vehicle-purchase-606";
 import { Ncf606Client } from "./606-client";
+
+const VEHICLE_PURCHASE_SELECT = "id, po_no, supplier_id, dealer_invoice_no, subtotal, itbis, total, currency, suppliers(name, rnc), purchase_order_items(vehicles(id, dealer_invoice_no, acquired_at, make, model, year, vin))";
 
 export default async function Ncf606Page() {
   const session = await requireActiveDealer();
@@ -36,11 +42,41 @@ export default async function Ncf606Page() {
     .limit(25);
   if (reportsError) throw new Error("No se pudo cargar el historial del 606.");
 
+  const [vehicleOrdersResult, activeDocumentsResult] = await Promise.all([
+    supabase.from("purchase_orders").select(VEHICLE_PURCHASE_SELECT).eq("dealer_id", dealerId).order("created_at", { ascending: false }).limit(100),
+    supabase.from("supplier_tax_documents").select("purchase_order_id, ncf, supplier_id").eq("dealer_id", dealerId).eq("record_status", "active").limit(500)
+  ]);
+  if (vehicleOrdersResult.error || activeDocumentsResult.error) throw new Error("No se pudieron cargar las compras de vehículos.");
+  const pendingVehiclePurchases = findPendingVehiclePurchases(
+    (vehicleOrdersResult.data ?? []) as unknown as VehiclePurchaseOrderRow[],
+    activeDocumentsResult.data ?? []
+  );
+
   const currencies = new Map((documents ?? []).map((document) => [document.id, document.currency]));
 
   return (
     <div className="space-y-5">
       <PageHeader title="Compras DGII · 606" description="Registra facturas de proveedor y prepara el archivo mensual de compras." createHref="/ncf/606/new" createLabel="Registrar factura" />
+      {pendingVehiclePurchases.length ? (
+        <section className="rounded-lg border border-warning/30 bg-warning/5 p-4">
+          <h2 className="text-sm font-semibold">Compras de vehículos sin comprobante 606</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Órdenes de inventario con proveedor y nº de factura que aún no tienen un 606 activo que las cubra. Ábrelas para registrar el comprobante con los datos precargados.
+          </p>
+          <ul className="mt-3 space-y-2">
+            {pendingVehiclePurchases.map((purchase) => (
+              <li key={purchase.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-background p-2 text-sm">
+                <span className="min-w-0">
+                  {purchase.po_no} · {purchase.vehicleLabel} · {purchase.supplierName} · {fmtMoney(purchase.total, purchase.currency)}
+                </span>
+                <Button asChild size="sm" variant="outline">
+                  <Link href={`/ncf/606/new?purchase_order=${purchase.id}`}>Registrar el 606</Link>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <Ncf606Client
         role={session.profile.role}
         documents={(documents ?? []).map((document) => ({

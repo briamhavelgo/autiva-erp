@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { HelpLabel } from "@/components/help-label";
 import { useToastAction } from "@/lib/use-toast-action";
+import { fmtMoney } from "@/lib/format";
+import type { PendingVehiclePurchase, VehiclePurchasePrefill } from "@/lib/vehicle-purchase-606";
 import { createSupplierTaxDocumentAction } from "../actions";
 
 const EXPENSE_TYPES = [
@@ -33,10 +36,14 @@ const PAYMENT_FORMS = [
 
 export function SupplierTaxDocumentForm({
   suppliers,
-  purchaseOrders
+  purchaseOrders,
+  prefill = null,
+  pendingPurchases = []
 }: {
   suppliers: { id: string; name: string; rnc: string | null }[];
   purchaseOrders: { id: string; po_no: string }[];
+  prefill?: VehiclePurchasePrefill | null;
+  pendingPurchases?: PendingVehiclePurchase[];
 }) {
   const router = useRouter();
   const { state, submit, pending } = useToastAction(createSupplierTaxDocumentAction);
@@ -46,7 +53,30 @@ export function SupplierTaxDocumentForm({
   }, [router, state.success]);
 
   return (
-    <form action={submit} className="space-y-8">
+    <>
+      {pendingPurchases.length ? (
+        <section className="rounded-lg border border-warning/30 bg-warning/5 p-4">
+          <h2 className="text-sm font-semibold">Compras de vehículos sin comprobante 606</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Estas compras del inventario tienen proveedor y nº de factura pero ningún 606 activo que las cubra. Ábrelas para precargar el formulario.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {pendingPurchases.map((purchase) => (
+              <Button key={purchase.id} asChild size="sm" variant="outline">
+                <Link href={`/ncf/606/new?purchase_order=${purchase.id}`}>
+                  {purchase.po_no} · {purchase.vehicleLabel} · {fmtMoney(purchase.total, purchase.currency)}
+                </Link>
+              </Button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      {prefill ? (
+        <section className="rounded-lg border border-info/30 bg-info/5 p-4 text-sm">
+          Precargado desde <b>{prefill.poNo}</b> · {prefill.vehicleLabel}. Revisa los importes contra la factura y adjunta el soporte del proveedor antes de guardar.
+        </section>
+      ) : null}
+      <form action={submit} className="space-y-8">
       {state.error ? <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{state.error}</p> : null}
       <section className="space-y-4 rounded-lg border p-4 sm:p-5">
         <div>
@@ -56,7 +86,7 @@ export function SupplierTaxDocumentForm({
         <div className="grid gap-4 md:grid-cols-2">
           <div className="grid gap-2">
             <HelpLabel help="Vincula la factura con un proveedor ya registrado. El nombre fiscal se guarda como snapshot.">Proveedor (opcional)</HelpLabel>
-            <Select name="supplier_id" defaultValue="__none">
+            <Select name="supplier_id" defaultValue={prefill?.supplierId ?? "__none"}>
               <SelectTrigger><SelectValue placeholder="Sin proveedor vinculado" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="__none">Sin proveedor vinculado</SelectItem>
@@ -66,7 +96,7 @@ export function SupplierTaxDocumentForm({
           </div>
           <div className="grid gap-2">
             <HelpLabel htmlFor="supplier-name" help="Nombre o razón social exactamente como aparece en la factura.">Nombre del proveedor *</HelpLabel>
-            <Input id="supplier-name" name="supplier_name" autoComplete="organization" required />
+            <Input id="supplier-name" name="supplier_name" autoComplete="organization" defaultValue={prefill?.supplierName ?? ""} required />
           </div>
           <div className="grid gap-2">
             <HelpLabel help="Usa 1 para RNC y 2 para cédula, según el documento fiscal del proveedor.">Tipo de identificación del proveedor *</HelpLabel>
@@ -80,11 +110,11 @@ export function SupplierTaxDocumentForm({
           </div>
           <div className="grid gap-2">
             <HelpLabel htmlFor="supplier-document" help="Se cifra al guardarse. Para B17, DGII requiere usar el documento del emisor en el 606.">RNC o cédula del proveedor</HelpLabel>
-            <Input id="supplier-document" name="supplier_document" inputMode="numeric" placeholder="Sin guiones" />
+            <Input id="supplier-document" name="supplier_document" inputMode="numeric" placeholder="Sin guiones" defaultValue={prefill?.supplierDocument ?? ""} />
           </div>
           <div className="grid gap-2">
             <HelpLabel htmlFor="invoice-ncf" help="Escribe la secuencia completa del comprobante recibido.">NCF o e-NCF *</HelpLabel>
-            <Input id="invoice-ncf" name="ncf" placeholder="B0100000001 o E3100000000001" required />
+            <Input id="invoice-ncf" name="ncf" placeholder="B0100000001 o E3100000000001" defaultValue={prefill?.ncf ?? ""} required />
           </div>
           <div className="grid gap-2">
             <HelpLabel htmlFor="modified-ncf" help="Completa este campo para una nota de crédito o débito que modifica otra factura.">NCF modificado (si es nota)</HelpLabel>
@@ -92,11 +122,11 @@ export function SupplierTaxDocumentForm({
           </div>
           <div className="grid gap-2">
             <HelpLabel htmlFor="issue-date" help="Fecha de emisión que aparece en la factura del proveedor.">Fecha del comprobante *</HelpLabel>
-            <Input id="issue-date" name="issue_date" type="date" required />
+            <Input id="issue-date" name="issue_date" type="date" defaultValue={prefill?.issueDate ?? ""} required />
           </div>
           <div className="grid gap-2">
             <HelpLabel help="Clasifica la compra según las categorías oficiales del formato 606.">Tipo de bienes y servicios *</HelpLabel>
-            <Select name="expense_type" defaultValue="2">
+            <Select name="expense_type" defaultValue={String(prefill?.expenseType ?? 2)}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 {EXPENSE_TYPES.map(([value, label]) => <SelectItem key={value} value={String(value)}>{String(value).padStart(2, "0")} · {label}</SelectItem>)}
@@ -105,7 +135,7 @@ export function SupplierTaxDocumentForm({
           </div>
           <div className="grid gap-2">
             <HelpLabel htmlFor="purchase-order" help="Relaciona este soporte fiscal con una orden interna de Autiva.">Orden de compra (opcional)</HelpLabel>
-            <Select name="purchase_order_id" defaultValue="__none">
+            <Select name="purchase_order_id" defaultValue={prefill?.purchaseOrderId ?? "__none"}>
               <SelectTrigger><SelectValue placeholder="Sin orden vinculada" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="__none">Sin orden vinculada</SelectItem>
@@ -145,7 +175,7 @@ export function SupplierTaxDocumentForm({
         <div className="grid gap-4 md:grid-cols-3">
           <div className="grid gap-2">
             <HelpLabel help="Selecciona la moneda que figura en el comprobante.">Moneda</HelpLabel>
-            <Select name="currency" defaultValue="DOP">
+            <Select name="currency" defaultValue={prefill?.currency ?? "DOP"}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent><SelectItem value="DOP">DOP</SelectItem><SelectItem value="USD">USD</SelectItem></SelectContent>
             </Select>
@@ -164,8 +194,8 @@ export function SupplierTaxDocumentForm({
             </Select>
           </div>
           <MoneyInput id="amount-services" name="amount_services" label="Monto facturado en servicios" />
-          <MoneyInput id="amount-goods" name="amount_goods" label="Monto facturado en bienes" />
-          <MoneyInput id="itbis-invoiced" name="itbis_facturado" label="ITBIS facturado" />
+          <MoneyInput id="amount-goods" name="amount_goods" label="Monto facturado en bienes" defaultValue={prefill ? String(prefill.amountGoods) : "0"} />
+          <MoneyInput id="itbis-invoiced" name="itbis_facturado" label="ITBIS facturado" defaultValue={prefill ? String(prefill.itbis) : "0"} />
           <MoneyInput id="itbis-proportionality" name="itbis_proportionality" label="ITBIS sujeto a proporcionalidad" />
           <MoneyInput id="itbis-cost" name="itbis_to_cost" label="ITBIS llevado al costo" />
           <MoneyInput id="isc" name="isc" label="Impuesto selectivo al consumo" />
@@ -180,14 +210,15 @@ export function SupplierTaxDocumentForm({
         <Button type="button" variant="outline" onClick={() => router.back()}>Volver</Button>
       </div>
     </form>
+    </>
   );
 }
 
-function MoneyInput({ id, name, label }: { id: string; name: string; label: string }) {
+function MoneyInput({ id, name, label, defaultValue = "0" }: { id: string; name: string; label: string; defaultValue?: string }) {
   return (
     <div className="grid gap-2">
       <Label htmlFor={id}>{label}</Label>
-      <Input id={id} name={name} type="number" min="0" step="0.01" defaultValue="0" required />
+      <Input id={id} name={name} type="number" min="0" step="0.01" defaultValue={defaultValue} required />
     </div>
   );
 }
