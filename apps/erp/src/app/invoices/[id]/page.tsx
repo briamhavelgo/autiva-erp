@@ -4,7 +4,10 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { DownloadPdfButton, PrintButton } from "@/components/print-button";
 import { fmtDate, formatCedula, formatCurrencyLabel, formatPhoneList, formatRnc } from "@/lib/format";
+import { CANCELLATION_TYPE_LABELS } from "@/lib/dgii-608-types";
 import { NCF_DESCRIPTORS, resolveCustomer, resolveIssuer } from "@/lib/fiscal-document";
+import { canEditModule } from "@/lib/permissions";
+import { CancelInvoiceDialog } from "./cancel-invoice";
 import { EcfActions } from "./ecf-panel";
 
 function fmt(n: number | null | undefined, currency: string): string {
@@ -72,10 +75,17 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   return (
     <div className="print-page min-h-screen bg-muted/40 p-6">
       <div className="mx-auto max-w-3xl">
+        {invoice.status === "cancelled" ? (
+          <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive print:hidden">
+            Comprobante anulado {invoice.cancelled_at ? `el ${fmtDate(invoice.cancelled_at.slice(0, 10))}` : ""} · {invoice.cancellation_type ? CANCELLATION_TYPE_LABELS[invoice.cancellation_type] ?? `Motivo ${invoice.cancellation_type}` : "—"}
+            {invoice.cancellation_notes ? ` · ${invoice.cancellation_notes}` : ""}
+          </div>
+        ) : null}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground print:hidden">Vista previa de la factura — la PII se descifra solo para esta visualización.</p>
           <div className="flex flex-wrap items-center gap-2">
             <EcfActions invoiceId={id} transmission={transmission ?? null} />
+            {invoice.status !== "cancelled" && canEditModule(session.profile.role, "ncf") ? <CancelInvoiceDialog invoiceId={id} ncf={invoice.ncf} /> : null}
             <PrintButton />
             <DownloadPdfButton href={`/api/invoices/${id}/pdf`} />
           </div>

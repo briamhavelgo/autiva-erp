@@ -6,7 +6,7 @@ type DenialReason = "no_active_dealer" | "missing_permission" | "not_found_or_ou
 export async function logDeniedDgii606Download(input: {
   dealerId: string | null;
   actorId: string | null;
-  entity: "supplier_tax_document_source" | "dgii_606_report_file" | "dgii_606_receipt" | "dgii_607_report_file" | "dgii_607_receipt";
+  entity: "supplier_tax_document_source" | "dgii_606_report_file" | "dgii_606_receipt" | "dgii_607_report_file" | "dgii_607_receipt" | "dgii_608_report_file" | "dgii_608_receipt" | "dgii_609_report_file" | "dgii_609_receipt";
   entityId: string;
   reason: DenialReason;
 }) {
