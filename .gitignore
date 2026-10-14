@@ -12,3 +12,4 @@ supabase/.branches/
 *.log
 qa/
 .playwright-mcp/
+.agent
