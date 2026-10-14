@@ -52,6 +52,7 @@ export type Database = {
           dealer_id: string
           due_date: string
           id: string
+          itbis_retained: number
           paid_amount: number
           paid_at: string | null
           receivable_id: string
@@ -64,6 +65,7 @@ export type Database = {
           dealer_id: string
           due_date: string
           id?: string
+          itbis_retained?: number
           paid_amount?: number
           paid_at?: string | null
           receivable_id: string
@@ -76,6 +78,7 @@ export type Database = {
           dealer_id?: string
           due_date?: string
           id?: string
+          itbis_retained?: number
           paid_amount?: number
           paid_at?: string | null
           receivable_id?: string
