@@ -155,7 +155,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "No se pudieron preparar los datos fiscales. Verifica PII_KEY y el estado de las facturas." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
   }
 
-  const { text, recordCount, excludedConsumo, excludedAmountDop } = build;
+  const { text, recordCount, excludedConsumo, excludedAmountDop, excludedEcf } = build;
   const hash = createHash("sha256").update(text, "utf8").digest("hex");
   if (!previewOnly && hash !== expectedHash) {
     return NextResponse.json({ error: "Los datos del período cambiaron después de la vista previa. Actualízala antes de descargar." }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
@@ -173,6 +173,7 @@ export async function GET(request: NextRequest) {
       records: recordCount,
       excluded_consumo: excludedConsumo,
       excluded_amount_dop: excludedAmountDop,
+      excluded_ecf: excludedEcf,
       monto_facturado_dop: Math.round(montoDop * 100) / 100,
       itbis_dop: Math.round(itbisDop * 100) / 100,
       otros_impuestos_dop: Math.round(otrosDop * 100) / 100,

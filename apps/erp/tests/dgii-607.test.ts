@@ -109,6 +109,15 @@ describe("buildDgii607Text", () => {
     expect(detail?.[22]).toBe("7014.10");
   });
 
+  it("excludes e-CF sales (already reported online to the DGII) and counts them", () => {
+    const ecf = { ...baseInvoice, id: "inv-ecf", ncf: "E310000000001" };
+    const result = buildDgii607Text({ issuerDocument: "999999992", period: "202609", invoices: [ecf, baseInvoice] });
+
+    expect(result.recordCount).toBe(1);
+    expect(result.excludedEcf).toBe(1);
+    expect(result.text).not.toContain("E310000000001");
+  });
+
   it("reports placa/marbete/CO2 style taxes in the Otros Impuestos field", () => {
     const invoice: Dgii607Invoice = {
       ...baseInvoice,

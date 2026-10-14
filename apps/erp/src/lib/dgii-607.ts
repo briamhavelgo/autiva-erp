@@ -97,6 +97,8 @@ export type Dgii607BuildResult = {
   /** Facturas de consumo (B02/E32) menores a RD$250,000 omitidas por la NG 10-18. */
   excludedConsumo: number;
   excludedAmountDop: number;
+  /** Ventas electrónicas (E*) omitidas: la DGII ya las recibió en línea. */
+  excludedEcf: number;
 };
 
 const CONSUMO_MIN_CENTS = 25_000_000n; // RD$250,000.00
@@ -121,9 +123,15 @@ export function buildDgii607Text(input: {
   const rows: string[] = [];
   let excludedConsumo = 0;
   let excludedAmountDop = 0;
+  let excludedEcf = 0;
   const invoices = [...input.invoices].sort((a, b) => a.issue_date.localeCompare(b.issue_date) || a.ncf.localeCompare(b.ncf));
 
   for (const invoice of invoices) {
+    // Las ventas electrónicas (E*) ya fueron reportadas a la DGII en línea: no van en el 607.
+    if (invoice.ncf.startsWith("E")) {
+      excludedEcf += 1;
+      continue;
+    }
     if (invoice.currency === "USD" && Number(invoice.exchange_rate ?? 0) <= 0) {
       throw new Dgii607ValidationError([`${invoice.ncf}: falta una tasa de cambio válida.`]);
     }
@@ -200,10 +208,11 @@ export function buildDgii607Text(input: {
   }
 
   if (!rows.length) {
+    const notes: string[] = [];
+    if (excludedConsumo) notes.push(`Se omitieron ${excludedConsumo} facturas de consumo menores a RD$250,000 según la NG 10-18.`);
+    if (excludedEcf) notes.push(`Se omitieron ${excludedEcf} ventas electrónicas (e-CF) ya reportadas a la DGII en línea.`);
     throw new Dgii607ValidationError([
-      excludedConsumo
-        ? `No hay operaciones 607 para ${input.period}. Se omitieron ${excludedConsumo} facturas de consumo menores a RD$250,000 según la NG 10-18.`
-        : `No hay operaciones 607 para ${input.period}. Si el período es informativo, preséntalo en cero desde la OFV.`
+      `No hay operaciones 607 para ${input.period}.${notes.length ? ` ${notes.join(" ")}` : ""}${notes.length ? "" : " Si el período es informativo, preséntalo en cero desde la OFV."}`
     ]);
   }
   if (rows.length > 65_000) throw new Dgii607ValidationError(["El 607 admite hasta 65,000 registros por archivo."]);
@@ -211,6 +220,7 @@ export function buildDgii607Text(input: {
     text: [`607|${issuerDocument}|${input.period}|${rows.length}`, ...rows].join("\r\n") + "\r\n",
     recordCount: rows.length,
     excludedConsumo,
-    excludedAmountDop: Math.round(excludedAmountDop * 100) / 100
+    excludedAmountDop: Math.round(excludedAmountDop * 100) / 100,
+    excludedEcf
   };
 }
