@@ -1,9 +1,10 @@
 "use server";
 
+import { z } from "zod";
 import { revalidatePath } from "next/cache";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { createSupabaseServerClient } from "@autiva/database";
 import { getSession, logAudit } from "@autiva/auth";
-import type { ActionResult } from "@/lib/use-toast-action";
 import { withPermission } from "@/lib/server-action";
 
 export const createBankAccountAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
@@ -98,16 +99,92 @@ export const createPayableAction = withPermission("finance", async (formData: Fo
   return { success: "Cuenta por pagar registrada" };
 });
 
-export const settlePayableAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
-  const id = String(formData.get("payable_id") ?? "");
-  if (!id) return { error: "Cuenta requerida" };
+const supplierPaymentSchema = z.object({
+  payment_id: z.string().uuid(),
+  payable_id: z.string().uuid(),
+  document_id: z.string().uuid().nullable(),
+  paid_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  amount: z.number().finite().positive(),
+  payment_form: z.number().int().min(1).max(7),
+  exchange_rate: z.number().finite().nonnegative(),
+  itbis_retained: z.number().finite().nonnegative(),
+  isr_retention_type: z.number().int().min(1).max(9).nullable(),
+  isr_retained: z.number().finite().nonnegative(),
+  note: z.string().trim().max(500).nullable()
+});
+
+const paymentMethodByForm: Record<number, string> = {
+  1: "cash",
+  2: "transfer",
+  3: "card",
+  4: "credit",
+  5: "barter",
+  6: "credit_note",
+  7: "mixed"
+};
+
+export const registerSupplierPayablePaymentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const readText = (name: string) => {
+    const value = formData.get(name);
+    return typeof value === "string" ? value.trim() : "";
+  };
+  const readAmount = (name: string) => {
+    const value = readText(name);
+    return value === "" ? 0 : Number(value);
+  };
+  const rawDocumentId = readText("document_id");
+  const parsed = supplierPaymentSchema.safeParse({
+    payment_id: readText("payment_id"),
+    payable_id: readText("payable_id"),
+    document_id: !rawDocumentId || rawDocumentId === "__none" ? null : rawDocumentId,
+    paid_at: readText("paid_at"),
+    amount: readAmount("amount"),
+    payment_form: Number(readText("payment_form")),
+    exchange_rate: readAmount("exchange_rate"),
+    itbis_retained: readAmount("itbis_retained"),
+    isr_retention_type: readText("isr_retention_type") ? Number(readText("isr_retention_type")) : null,
+    isr_retained: readAmount("isr_retained"),
+    note: readText("note") || null
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos de pago inválidos" };
+  const payment = parsed.data;
+  const paidDate = new Date(`${payment.paid_at}T00:00:00.000Z`);
+  if (Number.isNaN(paidDate.getTime()) || paidDate.toISOString().slice(0, 10) !== payment.paid_at) return { error: "La fecha de pago no es válida" };
+  if (payment.isr_retained > 0 && payment.isr_retention_type === null) return { error: "Selecciona el tipo de retención ISR" };
+  if (payment.document_id && payment.exchange_rate <= 0) return { error: "Indica una tasa de cambio válida para el documento 606" };
+  if (!payment.document_id && (payment.itbis_retained > 0 || payment.isr_retained > 0)) return { error: "Vincula una factura 606 para registrar retenciones" };
 
   const supabase = await createSupabaseServerClient();
-  const { error } = await supabase.from("payables").update({ status: "paid", paid_at: new Date().toISOString() }).eq("id", id).eq("dealer_id", dealerId);
+  const { data: payable, error: payableError } = await supabase.from("payables")
+    .select("id, status")
+    .eq("id", payment.payable_id)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (payableError || !payable || payable.status !== "open") return { error: "La cuenta por pagar no está disponible" };
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("record_supplier_payable_payment", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_payment_id: payment.payment_id,
+    p_payable_id: payment.payable_id,
+    p_amount: payment.amount,
+    p_payment_date: payment.paid_at,
+    p_method: paymentMethodByForm[payment.payment_form] ?? "cash",
+    p_note: payment.note,
+    p_document_id: payment.document_id,
+    p_payment_form: payment.document_id ? payment.payment_form : null,
+    p_exchange_rate: payment.document_id ? payment.exchange_rate : null,
+    p_itbis_retained: payment.itbis_retained,
+    p_isr_retention_type: payment.document_id ? payment.isr_retention_type : null,
+    p_isr_retained: payment.isr_retained
+  });
   if (error) return { error: error.message };
-  await logAudit({ action: "status_change", entity: "payable", entityId: id, dealerId });
+
+  await logAudit({ action: "create", entity: "supplier_payable_payment", entityId: payment.payment_id, meta: { payable_id: payment.payable_id, document_id: payment.document_id, amount: payment.amount }, dealerId });
   revalidatePath("/finance");
-  return { success: "Pagada" };
+  revalidatePath("/ncf/606");
+  return { success: "Pago registrado y conciliado con la cuenta por pagar" };
 });
 
 export const registerReceiptAction = withPermission("finance", async (formData: FormData, dealerId: string) => {

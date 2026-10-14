@@ -1,0 +1,32 @@
+type PageResponse<T> = {
+  data: T[] | null;
+  error: { message: string } | null;
+};
+
+export function splitIntoChunks<T>(values: T[], size: number): T[][] {
+  if (!Number.isInteger(size) || size < 1) throw new Error("size debe ser un entero positivo");
+  const chunks: T[][] = [];
+  for (let index = 0; index < values.length; index += size) chunks.push(values.slice(index, index + size));
+  return chunks;
+}
+
+export async function readPaginatedRows<T>(
+  readPage: (from: number, to: number) => PromiseLike<PageResponse<T>>,
+  pageSize = 1000,
+  maxRows = 10_000
+): Promise<T[]> {
+  if (!Number.isInteger(pageSize) || pageSize < 1 || !Number.isInteger(maxRows) || maxRows < 1) {
+    throw new Error("pageSize y maxRows deben ser enteros positivos");
+  }
+
+  const rows: T[] = [];
+  for (let offset = 0; offset <= maxRows; offset += pageSize) {
+    const limit = Math.min(pageSize, maxRows + 1 - offset);
+    const { data, error } = await readPage(offset, offset + limit - 1);
+    if (error) throw new Error(error.message);
+    const page = data ?? [];
+    rows.push(...page);
+    if (page.length < limit) return rows;
+  }
+  return rows;
+}

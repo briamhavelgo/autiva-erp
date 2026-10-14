@@ -1,0 +1,193 @@
+"use client";
+
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
+import { HelpLabel } from "@/components/help-label";
+import { useToastAction } from "@/lib/use-toast-action";
+import { createSupplierTaxDocumentAction } from "../actions";
+
+const EXPENSE_TYPES = [
+  [1, "Gastos de personal"],
+  [2, "Trabajos, suministros y servicios"],
+  [3, "Arrendamientos"],
+  [4, "Gastos de activos fijos"],
+  [5, "Gastos de representación"],
+  [6, "Otras deducciones admitidas"],
+  [7, "Gastos financieros"],
+  [8, "Gastos extraordinarios"],
+  [9, "Costo de venta"],
+  [10, "Adquisiciones de activos"],
+  [11, "Gastos de seguros"]
+] as const;
+
+const PAYMENT_FORMS = [
+  [1, "Efectivo"],
+  [2, "Cheque, transferencia o depósito"],
+  [3, "Tarjeta de crédito o débito"],
+  [4, "Compra a crédito"],
+  [5, "Permuta"],
+  [6, "Nota de crédito"],
+  [7, "Mixto"]
+] as const;
+
+export function SupplierTaxDocumentForm({
+  suppliers,
+  purchaseOrders
+}: {
+  suppliers: { id: string; name: string; rnc: string | null }[];
+  purchaseOrders: { id: string; po_no: string }[];
+}) {
+  const router = useRouter();
+  const { state, submit, pending } = useToastAction(createSupplierTaxDocumentAction);
+
+  useEffect(() => {
+    if (state.success) router.replace("/ncf/606");
+  }, [router, state.success]);
+
+  return (
+    <form action={submit} className="space-y-8">
+      {state.error ? <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{state.error}</p> : null}
+      <section className="space-y-4 rounded-lg border p-4 sm:p-5">
+        <div>
+          <h2 className="font-semibold">Proveedor y comprobante</h2>
+          <p className="text-sm text-muted-foreground">El documento y los datos fiscales se conservan como snapshot del período.</p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-2">
+            <HelpLabel help="Vincula la factura con un proveedor ya registrado. El nombre fiscal se guarda como snapshot.">Proveedor (opcional)</HelpLabel>
+            <Select name="supplier_id" defaultValue="__none">
+              <SelectTrigger><SelectValue placeholder="Sin proveedor vinculado" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none">Sin proveedor vinculado</SelectItem>
+                {suppliers.map((supplier) => <SelectItem key={supplier.id} value={supplier.id}>{supplier.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-2">
+            <HelpLabel htmlFor="supplier-name" help="Nombre o razón social exactamente como aparece en la factura.">Nombre del proveedor *</HelpLabel>
+            <Input id="supplier-name" name="supplier_name" autoComplete="organization" required />
+          </div>
+          <div className="grid gap-2">
+            <HelpLabel help="Usa 1 para RNC y 2 para cédula, según el documento fiscal del proveedor.">Tipo de identificación del proveedor *</HelpLabel>
+            <Select name="supplier_document_type" defaultValue="1">
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="1">RNC</SelectItem>
+                <SelectItem value="2">Cédula</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-2">
+            <HelpLabel htmlFor="supplier-document" help="Se cifra al guardarse. Para B17, DGII requiere usar el documento del emisor en el 606.">RNC o cédula del proveedor</HelpLabel>
+            <Input id="supplier-document" name="supplier_document" inputMode="numeric" placeholder="Sin guiones" />
+          </div>
+          <div className="grid gap-2">
+            <HelpLabel htmlFor="invoice-ncf" help="Escribe la secuencia completa del comprobante recibido.">NCF o e-NCF *</HelpLabel>
+            <Input id="invoice-ncf" name="ncf" placeholder="B0100000001 o E3100000000001" required />
+          </div>
+          <div className="grid gap-2">
+            <HelpLabel htmlFor="modified-ncf" help="Completa este campo para una nota de crédito o débito que modifica otra factura.">NCF modificado (si es nota)</HelpLabel>
+            <Input id="modified-ncf" name="modified_ncf" placeholder="Factura afectada" />
+          </div>
+          <div className="grid gap-2">
+            <HelpLabel htmlFor="issue-date" help="Fecha de emisión que aparece en la factura del proveedor.">Fecha del comprobante *</HelpLabel>
+            <Input id="issue-date" name="issue_date" type="date" required />
+          </div>
+          <div className="grid gap-2">
+            <HelpLabel help="Clasifica la compra según las categorías oficiales del formato 606.">Tipo de bienes y servicios *</HelpLabel>
+            <Select name="expense_type" defaultValue="2">
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {EXPENSE_TYPES.map(([value, label]) => <SelectItem key={value} value={String(value)}>{String(value).padStart(2, "0")} · {label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-2">
+            <HelpLabel htmlFor="purchase-order" help="Relaciona este soporte fiscal con una orden interna de Autiva.">Orden de compra (opcional)</HelpLabel>
+            <Select name="purchase_order_id" defaultValue="__none">
+              <SelectTrigger><SelectValue placeholder="Sin orden vinculada" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none">Sin orden vinculada</SelectItem>
+                {purchaseOrders.map((order) => <SelectItem key={order.id} value={order.id}>{order.po_no}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-2">
+            <HelpLabel help="Verifica la aceptación del comprobante en DGII antes de incluirlo en un 606.">Estado de e-CF</HelpLabel>
+            <Select name="ecf_status" defaultValue="pending_review">
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="pending_review">Pendiente de verificar</SelectItem>
+                <SelectItem value="accepted">Aceptado en DGII</SelectItem>
+                <SelectItem value="rejected">Rechazado por DGII</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">Para NCF serie B este estado no aplica. Los e-CF sin aceptación verificada no se exportan.</p>
+          </div>
+          <div className="grid gap-2">
+            <HelpLabel htmlFor="ecf-track-id" help="Número de seguimiento que DGII devuelve al recibir el e-CF.">TrackID (e-CF, si está disponible)</HelpLabel>
+            <Input id="ecf-track-id" name="ecf_track_id" />
+          </div>
+          <div className="grid gap-2">
+            <HelpLabel help="Adjunta PDF, imagen del comprobante o XML original de un e-CF. El archivo queda en almacenamiento privado.">Factura soporte *</HelpLabel>
+            <Input name="source_file" type="file" accept=".pdf,.xml,.jpg,.jpeg,.png,application/pdf,application/xml,text/xml,image/jpeg,image/png" required />
+            <p className="text-xs text-muted-foreground">Máximo 10 MB. Para e-CF, adjunta el XML original.</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="space-y-4 rounded-lg border p-4 sm:p-5">
+        <div>
+          <h2 className="font-semibold">Importes para el 606</h2>
+          <p className="text-sm text-muted-foreground">Registra los valores de la factura. No se estiman retenciones automáticamente.</p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-2">
+            <HelpLabel help="Selecciona la moneda que figura en el comprobante.">Moneda</HelpLabel>
+            <Select name="currency" defaultValue="DOP">
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="DOP">DOP</SelectItem><SelectItem value="USD">USD</SelectItem></SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-2">
+            <HelpLabel htmlFor="exchange-rate" help="Para USD, registra la tasa aplicada al comprobante según la documentación contable del dealer.">Tasa DOP por unidad de moneda *</HelpLabel>
+            <Input id="exchange-rate" name="exchange_rate" type="number" min="0.000001" step="0.000001" defaultValue="1" required />
+          </div>
+          <div className="grid gap-2">
+            <HelpLabel help="Para pagos reales usa el botón Pago en la lista; esta opción sirve para el comprobante a crédito o sin evento de pago cargado.">Forma de pago de la factura</HelpLabel>
+            <Select name="default_payment_form" defaultValue="4">
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {PAYMENT_FORMS.map(([value, label]) => <SelectItem key={value} value={String(value)}>{String(value).padStart(2, "0")} · {label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <MoneyInput id="amount-services" name="amount_services" label="Monto facturado en servicios" />
+          <MoneyInput id="amount-goods" name="amount_goods" label="Monto facturado en bienes" />
+          <MoneyInput id="itbis-invoiced" name="itbis_facturado" label="ITBIS facturado" />
+          <MoneyInput id="itbis-proportionality" name="itbis_proportionality" label="ITBIS sujeto a proporcionalidad" />
+          <MoneyInput id="itbis-cost" name="itbis_to_cost" label="ITBIS llevado al costo" />
+          <MoneyInput id="isc" name="isc" label="Impuesto selectivo al consumo" />
+          <MoneyInput id="other-taxes" name="other_taxes" label="Otros impuestos o tasas" />
+          <MoneyInput id="legal-tip" name="legal_tip" label="Propina legal" />
+        </div>
+        <p className="text-xs text-muted-foreground">DGII mantiene inactivos los campos de percepción de ITBIS e ISR hasta que una norma establezca ese régimen; por eso el 606 los reporta en cero.</p>
+      </section>
+
+      <div className="flex flex-wrap gap-3">
+        <Button type="submit" disabled={pending}>{pending ? "Guardando…" : "Guardar factura de proveedor"}</Button>
+        <Button type="button" variant="outline" onClick={() => router.back()}>Volver</Button>
+      </div>
+    </form>
+  );
+}
+
+function MoneyInput({ id, name, label }: { id: string; name: string; label: string }) {
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor={id}>{label}</Label>
+      <Input id={id} name={name} type="number" min="0" step="0.01" defaultValue="0" required />
+    </div>
+  );
+}

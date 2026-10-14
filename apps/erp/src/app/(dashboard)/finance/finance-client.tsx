@@ -8,7 +8,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { RoleGate } from "@/components/role-gate";
 import { HelpLabel } from "@/components/help-label";
 import { fmtMoney, fmtDate } from "@/lib/format";
-import { ReceiptForm, SettlePayable } from "./finance-forms";
+import { ReceiptForm, RecordPayablePayment, type SupplierTaxDocumentOption } from "./finance-forms";
 import { createBankAccountAction, createCashBoxAction, createPayableAction, createTransactionAction } from "./actions";
 
 export interface AccountRow {
@@ -50,10 +50,16 @@ export interface PayableRow {
   id: string;
   description: string | null;
   supplier: string | null;
+  supplier_id: string | null;
   amount: number;
+  paid: number;
+  remaining: number;
   currency: string;
   due_date: string | null;
   status: string;
+  payment_id: string;
+  taxDocuments: SupplierTaxDocumentOption[];
+  today: string;
 }
 
 const accountColumns: Column<AccountRow>[] = [
@@ -129,10 +135,12 @@ const receivableColumns: Column<ReceivableRow>[] = [
   }
 ];
 
-const payableColumns: Column<PayableRow>[] = [
+const payableColumns = (role: string): Column<PayableRow>[] => [
   { key: "description", header: "Descripción", cell: (p) => <span className="max-w-[260px] truncate">{p.description}</span> },
   { key: "supplier", header: "Proveedor", cell: (p) => <span className="text-muted-foreground">{p.supplier ?? "-"}</span> },
   { key: "amount", header: "Monto", className: "text-right", sortValue: (p) => p.amount, cell: (p) => fmtMoney(p.amount, p.currency) },
+  { key: "paid", header: "Aplicado", className: "text-right", sortValue: (p) => p.paid, cell: (p) => fmtMoney(p.paid, p.currency) },
+  { key: "remaining", header: "Pendiente", className: "text-right", sortValue: (p) => p.remaining, cell: (p) => fmtMoney(p.remaining, p.currency) },
   { key: "due_date", header: "Vence", cell: (p) => (p.due_date ? fmtDate(p.due_date) : "-") },
   {
     key: "status",
@@ -151,8 +159,10 @@ const payableColumns: Column<PayableRow>[] = [
     key: "action",
     header: "Acción",
     cell: (p) =>
-      p.status !== "paid" ? (
-        <SettlePayable payableId={p.id} />
+      p.status !== "paid" && p.remaining > 0 ? (
+        <RoleGate role={role} module="finance">
+          <RecordPayablePayment payableId={p.id} paymentId={p.payment_id} currency={p.currency} remaining={p.remaining} today={p.today} documents={p.taxDocuments} />
+        </RoleGate>
       ) : (
         <span className="text-xs text-muted-foreground">Pagado</span>
       )
@@ -367,7 +377,7 @@ export function FinanceClient({
       <TabsContent value="payables" className="space-y-4">
         <DataTable
           data={payables}
-          columns={payableColumns}
+          columns={payableColumns(role)}
           searchKeys={["description", "supplier"]}
           emptyTitle="Sin cuentas por pagar"
           pageSize={10}
