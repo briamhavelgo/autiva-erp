@@ -1,14 +1,16 @@
 "use client";
 
+import { useState } from "react";
 import { Button, Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
 import { Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
 import { RoleGate } from "@/components/role-gate";
 import { HelpLabel } from "@/components/help-label";
+import { COUNTRIES, countryName } from "@/lib/dgii-609-catalog";
 import { fmtMoney, fmtDate } from "@/lib/format";
 import { REFERENCE_LINKS } from "@/lib/reference-links";
-import { createAuctionAction, createConsignmentAction, createPurchaseOrderAction, createSupplierAction } from "./actions";
+import { createAuctionAction, createConsignmentAction, createPurchaseOrderAction, createSupplierAction, updateSupplierAction } from "./actions";
 
 export interface OrderRow {
   po_no: string;
@@ -48,6 +50,8 @@ export interface SupplierRow {
   email: string | null;
   is_auction: boolean;
   is_dealer: boolean;
+  is_foreign: boolean;
+  country_code: string | null;
 }
 
 const orderColumns: Column<OrderRow>[] = [
@@ -76,12 +80,7 @@ const consignmentColumns: Column<ConsignmentRow>[] = [
   { key: "status", header: "Estado", cell: (c) => <span className="capitalize">{c.status}</span> }
 ];
 
-const supplierColumns: Column<SupplierRow>[] = [
-  { key: "name", header: "Nombre", sortValue: (s) => s.name, cell: (s) => <span className="font-medium">{s.name}</span> },
-  { key: "rnc", header: "RNC", cell: (s) => <span className="font-mono text-xs">{s.rnc ?? "-"}</span> },
-  { key: "contact", header: "Contacto", cell: (s) => <span className="text-muted-foreground">{[s.phone, s.email].filter(Boolean).join(" · ") || "-"}</span> },
-  { key: "is_auction", header: "Tipo", cell: (s) => (s.is_dealer ? "Dealer o Concesionario" : s.is_auction ? "Subasta" : "Directo") }
-];
+const supplierType = (s: SupplierRow) => (s.is_dealer ? "Dealer o Concesionario" : s.is_auction ? "Subasta" : "Directo");
 
 export function PurchasesClient({
   orders,
@@ -98,6 +97,34 @@ export function PurchasesClient({
   vehicleOptions: { id: string; label: string }[];
   role: string;
 }) {
+  const supplierColumns: Column<SupplierRow>[] = [
+    { key: "name", header: "Nombre", sortValue: (s) => s.name, cell: (s) => <span className="font-medium">{s.name}</span> },
+    { key: "rnc", header: "RNC", cell: (s) => <span className="font-mono text-xs">{s.rnc ?? "-"}</span> },
+    { key: "country", header: "País", sortValue: (s) => (s.is_foreign ? countryName(s.country_code ?? "") : "Local"), cell: (s) => <span className="text-sm">{s.is_foreign ? countryName(s.country_code ?? "") : "Local"}</span> },
+    { key: "contact", header: "Contacto", cell: (s) => <span className="text-muted-foreground">{[s.phone, s.email].filter(Boolean).join(" · ") || "-"}</span> },
+    { key: "is_auction", header: "Tipo", cell: (s) => supplierType(s) },
+    {
+      key: "actions",
+      header: "",
+      cell: (s) => (
+        <RoleGate role={role} module="purchases">
+          <div className="flex justify-end">
+            <FormDialog
+              title="Editar proveedor"
+              description="Actualiza los datos del proveedor y marca «no residente» para reportar sus pagos en el 609."
+              action={updateSupplierAction}
+              submitLabel="Guardar proveedor"
+              hiddenInputs={[{ name: "supplier_id", value: s.id }]}
+              trigger={<Button size="sm" variant="outline">Editar</Button>}
+            >
+              <SupplierFields supplier={s} />
+            </FormDialog>
+          </div>
+        </RoleGate>
+      )
+    }
+  ];
+
   return (
     <Tabs defaultValue="orders">
       <TabsList>
@@ -294,41 +321,62 @@ export function PurchasesClient({
                 submitLabel="Guardar proveedor"
                 trigger={<Button><Plus /> Nuevo proveedor</Button>}
               >
-                <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="grid gap-2">
-                      <HelpLabel htmlFor="sup-name" help="Nombre comercial o razón social del proveedor.">Nombre *</HelpLabel>
-                      <Input id="sup-name" name="name" required />
-                    </div>
-                    <div className="grid gap-2">
-                      <HelpLabel htmlFor="sup-rnc" help="RNC de 9 dígitos del proveedor empresa." href={REFERENCE_LINKS.rnc} linkLabel="Consultar RNC en DGII">RNC</HelpLabel>
-                      <Input id="sup-rnc" name="rnc" />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="grid gap-2">
-                      <HelpLabel htmlFor="sup-phone" help="Teléfono principal del proveedor.">Teléfono</HelpLabel>
-                      <Input id="sup-phone" name="phone" />
-                    </div>
-                    <div className="grid gap-2">
-                      <HelpLabel htmlFor="sup-email" help="Correo electrónico principal del proveedor.">Email</HelpLabel>
-                      <Input id="sup-email" name="email" type="email" />
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <input id="sup-auction" name="is_auction" type="checkbox" className="h-4 w-4 rounded border-primary" />
-                    <HelpLabel htmlFor="sup-auction" help="Marca esta opción si el proveedor es una casa o plataforma de subastas.">Es casa de subasta</HelpLabel>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <input id="sup-dealer" name="is_dealer" type="checkbox" className="h-4 w-4 rounded border-primary" />
-                    <HelpLabel htmlFor="sup-dealer" help="Marca esta opción si el proveedor es otro concesionario de vehículos.">Es otro dealer</HelpLabel>
-                  </div>
-                </div>
+                <SupplierFields />
               </FormDialog>
             </RoleGate>
           }
         />
       </TabsContent>
     </Tabs>
+  );
+}
+
+function SupplierFields({ supplier }: { supplier?: SupplierRow }) {
+  const [isForeign, setIsForeign] = useState(supplier?.is_foreign ?? false);
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-2">
+          <HelpLabel htmlFor="sup-name" help="Nombre comercial o razón social del proveedor.">Nombre *</HelpLabel>
+          <Input id="sup-name" name="name" defaultValue={supplier?.name ?? ""} required />
+        </div>
+        <div className="grid gap-2">
+          <HelpLabel htmlFor="sup-rnc" help="RNC de 9 dígitos del proveedor empresa." href={REFERENCE_LINKS.rnc} linkLabel="Consultar RNC en DGII">RNC</HelpLabel>
+          <Input id="sup-rnc" name="rnc" defaultValue={supplier?.rnc ?? ""} />
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-2">
+          <HelpLabel htmlFor="sup-phone" help="Teléfono principal del proveedor.">Teléfono</HelpLabel>
+          <Input id="sup-phone" name="phone" defaultValue={supplier?.phone ?? ""} />
+        </div>
+        <div className="grid gap-2">
+          <HelpLabel htmlFor="sup-email" help="Correo electrónico principal del proveedor.">Email</HelpLabel>
+          <Input id="sup-email" name="email" type="email" defaultValue={supplier?.email ?? ""} />
+        </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <input id="sup-auction" name="is_auction" type="checkbox" defaultChecked={supplier?.is_auction ?? false} className="h-4 w-4 rounded border-primary" />
+        <HelpLabel htmlFor="sup-auction" help="Marca esta opción si el proveedor es una casa o plataforma de subastas.">Es casa de subasta</HelpLabel>
+      </div>
+      <div className="flex items-center gap-2">
+        <input id="sup-dealer" name="is_dealer" type="checkbox" defaultChecked={supplier?.is_dealer ?? false} className="h-4 w-4 rounded border-primary" />
+        <HelpLabel htmlFor="sup-dealer" help="Marca esta opción si el proveedor es otro concesionario de vehículos.">Es otro dealer</HelpLabel>
+      </div>
+      <div className="flex items-center gap-2">
+        <input id="sup-foreign" name="is_foreign" type="checkbox" checked={isForeign} onChange={(event) => setIsForeign(event.target.checked)} className="h-4 w-4 rounded border-primary" />
+        <HelpLabel htmlFor="sup-foreign" help="Proveedor no residente (del exterior). Sus pagos se reportan en el formato 609.">Proveedor del exterior (no residente)</HelpLabel>
+      </div>
+      {isForeign ? (
+        <div className="grid gap-2">
+          <HelpLabel htmlFor="sup-country" help="País de residencia del proveedor según el catálogo del formato 609.">País *</HelpLabel>
+          <select id="sup-country" name="country_code" defaultValue={supplier?.country_code ?? ""} className="h-9 rounded-md border bg-background px-3 text-sm" required>
+            <option value="" disabled>Selecciona el país…</option>
+            {COUNTRIES.map(([code, name]) => <option key={code + name} value={code}>{name} ({code})</option>)}
+          </select>
+        </div>
+      ) : null}
+    </div>
   );
 }

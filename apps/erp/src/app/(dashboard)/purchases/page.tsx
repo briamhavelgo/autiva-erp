@@ -53,10 +53,12 @@ export default async function PurchasesPage() {
           id: s.id,
           name: s.name,
           rnc: s.rnc,
-           phone: s.phone,
-           email: s.email,
+          phone: s.phone,
+          email: s.email,
            is_auction: s.is_auction,
-           is_dealer: s.is_dealer
+           is_dealer: s.is_dealer,
+           is_foreign: s.is_foreign,
+           country_code: s.country_code
         }))}
         vehicleOptions={vehicleOptions}
       />
