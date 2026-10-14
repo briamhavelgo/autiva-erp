@@ -102,15 +102,26 @@ export const createForeignServicePaymentAction = withPermission("ncf", async (fo
   const parsed = parsePayment(formData, true);
   if (parsed.error || !parsed.data) return { error: parsed.error ?? "Datos inválidos" };
 
+  const financePaymentId = formText(formData, "finance_payment_id") || null;
+  if (financePaymentId) {
+    const supabase = await createSupabaseServerClient();
+    const { data: financePayment } = await supabase.from("payments").select("id, record_status").eq("id", financePaymentId).eq("dealer_id", dealerId).maybeSingle();
+    if (!financePayment || financePayment.record_status !== "active") return { error: "El pago de Finanzas no está disponible" };
+  }
+
   const adminSupabase = createSupabaseAdminClient();
   const { data, error } = await adminSupabase.from("foreign_service_payments").insert({
     dealer_id: dealerId,
     ...parsed.data,
+    payment_id: financePaymentId,
     created_by: userId
   }).select("id").maybeSingle();
-  if (error || !data) return { error: error?.message ?? "No se pudo registrar el pago al exterior" };
+  if (error || !data) {
+    if (error?.code === "23505") return { error: "Ese pago de Finanzas ya tiene un registro 609" };
+    return { error: error?.message ?? "No se pudo registrar el pago al exterior" };
+  }
 
-  await logAudit({ action: "create", entity: "foreign_service_payment", entityId: data.id, meta: { country_code: parsed.data.country_code, service_type: parsed.data.service_type, amount: parsed.data.amount }, dealerId });
+  await logAudit({ action: "create", entity: "foreign_service_payment", entityId: data.id, meta: { country_code: parsed.data.country_code, service_type: parsed.data.service_type, amount: parsed.data.amount, payment_id: financePaymentId }, dealerId });
   revalidatePath("/ncf/609");
   return { success: "Pago al exterior registrado" };
 });

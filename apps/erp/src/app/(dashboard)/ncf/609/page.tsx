@@ -1,18 +1,25 @@
+import Link from "next/link";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { redirect } from "next/navigation";
 import { canEditModule } from "@/lib/permissions";
 import { PageHeader } from "@/components/page-header";
+import { Button } from "@autiva/ui/components";
+import { fmtDate, fmtMoney } from "@/lib/format";
+import { buildForeignPaymentPrefill, findPendingForeignPayments, type FinancePaymentRow } from "@/lib/foreign-payments-609";
 import { Payments609Client } from "./609-client";
 
-export default async function Ncf609Page() {
+const FINANCE_PAYMENT_SELECT = "id, date, amount, currency, note, record_status, payables!payments_payable_id_fkey(description, suppliers(name, rnc, country_code, is_foreign))";
+
+export default async function Ncf609Page({ searchParams }: { searchParams: Promise<{ payment?: string }> }) {
   const session = await requireActiveDealer();
   const dealerId = session.dealer?.id;
   if (!dealerId) redirect("/setup");
   if (!canEditModule(session.profile.role, "ncf")) redirect("/unauthorized");
+  const { payment: prefillPaymentId } = await searchParams;
   const supabase = await createSupabaseServerClient();
 
-  const [reportsResult, paymentsResult] = await Promise.all([
+  const [reportsResult, paymentsResult, financePaymentsResult, linkedResult] = await Promise.all([
     supabase.from("sales_tax_609_reports")
       .select("id, period, format_version, sha256, record_count, generated_at, prevalidation_status, prevalidation_notes, prevalidated_at, submission_status, ofv_reference, submission_notes, submitted_at, receipt_file_path")
       .eq("dealer_id", dealerId)
@@ -22,10 +29,28 @@ export default async function Ncf609Page() {
       .select("id, beneficiary_name, beneficiary_type, beneficiary_id, country_code, service_type, service_detail, related_party, document_number, document_date, currency, exchange_rate, amount, renta_presunta, isr_retained, isr_retained_at, notes")
       .eq("dealer_id", dealerId)
       .order("document_date", { ascending: false })
-      .limit(200)
+      .limit(200),
+    supabase.from("payments")
+      .select(FINANCE_PAYMENT_SELECT)
+      .eq("dealer_id", dealerId)
+      .eq("record_status", "active")
+      .not("payable_id", "is", null)
+      .order("date", { ascending: false })
+      .limit(200),
+    supabase.from("foreign_service_payments")
+      .select("payment_id")
+      .eq("dealer_id", dealerId)
+      .not("payment_id", "is", null)
+      .limit(500)
   ]);
   if (reportsResult.error) throw new Error("No se pudo cargar el historial del 609.");
   if (paymentsResult.error) throw new Error("No se pudieron cargar los pagos al exterior.");
+  if (financePaymentsResult.error || linkedResult.error) throw new Error("No se pudieron cargar los pagos de Finanzas.");
+
+  const financePayments = (financePaymentsResult.data ?? []) as unknown as FinancePaymentRow[];
+  const pendingForeignPayments = findPendingForeignPayments(financePayments, linkedResult.data ?? []);
+  const prefillPayment = prefillPaymentId ? financePayments.find((financePayment) => financePayment.id === prefillPaymentId) ?? null : null;
+  const prefill = prefillPayment ? buildForeignPaymentPrefill(prefillPayment) : null;
 
   return (
     <div className="space-y-5">
@@ -33,6 +58,27 @@ export default async function Ncf609Page() {
         title="Pagos al exterior DGII · 609"
         description="Registra los pagos por servicios a proveedores no residentes y prepara el TXT mensual con el ISR retenido."
       />
+      {pendingForeignPayments.length ? (
+        <section className="rounded-lg border border-warning/30 bg-warning/5 p-4">
+          <h2 className="text-sm font-semibold">Pagos al exterior sin 609</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Pagos registrados en Finanzas a proveedores no residentes que aún no tienen su registro 609. Ábrelos para precargar el formulario.
+          </p>
+          <ul className="mt-3 space-y-2">
+            {pendingForeignPayments.slice(0, 12).map((payment) => (
+              <li key={payment.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-background p-2 text-sm">
+                <span className="min-w-0">
+                  {fmtDate(payment.date)} · {payment.supplierName} · {fmtMoney(payment.amount, payment.currency)}
+                  {payment.description ? ` · ${payment.description}` : ""}
+                </span>
+                <Button asChild size="sm" variant="outline">
+                  <Link href={`/ncf/609?payment=${payment.id}`}>Registrar el 609</Link>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <Payments609Client
         reports={(reportsResult.data ?? []).map((report) => ({ ...report, record_count: Number(report.record_count) }))}
         payments={(paymentsResult.data ?? []).map((payment) => ({
@@ -46,6 +92,7 @@ export default async function Ncf609Page() {
           renta_presunta: Number(payment.renta_presunta),
           isr_retained: Number(payment.isr_retained)
         }))}
+        prefill={prefill}
       />
     </div>
   );

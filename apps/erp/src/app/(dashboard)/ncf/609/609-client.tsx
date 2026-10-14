@@ -8,6 +8,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DgiiReportPanel, type DgiiReportRow } from "@/components/dgii-report-panel";
 import { FormDialog } from "@/components/form-dialog";
 import { COUNTRIES, DETAILS_BY_TYPE, SERVICE_DETAILS, SERVICE_TYPES, countryName } from "@/lib/dgii-609-catalog";
+import type { ForeignPaymentPrefill } from "@/lib/foreign-payments-609";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import {
   createForeignServicePaymentAction,
@@ -36,7 +37,7 @@ export interface ForeignPaymentRow {
   notes: string | null;
 }
 
-function PaymentFields({ payment }: { payment?: ForeignPaymentRow }) {
+function PaymentFields({ payment }: { payment?: Partial<ForeignPaymentRow> }) {
   const [serviceType, setServiceType] = useState(String(payment?.service_type ?? 1));
   const details = DETAILS_BY_TYPE[Number(serviceType)] ?? [];
 
@@ -100,7 +101,21 @@ function PaymentFields({ payment }: { payment?: ForeignPaymentRow }) {
   );
 }
 
-export function Payments609Client({ reports, payments }: { reports: DgiiReportRow[]; payments: ForeignPaymentRow[] }) {
+export function Payments609Client({ reports, payments, prefill = null }: { reports: DgiiReportRow[]; payments: ForeignPaymentRow[]; prefill?: ForeignPaymentPrefill | null }) {
+  const prefillDefaults: Partial<ForeignPaymentRow> | undefined = prefill
+    ? {
+        beneficiary_name: prefill.beneficiaryName,
+        beneficiary_id: prefill.beneficiaryId,
+        country_code: prefill.countryCode,
+        document_number: prefill.documentNumber,
+        document_date: prefill.documentDate,
+        currency: prefill.currency,
+        amount: prefill.amount,
+        isr_retained_at: prefill.isrRetainedAt,
+        notes: prefill.notes
+      }
+    : undefined;
+
   const columns: Column<ForeignPaymentRow>[] = [
     { key: "document_date", header: "Documento", cell: (row) => <span className="whitespace-nowrap text-xs">{fmtDate(row.document_date)} · {row.document_number}</span>, sortValue: (row) => row.document_date },
     {
@@ -164,6 +179,19 @@ export function Payments609Client({ reports, payments }: { reports: DgiiReportRo
 
   return (
     <div className="space-y-5">
+      {prefill ? (
+        <FormDialog
+          defaultOpen
+          title="Registrar el 609 del pago"
+          description={`Pago del ${fmtDate(prefill.documentDate)} a ${prefill.beneficiaryName} (${fmtMoney(prefill.amount, prefill.currency)}). Completa el servicio, la renta presunta y el ISR retenido antes de guardar.`}
+          action={createForeignServicePaymentAction}
+          submitLabel="Registrar pago"
+          hiddenInputs={[{ name: "finance_payment_id", value: prefill.financePaymentId }]}
+          trigger={<Button>Registrar el 609 del pago</Button>}
+        >
+          <PaymentFields payment={prefillDefaults} />
+        </FormDialog>
+      ) : null}
       <DataTable
         data={payments}
         columns={columns}

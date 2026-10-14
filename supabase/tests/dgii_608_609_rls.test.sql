@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(25);
+select plan(30);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -114,11 +114,42 @@ select throws_ok(
   '23514', null, 'country codes are three-digit ISO numbers'
 );
 
+-- Puente Finanzas → 609: proveedor no residente y enlace único por pago
+select throws_ok(
+  $$insert into public.suppliers (id, dealer_id, name, country_code)
+    values ('ffffffff-ffff-4fff-8fff-000000000040', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'Local con país', '840')$$,
+  '23514', null, 'only non-resident suppliers may store a country'
+);
+select throws_ok(
+  $$insert into public.suppliers (id, dealer_id, name, is_foreign, country_code)
+    values ('ffffffff-ffff-4fff-8fff-000000000041', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'Extranjero ISO malo', true, '84')$$,
+  '23514', null, 'supplier country codes are three-digit ISO numbers'
+);
+select lives_ok(
+  $$insert into public.suppliers (id, dealer_id, name, is_foreign, country_code)
+    values ('ffffffff-ffff-4fff-8fff-000000000042', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'Acme Ads LLC', true, '840')$$,
+  'non-resident suppliers store their ISO country'
+);
+insert into public.payables (id, dealer_id, supplier_id, description, amount, currency, status)
+values ('ffffffff-ffff-4fff-8fff-000000000043', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000042', 'Publicidad', 50000, 'DOP', 'open');
+insert into public.payments (id, dealer_id, payable_id, amount, currency, method, date)
+values ('ffffffff-ffff-4fff-8fff-000000000044', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000043', 50000, 'DOP', 'transfer', '2026-10-02');
+select lives_ok(
+  $$insert into public.foreign_service_payments (id, dealer_id, beneficiary_name, beneficiary_type, beneficiary_id, country_code, service_type, service_detail, document_number, document_date, amount, payment_id)
+    values ('ffffffff-ffff-4fff-8fff-000000000045', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'Acme Ads LLC', 2, 'US-TAX-1', '840', 5, 52, 'PAGO-1', '2026-10-02', 50000, 'ffffffff-ffff-4fff-8fff-000000000044')$$,
+  'a 609 record links to its finance payment'
+);
+select throws_ok(
+  $$insert into public.foreign_service_payments (id, dealer_id, beneficiary_name, beneficiary_type, beneficiary_id, country_code, service_type, service_detail, document_number, document_date, amount, payment_id)
+    values ('ffffffff-ffff-4fff-8fff-000000000046', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'Acme Ads LLC', 2, 'US-TAX-1', '840', 5, 52, 'PAGO-2', '2026-10-02', 50000, 'ffffffff-ffff-4fff-8fff-000000000044')$$,
+  '23505', null, 'one finance payment can only feed one 609 record'
+);
+
 -- Aislamiento por dealer (authenticated)
 set local role authenticated;
 set local request.jwt.claim.sub = 'ffffffff-ffff-4fff-8fff-fffffffffff2';
 select is((select count(*) from public.sales_tax_608_reports), 1::bigint, 'dealer A sees its own 608 report');
-select is((select count(*) from public.foreign_service_payments), 1::bigint, 'dealer A sees its own 609 payments');
+select is((select count(*) from public.foreign_service_payments), 2::bigint, 'dealer A sees its own 609 payments');
 select is((select count(*) from public.foreign_service_payments where dealer_id = 'ffffffff-ffff-4fff-8fff-fffffffffff3'), 0::bigint, 'dealer A cannot see dealer B payments');
 
 select * from finish();
