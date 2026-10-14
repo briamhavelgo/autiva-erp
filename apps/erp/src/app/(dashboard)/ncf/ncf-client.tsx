@@ -64,14 +64,23 @@ export function NcfClient({ invoices, sequences }: { invoices: InvoiceRow[]; seq
       <section className="rounded-lg border border-warning/30 bg-warning/5 p-4">
         <h2 className="text-sm font-semibold">Reportes DGII</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          El ERP prepara los TXT 606 (compras) y 607 (ventas) para validarlos con la herramienta DGII y presentarlos en la OFV. La emisión e-CF se habilita por concesionario al registrar su certificado DGII en Configuración.
+          El ERP prepara los TXT 606 (compras), 607 (ventas), 608 (anulados) y 609 (pagos al exterior), y el resumen de declaraciones IT-1/IR-17, para validarlos con la herramienta DGII y presentarlos en la OFV. La emisión e-CF se habilita por concesionario al registrar su certificado DGII en Configuración.
         </p>
-        <div className="mt-3 flex flex-wrap gap-4 text-sm font-medium">
+        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm font-medium">
           <Link href="/ncf/606" className="text-primary underline-offset-4 hover:underline">
             Preparar el formato 606 de compras
           </Link>
           <Link href="/ncf/607" className="text-primary underline-offset-4 hover:underline">
             Preparar el formato 607 de ventas
+          </Link>
+          <Link href="/ncf/608" className="text-primary underline-offset-4 hover:underline">
+            Preparar el formato 608 de anulados
+          </Link>
+          <Link href="/ncf/609" className="text-primary underline-offset-4 hover:underline">
+            Preparar el formato 609 de pagos al exterior
+          </Link>
+          <Link href="/ncf/declaraciones" className="text-primary underline-offset-4 hover:underline">
+            Resumen IT-1 / IR-17
           </Link>
         </div>
       </section>
