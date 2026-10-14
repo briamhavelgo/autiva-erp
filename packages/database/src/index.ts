@@ -13,4 +13,4 @@ export type {
 export { createSupabaseServerClient, supabaseUrl, supabaseAnonKey } from "./supabase-server";
 export { createSupabaseBrowserClient } from "./supabase-browser";
 export { createSupabaseMiddlewareClient, COOKIE_DOMAIN } from "./supabase-middleware";
-export { encryptPii, decryptPii, piiHash, normalizePii, generatePiiKey } from "./pii";
+export { encryptPii, decryptPii, encryptSecret, decryptSecret, piiHash, normalizePii, generatePiiKey } from "./pii";

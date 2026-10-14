@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseServerClient, encryptSecret } from "@autiva/database";
 import { logAudit } from "@autiva/auth";
+import { P12Reader } from "dgii-ecf";
 import { validateDocument, type DocumentKind } from "@/lib/document-validation";
 import { withPermission } from "@/lib/server-action";
 
@@ -84,4 +85,70 @@ export const updateIssuerAction = withPermission("settings", async (formData: Fo
   revalidatePath("/settings");
   revalidatePath("/");
   return { success: "Datos del emisor y personalización actualizados" };
+});
+
+const MAX_CERT_BYTES = 1024 * 1024;
+
+export const updateEcfCertAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+  const supabase = await createSupabaseServerClient();
+
+  const { data: dealer } = await supabase
+    .from("dealers")
+    .select("ecf_enabled, ecf_cert_enc")
+    .eq("id", dealerId)
+    .single();
+  if (!dealer) return { error: "No se encontró el concesionario" };
+
+  const enable = formData.get("ecf_enabled") === "on";
+  const file = formData.get("ecf_cert");
+  const passphrase = String(formData.get("ecf_cert_pass") ?? "");
+
+  const update: Record<string, unknown> = { ecf_enabled: enable };
+
+  if (file instanceof File && file.size > 0) {
+    if (file.size > MAX_CERT_BYTES) return { error: "El archivo .p12 supera el máximo de 1 MB" };
+    if (!passphrase) return { error: "La passphrase del certificado es obligatoria" };
+
+    const base64 = Buffer.from(await file.arrayBuffer()).toString("base64");
+    try {
+      const reader = new P12Reader(passphrase);
+      const info = reader.getCertificateInfoFromBase64(base64);
+      const keys = reader.getKeyFromStringBase64(base64);
+      if (!keys.key || !keys.cert) throw new Error("Certificado sin clave privada utilizable");
+
+      if (info.validTo.getTime() < Date.now()) {
+        return { error: `El certificado está vencido (venció el ${info.validTo.toISOString().slice(0, 10)}). Sube un certificado vigente.` };
+      }
+
+      update.ecf_cert_enc = encryptSecret(base64);
+      update.ecf_cert_pass_enc = encryptSecret(passphrase);
+      update.ecf_cert_meta = {
+        subject: info.subject,
+        issuer: info.issuer,
+        valid_from: info.validFrom.toISOString(),
+        valid_to: info.validTo.toISOString(),
+        serial_number: info.serialNumber,
+        uploaded_at: new Date().toISOString()
+      };
+    } catch {
+      return { error: "No se pudo leer el certificado. Verifica que el archivo sea el .p12 correcto y que la passphrase sea válida." };
+    }
+  } else if (enable && !dealer.ecf_cert_enc) {
+    return { error: "Sube el certificado .p12 antes de habilitar la facturación electrónica" };
+  }
+
+  const { error } = await supabase.from("dealers").update(update).eq("id", dealerId);
+  if (error) return { error: error.message };
+
+  await logAudit({
+    action: "update",
+    entity: "dealer_ecf",
+    entityId: dealerId,
+    meta: { enabled: enable, cert_updated: file instanceof File && file.size > 0 },
+    dealerId,
+    actorId: userId
+  });
+
+  revalidatePath("/settings");
+  return { success: "Configuración e-CF actualizada" };
 });

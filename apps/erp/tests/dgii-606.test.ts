@@ -1,0 +1,142 @@
+import { describe, expect, it } from "vitest";
+import { buildDgii606Text, Dgii606ValidationError, type Dgii606Document } from "@/lib/dgii-606";
+
+const baseDocument: Dgii606Document = {
+  id: "doc-1",
+  supplier_name: "Proveedor de prueba",
+  supplier_document: "999999992",
+  supplier_document_type: 1,
+  ncf: "B0100000001",
+  modified_ncf: null,
+  issue_date: "2026-09-20",
+  expense_type: 2,
+  currency: "DOP",
+  exchange_rate: 1,
+  amount_services: 100,
+  amount_goods: 200,
+  itbis_facturado: 18,
+  itbis_proportionality: 0,
+  itbis_to_cost: 0,
+  itbis_perceived: 0,
+  isr_perceived: 0,
+  isc: 0,
+  other_taxes: 0,
+  legal_tip: 0,
+  default_payment_form: 4,
+  ecf_status: "not_applicable",
+  source_file_path: "dealer/doc-1/factura.pdf"
+};
+
+describe("buildDgii606Text", () => {
+  it("creates the pipe-delimited header and the 23 fields in the DGII order", () => {
+    const text = buildDgii606Text({ issuerDocument: "999999992", period: "202609", documents: [baseDocument], payments: [] });
+    const [header, detail] = text.trimEnd().split("\r\n");
+
+    expect(header).toBe("606|999999992|202609|1");
+    expect(detail?.split("|")).toEqual([
+      "999999992", "1", "02", "B0100000001", "", "20260920", "", "100.00", "200.00", "300.00",
+      "18.00", "0.00", "0.00", "0.00", "18.00", "0.00", "", "0.00", "0.00", "0.00", "0.00", "0.00", "04"
+    ]);
+  });
+
+  it("converts USD amounts using the stored rate without floating-point cent drift", () => {
+    const text = buildDgii606Text({
+      issuerDocument: "999999992",
+      period: "202609",
+      documents: [{ ...baseDocument, currency: "USD", exchange_rate: 59.4415 }],
+      payments: []
+    });
+
+    expect(text.split("\r\n")[1]?.split("|").slice(7, 11)).toEqual(["5944.15", "11888.30", "17832.45", "1069.95"]);
+  });
+
+  it("serializes the perceived ITBIS and ISR fields instead of replacing them with zero", () => {
+    const text = buildDgii606Text({
+      issuerDocument: "999999992",
+      period: "202609",
+      documents: [{ ...baseDocument, itbis_perceived: 12.34, isr_perceived: 56.78 }],
+      payments: []
+    });
+    const detail = text.split("\r\n")[1]?.split("|");
+
+    expect(detail?.[15]).toBe("12.34");
+    expect(detail?.[18]).toBe("56.78");
+  });
+
+  it("repeats the original invoice data in a later period when payment retentions are reported", () => {
+    const text = buildDgii606Text({
+      issuerDocument: "999999992",
+      period: "202610",
+      documents: [baseDocument],
+      payments: [{
+        document_id: "doc-1", paid_at: "2026-10-05", amount_paid: 100,
+        payment_form: 2, exchange_rate: 1, itbis_retained: 5.4,
+        isr_retention_type: 2, isr_retained: 15
+      }]
+    });
+    const detail = text.split("\r\n")[1]?.split("|");
+
+    expect(detail?.[5]).toBe("20260920");
+    expect(detail?.[6]).toBe("20261005");
+    expect(detail?.[11]).toBe("5.40");
+    expect(detail?.[16]).toBe("02");
+    expect(detail?.[17]).toBe("15.00");
+  });
+
+  it("rejects an unverified supplier e-CF instead of exporting it", () => {
+    expect(() => buildDgii606Text({
+      issuerDocument: "999999992",
+      period: "202609",
+      documents: [{ ...baseDocument, ncf: "E4100000000001", ecf_status: "pending_review" }],
+      payments: []
+    })).toThrow(Dgii606ValidationError);
+  });
+
+  it("rejects an 11-character value that is not an NCF series B", () => {
+    expect(() => buildDgii606Text({
+      issuerDocument: "999999992",
+      period: "202609",
+      documents: [{ ...baseDocument, ncf: "QA000000001" }],
+      payments: []
+    })).toThrow(/NCF inválido/);
+  });
+
+  it("rejects a supplier RNC with an invalid checksum", () => {
+    expect(() => buildDgii606Text({
+      issuerDocument: "999999992",
+      period: "202609",
+      documents: [{ ...baseDocument, supplier_document: "999999991" }],
+      payments: []
+    })).toThrow(/documento del proveedor inválido/);
+  });
+
+  it("rejects a supplier cédula with an invalid checksum", () => {
+    expect(() => buildDgii606Text({
+      issuerDocument: "999999992",
+      period: "202609",
+      documents: [{ ...baseDocument, supplier_document: "99999999999", supplier_document_type: 2 }],
+      payments: []
+    })).toThrow(/documento del proveedor inválido/);
+  });
+
+  it("rejects an issuer RNC with an invalid checksum", () => {
+    expect(() => buildDgii606Text({
+      issuerDocument: "999999991",
+      period: "202609",
+      documents: [{ ...baseDocument, supplier_document: "999999992" }],
+      payments: []
+    })).toThrow(/documento del emisor inválido/);
+  });
+
+  it("rejects retention events on multiple dates in the same reporting period", () => {
+    expect(() => buildDgii606Text({
+      issuerDocument: "999999992",
+      period: "202610",
+      documents: [baseDocument],
+      payments: [
+        { document_id: "doc-1", paid_at: "2026-10-05", amount_paid: 50, payment_form: 2, exchange_rate: 1, itbis_retained: 2, isr_retention_type: null, isr_retained: 0 },
+        { document_id: "doc-1", paid_at: "2026-10-10", amount_paid: 50, payment_form: 2, exchange_rate: 1, itbis_retained: 3, isr_retention_type: null, isr_retained: 0 }
+      ]
+    })).toThrow(/varios pagos/);
+  });
+});

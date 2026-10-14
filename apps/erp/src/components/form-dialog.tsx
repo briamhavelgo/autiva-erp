@@ -20,7 +20,9 @@ export function FormDialog({
   action,
   children,
   submitLabel = "Guardar",
-  hiddenInputs = []
+  hiddenInputs = [],
+  encType,
+  defaultOpen = false
 }: {
   trigger: ReactNode;
   title: string;
@@ -29,18 +31,20 @@ export function FormDialog({
   children: ReactNode;
   submitLabel?: string;
   hiddenInputs?: { name: string; value: string }[];
+  encType?: "multipart/form-data";
+  defaultOpen?: boolean;
 }) {
   const { state, submit, pending } = useToastAction(action);
 
   return (
-    <Dialog>
+    <Dialog defaultOpen={defaultOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description ? <DialogDescription>{description}</DialogDescription> : null}
         </DialogHeader>
-        <form action={submit} className="space-y-4">
+        <form action={submit} className="space-y-4" encType={encType}>
           {hiddenInputs.map((h) => (
             <input key={h.name} type="hidden" name={h.name} value={h.value} />
           ))}
