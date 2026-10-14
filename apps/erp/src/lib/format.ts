@@ -28,7 +28,13 @@ export function formatCurrencyLabel(currency: string | null | undefined): string
 
 export function fmtDate(date: string | null | undefined): string {
   if (!date) return "-";
-  return new Intl.DateTimeFormat("es-DO", { dateStyle: "medium" }).format(new Date(date));
+  // Las fechas "YYYY-MM-DD" (date-only) se interpretan en hora local: parsearlas
+  // como UTC las mostraba un día antes en zonas UTC-4.
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  const value = dateOnly
+    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+    : new Date(date);
+  return new Intl.DateTimeFormat("es-DO", { dateStyle: "medium" }).format(value);
 }
 
 export function fmtDateTime(date: string | null | undefined): string {
