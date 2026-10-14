@@ -64,8 +64,16 @@ export function NcfClient({ invoices, sequences }: { invoices: InvoiceRow[]; seq
       <section className="rounded-lg border border-warning/30 bg-warning/5 p-4">
         <h2 className="text-sm font-semibold">Reportes DGII</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          La exportación oficial 606/607 y la emisión e-CF estarán disponibles cuando se implemente el formato validado y la transmisión correspondiente. Las facturas actuales son NCF tradicionales.
+          El ERP prepara los TXT 606 (compras) y 607 (ventas) para validarlos con la herramienta DGII y presentarlos en la OFV. La emisión e-CF se habilita por concesionario al registrar su certificado DGII en Configuración.
         </p>
+        <div className="mt-3 flex flex-wrap gap-4 text-sm font-medium">
+          <Link href="/ncf/606" className="text-primary underline-offset-4 hover:underline">
+            Preparar el formato 606 de compras
+          </Link>
+          <Link href="/ncf/607" className="text-primary underline-offset-4 hover:underline">
+            Preparar el formato 607 de ventas
+          </Link>
+        </div>
       </section>
 
       <section>
