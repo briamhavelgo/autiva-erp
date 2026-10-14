@@ -22,7 +22,7 @@ export default async function DeclaracionesPage({ searchParams }: { searchParams
   const endDate = new Date(Date.UTC(Number(period.slice(0, 4)), Number(period.slice(4, 6)), 1)).toISOString().slice(0, 10);
 
   const supabase = await createSupabaseServerClient();
-  const [invoices, documents, payments] = await Promise.all([
+  const [invoices, documents, payments, amortizations] = await Promise.all([
     readPaginatedRows<{ itbis: number }>((from, to) => supabase.from("invoices")
       .select("itbis")
       .eq("dealer_id", dealerId)
@@ -43,6 +43,14 @@ export default async function DeclaracionesPage({ searchParams }: { searchParams
       .select("itbis_retained, isr_retention_type, isr_retained")
       .eq("dealer_id", dealerId)
       .eq("record_status", "active")
+      .gte("paid_at", startDate)
+      .lt("paid_at", endDate)
+      .order("id")
+      .range(from, to), PAGE_SIZE, MAX_ROWS),
+    readPaginatedRows<{ itbis_retained: number }>((from, to) => supabase.from("amortizations")
+      .select("itbis_retained")
+      .eq("dealer_id", dealerId)
+      .not("paid_at", "is", null)
       .gte("paid_at", startDate)
       .lt("paid_at", endDate)
       .order("id")
@@ -77,6 +85,7 @@ export default async function DeclaracionesPage({ searchParams }: { searchParams
           itbisPercibido: sum(documents, (row) => row.itbis_perceived),
           isrPercibido: sum(documents, (row) => row.isr_perceived),
           itbisRetenidoATerceros: sum(payments, (row) => row.itbis_retained),
+          itbisRetenidoPorTerceros: sum(amortizations, (row) => row.itbis_retained),
           isrRetenidoATerceros: sum(payments, (row) => row.isr_retained),
           isrPorTipo: [...isrByType.values()].sort((a, b) => a.tipo - b.tipo)
         }}

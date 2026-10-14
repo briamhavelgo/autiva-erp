@@ -190,12 +190,13 @@ export const registerSupplierPayablePaymentAction = withPermission("finance", as
 export const registerReceiptAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
   const id = String(formData.get("receivable_id") ?? "");
   const amount = Number(formData.get("amount") ?? 0);
-  if (!id || amount <= 0) return { error: "Datos inválidos" };
+  const itbisRetained = Number(formData.get("itbis_retained") ?? 0);
+  if (!id || amount <= 0 || !(itbisRetained >= 0)) return { error: "Datos inválidos" };
 
   const supabase = await createSupabaseServerClient();
   const { data: amortizations } = await supabase
     .from("amortizations")
-    .select("id, amount, paid_amount, status")
+    .select("id, amount, paid_amount, itbis_retained, status")
     .eq("receivable_id", id)
     .order("due_date");
   if (!amortizations?.length) return { error: "No hay amortizaciones" };
@@ -203,18 +204,25 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
   const target = amortizations.find((a) => a.status !== "paid");
   if (!target) return { error: "Amortizaciones completadas" };
 
-  const newPaid = (target.paid_amount ?? 0) + amount;
+  const newPaid = (target.paid_amount ?? 0) + amount + itbisRetained;
+  if (newPaid > target.amount + 0.005) return { error: "El cobro supera el saldo pendiente de la cuota" };
   const now = new Date().toISOString();
   const targetStatus = newPaid >= target.amount - 0.005 ? "paid" : "pending";
   const { error } = await supabase
     .from("amortizations")
-    .update({ paid_amount: newPaid, status: targetStatus, paid_at: targetStatus === "paid" ? now : null })
+    .update({
+      paid_amount: newPaid,
+      itbis_retained: (target.itbis_retained ?? 0) + itbisRetained,
+      status: targetStatus,
+      paid_at: targetStatus === "paid" ? now : null
+    })
     .eq("id", target.id);
   if (error) return { error: error.message };
 
   const allPaid = amortizations.every((a) => a.id === target.id ? targetStatus === "paid" : a.status === "paid");
   if (allPaid) await supabase.from("receivables").update({ status: "paid" }).eq("id", id).eq("dealer_id", dealerId);
-  await logAudit({ action: "update", entity: "receivable", entityId: id, dealerId });
+  await logAudit({ action: "update", entity: "receivable", entityId: id, meta: { itbis_retained: itbisRetained }, dealerId });
   revalidatePath("/finance");
+  revalidatePath("/ncf/declaraciones");
   return { success: "Recibo registrado" };
 });

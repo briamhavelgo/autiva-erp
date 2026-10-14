@@ -82,11 +82,12 @@ export function RecordPayablePayment({
 export function ReceiptForm({ receivableId, remaining }: { receivableId: string; remaining: number }) {
   const { submit, pending } = useToastAction(registerReceiptAction);
   return (
-    <form action={submit} className="flex items-center gap-2">
+    <form action={submit} className="flex items-center gap-1">
       <input type="hidden" name="receivable_id" value={receivableId} />
        <div className="flex items-center gap-1">
          <HelpTooltip text={`Monto que se está cobrando. No puede superar el saldo pendiente de ${remaining.toLocaleString("es-DO")} en la moneda de la cuenta.`} />
-         <Input name="amount" type="number" min={1} max={remaining} step="0.01" className="h-8 w-28" />
+         <Input name="amount" type="number" min={1} max={remaining} step="0.01" className="h-8 w-24" aria-label="Monto recibido" />
+         <Input name="itbis_retained" type="number" min={0} step="0.01" defaultValue={0} className="h-8 w-20" aria-label="ITBIS retenido por el cliente" title="ITBIS que el cliente retuvo de esta factura (si aplica)" />
        </div>
       <Button type="submit" size="sm" variant="outline" disabled={pending}>Cobrar</Button>
     </form>

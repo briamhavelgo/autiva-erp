@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { Button, Input, Label } from "@autiva/ui/components";
 import { fmtMoney } from "@/lib/format";
+import { computeIt1Totals } from "@/lib/it1";
 import { triggerDownload } from "@/lib/templates/excel-generator";
 
 export interface DeclaracionesSummary {
@@ -14,14 +15,14 @@ export interface DeclaracionesSummary {
   itbisPercibido: number;
   isrPercibido: number;
   itbisRetenidoATerceros: number;
+  itbisRetenidoPorTerceros: number;
   isrRetenidoATerceros: number;
   isrPorTipo: Array<{ tipo: number; count: number; total: number }>;
 }
 
 export function DeclaracionesClient({ summary }: { summary: DeclaracionesSummary }) {
   const router = useRouter();
-  const itbisAdelantar = Math.round((summary.itbisComprasFacturado - summary.itbisLlevadoAlCosto - summary.itbisProporcionalidad) * 100) / 100;
-  const itbisAPagar = Math.round((summary.itbisVentas - itbisAdelantar - summary.itbisProporcionalidad + summary.itbisPercibido) * 100) / 100;
+  const { itbisAdelantar, itbisAPagar } = computeIt1Totals(summary);
 
   const [year, month] = [summary.period.slice(0, 4), summary.period.slice(4, 6)];
 
@@ -34,6 +35,7 @@ export function DeclaracionesClient({ summary }: { summary: DeclaracionesSummary
       ["IT-1", "ITBIS proporcionalidad", summary.itbisProporcionalidad.toFixed(2)],
       ["IT-1", "ITBIS llevado al costo", summary.itbisLlevadoAlCosto.toFixed(2)],
       ["IT-1", "ITBIS percibido", summary.itbisPercibido.toFixed(2)],
+      ["IT-1", "ITBIS retenido por terceros", summary.itbisRetenidoPorTerceros.toFixed(2)],
       ["IT-1", "ITBIS estimado a pagar", itbisAPagar.toFixed(2)],
       ["IR-17", "ITBIS retenido a terceros", summary.itbisRetenidoATerceros.toFixed(2)],
       ["IR-17", "ISR retenido a terceros", summary.isrRetenidoATerceros.toFixed(2)],
@@ -76,6 +78,7 @@ export function DeclaracionesClient({ summary }: { summary: DeclaracionesSummary
             <div className="flex justify-between"><dt>ITBIS proporcionalidad</dt><dd>{fmtMoney(summary.itbisProporcionalidad, "DOP")}</dd></div>
             <div className="flex justify-between"><dt>ITBIS llevado al costo</dt><dd>{fmtMoney(summary.itbisLlevadoAlCosto, "DOP")}</dd></div>
             <div className="flex justify-between"><dt>ITBIS percibido</dt><dd>{fmtMoney(summary.itbisPercibido, "DOP")}</dd></div>
+            <div className="flex justify-between"><dt>ITBIS retenido por terceros</dt><dd>{fmtMoney(summary.itbisRetenidoPorTerceros, "DOP")}</dd></div>
             <div className="flex justify-between border-t pt-1 font-semibold"><dt>Estimado a pagar</dt><dd>{fmtMoney(itbisAPagar, "DOP")}</dd></div>
           </dl>
         </article>
