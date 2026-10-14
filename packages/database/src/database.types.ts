@@ -920,6 +920,7 @@ export type Database = {
           isr_retained: number
           isr_retained_at: string | null
           notes: string | null
+          payment_id: string | null
           related_party: boolean
           renta_presunta: number
           service_detail: number
@@ -943,6 +944,7 @@ export type Database = {
           isr_retained?: number
           isr_retained_at?: string | null
           notes?: string | null
+          payment_id?: string | null
           related_party?: boolean
           renta_presunta?: number
           service_detail: number
@@ -966,6 +968,7 @@ export type Database = {
           isr_retained?: number
           isr_retained_at?: string | null
           notes?: string | null
+          payment_id?: string | null
           related_party?: boolean
           renta_presunta?: number
           service_detail?: number
@@ -2799,36 +2802,42 @@ export type Database = {
       suppliers: {
         Row: {
           address: string | null
+          country_code: string | null
           created_at: string
           dealer_id: string
           email: string | null
           id: string
           is_auction: boolean
           is_dealer: boolean
+          is_foreign: boolean
           name: string
           phone: string | null
           rnc: string | null
         }
         Insert: {
           address?: string | null
+          country_code?: string | null
           created_at?: string
           dealer_id: string
           email?: string | null
           id?: string
           is_auction?: boolean
           is_dealer?: boolean
+          is_foreign?: boolean
           name: string
           phone?: string | null
           rnc?: string | null
         }
         Update: {
           address?: string | null
+          country_code?: string | null
           created_at?: string
           dealer_id?: string
           email?: string | null
           id?: string
           is_auction?: boolean
           is_dealer?: boolean
+          is_foreign?: boolean
           name?: string
           phone?: string | null
           rnc?: string | null
