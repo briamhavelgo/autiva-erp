@@ -12,4 +12,8 @@ supabase/.branches/
 *.log
 qa/
 .playwright-mcp/
+.agents
 .agent
+# worktrees de planes (plan-manager)
+.worktrees/
+
