@@ -8,6 +8,7 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { calcularFacturaDgii } from "@/lib/dgii-tax";
+import { transmitEcfInvoice } from "@/lib/ecf-transmission";
 import { verifyCustomerDocuments } from "@/lib/document-verification";
 import { missingIssuerFields } from "@/lib/fiscal-document";
 import { validateDocument } from "@/lib/document-validation";
@@ -403,6 +404,16 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
   revalidatePath("/sales");
   revalidatePath("/ncf");
   revalidatePath("/accounts");
+
+  if (rpcData.ecf) {
+    revalidatePath(`/invoices/${rpcData.invoice_id}`);
+    const transmission = await transmitEcfInvoice(rpcData.invoice_id);
+    if (!transmission.ok) {
+      return { success: `Factura e-CF ${rpcData.ncf} emitida; la transmisión a la DGII falló: ${transmission.error}. Reintenta desde la factura.` };
+    }
+    return { success: `Factura e-CF ${rpcData.ncf} transmitida a la DGII (trackId ${transmission.trackId})` };
+  }
+
   return { success: `Factura emitida con NCF ${rpcData.ncf}` };
 });
 
