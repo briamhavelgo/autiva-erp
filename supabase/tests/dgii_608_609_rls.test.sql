@@ -1,0 +1,125 @@
+create extension if not exists pgtap with schema extensions;
+
+begin;
+select plan(25);
+
+insert into public.dealers (id, name, slug, status)
+values
+  ('ffffffff-ffff-4fff-8fff-fffffffffff1', '608/609 test A', 'dgii-608-609-a', 'active'),
+  ('ffffffff-ffff-4fff-8fff-fffffffffff3', '608/609 test B', 'dgii-608-609-b', 'active');
+
+insert into auth.users (
+  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+  confirmation_token, recovery_token, email_change_token_new, email_change,
+  phone_change_token, email_change_token_current, reauthentication_token,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+) values
+  ('00000000-0000-0000-0000-000000000000', 'ffffffff-ffff-4fff-8fff-fffffffffff2', 'authenticated', 'authenticated', 'dgii-608-609-a@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"DGII Finance A"}', now(), now()),
+  ('00000000-0000-0000-0000-000000000000', 'ffffffff-ffff-4fff-8fff-fffffffffff4', 'authenticated', 'authenticated', 'dgii-608-609-b@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"DGII Finance B"}', now(), now());
+
+select set_config('autiva.bypass_profile_trigger', 'true', true);
+update public.profiles set dealer_id = 'ffffffff-ffff-4fff-8fff-fffffffffff1', role = 'finance' where id = 'ffffffff-ffff-4fff-8fff-fffffffffff2';
+update public.profiles set dealer_id = 'ffffffff-ffff-4fff-8fff-fffffffffff3', role = 'finance' where id = 'ffffffff-ffff-4fff-8fff-fffffffffff4';
+
+-- Factura emitida normal (anulable)
+insert into public.invoices (id, dealer_id, invoice_no, ncf_type, ncf, customer_name)
+values ('ffffffff-ffff-4fff-8fff-000000000001', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'INV-608-1', 'B01', 'B0100000001', 'Cliente A');
+-- Factura e-CF (no anulable por este flujo)
+insert into public.invoices (id, dealer_id, invoice_no, ncf_type, ncf, customer_name)
+values ('ffffffff-ffff-4fff-8fff-000000000002', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'INV-608-2', 'B01', 'E310000000001', 'Cliente E');
+-- Factura con venta financiada y cobro registrado
+insert into public.sale_orders (id, dealer_id, order_no, status)
+values ('ffffffff-ffff-4fff-8fff-000000000010', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'SO-608-1', 'invoiced');
+insert into public.invoices (id, dealer_id, invoice_no, ncf_type, ncf, customer_name, order_id)
+values ('ffffffff-ffff-4fff-8fff-000000000003', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'INV-608-3', 'B02', 'B0200000010', 'Cliente C', 'ffffffff-ffff-4fff-8fff-000000000010');
+insert into public.receivables (id, dealer_id, sale_order_id, total)
+values ('ffffffff-ffff-4fff-8fff-000000000011', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000010', 1000);
+insert into public.amortizations (id, dealer_id, receivable_id, due_date, amount, paid_amount, status)
+values ('ffffffff-ffff-4fff-8fff-000000000012', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000011', '2026-09-30', 250, 250, 'paid');
+
+select ok((select relrowsecurity from pg_class where oid = 'public.sales_tax_608_reports'::regclass), '608 report history has RLS');
+select ok((select relrowsecurity from pg_class where oid = 'public.sales_tax_609_reports'::regclass), '609 report history has RLS');
+select ok((select relrowsecurity from pg_class where oid = 'public.foreign_service_payments'::regclass), '609 payments have RLS');
+select ok(has_table_privilege('authenticated', 'public.sales_tax_608_reports', 'select'), 'authenticated reads the 608 archive through tenant RLS');
+select ok(has_table_privilege('authenticated', 'public.foreign_service_payments', 'select'), 'authenticated reads the 609 registry through tenant RLS');
+select ok(not has_table_privilege('authenticated', 'public.sales_tax_608_reports', 'insert,update,delete'), '608 mutations stay in checked server actions');
+select ok(not has_table_privilege('authenticated', 'public.foreign_service_payments', 'insert,update,delete'), '609 payment mutations stay in checked server actions');
+
+-- Anulación: guardas y camino feliz (service_role)
+select ok(not has_function_privilege('authenticated', 'public.cancel_invoice_transaction(uuid, uuid, uuid, smallint, text)', 'execute'), 'authenticated users cannot cancel invoices directly');
+
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+
+select is(
+  public.cancel_invoice_transaction('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000001', 'ffffffff-ffff-4fff-8fff-fffffffffff2', 4::smallint, 'Datos incorrectos'),
+  'B0100000001',
+  'cancelling an emitted invoice returns its NCF'
+);
+select is((select status from public.invoices where id = 'ffffffff-ffff-4fff-8fff-000000000001'), 'cancelled', 'invoice is marked cancelled');
+select is((select cancellation_type from public.invoices where id = 'ffffffff-ffff-4fff-8fff-000000000001'), 4::smallint, 'cancellation type is stored');
+select is((select cancelled_by from public.invoices where id = 'ffffffff-ffff-4fff-8fff-000000000001'), 'ffffffff-ffff-4fff-8fff-fffffffffff2'::uuid, 'cancellation actor is stored');
+select throws_ok(
+  $$select public.cancel_invoice_transaction('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000001', 'ffffffff-ffff-4fff-8fff-fffffffffff2', 4::smallint, '')$$,
+  '23514', null, 'an invoice cannot be cancelled twice'
+);
+select throws_ok(
+  $$select public.cancel_invoice_transaction('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000002', 'ffffffff-ffff-4fff-8fff-fffffffffff2', 4::smallint, '')$$,
+  '23514', null, 'e-CF receipts are not cancelled through this flow'
+);
+select throws_ok(
+  $$select public.cancel_invoice_transaction('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000003', 'ffffffff-ffff-4fff-8fff-fffffffffff2', 4::smallint, '')$$,
+  '23514', null, 'an invoice with recorded collections cannot be cancelled'
+);
+
+-- Expediente 608: constraints de archivo y constancia
+select throws_ok(
+  $$insert into public.sales_tax_608_reports (id, dealer_id, period, format_version, sha256, record_count, file_path)
+    values ('ffffffff-ffff-4fff-8fff-000000000020', 'ffffffff-ffff-4fff-8fff-fffffffffff1', '202609', 'DGII-608-2026-02', repeat('a', 64), 1, 'wrong/path.txt')$$,
+  '23514', null, '608 stored file path must live under the dealer 608 prefix'
+);
+select throws_ok(
+  $$insert into public.sales_tax_608_reports (id, dealer_id, period, format_version, sha256, record_count, file_path)
+    values ('ffffffff-ffff-4fff-8fff-000000000021', 'ffffffff-ffff-4fff-8fff-fffffffffff1', '202609', 'DGII-608-2026-02', repeat('a', 64), 5000, 'ffffffff-ffff-4fff-8fff-fffffffffff1/608/ffffffff-ffff-4fff-8fff-000000000021.txt')$$,
+  '23514', null, '608 reports cap at 4,999 records'
+);
+insert into public.sales_tax_608_reports (id, dealer_id, period, format_version, sha256, record_count, file_path)
+values ('ffffffff-ffff-4fff-8fff-000000000022', 'ffffffff-ffff-4fff-8fff-fffffffffff1', '202609', 'DGII-608-2026-02', repeat('a', 64), 1, 'ffffffff-ffff-4fff-8fff-fffffffffff1/608/ffffffff-ffff-4fff-8fff-000000000022.txt');
+select lives_ok(
+  $$update public.sales_tax_608_reports
+    set receipt_file_path = 'ffffffff-ffff-4fff-8fff-fffffffffff1/608/ffffffff-ffff-4fff-8fff-000000000022/receipt-123e4567-e89b-12d3-a456-426614174000.pdf'
+    where id = 'ffffffff-ffff-4fff-8fff-000000000022'$$,
+  '608 receipts accept the per-upload uuid suffix'
+);
+
+-- 609: coherencia de catálogo y de retención
+select lives_ok(
+  $$insert into public.foreign_service_payments (id, dealer_id, beneficiary_name, beneficiary_type, beneficiary_id, country_code, service_type, service_detail, document_number, document_date, amount, renta_presunta, isr_retained, isr_retained_at)
+    values ('ffffffff-ffff-4fff-8fff-000000000030', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'Acme Ads LLC', 2, 'US-TAX-1', '840', 5, 52, 'INV-1', '2026-09-10', 1000, 1000, 270, '2026-09-12')$$,
+  'valid foreign service payments are accepted'
+);
+select throws_ok(
+  $$insert into public.foreign_service_payments (id, dealer_id, beneficiary_name, beneficiary_type, beneficiary_id, country_code, service_type, service_detail, document_number, document_date, amount)
+    values ('ffffffff-ffff-4fff-8fff-000000000031', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'Bad Detail', 2, 'US-TAX-2', '840', 5, 99, 'INV-2', '2026-09-10', 100)$$,
+  '23514', null, 'service detail must belong to the official catalog'
+);
+select throws_ok(
+  $$insert into public.foreign_service_payments (id, dealer_id, beneficiary_name, beneficiary_type, beneficiary_id, country_code, service_type, service_detail, document_number, document_date, amount, isr_retained)
+    values ('ffffffff-ffff-4fff-8fff-000000000032', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'No Date', 2, 'US-TAX-3', '840', 5, 52, 'INV-3', '2026-09-10', 100, 27)$$,
+  '23514', null, 'retained ISR requires its retention date'
+);
+select throws_ok(
+  $$insert into public.foreign_service_payments (id, dealer_id, beneficiary_name, beneficiary_type, beneficiary_id, country_code, service_type, service_detail, document_number, document_date, amount)
+    values ('ffffffff-ffff-4fff-8fff-000000000033', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'Bad Country', 2, 'US-TAX-4', '84', 5, 52, 'INV-4', '2026-09-10', 100)$$,
+  '23514', null, 'country codes are three-digit ISO numbers'
+);
+
+-- Aislamiento por dealer (authenticated)
+set local role authenticated;
+set local request.jwt.claim.sub = 'ffffffff-ffff-4fff-8fff-fffffffffff2';
+select is((select count(*) from public.sales_tax_608_reports), 1::bigint, 'dealer A sees its own 608 report');
+select is((select count(*) from public.foreign_service_payments), 1::bigint, 'dealer A sees its own 609 payments');
+select is((select count(*) from public.foreign_service_payments where dealer_id = 'ffffffff-ffff-4fff-8fff-fffffffffff3'), 0::bigint, 'dealer A cannot see dealer B payments');
+
+select * from finish();
+rollback;
