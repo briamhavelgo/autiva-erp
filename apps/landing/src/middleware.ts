@@ -9,6 +9,7 @@ export default createAuthMiddleware({
     "/pricing",
     "/contacto",
     "/profile/reset-password",
+    "/forgot-password",
     "/auth/callback",
     "/accept-invite",
   ],

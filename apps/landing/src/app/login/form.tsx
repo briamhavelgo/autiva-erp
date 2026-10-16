@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { Button, Input, Label, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
 import { loginAction, signupAction, type FormState } from "./actions";
@@ -25,7 +26,12 @@ export function AuthForm() {
               <Input id="email" name="email" type="email" placeholder="usuario@concesionario.do" required />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="password">Contraseña</Label>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="password">Contraseña</Label>
+                <Link href="/forgot-password" className="text-xs text-muted-foreground transition-colors hover:text-foreground">
+                  ¿Olvidaste tu contraseña?
+                </Link>
+              </div>
               <Input id="password" name="password" type="password" required />
             </div>
             {loginState.error ? <p className="text-sm font-medium text-destructive">{loginState.error}</p> : null}

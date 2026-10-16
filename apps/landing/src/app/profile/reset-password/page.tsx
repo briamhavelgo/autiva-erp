@@ -9,7 +9,6 @@ import {
   Eye,
   EyeOff,
   Check,
-  X,
   ShieldCheck,
   ArrowRight,
   Loader2,
@@ -28,6 +27,8 @@ import {
 } from "@autiva/ui/components";
 import { toast } from "sonner";
 import { createSupabaseBrowserClient } from "@autiva/database/supabase-browser";
+import { PasswordChecklist } from "@/components/password-checklist";
+import { passwordChecks } from "@/lib/password-rules";
 import { resetPasswordAction } from "./actions";
 
 function ResetPasswordForm() {
@@ -50,14 +51,7 @@ function ResetPasswordForm() {
   }, [errorParam, errorDesc]);
 
   // Real-time validations
-  const checks = useMemo(() => {
-    return {
-      minLength: password.length >= 8,
-      hasNumber: /[0-9]/.test(password),
-      hasSpecial: /[^a-zA-Z0-9]/.test(password),
-      matches: password.length > 0 && password === confirmPassword
-    };
-  }, [password, confirmPassword]);
+  const checks = useMemo(() => passwordChecks(password, confirmPassword), [password, confirmPassword]);
 
   const allValid = checks.minLength && checks.hasNumber && checks.hasSpecial && checks.matches;
 
@@ -88,6 +82,7 @@ function ResetPasswordForm() {
         if (error) {
           toast.error(error.message);
         } else {
+          await supabase.auth.signOut({ scope: "others" });
           setIsSuccess(true);
           toast.success("Contraseña actualizada exitosamente.");
         }
@@ -107,12 +102,12 @@ function ResetPasswordForm() {
               <CardTitle className="text-lg">Enlace Inválido o Expirado</CardTitle>
             </div>
             <CardDescription>
-              {errorDesc || "El enlace de correo ya ha sido utilizado o ha vencido. Por favor solicita uno nuevo desde tu perfil."}
+              {errorDesc || "El enlace de correo ya ha sido utilizado o ha vencido. Solicita un código nuevo."}
             </CardDescription>
           </CardHeader>
           <CardFooter>
             <Button asChild variant="outline" className="w-full">
-              <Link href="/profile?tab=security">Solicitar nuevo enlace</Link>
+              <Link href="/forgot-password">Solicitar nuevo código</Link>
             </Button>
           </CardFooter>
         </Card>
@@ -199,55 +194,7 @@ function ResetPasswordForm() {
                 </div>
               </div>
 
-              {/* Validation Checklist */}
-              <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-xs">
-                <p className="font-medium text-foreground">Requisitos de seguridad:</p>
-                <div className="space-y-1.5 text-muted-foreground">
-                  <div className="flex items-center gap-2">
-                    {checks.minLength ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-500" />
-                    ) : (
-                      <X className="h-3.5 w-3.5 text-muted-foreground/60" />
-                    )}
-                    <span className={checks.minLength ? "text-foreground font-medium" : ""}>
-                      Mínimo 8 caracteres
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {checks.hasNumber ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-500" />
-                    ) : (
-                      <X className="h-3.5 w-3.5 text-muted-foreground/60" />
-                    )}
-                    <span className={checks.hasNumber ? "text-foreground font-medium" : ""}>
-                      Al menos un número (0-9)
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {checks.hasSpecial ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-500" />
-                    ) : (
-                      <X className="h-3.5 w-3.5 text-muted-foreground/60" />
-                    )}
-                    <span className={checks.hasSpecial ? "text-foreground font-medium" : ""}>
-                      Al menos un símbolo especial (@$!%*?&)
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {checks.matches ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-500" />
-                    ) : (
-                      <X className="h-3.5 w-3.5 text-muted-foreground/60" />
-                    )}
-                    <span className={checks.matches ? "text-foreground font-medium" : ""}>
-                      Las contraseñas coinciden
-                    </span>
-                  </div>
-                </div>
-              </div>
+              <PasswordChecklist checks={checks} />
             </CardContent>
 
             <CardFooter className="flex flex-col gap-2 pt-2">
