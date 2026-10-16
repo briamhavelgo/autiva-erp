@@ -1,3 +1,3 @@
 import { makeConfig } from "@autiva/config/eslint";
 
-export default makeConfig();
+export default [...makeConfig(), { ignores: [".next-qa/**"] }];
