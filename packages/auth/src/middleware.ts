@@ -4,6 +4,7 @@ import { createSupabaseMiddlewareClient } from "@autiva/database/supabase-middle
 export interface AuthMiddlewareOptions {
   /** Rutas accesibles sin sesión (p. ej. /login, /setup, /suspended). */
   publicPaths?: string[];
+  dealerOptionalPaths?: string[];
   /** Rutas protegidas solo para superadmin (p. ej. /admin). */
   superadminPaths?: string[];
   /** URL absoluta del login compartido (landing). Sin sesión -> redirect aquí. */
@@ -26,6 +27,7 @@ const STATIC_PREFIXES = ["/_next", "/_static", "/favicon.ico", "/images", "/icon
  */
 export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
   const publicPaths = options.publicPaths ?? [];
+  const dealerOptionalPaths = options.dealerOptionalPaths ?? [];
   const superadminPaths = options.superadminPaths ?? [];
 
   return async function authMiddleware(req: NextRequest) {
@@ -46,6 +48,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     } = await supabase.auth.getUser();
 
     const isPublic = publicPaths.some((p) => pathname === p || pathname.startsWith(p + "/"));
+    const isDealerOptional = dealerOptionalPaths.some((p) => pathname === p || pathname.startsWith(p + "/"));
 
     if (!user) {
       if (isPublic) return res;
@@ -75,7 +78,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       .maybeSingle();
 
     // Sin dealer aún -> onboarding (solo en rutas protegidas).
-    if (profile && !profile.dealer_id && !isPublic && pathname !== "/setup" && !pathname.startsWith("/setup")) {
+    if (profile && !profile.dealer_id && !isPublic && !isDealerOptional && pathname !== "/setup" && !pathname.startsWith("/setup")) {
       const url = req.nextUrl.clone();
       url.pathname = "/setup";
       return NextResponse.redirect(url);

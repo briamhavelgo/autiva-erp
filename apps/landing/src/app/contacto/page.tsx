@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Solicitar demo" };
 
 export default function ContactoPage() {
   return (
-    <div className="min-h-screen bg-[#070b12] text-white">
+    <div className="relative isolate min-h-screen overflow-hidden bg-[#070b12] text-white">
       <div className="grid-lines absolute inset-0 pointer-events-none" />
       <div className="glow absolute -top-32 left-1/2 h-[360px] w-[640px] -translate-x-1/2 pointer-events-none" />
       <div className="relative mx-auto flex min-h-screen max-w-xl flex-col px-4 py-10">

@@ -14,6 +14,9 @@ export const ACTION_LABELS: Record<string, string> = {
   delete: "Eliminación",
   login: "Inicio de sesión",
   status_change: "Cambio de estado",
+  cancelled: "Anulación",
+  download: "Descarga",
+  download_denied: "Descarga denegada",
   ncf: "Emisión NCF",
   custom: "Evento"
 };

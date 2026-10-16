@@ -13,6 +13,7 @@ export default createAuthMiddleware({
     "/auth/callback",
     "/accept-invite",
   ],
+  dealerOptionalPaths: ["/profile"],
   superadminPaths: ["/admin"],
 });
 

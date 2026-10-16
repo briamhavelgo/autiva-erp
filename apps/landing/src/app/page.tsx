@@ -43,13 +43,6 @@ const PRICING = [
     text: "Operación completa con taller y finanzas.",
     features: ["Hasta 10 usuarios", "Todo lo de Starter", "CRM de ventas", "Taller y repuestos", "Finanzas y cobros", "Roles y permisos", "Soporte prioritario"],
     featured: true
-  },
-  {
-    name: "Enterprise",
-    price: "A medida",
-    period: "",
-    text: "Multi-sucursal y personalización.",
-    features: ["Usuarios ilimitados", "Multi-oficina", "API y exportaciones", "Onboarding dedicado", "SLA garantizado"]
   }
 ];
 
@@ -128,7 +121,7 @@ export default async function LandingPage() {
               </>
             ) : (
               <>
-                <Button asChild variant="ghost" size="sm" className="hidden text-white/70 hover:bg-white/10 hover:text-white sm:inline-flex">
+                <Button asChild variant="ghost" size="sm" className="text-white/70 hover:bg-white/10 hover:text-white">
                   <Link href="/login">Acceso</Link>
                 </Button>
                 <Button asChild size="sm" className="bg-brand text-brand-foreground hover:bg-brand/90">
@@ -269,7 +262,7 @@ export default async function LandingPage() {
             <h2 className="mt-3 font-display text-4xl uppercase sm:text-5xl">Planes simples</h2>
             <p className="mt-4 text-white/60">Sin sorpresas. Escala cuando tu concesionario crezca.</p>
           </div>
-          <div className="grid gap-6 lg:grid-cols-3">
+          <div className="grid gap-6 lg:grid-cols-2">
             {PRICING.map((p) => (
               <article
                 key={p.name}
