@@ -18,7 +18,6 @@ import {
   Sun,
   Moon,
   Lock,
-  KeyRound,
   Smartphone
 } from "lucide-react";
 import {
@@ -47,9 +46,9 @@ import { useTheme } from "@/components/theme-provider";
 import {
   updatePersonalDataAction,
   updateAvatarAction,
-  requestPasswordResetAction,
   signOutOthersAction
 } from "./actions";
+import { PasswordChangeCard } from "./password-change-card";
 
 const ROLE_LABELS: Record<string, string> = {
   owner: "Propietario",
@@ -112,8 +111,6 @@ export function ProfileTabsClient({
   // Loading states
   const [isPending, startTransition] = useTransition();
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
-  const [isSendingReset, setIsSendingReset] = useState(false);
-  const [resetSent, setResetSent] = useState(false);
   const [isSigningOutOthers, setIsSigningOutOthers] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -236,24 +233,6 @@ export function ProfileTabsClient({
       toast.error("No se pudo eliminar la foto de perfil.");
     } finally {
       setIsUploadingAvatar(false);
-    }
-  };
-
-  // Handle Password Reset Request
-  const handleRequestPasswordReset = async () => {
-    try {
-      setIsSendingReset(true);
-      const res = await requestPasswordResetAction();
-      if (res.error) {
-        toast.error(res.error);
-      } else {
-        setResetSent(true);
-        toast.success(res.success);
-      }
-    } catch {
-      toast.error("Ocurrió un error al solicitar el restablecimiento.");
-    } finally {
-      setIsSendingReset(false);
     }
   };
 
@@ -499,51 +478,7 @@ export function ProfileTabsClient({
 
         {/* Tab 2: Seguridad & Sesiones */}
         <TabsContent value="security" className="space-y-6">
-          {/* Password Reset via Email */}
-          <Card>
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <KeyRound className="h-5 w-5 text-brand" />
-                <CardTitle className="text-lg">Cambio de Contraseña Seguro</CardTitle>
-              </div>
-              <CardDescription>
-                Por seguridad y verificación de identidad, el cambio de contraseña se realiza mediante un enlace seguro enviado a tu correo registrado.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="rounded-lg border border-brand/20 bg-brand/5 p-4 text-sm text-foreground space-y-2">
-                <p className="font-semibold text-brand">¿Cómo funciona el cambio de contraseña?</p>
-                <p className="text-muted-foreground text-xs leading-relaxed">
-                  Al hacer clic en el botón inferior, enviaremos un enlace oficial de Supabase a tu correo electrónico{" "}
-                  <strong className="text-foreground font-semibold">{user.email}</strong>. Al abrir el enlace, podrás ingresar tu nueva contraseña de forma cifrada e instantánea.
-                </p>
-              </div>
-
-              {resetSent ? (
-                <div className="flex items-center gap-3 rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3 text-sm text-emerald-600 dark:text-emerald-400">
-                  <Check className="h-5 w-5 shrink-0" />
-                  <p>
-                    ¡Enlace enviado! Revisa tu bandeja de entrada en <strong>{user.email}</strong> para completar el cambio.
-                  </p>
-                </div>
-              ) : null}
-            </CardContent>
-            <CardFooter className="border-t pt-4">
-              <Button
-                type="button"
-                onClick={handleRequestPasswordReset}
-                disabled={isSendingReset}
-                className="gap-2"
-              >
-                {isSendingReset ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Mail className="h-4 w-4" />
-                )}
-                Solicitar cambio de contraseña por correo
-              </Button>
-            </CardFooter>
-          </Card>
+          <PasswordChangeCard email={user.email} />
 
           {/* Session Management */}
           <Card>
