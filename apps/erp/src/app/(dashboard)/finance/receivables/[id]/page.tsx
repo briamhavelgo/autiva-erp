@@ -1,0 +1,87 @@
+import { randomUUID } from "node:crypto";
+import { notFound } from "next/navigation";
+import { requireActiveDealer } from "@autiva/auth";
+import { createSupabaseServerClient } from "@autiva/database";
+import { PageHeader } from "@/components/page-header";
+import { ReceivableDetail } from "./receivable-detail";
+
+export default async function ReceivableDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const session = await requireActiveDealer();
+  const supabase = await createSupabaseServerClient();
+
+  const { data: receivable } = await supabase
+    .from("receivables")
+    .select("*, customers(full_name, phone), sale_orders(order_no, sale_currency)")
+    .eq("id", id)
+    .maybeSingle();
+  if (!receivable) notFound();
+
+  const [{ data: amortizations }, { data: payments }] = await Promise.all([
+    supabase
+      .from("amortizations")
+      .select("id, due_date, amount, paid_amount, itbis_retained, status")
+      .eq("receivable_id", id)
+      .order("due_date"),
+    supabase
+      .from("payments")
+      .select("id, date, created_at, amount, itbis_retained, method, note, profiles!payments_created_by_fkey(full_name)")
+      .eq("receivable_id", id)
+      .eq("record_status", "active")
+      .order("created_at", { ascending: false })
+  ]);
+
+  const paid = (amortizations ?? []).reduce((sum, a) => sum + Number(a.paid_amount ?? 0), 0);
+  const total = Number(receivable.total);
+  const today = new Date().toISOString().slice(0, 10);
+
+  return (
+    <div>
+      <PageHeader
+        title={`Cuenta por cobrar${receivable.sale_orders?.order_no ? ` · ${receivable.sale_orders.order_no}` : ""}`}
+        description={receivable.customers?.full_name ?? receivable.description ?? "Consumidor final"}
+      />
+      <ReceivableDetail
+        role={session.profile.role}
+        receivable={{
+          id: receivable.id,
+          customer: receivable.customers?.full_name ?? null,
+          customerPhone: receivable.customers?.phone ?? null,
+          orderNo: receivable.sale_orders?.order_no ?? null,
+          orderId: receivable.sale_order_id,
+          currency: receivable.sale_orders?.sale_currency ?? receivable.currency,
+          principal: Number(receivable.principal),
+          interest: Number(receivable.interest),
+          total,
+          paid,
+          remaining: total - paid,
+          startDate: receivable.start_date,
+          termMonths: receivable.term_months,
+          nextDueDate: receivable.next_due_date,
+          status: receivable.status
+        }}
+        amortizations={(amortizations ?? []).map((a) => ({
+          id: a.id,
+          dueDate: a.due_date,
+          amount: Number(a.amount),
+          paid: Number(a.paid_amount ?? 0),
+          remaining: Math.round((Number(a.amount) - Number(a.paid_amount ?? 0)) * 100) / 100,
+          itbisRetained: Number(a.itbis_retained ?? 0),
+          status: a.status,
+          paymentId: randomUUID()
+        }))}
+        payments={(payments ?? []).map((p) => ({
+          id: p.id,
+          date: p.date,
+          createdAt: p.created_at,
+          amount: Number(p.amount),
+          itbisRetained: Number(p.itbis_retained ?? 0),
+          method: p.method,
+          note: p.note,
+          createdBy: p.profiles?.full_name ?? null
+        }))}
+        today={today}
+      />
+    </div>
+  );
+}
