@@ -127,7 +127,7 @@ export function PurchasesClient({
 
   return (
     <Tabs defaultValue="orders">
-      <TabsList>
+      <TabsList className="h-auto w-full flex-wrap justify-start gap-1">
         <TabsTrigger value="orders">Órdenes</TabsTrigger>
         <TabsTrigger value="auctions">Subastas</TabsTrigger>
         <TabsTrigger value="consignments">Consignaciones</TabsTrigger>

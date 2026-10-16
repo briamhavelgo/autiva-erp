@@ -270,7 +270,7 @@ export function FinanceClient({
 
   return (
     <Tabs defaultValue="accounts">
-      <TabsList>
+      <TabsList className="h-auto w-full flex-wrap justify-start gap-1">
         <TabsTrigger value="accounts">Bancos</TabsTrigger>
         <TabsTrigger value="transactions">Movimientos</TabsTrigger>
         <TabsTrigger value="cashboxes">Cajas</TabsTrigger>

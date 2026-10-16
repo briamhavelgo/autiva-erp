@@ -100,7 +100,7 @@ export default async function DashboardPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <div className="flex items-start justify-between">
         <div>
           <h1 className="text-2xl font-semibold">Panel</h1>
@@ -136,12 +136,12 @@ export default async function DashboardPage() {
         ))}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-2 [&>*]:min-w-0">
         <SalesChart data={salesByMonth.map(({ month, ventas }) => ({ month, ventas }))} />
         <RevenueChart data={salesByMonth.map(({ month, ingresos }) => ({ month, ingresos }))} />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-3 [&>*]:min-w-0">
         <InventoryPie data={inventoryPie} />
         <WorkshopChart data={workshopData} />
         <Card>

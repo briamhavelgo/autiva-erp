@@ -125,7 +125,14 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
             </div>
           </div>
 
-          <table className="mt-6 w-full border-collapse text-sm">
+          <p className="mb-2 mt-6 text-xs text-slate-500 print:hidden sm:hidden">Desliza la tabla para consultar todas las columnas.</p>
+          <div
+            className="max-w-full overflow-x-auto print:overflow-visible"
+            role="region"
+            tabIndex={0}
+            aria-label="Detalle de líneas de la factura. Desplázate horizontalmente para consultar todas las columnas."
+          >
+          <table className="w-full min-w-[32rem] border-collapse text-sm sm:min-w-full">
             <thead>
               <tr className="border-b border-slate-300 text-left text-slate-600">
                 <th className="py-2">Descripción</th>
@@ -147,6 +154,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               ))}
             </tbody>
           </table>
+          </div>
 
           <div className="mt-6 grid grid-cols-2 gap-4 text-sm">
             <div className="space-y-1">

@@ -41,6 +41,7 @@ interface DataTableProps<T> {
   pageSize?: number;
   serverPagination?: boolean;
   totalServerCount?: number;
+  tableScrollLabel?: string;
 }
 
 type AnyRow = object;
@@ -57,7 +58,8 @@ export function DataTable<T extends AnyRow>({
   emptyAction,
   pageSize = 10,
   serverPagination = false,
-  totalServerCount = 0
+  totalServerCount = 0,
+  tableScrollLabel
 }: DataTableProps<T>) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -152,7 +154,10 @@ export function DataTable<T extends AnyRow>({
       </div>
 
       <div className="rounded-lg border">
-        <Table>
+        {tableScrollLabel ? (
+          <p className="px-3 pt-2 text-xs text-muted-foreground sm:hidden">Desliza horizontalmente para consultar todas las columnas.</p>
+        ) : null}
+        <Table scrollRegionLabel={tableScrollLabel}>
           <TableHeader>
             <TableRow>
               {columns.map((col) => (
