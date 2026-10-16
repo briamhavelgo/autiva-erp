@@ -1428,6 +1428,7 @@ export type Database = {
           date: string
           dealer_id: string
           id: string
+          itbis_retained: number
           method: string
           note: string | null
           payable_id: string | null
@@ -1446,6 +1447,7 @@ export type Database = {
           date?: string
           dealer_id: string
           id?: string
+          itbis_retained?: number
           method?: string
           note?: string | null
           payable_id?: string | null
@@ -1464,6 +1466,7 @@ export type Database = {
           date?: string
           dealer_id?: string
           id?: string
+          itbis_retained?: number
           method?: string
           note?: string | null
           payable_id?: string | null
@@ -1500,6 +1503,20 @@ export type Database = {
             columns: ["receivable_id"]
             isOneToOne: false
             referencedRelation: "receivables"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payments_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payments_voided_by_fkey"
+            columns: ["voided_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -3300,6 +3317,21 @@ export type Database = {
           p_password: string
           p_plan?: string
           p_slug: string
+        }
+        Returns: string
+      }
+      record_receivable_payment: {
+        Args: {
+          p_actor_id: string
+          p_amortization_id: string | null
+          p_amount: number
+          p_dealer_id: string
+          p_itbis_retained: number
+          p_method: string
+          p_note: string | null
+          p_payment_date: string
+          p_payment_id: string
+          p_receivable_id: string
         }
         Returns: string
       }

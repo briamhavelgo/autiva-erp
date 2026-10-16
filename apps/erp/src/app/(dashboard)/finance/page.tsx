@@ -8,16 +8,17 @@ export default async function FinancePage() {
   const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }] = await Promise.all([
+  const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }] = await Promise.all([
     supabase.from("bank_accounts").select("*").order("name"),
     supabase.from("transactions").select("*, bank_accounts(name)").order("created_at", { ascending: false }).limit(50),
     supabase.from("cash_boxes").select("*").order("name"),
-    supabase.from("receivables").select("*, sale_orders(order_no, sale_currency)").order("created_at", { ascending: false }).limit(50),
+    supabase.from("receivables").select("*, sale_orders(order_no, sale_currency), customers(full_name)").order("created_at", { ascending: false }).limit(50),
     supabase.from("amortizations").select("receivable_id, amount, paid_amount, status").order("due_date"),
     supabase.from("payables").select("*, suppliers(name)").order("created_at", { ascending: false }).limit(50),
     supabase.from("cost_centers").select("id, name").order("name"),
     supabase.from("suppliers").select("id, name").order("name"),
-    supabase.from("supplier_tax_documents").select("id, supplier_id, ncf, currency, exchange_rate").eq("record_status", "active").order("issue_date", { ascending: false }).limit(500)
+    supabase.from("supplier_tax_documents").select("id, supplier_id, ncf, currency, exchange_rate").eq("record_status", "active").order("issue_date", { ascending: false }).limit(500),
+    supabase.from("commissions").select("id, rate, amount, currency, status, created_at, sale_order_id, sale_orders(order_no), profiles!commissions_salesperson_id_fkey(full_name)").order("created_at", { ascending: false }).limit(500)
   ]);
 
   const payableIds = (payables ?? []).map((payable) => payable.id);
@@ -63,13 +64,27 @@ export default async function FinancePage() {
           return {
             id: r.id,
             order_no: r.sale_orders?.order_no ?? null,
+            customer: r.customers?.full_name ?? null,
             currency,
             total: r.total,
             paid,
-            remaining: r.total - paid,
-            status: r.status
+            remaining: Math.round((Number(r.total) - paid) * 100) / 100,
+            next_due_date: r.next_due_date,
+            status: r.status,
+            payment_id: randomUUID()
           };
         })}
+        commissions={(commissions ?? []).map((c) => ({
+          id: c.id,
+          order_no: c.sale_orders?.order_no ?? null,
+          sale_order_id: c.sale_order_id,
+          salesperson: c.profiles?.full_name ?? null,
+          rate: Number(c.rate),
+          amount: Number(c.amount),
+          currency: c.currency,
+          status: c.status,
+          created_at: c.created_at
+        }))}
         payables={(payables ?? []).map((p) => {
           const paid = paidByPayable.get(p.id) ?? 0;
           return {

@@ -1,8 +1,9 @@
 "use client";
 
 import { Button, HelpTooltip, Input, Label } from "@autiva/ui/components";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
-import { registerSupplierPayablePaymentAction, registerReceiptAction } from "./actions";
+import { payCommissionAction, registerSupplierPayablePaymentAction, registerReceiptAction } from "./actions";
 import { useToastAction } from "@/lib/use-toast-action";
 
 export interface SupplierTaxDocumentOption {
@@ -79,11 +80,12 @@ export function RecordPayablePayment({
   );
 }
 
-export function ReceiptForm({ receivableId, remaining }: { receivableId: string; remaining: number }) {
+export function ReceiptForm({ receivableId, remaining, paymentId }: { receivableId: string; remaining: number; paymentId: string }) {
   const { submit, pending } = useToastAction(registerReceiptAction);
   return (
     <form action={submit} className="flex items-center gap-1">
       <input type="hidden" name="receivable_id" value={receivableId} />
+      <input type="hidden" name="payment_id" value={paymentId} />
        <div className="flex items-center gap-1">
          <HelpTooltip text={`Monto que se está cobrando. No puede superar el saldo pendiente de ${remaining.toLocaleString("es-DO")} en la moneda de la cuenta.`} />
          <Input name="amount" type="number" min={1} max={remaining} step="0.01" className="h-8 w-24" aria-label="Monto recibido" />
@@ -91,5 +93,84 @@ export function ReceiptForm({ receivableId, remaining }: { receivableId: string;
        </div>
       <Button type="submit" size="sm" variant="outline" disabled={pending}>Cobrar</Button>
     </form>
+  );
+}
+
+export function ReceiptDialog({
+  receivableId,
+  amortizationId,
+  paymentId,
+  currency,
+  remaining,
+  today
+}: {
+  receivableId: string;
+  amortizationId: string;
+  paymentId: string;
+  currency: string;
+  remaining: number;
+  today: string;
+}) {
+  return (
+    <FormDialog
+      title="Registrar cobro"
+      description="Aplica el cobro a esta cuota y lo guarda en el historial de pagos. No crea un movimiento bancario."
+      action={registerReceiptAction}
+      submitLabel="Registrar cobro"
+      hiddenInputs={[
+        { name: "receivable_id", value: receivableId },
+        { name: "amortization_id", value: amortizationId },
+        { name: "payment_id", value: paymentId }
+      ]}
+      trigger={<Button size="sm" variant="outline">Cobrar</Button>}
+    >
+      <div className="grid gap-3">
+        <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-2">
+            <Label htmlFor={`receipt-amount-${amortizationId}`}>Monto recibido ({currency}) *</Label>
+            <Input id={`receipt-amount-${amortizationId}`} name="amount" type="number" min="0.01" max={remaining} step="0.01" defaultValue={remaining.toFixed(2)} required />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor={`receipt-itbis-${amortizationId}`}>ITBIS retenido</Label>
+            <Input id={`receipt-itbis-${amortizationId}`} name="itbis_retained" type="number" min="0" step="0.01" defaultValue="0" />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-2">
+            <Label htmlFor={`receipt-date-${amortizationId}`}>Fecha del cobro *</Label>
+            <Input id={`receipt-date-${amortizationId}`} name="paid_at" type="date" defaultValue={today} required />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor={`receipt-method-${amortizationId}`}>Método</Label>
+            <select id={`receipt-method-${amortizationId}`} name="method" defaultValue="cash" className="h-9 rounded-md border bg-background px-3 text-sm">
+              <option value="cash">Efectivo</option>
+              <option value="transfer">Transferencia</option>
+              <option value="card">Tarjeta</option>
+              <option value="check">Cheque</option>
+              <option value="other">Otro</option>
+            </select>
+          </div>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={`receipt-note-${amortizationId}`}>Nota</Label>
+          <Input id={`receipt-note-${amortizationId}`} name="note" maxLength={500} />
+        </div>
+        <p className="text-xs text-muted-foreground">El monto recibido más el ITBIS retenido no puede superar el saldo de la cuota.</p>
+      </div>
+    </FormDialog>
+  );
+}
+
+export function CommissionPayButton({ commissionId }: { commissionId: string }) {
+  const pay = useToastAction(payCommissionAction);
+  return (
+    <ConfirmDialog
+      title="Marcar comisión como pagada"
+      description="Registra la liquidación de la comisión al vendedor. Queda en la auditoría y no se puede deshacer."
+      confirmLabel="Marcar pagada"
+      action={pay.submit}
+      hiddenInputs={[{ name: "commission_id", value: commissionId }]}
+      trigger={<Button type="button" size="sm" variant="outline" disabled={pay.pending}>Pagar</Button>}
+    />
   );
 }
