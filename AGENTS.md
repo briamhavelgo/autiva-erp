@@ -27,7 +27,7 @@ This rule applies to every response, including ones that only produce a summary.
 - `docs/git-flow-ci-cd.md` — ramas, CI/CD, secretos y protección de ramas.
 - `docs/despliegue-vercel.md` — guía paso a paso de configuración y despliegue en Vercel (monorepo, variables de entorno y Supabase).
 - `docs/superpowers/specs/` — approved design specifications for scoped changes.
-- `qa/` — local Playwright QA reports and evidence (`qa/suite/` suites 00-13, master runner `node qa/run_all_erp_qa.mjs`, evidence in `qa/erp_evidence/`, functional findings in `qa/informe-auditoria-qa-erp.md`, UI/UX audit report in `qa/auditoria-ui-ux-erp.md`); ignored by Git.
+- `qa/` — ignored local QA artifacts currently include `qa/e2e-606/`, `qa/e2e-607/`, `qa/e2e-receipts/` and `qa/erp_evidence/` (DGII 606 manual QA, screenshots, logs and scripts). Redacted Playwright MCP UI captures are stored in ignored `.playwright-mcp/`. The suite tree, master runner and consolidated functional/UI audit reports are not present in this workspace.
 
 ## Commands
 
