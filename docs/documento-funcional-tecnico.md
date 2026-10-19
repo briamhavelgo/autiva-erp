@@ -5,6 +5,8 @@
 - **Estado:** Especificación Técnica Definitiva de Arquitectura y Producto
 - **Proyecto:** Autiva (crm y erp para dealers)
 
+> **Actualización 2026-10-19:** el stack real es Next.js 15.x, React 19, Tailwind v4 y Supabase PostgreSQL 15. **No** están implementados Zustand, TanStack Query, React Hook Form en las apps, Upstash, Google Gemini, WhatsApp Cloud API ni ExcelJS; la importación usa `xlsx@0.18.5`. Los módulos CRM 12–19 y la pasarela de pagos son roadmap, no funcionalidad entregada. Para el estado real, ver `AGENTS.md` y `docs/estado-del-proyecto-autiva.md`.
+
 ## 1. Visión General del Proyecto y Declaración del Problema
 
 ### 1.1 Propósito del Sistema

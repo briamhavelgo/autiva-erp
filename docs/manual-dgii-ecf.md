@@ -109,9 +109,15 @@ Flujo al emitir una factura con `ecf_enabled` (`emitInvoiceAction` → RPC
   hash o certificado, se detiene y pide revisión.
 - Estados terminales (`accepted`, `accepted_conditional`, `rejected`) no se
   reenvían jamás.
-- La anulación de NCF **serie E** está bloqueada ("Los e-CF no se anulan en el
-  reporte 608. Espera el flujo de anulación electrónica DGII") — el evento de
-  anulación e-CF por web service es un pendiente conocido.
+- La anulación de NCF **serie E** está bloqueada en el flujo web ("Los e-CF no se anulan en el
+  reporte 608. Espera el flujo de anulación electrónica DGII"). **Procedimiento manual mientras
+  no exista el web service de anulación:** (1) si el e-CF nunca se transmitió, usa “Anular NCF”
+  en `/invoices/[id]`; (2) si está `sent`/`unknown`, consulta DGII/OFV por e-NCF y trackId antes
+  de cualquier acción; (3) si fue aceptado y corresponde devolución/corrección, emite una nota
+  E34 (crédito) o E33 (débito) según el caso; (4) si la DGII exige anulación formal, gestiónala
+  por el canal/OFV correspondiente, archiva la constancia y registra el evento en el expediente;
+  (5) no borres ni edites la factura original. La automatización de anulación por web service
+  sigue pendiente y no se promete en la UI.
 
 ### 3.2 Ruta RFCE para E32 de consumo < RD$250,000
 

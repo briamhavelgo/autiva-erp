@@ -26,6 +26,9 @@ This rule applies to every response, including ones that only produce a summary.
 - `docs/estado-del-proyecto-autiva.md` — Status comparison, missing vs completed features table & non-technical executive summary.
 - `docs/git-flow-ci-cd.md` — ramas, CI/CD, secretos y protección de ramas.
 - `docs/despliegue-vercel.md` — guía paso a paso de configuración y despliegue en Vercel (monorepo, variables de entorno y Supabase).
+- `docs/manual-dgii-ecf.md` — operación e-CF, RFCE, E33/E34, B17, anulación manual y recuperación.
+- `docs/backup-retention.md` — PITR, exportación lógica y retención fiscal de 10 años.
+- `docs/security-rate-limiting.md` — límites recomendados y configuración de 429.
 - `docs/superpowers/specs/` — approved design specifications for scoped changes.
 - `qa/` — ignored local QA artifacts currently include `qa/e2e-606/`, `qa/e2e-607/`, `qa/e2e-ecf-real/`, `qa/e2e-receipts/` and `qa/erp_evidence/` (DGII 606 manual QA, e-CF TesteCF preflight evidence, screenshots, logs and scripts). Redacted Playwright MCP UI captures are stored in ignored `.playwright-mcp/`. The suite tree, master runner and consolidated functional/UI audit reports are not present in this workspace.
 
@@ -107,7 +110,8 @@ Run from repo root unless noted:
 
 ## Env / infra
 
-- Each app needs `.env.local` (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`); `apps/erp` also needs `PII_KEY` and the server-only `SUPABASE_SERVICE_ROLE_KEY` for atomic invoice emission. Cross-app URLs: `NEXT_PUBLIC_LANDING_URL`/`NEXT_PUBLIC_ERP_URL`/`NEXT_PUBLIC_CRM_URL` (3000/3002/3001). Template: `.env.example`. Values come from `supabase status -o env`.
+- Each app needs `.env.local` (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`); `apps/erp` also needs `PII_KEY` and the server-only `SUPABASE_SERVICE_ROLE_KEY` for atomic invoice emission. **`ECF_ENV` es obligatorio en producción** (`test|cert|prod`): el resolver `apps/erp/src/lib/ecf-environment.ts` falla cerrado si falta o es inválido; en local/desarrollo cae a `test`. Cross-app URLs: `NEXT_PUBLIC_LANDING_URL`/`NEXT_PUBLIC_ERP_URL`/`NEXT_PUBLIC_CRM_URL` (3000/3002/3001). Template: `.env.example`. Values come from `supabase status -o env`.
+- Las tres apps envían cabeceras base desde `next.config.ts` (CSP, HSTS, frame, nosniff, referrer, permissions). El rate limiting distribuido **no** está implementado en código: debe configurarse en Vercel WAF o Upstash según `docs/security-rate-limiting.md`.
 - Local stack ports: Kong API 54321, Postgres 54322, Studio 54323, 54324; `config.toml` `project_id = "autiva"`, DB major version 15. Changing `project_id` orphans the running local instance (`.temp/` is keyed by old id) — run `supabase stop && supabase start` (or `db reset`) to recreate it.
 - `Caddyfile` + `docker-compose.yml` (Caddy → `erp/crm/landing.localhost` : 3002/3001/3000, adminer) are optional; apps run directly on host ports without them.
 - Node 24, `engine-strict=false` in `.npmrc`.
@@ -121,7 +125,7 @@ Python Playwright 1.62.0 is installed for the local user and Chromium dependenci
 ## Git Flow / CI-CD
 
 - Ramas protegidas: `develop` (integración), `staging` (preproducción persistente) y `main` (producción). El trabajo sale de `develop` en ramas `feature/*` o `bugfix/*`; releases usan `release/*` y urgencias `hotfix/*`.
-- `.github/workflows/ci.yml` ejecuta instalación congelada, typecheck, lint y build en PRs y pushes a ramas protegidas.
+- `.github/workflows/ci.yml` ejecuta instalación congelada, typecheck, lint, tests unitarios (`pnpm test`), build y una suite pgTAP con Supabase local (`supabase test db`) en PRs y pushes a ramas protegidas.
 - `.github/workflows/deploy-vercel.yml` despliega landing, CRM y ERP en Vercel para `staging` y `main`; requiere secrets por environment.
 - `.github/workflows/deploy-supabase.yml` aplica migraciones al proyecto Supabase del environment correspondiente. Producción debe tener aprobación manual en GitHub.
 - No se debe agregar `SUPABASE_SERVICE_ROLE_KEY` a estos workflows: las migraciones usan `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF` y `SUPABASE_DB_PASSWORD`.

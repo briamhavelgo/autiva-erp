@@ -1,5 +1,9 @@
 # Informe de Auditoría Técnica y Seguridad: ERP @apps/erp/
 
+> **Actualización 2026-10-19:** este documento es una línea base histórica. Varios hallazgos ya están mitigados en el código actual: `withPermission` cubre las Server Actions (SEC-01), la emisión usa el RPC atómico `emit_invoice_transaction` (SEC-02), las listas principales usan paginación server-side (SEC-03) y cédula/RNC tienen validación de formato (SEC-04). Además se añadieron RBAC en base de datos, inmutabilidad de facturas, storage privado y bloqueo de secuencias fiscales. La fuente de verdad es `AGENTS.md` + el código, no este informe.
+>
+> **Riesgo pendiente de dependencia:** `xlsx@0.18.5` es la última versión publicada en npm por SheetJS y no recibe parches allí. Plan: evaluar `@e965/xlsx`/build oficial de SheetJS o migrar importación/exportación a ExcelJS, con pruebas de regresión y límite de tamaño antes de aceptar archivos de usuarios.
+
 ## 1. Resumen Ejecutivo
 - **Score General:** 6.5/10
 - **Nivel de Riesgo Global:** Crítico

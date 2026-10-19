@@ -54,8 +54,9 @@ Desde la raíz:
 | Comando | Descripción |
 | --- | --- |
 | `pnpm dev` | Todos los apps en paralelo (3000/3001/3002). |
-| `pnpm build` / `pnpm typecheck` / `pnpm lint` | Turbo, todos los workspaces. |
+| `pnpm build` / `pnpm typecheck` / `pnpm lint` / `pnpm test` | Turbo, todos los workspaces. |
 | `pnpm db:reset` | Re-aplica migraciones + seed (borra datos) en Supabase local. |
+| `supabase test db` | pgTAP contra Supabase local (desde `supabase/`). |
 | `pnpm db:gen-types` | Regenera tipos de Supabase — **no correr a ciegas**, ver AGENTS.md gotcha #1. |
 
 Verificación por app: `pnpm --filter @autiva/erp dev|typecheck|lint` (idem `@autiva/crm`, `@autiva/landing`, `@autiva/database`, `@autiva/auth`, `@autiva/ui`).
@@ -69,8 +70,8 @@ packages/
   auth/              # Sesiones SSR, RBAC, middleware multi-tenant
   ui/                # Componentes compartidos (Radix + Tailwind v4)
   config/            # Presets de tsconfig, ESLint y Tailwind
-supabase/migrations/ # 01_schema.sql … 05_superadmin.sql (schema autoritativo)
-docs/                # Documento funcional-técnico (intención de producto)
+supabase/migrations/ # 55 migraciones; 01_schema.sql es el esquema base
+docs/                # Documento funcional-técnico, estado real, auditoría, e-CF y runbooks
 ```
 
 ## Documentación
@@ -79,6 +80,10 @@ docs/                # Documento funcional-técnico (intención de producto)
 - **`docs/documento-funcional-tecnico.md`** — especificación funcional/técnica de los 20 módulos.
 - **`docs/git-flow-ci-cd.md`** — ramas, CI/CD, secretos y protección de ramas.
 - **`docs/despliegue-vercel.md`** — guía paso a paso de configuración y despliegue en Vercel (monorepo, variables de entorno y Supabase).
+- **`docs/manual-dgii-ecf.md`** — operación e-CF, RFCE, E33/E34, B17 y recuperación.
+- **`docs/backup-retention.md`** — respaldo, PITR y retención fiscal de 10 años.
+- **`docs/security-rate-limiting.md`** — límites recomendados y cómo aplicar 429.
+- **`docs/auditoria-tecnica-erp.md`** — auditoría de seguridad; contrastar con `AGENTS.md` porque parte del contenido es histórico.
 
 ## Notas
 

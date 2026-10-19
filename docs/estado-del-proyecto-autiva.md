@@ -1,5 +1,7 @@
 # Informe Ejecutivo y Auditoría de Avance — Autiva SaaS
 
+> **Actualización 2026-10-19:** este informe es una fotografía de agosto de 2026. El estado real debe leerse en el código y en `AGENTS.md`. Correcciones importantes: el ERP y la fiscalidad están maduros, pero **post-venta/garantía no es un módulo completo** (la encuesta se guarda como nota y la garantía muestra “Sin registrar”); el CRM sigue siendo un Kanban mínimo, sin WhatsApp/Gemini/agenda/cotizador/automatizaciones; **los créditos IA no existen** en base de datos ni se recargan de verdad; y la consola/admin usa un modelo de precios distinto al de la landing. No tomar las cifras de “100%” como certificación de producto.
+
 - **Fecha de Evaluación:** Agosto 2026
 - **Proyecto:** Autiva (ERP + CRM Multi-Tenant para Concesionarios de Vehículos en la República Dominicana)
 - **Alcance del Informe:** Evaluación comparativa del desarrollo actual frente al [Documento Funcional y Técnico de Arquitectura](file:///C:/Users/Usuario/projects/autiva-erp/docs/documento-funcional-tecnico.md) (v1.0).
