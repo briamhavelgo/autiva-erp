@@ -3,6 +3,7 @@
 import { createSupabaseServerClient } from "@autiva/database";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { passwordSchema } from "@/lib/password-rules";
 
 const ERP_URL = process.env.NEXT_PUBLIC_ERP_URL ?? "http://localhost:3002";
 
@@ -10,8 +11,8 @@ const acceptInviteSchema = z.object({
   token: z.string().min(1, "Token de invitación requerido"),
   fullName: z.string().min(2, "El nombre completo debe tener al menos 2 caracteres"),
   phone: z.string().optional(),
-  password: z.string().min(8, "La contraseña debe tener al menos 8 caracteres"),
-  confirmPassword: z.string().min(8, "Confirma tu contraseña")
+  password: passwordSchema,
+  confirmPassword: z.string().min(1, "Confirma tu contraseña")
 }).refine((data) => data.password === data.confirmPassword, {
   message: "Las contraseñas no coinciden",
   path: ["confirmPassword"]

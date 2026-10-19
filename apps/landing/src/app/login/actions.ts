@@ -3,6 +3,7 @@
 import { createSupabaseServerClient } from "@autiva/database";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { passwordSchema } from "@/lib/password-rules";
 
 const ERP_URL = process.env.NEXT_PUBLIC_ERP_URL;
 
@@ -11,8 +12,15 @@ const credentialsSchema = z.object({
   password: z.string().min(6, "Mínimo 6 caracteres")
 });
 
+const signupSchema = z.object({
+  email: z.string().email("Email inválido"),
+  password: passwordSchema,
+  fullName: z.string().min(2, "Nombre requerido")
+});
+
 export interface FormState {
   error?: string;
+  success?: string;
 }
 
 export async function loginAction(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -35,13 +43,11 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
 }
 
 export async function signupAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const parsed = credentialsSchema
-    .extend({ fullName: z.string().min(2, "Nombre requerido") })
-    .safeParse({
-      email: formData.get("email"),
-      password: formData.get("password"),
-      fullName: formData.get("fullName")
-    });
+  const parsed = signupSchema.safeParse({
+    email: formData.get("email"),
+    password: formData.get("password"),
+    fullName: formData.get("fullName")
+  });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
 
   const supabase = await createSupabaseServerClient();
@@ -52,6 +58,9 @@ export async function signupAction(_prev: FormState, formData: FormData): Promis
   });
   if (error) return { error: error.message };
   if (!data.user) return { error: "No se pudo crear el usuario" };
+  if (!data.session) {
+    return { success: "Cuenta creada. Revisa tu correo para confirmarla antes de entrar." };
+  }
   redirect(`${ERP_URL ?? ""}/setup`);
 }
 

@@ -58,6 +58,7 @@ export function AuthForm() {
               <Input id="password2" name="password" type="password" required />
             </div>
             {signupState.error ? <p className="text-sm font-medium text-destructive">{signupState.error}</p> : null}
+            {signupState.success ? <p className="text-sm font-medium text-emerald-600">{signupState.success}</p> : null}
             <Button type="submit" className="w-full" disabled={signupPending}>
               {signupPending ? "Creando…" : "Crear cuenta"}
             </Button>
