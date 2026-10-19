@@ -147,7 +147,7 @@ En la fase inicial MVP, se prescinde de pasarelas de pago automatizadas (Stripe/
 ### 6.3 Disponibilidad y Respaldos
 
 - **Acuerdo de Nivel de Servicio (SLA):** 99.9% de disponibilidad operativa mediante la infraestructura distribuida de Supabase Pro y Vercel Enterprise/Pro.
-- **Copias de Seguridad:** Respaldos automáticos diarios de base de datos con capacidad de restauración por punto en el tiempo (PITR) y retención de 7 días.
+- **Copias de Seguridad:** Respaldos automáticos diarios de base de datos con capacidad de restauración por punto en el tiempo (PITR) y retención de 7 días. **Requisito fiscal (módulo e-CF/DGII):** la retención de 10 años de XML firmado, respuestas DGII, QR, ajustes E33/E34 y constancias está garantizada **dentro de la base** por `retain_until` + triggers de inmutabilidad (`fiscal_artifacts`, `ecf_transmissions`, `ecf_adjustments`, `ecf_rfce_transmissions`, `ecf_adjustment_ledger`), pero el PITR de 7 días **no** cubre esa ventana: en despliegue hay que configurar retención de backups/exportaciones lógicas programadas (pg_dump a almacenamiento con política de retención) acorde a los 10 años. Ver `docs/manual-dgii-ecf.md` §8.
 
 ## 7. Estrategia de Despliegue, CI/CD y Ambientes
 
