@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient, type Currency } from "@autiva/database";
-import { currentDealerId, logAudit } from "@autiva/auth";
+import { logAudit } from "@autiva/auth";
 import { isValidCountryCode } from "@/lib/dgii-609-catalog";
+import { withPermission } from "@/lib/server-action";
 
 export interface ActionResult {
   error?: string;
@@ -14,10 +15,7 @@ function toNull(v: string | undefined): string | null {
   return v && v.trim() ? v.trim() : null;
 }
 
-export async function createSupplierAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const createSupplierAction = withPermission("purchases", async (formData, dealerId) => {
   const name = String(formData.get("name") ?? "");
   if (name.trim().length < 2) return { error: "Nombre requerido" };
   const isForeign = formData.get("is_foreign") === "on";
@@ -44,12 +42,9 @@ export async function createSupplierAction(_prev: ActionResult, formData: FormDa
   await logAudit({ action: "create", entity: "supplier", entityId: data.id, dealerId });
   revalidatePath("/purchases");
   return { success: "Proveedor creado" };
-}
+});
 
-export async function updateSupplierAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const updateSupplierAction = withPermission("purchases", async (formData, dealerId) => {
   const supplierId = String(formData.get("supplier_id") ?? "");
   if (!supplierId) return { error: "Proveedor no encontrado" };
   const name = String(formData.get("name") ?? "");
@@ -79,12 +74,9 @@ export async function updateSupplierAction(_prev: ActionResult, formData: FormDa
   await logAudit({ action: "update", entity: "supplier", entityId: supplierId, dealerId });
   revalidatePath("/purchases");
   return { success: "Proveedor actualizado" };
-}
+});
 
-export async function createPurchaseOrderAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const createPurchaseOrderAction = withPermission("purchases", async (formData, dealerId) => {
   const supplierId = String(formData.get("supplier_id") ?? "");
   const total = Number(formData.get("total") ?? 0);
   const currency = String(formData.get("currency") ?? "USD") as Currency;
@@ -121,12 +113,9 @@ export async function createPurchaseOrderAction(_prev: ActionResult, formData: F
   await logAudit({ action: "create", entity: "purchase_order", entityId: data.id, dealerId });
   revalidatePath("/purchases");
   return { success: "Orden de compra creada" };
-}
+});
 
-export async function createAuctionAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const createAuctionAction = withPermission("purchases", async (formData, dealerId) => {
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase
     .from("auctions")
@@ -146,12 +135,9 @@ export async function createAuctionAction(_prev: ActionResult, formData: FormDat
   await logAudit({ action: "create", entity: "auction", entityId: data.id, dealerId });
   revalidatePath("/purchases");
   return { success: "Subasta registrada" };
-}
+});
 
-export async function createConsignmentAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
-
+export const createConsignmentAction = withPermission("purchases", async (formData, dealerId) => {
   const ownerName = String(formData.get("owner_name") ?? "");
   const vehicleId = String(formData.get("vehicle_id") ?? "");
   if (!ownerName || !vehicleId) return { error: "Datos incompletos" };
@@ -177,4 +163,4 @@ export async function createConsignmentAction(_prev: ActionResult, formData: For
   revalidatePath("/purchases");
   revalidatePath("/inventory");
   return { success: "Consignación registrada" };
-}
+});
