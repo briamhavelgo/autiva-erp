@@ -3896,6 +3896,10 @@ export type Database = {
         }
         Returns: string
       }
+      save_ecf_policy: {
+        Args: { p_dealer_id: string; p_disable?: string[]; p_sequences: Json }
+        Returns: Json
+      }
       pii_hash: { Args: { v: string }; Returns: string }
       pii_normalize: { Args: { v: string }; Returns: string }
       provision_demo: {

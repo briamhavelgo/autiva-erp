@@ -250,19 +250,12 @@ export const updateEcfPolicyAction = withPermission("settings", async (formData:
     });
   }
 
-  for (const ecfType of disable) {
-    const { error } = await supabase
-      .from("ecf_sequences")
-      .update({ enabled: false })
-      .eq("dealer_id", dealerId)
-      .eq("ecf_type", ecfType);
-    if (error) return { error: error.message };
-  }
-
-  if (updates.length > 0) {
-    const { error } = await supabase.from("ecf_sequences").upsert(updates, { onConflict: "dealer_id,ecf_type" });
-    if (error) return { error: error.message };
-  }
+  const { error: policyError } = await supabase.rpc("save_ecf_policy", {
+    p_dealer_id: dealerId,
+    p_sequences: updates,
+    p_disable: disable
+  });
+  if (policyError) return { error: policyError.message };
 
   const { error: dealerError } = await supabase
     .from("dealers")
