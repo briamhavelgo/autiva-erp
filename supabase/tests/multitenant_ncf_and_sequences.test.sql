@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(20);
+select plan(23);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -81,6 +81,26 @@ select ok(has_table_privilege('authenticated', 'public.ncf_sequences', 'select')
 select ok(not has_table_privilege('authenticated', 'public.ncf_sequences', 'insert,update,delete'), 'NCF sequences reject direct writes');
 select ok(has_table_privilege('authenticated', 'public.ecf_sequences', 'select'), 'authenticated can read e-CF sequences');
 select ok(not has_table_privilege('authenticated', 'public.ecf_sequences', 'insert,update,delete'), 'e-CF sequences reject direct writes');
+
+-- 3b. Sequence counters stay isolated per dealer.
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select is(
+  public.next_ncf('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1'::uuid, 'B01'::public.ncf_type),
+  'B0100000001',
+  'service_role reserves the next NCF for dealer A'
+);
+reset role;
+select is(
+  (select current from public.ncf_sequences where dealer_id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1' and ncf_type = 'B01'),
+  1,
+  'dealer A sequence counter advances'
+);
+select is(
+  (select current from public.ncf_sequences where dealer_id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee3' and ncf_type = 'B01'),
+  0,
+  'dealer B sequence counter is untouched'
+);
 
 -- 4. A real authenticated call is denied at the function boundary.
 set local role authenticated;
