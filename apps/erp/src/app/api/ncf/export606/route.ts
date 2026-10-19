@@ -37,7 +37,7 @@ type SupplierTaxDocumentRecord = {
   legal_tip: number;
   default_payment_form: number;
   ecf_status: string;
-  source_file_path: string;
+  source_file_path: string | null;
   record_status: string;
 };
 

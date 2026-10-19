@@ -139,16 +139,23 @@ export function Ncf606Client({
                     {payment.payment_id ? <> · <Link className="underline-offset-4 hover:underline" href="/finance">Finanzas</Link></> : null}
                   </span>
                   {payment.record_status === "active" ? (
-                    <FormDialog
-                      title="Anular pago registrado"
-                      description="Anula el evento fiscal y, si está vinculado, el registro de Finanzas y su aplicación a CxP. Conserva el historial."
-                      action={voidSupplierTaxPaymentAction}
-                      submitLabel="Anular pago"
-                      hiddenInputs={[{ name: "payment_id", value: payment.id }]}
-                      trigger={<Button size="sm" variant="ghost">Anular</Button>}
-                    >
-                      <div className="grid gap-2"><Label htmlFor={`void-payment-${payment.id}`}>Motivo *</Label><Input id={`void-payment-${payment.id}`} name="reason" minLength={5} required /></div>
-                    </FormDialog>
+                    <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                      {payment.itbis_retained > 0 || payment.isr_retained > 0 ? (
+                        <Button asChild size="sm" variant="outline">
+                          <Link href={`/api/ncf/606/retentions/${payment.id}`} target="_blank" rel="noreferrer">Constancia PDF</Link>
+                        </Button>
+                      ) : null}
+                      <FormDialog
+                        title="Anular pago registrado"
+                        description="Anula el evento fiscal y, si está vinculado, el registro de Finanzas y su aplicación a CxP. Conserva el historial."
+                        action={voidSupplierTaxPaymentAction}
+                        submitLabel="Anular pago"
+                        hiddenInputs={[{ name: "payment_id", value: payment.id }]}
+                        trigger={<Button size="sm" variant="ghost">Anular</Button>}
+                      >
+                        <div className="grid gap-2"><Label htmlFor={`void-payment-${payment.id}`}>Motivo *</Label><Input id={`void-payment-${payment.id}`} name="reason" minLength={5} required /></div>
+                      </FormDialog>
+                    </div>
                   ) : <span className="text-muted-foreground">Anulado: {payment.void_reason}</span>}
                 </div>
               ))}

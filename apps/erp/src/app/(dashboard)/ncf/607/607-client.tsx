@@ -113,14 +113,14 @@ export function Sales607Client({ reports }: { reports: SalesTax607ReportRow[] })
             Revisa período, totales y exclusiones antes de generar el TXT. Las facturas de consumo menores a RD$250,000 se excluyen según la NG 10-18; la presentación en la Oficina Virtual es manual.
           </p>
         </div>
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="grid gap-1">
-            <Label htmlFor="report-period">Período</Label>
-            <Input id="report-period" type="month" value={period} onChange={(event) => { setPeriod(event.target.value); setPreview(null); }} required />
+        <div className="grid gap-2 sm:flex sm:flex-wrap sm:items-end">
+          <div className="grid min-w-0 gap-1 sm:w-auto">
+            <Label htmlFor="report-period">1. Período</Label>
+            <Input className="w-full sm:w-auto" id="report-period" type="month" value={period} onChange={(event) => { setPeriod(event.target.value); setPreview(null); }} required />
           </div>
-          <Button variant="outline" onClick={preview607} disabled={previewing || !period}>{previewing ? "Revisando…" : "Vista previa"}</Button>
-          <Button onClick={download607} disabled={exporting || !preview?.ready || preview.period !== period.replace("-", "")}>{exporting ? "Generando…" : "Descargar TXT 607"}</Button>
-          <Link className="text-sm underline-offset-4 hover:underline" href="/sales">Ver facturas emitidas</Link>
+          <Button className="w-full sm:w-auto" variant="outline" onClick={preview607} disabled={previewing || !period}>{previewing ? "Revisando…" : "2. Revisar período"}</Button>
+          <Button className="w-full sm:w-auto" onClick={download607} disabled={exporting || !preview?.ready || preview.period !== period.replace("-", "")}>{exporting ? "Generando…" : "3. Generar y descargar TXT 607"}</Button>
+          <Button className="w-full sm:w-auto" asChild variant="ghost"><Link href="/sales">Ver facturas emitidas</Link></Button>
         </div>
       </section>
       {preview?.period === period.replace("-", "") ? (
@@ -157,17 +157,18 @@ export function Sales607Client({ reports }: { reports: SalesTax607ReportRow[] })
               <p className="font-medium">{report.period} · {report.record_count} {report.record_count === 1 ? "registro" : "registros"}</p>
               <p className="text-xs text-muted-foreground">Generado {fmtDate(report.generated_at)} · {report.format_version} · SHA-256 {report.sha256.slice(0, 16)}…</p>
               <p className="text-xs">Prevalidación: {PREVALIDATION_STATUS_LABELS[report.prevalidation_status] ?? report.prevalidation_status} · OFV: {SUBMISSION_STATUS_LABELS[report.submission_status] ?? report.submission_status}{report.ofv_reference ? ` · ${report.ofv_reference}` : ""}</p>
-              {report.receipt_file_path ? <Link className="text-xs underline-offset-4 hover:underline" href={`/api/ncf/607/reports/${report.id}?kind=receipt`}>Descargar constancia</Link> : null}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button asChild size="sm" variant="outline"><Link href={`/api/ncf/607/reports/${report.id}`}>Descargar TXT</Link></Button>
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+              <p className="text-xs font-medium text-muted-foreground sm:hidden">Acciones del expediente</p>
+              <Button className="w-full sm:w-auto" asChild size="sm" variant="outline"><Link href={`/api/ncf/607/reports/${report.id}`}>Descargar TXT</Link></Button>
+              {report.receipt_file_path ? <Button className="w-full sm:w-auto" asChild size="sm" variant="outline"><Link href={`/api/ncf/607/reports/${report.id}?kind=receipt`}>Descargar constancia PDF</Link></Button> : null}
               <FormDialog
                 title={`Registrar validación y envío ${report.period}`}
                 description="Guarda el resultado del pre-validador y la presentación manual en la OFV."
                 action={recordSalesTax607ReportAction}
                 submitLabel="Guardar expediente"
                 hiddenInputs={[{ name: "report_id", value: report.id }]}
-                trigger={<Button size="sm">Actualizar estado</Button>}
+                trigger={<Button className="w-full sm:w-auto" size="sm">Registrar validación / OFV</Button>}
               >
                 <div className="grid gap-3">
                   <div className="grid gap-2"><Label htmlFor={`prevalidation-${report.id}`}>Resultado del pre-validador</Label><select id={`prevalidation-${report.id}`} name="prevalidation_status" defaultValue={report.prevalidation_status} className="h-9 rounded-md border bg-background px-3 text-sm"><option value="pending">Pendiente</option><option value="passed">Aprobado</option><option value="failed">Con errores</option></select></div>

@@ -37,6 +37,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: "No se encontró el soporte fiscal." }, { status: 404, headers: { "Cache-Control": "private, no-store" } });
   }
 
+  if (!document.source_file_path) {
+    await logDeniedDgii606Download({ dealerId, actorId: session.user.id, entity: "supplier_tax_document_source", entityId: id, reason: "artifact_missing" });
+    return NextResponse.json({ error: "Este comprobante no tiene soporte adjunto." }, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
+
   const { data, error: signedUrlError } = await supabase.storage.from("tax-documents").createSignedUrl(document.source_file_path, 60);
   if (signedUrlError || !data?.signedUrl) {
     return NextResponse.json({ error: "No se pudo abrir el soporte fiscal." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });

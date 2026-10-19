@@ -139,4 +139,20 @@ describe("buildDgii606Text", () => {
       ]
     })).toThrow(/varios pagos/);
   });
+
+  it("accepts multiple payment dates when no payment-level retentions are reported", () => {
+    const text = buildDgii606Text({
+      issuerDocument: "999999992",
+      period: "202610",
+      documents: [{ ...baseDocument, issue_date: "2026-10-01" }],
+      payments: [
+        { document_id: "doc-1", paid_at: "2026-10-05", amount_paid: 50, payment_form: 2, exchange_rate: 1, itbis_retained: 0, isr_retention_type: null, isr_retained: 0 },
+        { document_id: "doc-1", paid_at: "2026-10-10", amount_paid: 50, payment_form: 3, exchange_rate: 1, itbis_retained: 0, isr_retention_type: null, isr_retained: 0 }
+      ]
+    });
+    const detail = text.split("\r\n")[1]?.split("|");
+
+    expect(detail?.[6]).toBe("20261010");
+    expect(detail?.[22]).toBe("07");
+  });
 });

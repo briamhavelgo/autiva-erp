@@ -3,7 +3,6 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { redirect } from "next/navigation";
 import { canEditModule } from "@/lib/permissions";
-import { PageHeader } from "@/components/page-header";
 import { DgiiReportPanel } from "@/components/dgii-report-panel";
 import { recordDgiiReportStatusAction } from "../dgii-report-actions";
 
@@ -23,14 +22,17 @@ export default async function Ncf608Page() {
 
   return (
     <div className="space-y-5">
-      <PageHeader
-        title="Comprobantes anulados DGII · 608"
-        description="Genera el archivo mensual con los NCF anulados y el motivo de la anulación."
-      />
-      <section className="rounded-lg border border-warning/30 bg-warning/5 p-4 text-xs text-muted-foreground">
-        Las anulaciones se registran desde la factura: ábrela y usa <b>Anular NCF</b> (bloqueado si la venta tiene cobros).
-        Los comprobantes electrónicos (e-CF) se anulan con el servicio de anulación de la DGII y no entran al TXT 608.
-        <Link className="ml-1 underline-offset-4 hover:underline" href="/sales">Ver ventas</Link>
+      <header className="min-w-0 space-y-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h1 className="min-w-0 break-words text-xl font-semibold leading-tight sm:text-2xl">Comprobantes anulados</h1>
+          <span className="shrink-0 rounded-full border bg-muted px-2.5 py-1 text-xs font-medium">DGII · 608</span>
+        </div>
+        <p className="max-w-3xl text-sm text-muted-foreground">Genera el archivo mensual con los NCF anulados y el motivo de la anulación.</p>
+      </header>
+      <section className="space-y-2 rounded-lg border border-warning/30 bg-warning/5 p-4 text-xs text-muted-foreground">
+        <p>Las anulaciones se registran desde la factura: ábrela y usa <b>Anular NCF</b> (bloqueado si la venta tiene cobros).</p>
+        <p>Los comprobantes electrónicos (e-CF) se anulan con el servicio de anulación de la DGII y no entran al TXT 608.</p>
+        <Link className="inline-flex font-medium text-foreground underline-offset-4 hover:underline" href="/sales">Ver ventas y anular un NCF</Link>
       </section>
       <DgiiReportPanel
         kind="608"

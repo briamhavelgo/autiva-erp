@@ -21,7 +21,8 @@ export interface Dgii606Document {
   legal_tip: number | string;
   default_payment_form: number;
   ecf_status: string;
-  source_file_path: string;
+  // nullable: los B17 usan su propio comprobante como soporte (migración 20261016182137)
+  source_file_path: string | null;
 }
 
 export interface Dgii606Payment {
@@ -105,7 +106,7 @@ function paymentSummary(payments: Dgii606Payment[], documentId: string, period: 
   const monthPayments = payments.filter((payment) => payment.document_id === documentId && payment.paid_at.slice(0, 7).replace("-", "") === period);
   const withholdingPayments = monthPayments.filter((payment) => Number(payment.itbis_retained) > 0 || Number(payment.isr_retained) > 0);
   const paymentDates = [...new Set(monthPayments.map((payment) => payment.paid_at))];
-  if (paymentDates.length > 1) {
+  if (withholdingPayments.length > 0 && paymentDates.length > 1) {
     throw new Dgii606ValidationError([`El documento ${documentId} tiene varios pagos en el período ${period}; el 606 solo admite una fecha por registro.`]);
   }
   const isrTypes = [...new Set(withholdingPayments
@@ -150,7 +151,7 @@ export function buildDgii606Text(input: {
     if (!issuedThisPeriod && !payment.hasWithholding) continue;
 
     const issues: string[] = [];
-    if (!document.source_file_path) issues.push(`${document.ncf}: adjunta la factura soporte antes de exportar.`);
+    if (!document.source_file_path && !document.ncf.startsWith("B17")) issues.push(`${document.ncf}: adjunta la factura soporte antes de exportar.`);
     if (!isValidDgiiNcf(document.ncf)) issues.push(`${document.ncf}: NCF inválido.`);
     if (document.modified_ncf && !isValidDgiiNcf(document.modified_ncf)) issues.push(`${document.ncf}: el NCF modificado es inválido.`);
     if (document.ncf.startsWith("E") && document.ecf_status !== "accepted") issues.push(`${document.ncf}: verifica en DGII que el e-CF esté aceptado.`);
