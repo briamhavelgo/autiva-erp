@@ -15,13 +15,24 @@ export function withPermission(
     const { data: user } = await supabase.auth.getUser();
     if (!user.user) return { error: "Sin sesión" };
 
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", user.user.id)
-      .maybeSingle();
+    const [{ data: profile }, { data: dealer }] = await Promise.all([
+      supabase
+        .from("profiles")
+        .select("role, is_active")
+        .eq("id", user.user.id)
+        .maybeSingle(),
+      supabase
+        .from("dealers")
+        .select("status")
+        .eq("id", dealerId)
+        .maybeSingle()
+    ]);
 
-    if (!canEditModule(profile?.role, module)) {
+    if (!profile?.is_active || dealer?.status === "suspended") {
+      return { error: "Tu usuario o el concesionario está inactivo. Contacta al administrador." };
+    }
+
+    if (!canEditModule(profile.role, module)) {
       return { error: "Acceso denegado. No tienes permisos para este módulo." };
     }
 
