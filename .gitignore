@@ -16,4 +16,4 @@ qa/
 .agent
 # worktrees de planes (plan-manager)
 .worktrees/
-
+.omo/
