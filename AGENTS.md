@@ -7,7 +7,7 @@ Monorepo (Turborepo + pnpm, `pnpm@11.17.0`) for **Autiva SaaS**: an ERP + CRM + 
 This file is auto-loaded into every session and must reflect the current state of the repo. At the **end of every response** (after the task's work is done and verified):
 
 1. Check whether anything changed that a future session needs to know: new files/dirs, new/changed commands, new gotchas, corrected facts, environment changes.
-2. If so, update this file **in the same task** — keep the diff minimal, only what's essential (no history log, no changelog).
+2. If so, update this file **in the same task** — keep the diff minimal, only what's essential (no history log, no changelog). Toda PR que cambie módulos, precios, planes, estado de producto o el stack debe actualizar también `README.md` y los docs afectados en esa misma PR.
 3. If nothing meaningful changed, say nothing and do not touch the file.
 
 This rule applies to every response, including ones that only produce a summary. Do not skip it because the change "seems small" — the file is the project's memory.
