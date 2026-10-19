@@ -145,8 +145,8 @@ const receivableColumns: Column<ReceivableRow>[] = [
     cell: (r) => (
       <StatusBadge
         value={r.status}
-        variants={{ paid: "success", defaulted: "destructive", pending: "warning" }}
-        labels={{ active: "Activa", paid: "Pagada", defaulted: "Vencida", pending: "Pendiente" }}
+        variants={{ paid: "success", defaulted: "destructive", pending: "warning", cancelled: "outline" }}
+        labels={{ active: "Activa", paid: "Pagada", defaulted: "Vencida", pending: "Pendiente", cancelled: "Cerrada" }}
         fallback="outline"
       />
     )
@@ -155,10 +155,10 @@ const receivableColumns: Column<ReceivableRow>[] = [
     key: "action",
     header: "Cobrar",
     cell: (r) =>
-      r.status !== "paid" ? (
+      r.status !== "paid" && r.status !== "cancelled" && r.remaining > 0 ? (
         <ReceiptForm receivableId={r.id} remaining={r.remaining} paymentId={r.payment_id} />
       ) : (
-        <span className="text-xs text-muted-foreground">Liquidado</span>
+        <span className="text-xs text-muted-foreground">{r.status === "paid" ? "Liquidado" : r.status === "cancelled" ? "Cerrada" : "No cobrable"}</span>
       )
   }
 ];
@@ -501,6 +501,12 @@ export function FinanceClient({
                         {supplierOptions.length ? supplierOptions.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>) : <SelectEmpty>No hay proveedores registrados.</SelectEmpty>}
                       </SelectContent>
                     </Select>
+                  </div>
+                  <div className="flex items-start gap-2 rounded-md border p-3">
+                    <input id="pa-609" name="is_609_reportable" type="checkbox" className="mt-0.5 h-4 w-4 rounded border-primary" />
+                    <HelpLabel htmlFor="pa-609" help="Marca únicamente pagos por servicios prestados por proveedores no residentes. Las compras de mercancías del exterior no pertenecen al 609.">
+                      Servicio del exterior sujeto al 609
+                    </HelpLabel>
                   </div>
                 </div>
               </FormDialog>

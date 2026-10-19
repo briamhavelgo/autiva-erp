@@ -6,6 +6,7 @@ import { DataTable, type Column } from "@/components/data-table";
 import { RoleGate } from "@/components/role-gate";
 import { StatusBadge } from "@/components/status-badge";
 import { fmtDate, fmtMoney } from "@/lib/format";
+import { installmentSettlement } from "@/lib/receivable-installments";
 import { ReceiptDialog } from "../../finance-forms";
 
 export interface ReceivableDetailData {
@@ -69,8 +70,8 @@ const installmentColumns = (role: string, receivableId: string, currency: string
     cell: (a) => (
       <StatusBadge
         value={a.status}
-        variants={{ paid: "success", pending: "warning" }}
-        labels={{ paid: "Pagada", pending: "Pendiente" }}
+        variants={{ paid: "success", pending: "warning", adjusted: "info" }}
+        labels={{ paid: "Saldada", pending: "Pendiente", adjusted: "Ajustada" }}
         fallback="outline"
       />
     )
@@ -78,8 +79,9 @@ const installmentColumns = (role: string, receivableId: string, currency: string
   {
     key: "action",
     header: "Cobrar",
-    cell: (a) =>
-      a.status !== "paid" ? (
+    cell: (a) => {
+      const settlement = installmentSettlement(a.status, a.remaining);
+      return settlement === "collectible" ? (
         <RoleGate role={role} module="finance">
           <ReceiptDialog
             receivableId={receivableId}
@@ -90,9 +92,8 @@ const installmentColumns = (role: string, receivableId: string, currency: string
             today={today}
           />
         </RoleGate>
-      ) : (
-        <span className="text-xs text-muted-foreground">Saldada</span>
-      )
+      ) : <span className="text-xs text-muted-foreground">{settlement === "adjusted" ? "Ajustada" : settlement === "paid" ? "Saldada" : "No cobrable"}</span>;
+    }
   }
 ];
 
@@ -155,7 +156,7 @@ export function ReceivableDetail({
             <StatusBadge
               value={receivable.status}
               variants={{ active: "info", paid: "success", cancelled: "outline", defaulted: "destructive" }}
-              labels={{ active: "Activa", paid: "Pagada", cancelled: "Anulada", defaulted: "Vencida" }}
+              labels={{ active: "Activa", paid: "Pagada", cancelled: "Cerrada", defaulted: "Vencida" }}
               fallback="outline"
             />
           </div>

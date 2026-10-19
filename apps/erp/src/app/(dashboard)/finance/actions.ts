@@ -6,6 +6,7 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { createSupabaseServerClient } from "@autiva/database";
 import { getSession, logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
+import { installmentSettlement } from "@/lib/receivable-installments";
 
 export const createBankAccountAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
   const bankName = String(formData.get("bank_name") ?? "");
@@ -77,9 +78,22 @@ export const createCashBoxAction = withPermission("finance", async (formData: Fo
 export const createPayableAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
   const description = String(formData.get("description") ?? "").trim();
   const amount = Number(formData.get("amount") ?? 0);
+  const supplierId = String(formData.get("supplier_id") ?? "").trim() || null;
+  const is609Reportable = formData.get("is_609_reportable") === "on";
   if (!description || amount <= 0) return { error: "Datos incompletos" };
 
   const supabase = await createSupabaseServerClient();
+  if (is609Reportable) {
+    if (!supplierId) return { error: "Vincula un proveedor no residente para clasificar el servicio en el 609" };
+    const { data: supplier, error: supplierError } = await supabase.from("suppliers")
+      .select("id, is_foreign")
+      .eq("id", supplierId)
+      .eq("dealer_id", dealerId)
+      .maybeSingle();
+    if (supplierError) return { error: "No se pudo verificar la residencia fiscal del proveedor" };
+    if (!supplier?.is_foreign) return { error: "El proveedor debe estar marcado como no residente para usar el 609" };
+  }
+
   const { data, error } = await supabase
     .from("payables")
     .insert({
@@ -88,7 +102,8 @@ export const createPayableAction = withPermission("finance", async (formData: Fo
       amount,
       currency: String(formData.get("currency") ?? "DOP") as "DOP" | "USD",
       due_date: String(formData.get("due_date") ?? "") || null,
-      supplier_id: String(formData.get("supplier_id") ?? "") || null,
+      supplier_id: supplierId,
+      is_609_reportable: is609Reportable,
       status: "open"
     })
     .select("id")
@@ -222,6 +237,34 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
   const receipt = parsed.data;
   const paidDate = new Date(`${receipt.paid_at}T00:00:00.000Z`);
   if (Number.isNaN(paidDate.getTime()) || paidDate.toISOString().slice(0, 10) !== receipt.paid_at) return { error: "La fecha del cobro no es válida" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: receivable, error: receivableError } = await supabase
+    .from("receivables")
+    .select("id, status")
+    .eq("id", receipt.receivable_id)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (receivableError || !receivable) return { error: "La cuenta por cobrar no existe o no está disponible" };
+  if (receivable.status === "paid" || receivable.status === "cancelled") {
+    return { error: "La cuenta por cobrar está cerrada y no admite cobros" };
+  }
+
+  if (receipt.amortization_id) {
+    const { data: amortization, error: amortizationError } = await supabase
+      .from("amortizations")
+      .select("id, status, amount, paid_amount")
+      .eq("id", receipt.amortization_id)
+      .eq("receivable_id", receipt.receivable_id)
+      .eq("dealer_id", dealerId)
+      .maybeSingle();
+    if (amortizationError || !amortization) return { error: "La cuota no existe o no pertenece a esta cuenta" };
+
+    const remaining = Number(amortization.amount) - Number(amortization.paid_amount ?? 0);
+    const settlement = installmentSettlement(amortization.status, remaining);
+    if (settlement === "adjusted") return { error: "La cuota fue ajustada y ya no admite cobros" };
+    if (settlement !== "collectible") return { error: "La cuota está saldada o no admite cobros" };
+  }
 
   const adminSupabase = createSupabaseAdminClient();
   const { error } = await adminSupabase.rpc("record_receivable_payment", {
