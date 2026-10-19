@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(30);
+select plan(32);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -24,9 +24,14 @@ update public.profiles set dealer_id = 'ffffffff-ffff-4fff-8fff-fffffffffff3', r
 -- Factura emitida normal (anulable)
 insert into public.invoices (id, dealer_id, invoice_no, ncf_type, ncf, customer_name)
 values ('ffffffff-ffff-4fff-8fff-000000000001', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'INV-608-1', 'B01', 'B0100000001', 'Cliente A');
--- Factura e-CF (no anulable por este flujo)
+-- Factura e-CF transmitida (no anulable por este flujo)
 insert into public.invoices (id, dealer_id, invoice_no, ncf_type, ncf, customer_name)
 values ('ffffffff-ffff-4fff-8fff-000000000002', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'INV-608-2', 'B01', 'E310000000001', 'Cliente E');
+insert into public.ecf_transmissions (dealer_id, invoice_id, encf, status, track_id)
+values ('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000002', 'E310000000001', 'sent', 'TRACK-608-1');
+-- Factura e-CF nunca transmitida (anulable localmente por el flujo web)
+insert into public.invoices (id, dealer_id, invoice_no, ncf_type, ncf, customer_name)
+values ('ffffffff-ffff-4fff-8fff-000000000004', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'INV-608-4', 'B01', 'E310000000004', 'Cliente E2');
 -- Factura con venta financiada y cobro registrado
 insert into public.sale_orders (id, dealer_id, order_no, status)
 values ('ffffffff-ffff-4fff-8fff-000000000010', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'SO-608-1', 'invoiced');
@@ -65,8 +70,14 @@ select throws_ok(
 );
 select throws_ok(
   $$select public.cancel_invoice_transaction('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000002', 'ffffffff-ffff-4fff-8fff-fffffffffff2', 4::smallint, '')$$,
-  '23514', null, 'e-CF receipts are not cancelled through this flow'
+  '23514', null, 'a transmitted e-CF receipt is not cancelled through this flow'
 );
+select is(
+  public.cancel_invoice_transaction('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000004', 'ffffffff-ffff-4fff-8fff-fffffffffff2', 4::smallint, 'e-CF nunca transmitido'),
+  'E310000000004',
+  'an e-CF that never reached the DGII can be cancelled locally'
+);
+select is((select status from public.invoices where id = 'ffffffff-ffff-4fff-8fff-000000000004'), 'cancelled', 'unissued e-CF is marked cancelled');
 select throws_ok(
   $$select public.cancel_invoice_transaction('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000003', 'ffffffff-ffff-4fff-8fff-fffffffffff2', 4::smallint, '')$$,
   '23514', null, 'an invoice with recorded collections cannot be cancelled'
@@ -94,8 +105,8 @@ select lives_ok(
 
 -- 609: coherencia de catálogo y de retención
 select lives_ok(
-  $$insert into public.foreign_service_payments (id, dealer_id, beneficiary_name, beneficiary_type, beneficiary_id, country_code, service_type, service_detail, document_number, document_date, amount, renta_presunta, isr_retained, isr_retained_at)
-    values ('ffffffff-ffff-4fff-8fff-000000000030', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'Acme Ads LLC', 2, 'US-TAX-1', '840', 5, 52, 'INV-1', '2026-09-10', 1000, 1000, 270, '2026-09-12')$$,
+  $$insert into public.foreign_service_payments (id, dealer_id, beneficiary_name, beneficiary_type, beneficiary_id, country_code, service_type, service_detail, document_number, document_date, amount, renta_presunta, isr_retained, isr_retained_at, isr_retention_type)
+    values ('ffffffff-ffff-4fff-8fff-000000000030', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'Acme Ads LLC', 2, 'US-TAX-1', '840', 5, 52, 'INV-1', '2026-09-10', 1000, 1000, 270, '2026-09-12', 1)$$,
   'valid foreign service payments are accepted'
 );
 select throws_ok(
