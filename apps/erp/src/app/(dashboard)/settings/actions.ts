@@ -1,4 +1,4 @@
-"use server";
+﻿"use server";
 
 import { revalidatePath } from "next/cache";
 import { randomUUID } from "node:crypto";
@@ -30,15 +30,15 @@ function todayInSantoDomingo(): string {
 
 const issuerSchema = z.object({
   name: z.string().trim().min(2, "Nombre comercial requerido"),
-  legal_name: z.string().trim().min(2, "Razón social requerida"),
+  legal_name: z.string().trim().min(2, "RazÃ³n social requerida"),
   document_type: z.enum(["rnc", "cedula"]),
   document: z.string().trim().transform((value) => value.replace(/\D/g, "")),
-  address: z.string().trim().min(5, "Dirección requerida"),
-  phone: z.string().trim().refine((value) => value.split(" / ").every((phone) => phone.length >= 7), "Teléfono inválido").transform((value) => value.split(" / ").map((phone) => phone.replace(/\D/g, "")).join(" / ")),
-  email: z.string().trim().email("Correo electrónico inválido"),
+  address: z.string().trim().min(5, "DirecciÃ³n requerida"),
+  phone: z.string().trim().refine((value) => value.split(" / ").every((phone) => phone.length >= 7), "TelÃ©fono invÃ¡lido").transform((value) => value.split(" / ").map((phone) => phone.replace(/\D/g, "")).join(" / ")),
+  email: z.string().trim().email("Correo electrÃ³nico invÃ¡lido"),
 }).superRefine((value, ctx) => {
   if (!validateDocument(value.document, value.document_type as DocumentKind).verified) {
-    ctx.addIssue({ code: "custom", path: ["document"], message: value.document_type === "rnc" ? "RNC inválido" : "Cédula inválida" });
+    ctx.addIssue({ code: "custom", path: ["document"], message: value.document_type === "rnc" ? "RNC invÃ¡lido" : "CÃ©dula invÃ¡lida" });
   }
 });
 
@@ -53,7 +53,7 @@ export const updateIssuerAction = withPermission("settings", async (formData: Fo
     phone: phones.join(" / "),
     email: formData.get("email"),
   });
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos del emisor inválidos" };
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos del emisor invÃ¡lidos" };
 
   const supabase = await createSupabaseServerClient();
   let logoUrl: string | undefined = undefined;
@@ -63,11 +63,11 @@ export const updateIssuerAction = withPermission("settings", async (formData: Fo
     const cleanFileName = logoFile.name.replace(/[^a-zA-Z0-9_.-]/g, "_");
     const storagePath = `${dealerId}/logos/${Date.now()}-${cleanFileName}`;
     const { error: uploadError } = await supabase.storage
-      .from("documents")
+      .from("brand-assets")
       .upload(storagePath, logoFile, { contentType: logoFile.type, upsert: true });
 
     if (!uploadError) {
-      const { data: publicUrlData } = supabase.storage.from("documents").getPublicUrl(storagePath);
+      const { data: publicUrlData } = supabase.storage.from("brand-assets").getPublicUrl(storagePath);
       logoUrl = publicUrlData.publicUrl;
     } else {
       return { error: `Error subiendo logo: ${uploadError.message}` };
@@ -104,7 +104,7 @@ export const updateIssuerAction = withPermission("settings", async (formData: Fo
 
   revalidatePath("/settings");
   revalidatePath("/");
-  return { success: "Datos del emisor y personalización actualizados" };
+  return { success: "Datos del emisor y personalizaciÃ³n actualizados" };
 });
 
 const MAX_CERT_BYTES = 1024 * 1024;
@@ -117,7 +117,7 @@ export const updateEcfCertAction = withPermission("settings", async (formData: F
     .select("ecf_enabled, ecf_cert_enc")
     .eq("id", dealerId)
     .single();
-  if (!dealer) return { error: "No se encontró el concesionario" };
+  if (!dealer) return { error: "No se encontrÃ³ el concesionario" };
 
   const enable = formData.get("ecf_enabled") === "on";
   const file = formData.get("ecf_cert");
@@ -126,7 +126,7 @@ export const updateEcfCertAction = withPermission("settings", async (formData: F
   const update: Record<string, unknown> = { ecf_enabled: enable };
 
   if (file instanceof File && file.size > 0) {
-    if (file.size > MAX_CERT_BYTES) return { error: "El archivo .p12 supera el máximo de 1 MB" };
+    if (file.size > MAX_CERT_BYTES) return { error: "El archivo .p12 supera el mÃ¡ximo de 1 MB" };
     if (!passphrase) return { error: "La passphrase del certificado es obligatoria" };
 
     const base64 = Buffer.from(await file.arrayBuffer()).toString("base64");
@@ -137,7 +137,7 @@ export const updateEcfCertAction = withPermission("settings", async (formData: F
       if (!keys.key || !keys.cert) throw new Error("Certificado sin clave privada utilizable");
 
       if (info.validTo.getTime() < Date.now()) {
-        return { error: `El certificado está vencido (venció el ${info.validTo.toISOString().slice(0, 10)}). Sube un certificado vigente.` };
+        return { error: `El certificado estÃ¡ vencido (venciÃ³ el ${info.validTo.toISOString().slice(0, 10)}). Sube un certificado vigente.` };
       }
 
       update.ecf_cert_enc = encryptSecret(base64);
@@ -151,10 +151,10 @@ export const updateEcfCertAction = withPermission("settings", async (formData: F
         uploaded_at: new Date().toISOString()
       };
     } catch {
-      return { error: "No se pudo leer el certificado. Verifica que el archivo sea el .p12 correcto y que la passphrase sea válida." };
+      return { error: "No se pudo leer el certificado. Verifica que el archivo sea el .p12 correcto y que la passphrase sea vÃ¡lida." };
     }
   } else if (enable && !dealer.ecf_cert_enc) {
-    return { error: "Sube el certificado .p12 antes de habilitar la facturación electrónica" };
+    return { error: "Sube el certificado .p12 antes de habilitar la facturaciÃ³n electrÃ³nica" };
   }
 
   const { error } = await supabase.from("dealers").update(update).eq("id", dealerId);
@@ -170,13 +170,13 @@ export const updateEcfCertAction = withPermission("settings", async (formData: F
   });
 
   revalidatePath("/settings");
-  return { success: "Configuración e-CF actualizada" };
+  return { success: "ConfiguraciÃ³n e-CF actualizada" };
 });
 
 export const updateEcfPolicyAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
   const mandatoryValue = String(formData.get("ecf_mandatory_at") ?? "").trim();
   const mandatoryAt = mandatoryValue || null;
-  if (mandatoryAt && !isDateOnly(mandatoryAt)) return { error: "La fecha de obligatoriedad e-CF no es válida." };
+  if (mandatoryAt && !isDateOnly(mandatoryAt)) return { error: "La fecha de obligatoriedad e-CF no es vÃ¡lida." };
 
   const supabase = await createSupabaseServerClient();
   const { data: existing, error: queryError } = await supabase
@@ -220,9 +220,9 @@ export const updateEcfPolicyAction = withPermission("settings", async (formData:
     const rangeEnd = Number(endValue);
     const current = Number(previous?.current ?? 0);
     if (expiresAt && !isDateOnly(expiresAt)) {
-      return { error: `${ecfType}: la fecha de vencimiento no es válida.` };
+      return { error: `${ecfType}: la fecha de vencimiento no es vÃ¡lida.` };
     }
-    if (!expiresAt) return { error: `${ecfType}: indica la fecha de vencimiento de la autorización.` };
+    if (!expiresAt) return { error: `${ecfType}: indica la fecha de vencimiento de la autorizaciÃ³n.` };
     const validation = validateEcfSequence({
       ecfType,
       rangeStart,
@@ -233,10 +233,10 @@ export const updateEcfPolicyAction = withPermission("settings", async (formData:
     });
     if (!validation.valid && (enabled || (validation.reason !== "EXHAUSTED" && validation.reason !== "EXPIRED"))) {
       const message = validation.reason === "EXHAUSTED"
-        ? `${ecfType}: el rango está agotado; solicita un nuevo rango autorizado antes de emitir.`
+        ? `${ecfType}: el rango estÃ¡ agotado; solicita un nuevo rango autorizado antes de emitir.`
         : validation.reason === "EXPIRED"
-          ? `${ecfType}: la fecha de vencimiento debe ser válida y no haber vencido.`
-          : `${ecfType}: el rango debe contener números enteros entre 1 y 9,999,999,999.`;
+          ? `${ecfType}: la fecha de vencimiento debe ser vÃ¡lida y no haber vencido.`
+          : `${ecfType}: el rango debe contener nÃºmeros enteros entre 1 y 9,999,999,999.`;
       return { error: message };
     }
 
@@ -282,13 +282,13 @@ export const createEcfContingencyAction = withPermission("settings", async (form
   const validUntil = String(formData.get("valid_until") ?? "").trim();
   const file = formData.get("authorization_document");
 
-  if (reference.length < 1 || reference.length > 120) return { error: "La referencia de autorización DGII debe tener entre 1 y 120 caracteres." };
+  if (reference.length < 1 || reference.length > 120) return { error: "La referencia de autorizaciÃ³n DGII debe tener entre 1 y 120 caracteres." };
   if (reason.length < 5 || reason.length > 1000) return { error: "Explica la contingencia en 5 a 1,000 caracteres." };
-  if (!isDateOnly(validFrom) || !isDateOnly(validUntil) || validUntil < validFrom) return { error: "El período de la contingencia debe contener fechas válidas y estar en orden." };
-  if (!(file instanceof File) || file.size === 0 || file.size > 10 * 1024 * 1024) return { error: "Adjunta la autorización DGII en PDF (máximo 10 MB)." };
+  if (!isDateOnly(validFrom) || !isDateOnly(validUntil) || validUntil < validFrom) return { error: "El perÃ­odo de la contingencia debe contener fechas vÃ¡lidas y estar en orden." };
+  if (!(file instanceof File) || file.size === 0 || file.size > 10 * 1024 * 1024) return { error: "Adjunta la autorizaciÃ³n DGII en PDF (mÃ¡ximo 10 MB)." };
   if (file.type && file.type !== "application/pdf") return { error: "El soporte de contingencia debe ser un PDF." };
   const signature = new Uint8Array(await file.slice(0, 5).arrayBuffer());
-  if (new TextDecoder().decode(signature) !== "%PDF-") return { error: "El archivo no contiene una firma PDF válida." };
+  if (new TextDecoder().decode(signature) !== "%PDF-") return { error: "El archivo no contiene una firma PDF vÃ¡lida." };
 
   const supabase = await createSupabaseServerClient();
   const admin = createSupabaseAdminClient();
@@ -296,7 +296,7 @@ export const createEcfContingencyAction = withPermission("settings", async (form
   const { error: uploadError } = await admin.storage
     .from("tax-documents")
     .upload(documentPath, file, { contentType: "application/pdf", upsert: false });
-  if (uploadError) return { error: `No se pudo guardar la autorización DGII: ${uploadError.message}` };
+  if (uploadError) return { error: `No se pudo guardar la autorizaciÃ³n DGII: ${uploadError.message}` };
 
   const { data, error } = await supabase
     .from("ecf_contingency_authorizations")
@@ -325,12 +325,12 @@ export const createEcfContingencyAction = withPermission("settings", async (form
     actorId: userId
   });
   revalidatePath("/settings");
-  return { success: "Autorización de contingencia DGII registrada con su soporte" };
+  return { success: "AutorizaciÃ³n de contingencia DGII registrada con su soporte" };
 });
 
 export const revokeEcfContingencyAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
   const authorizationId = String(formData.get("authorization_id") ?? "");
-  if (!z.string().uuid().safeParse(authorizationId).success) return { error: "Autorización de contingencia no válida." };
+  if (!z.string().uuid().safeParse(authorizationId).success) return { error: "AutorizaciÃ³n de contingencia no vÃ¡lida." };
 
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase
@@ -342,7 +342,7 @@ export const revokeEcfContingencyAction = withPermission("settings", async (form
     .select("id, reference")
     .maybeSingle();
   if (error) return { error: error.message };
-  if (!data) return { error: "La autorización ya fue revocada o no pertenece a este concesionario." };
+  if (!data) return { error: "La autorizaciÃ³n ya fue revocada o no pertenece a este concesionario." };
 
   await logAudit({
     action: "update",
@@ -353,5 +353,6 @@ export const revokeEcfContingencyAction = withPermission("settings", async (form
     actorId: userId
   });
   revalidatePath("/settings");
-  return { success: "Autorización de contingencia revocada" };
+  return { success: "AutorizaciÃ³n de contingencia revocada" };
 });
+
