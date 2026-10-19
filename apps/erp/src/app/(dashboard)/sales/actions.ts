@@ -13,6 +13,7 @@ import { verifyCustomerDocuments } from "@/lib/document-verification";
 import { missingIssuerFields } from "@/lib/fiscal-document";
 import { validateDocument } from "@/lib/document-validation";
 import { validateFiscalInvoice } from "@/lib/fiscal-accounting-validation";
+import { evaluateTraditionalNcfEmission } from "@/lib/ecf-lifecycle";
 
 export interface ActionResult {
   error?: string;
@@ -21,6 +22,17 @@ export interface ActionResult {
 
 function toNull<T>(v: T | undefined): T | null {
   return v === undefined || v === "" ? null : v;
+}
+
+function santoDomingoDate(): string {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: "America/Santo_Domingo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date());
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
 export async function getCustomerDocAction(customerId: string): Promise<{ doc: string; is_company: boolean; verified: boolean } | null> {
@@ -246,7 +258,7 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
 
   const { data: issuer } = await supabase
     .from("dealers")
-    .select("name, legal_name, rnc, issuer_document_type, issuer_document, address, phone, email")
+    .select("name, legal_name, rnc, issuer_document_type, issuer_document, address, phone, email, ecf_mandatory_at")
     .eq("id", dealerId)
     .maybeSingle();
   const missing = missingIssuerFields(issuer ?? {});
@@ -319,6 +331,32 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
   }
 
   const ncfType = order.ncf_type ?? (order.customers?.is_company ? "B01" : "B02");
+  if (issuer?.ecf_mandatory_at) {
+    const issueDate = santoDomingoDate();
+    const { data: contingencies, error: contingencyError } = await supabase
+      .from("ecf_contingency_authorizations")
+      .select("reference, valid_from, valid_until, document_path, revoked_at")
+      .eq("dealer_id", dealerId)
+      .is("revoked_at", null)
+      .lte("valid_from", issueDate)
+      .gte("valid_until", issueDate);
+    if (contingencyError) return { error: "No se pudo validar la autorización de contingencia DGII." };
+    const decision = evaluateTraditionalNcfEmission({
+      issueDate,
+      mandatoryAt: issuer.ecf_mandatory_at,
+      contingencies: (contingencies ?? []).map((authorization) => ({
+        validFrom: authorization.valid_from,
+        validUntil: authorization.valid_until,
+        reference: authorization.reference,
+        dgiiAuthorizationReference: authorization.reference,
+        documentPath: authorization.document_path,
+        revokedAt: authorization.revoked_at
+      }))
+    });
+    if (!decision.allowed) {
+      return { error: `La emisión de comprobantes B está bloqueada desde ${issuer.ecf_mandatory_at}. Configura e-CF o registra una contingencia DGII vigente y documentada.` };
+    }
+  }
   const needsCustomerDocument = ncfType === "B01" || order.sale_type === "financed" || placa > 0 || marbete > 0 || co2 > 0;
   if (needsCustomerDocument && !customerDocument) return { error: "El cliente debe tener una cédula o RNC válido para esta factura." };
   if (ncfType === "B01" && customerDocument?.type !== "rnc") return { error: "Una Factura de Crédito Fiscal requiere el RNC del cliente." };
@@ -409,9 +447,22 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
     revalidatePath(`/invoices/${rpcData.invoice_id}`);
     const transmission = await transmitEcfInvoice(rpcData.invoice_id);
     if (!transmission.ok) {
-      return { success: `Factura e-CF ${rpcData.ncf} emitida; la transmisión a la DGII falló: ${transmission.error}. Reintenta desde la factura.` };
+      const instruction = transmission.status === "unknown"
+        ? "Consulta DGII/OFV por e-NCF antes de reintentar."
+        : transmission.status === "not_sent"
+          ? "No se confirmó el envío; puedes reintentar desde la factura."
+          : "Revisa el error antes de volver a enviar.";
+      return { success: `Factura e-CF ${rpcData.ncf} emitida; ${transmission.error} ${instruction}` };
     }
-    return { success: `Factura e-CF ${rpcData.ncf} transmitida a la DGII (trackId ${transmission.trackId})` };
+    if (transmission.route === "rfce_summary") {
+      const resultMessage = transmission.status === "accepted"
+        ? `el RFCE fue recibido y aceptado inmediatamente por DGII.`
+        : transmission.status === "accepted_conditional"
+          ? `el RFCE fue recibido con aceptación condicional por DGII.`
+          : `DGII rechazó el RFCE; revisa la respuesta antes de corregir el comprobante.`;
+      return { success: `Factura e-CF ${rpcData.ncf} emitida; ${resultMessage}` };
+    }
+    return { success: `Factura e-CF ${rpcData.ncf} enviada a DGII; aceptación pendiente (trackId ${transmission.trackId}).` };
   }
 
   return { success: `Factura emitida con NCF ${rpcData.ncf}` };

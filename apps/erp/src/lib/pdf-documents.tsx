@@ -1,4 +1,5 @@
 import { Document, Page, StyleSheet, Text, View, Image } from "@react-pdf/renderer";
+import { ecfInvoiceTotalInDop } from "@/lib/ecf";
 import { formatCedula, formatCurrencyLabel, formatPhoneList, formatRnc } from "@/lib/format";
 
 const styles = StyleSheet.create({
@@ -67,6 +68,7 @@ export type InvoicePdfProps = {
   customerAddress: string | null;
   customerPhone: string | null;
   currency: string;
+  exchangeRate: number | null;
   lines: Array<{ description: string; qty: number; unitPrice: number; itbis: number; itbisRate: number; isExempt: boolean; amount: number }>;
   subtotal: number;
   itbis: number;
@@ -78,9 +80,10 @@ export type InvoicePdfProps = {
   bankOriginDestination: string | null;
   salesperson: string | null;
   notes: string | null;
+  ecf: { qrDataUrl: string; securityCode: string | null; trackId: string | null; encf: string } | null;
 };
 
-export function InvoicePdf({ dealer, title, ncfType, invoiceNo, ncf, issueDate, customerName, customerDoc, customerAddress, customerPhone, currency, lines, subtotal, itbis, total, order, dueDate, paymentCondition, paymentMethod, bankOriginDestination, salesperson, notes }: InvoicePdfProps) {
+export function InvoicePdf({ dealer, title, ncfType, invoiceNo, ncf, issueDate, customerName, customerDoc, customerAddress, customerPhone, currency, exchangeRate, lines, subtotal, itbis, total, order, dueDate, paymentCondition, paymentMethod, bankOriginDestination, salesperson, notes, ecf }: InvoicePdfProps) {
   return (
     <Document title={`${customerName} ${invoiceNo}`} author="Autiva">
       <Page size="LETTER" style={styles.page}>
@@ -88,6 +91,9 @@ export function InvoicePdf({ dealer, title, ncfType, invoiceNo, ncf, issueDate, 
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.centered}>Tipo: {ncfType} · NCF: {ncf}</Text>
         <Text style={styles.centered}>Moneda: {formatCurrencyLabel(currency)}</Text>
+        {currency === "USD" && exchangeRate && exchangeRate > 0 ? (
+          <Text style={styles.centered}>Tasa fiscal: {exchangeRate.toFixed(6)} DOP/USD · Total equivalente: {money(ecfInvoiceTotalInDop(lines, currency, exchangeRate), "DOP")}</Text>
+        ) : null}
         <View style={styles.grid}>
           <View style={styles.half}>
             <Text style={styles.label}>Factura</Text><Text>{invoiceNo}</Text>
@@ -116,6 +122,18 @@ export function InvoicePdf({ dealer, title, ncfType, invoiceNo, ncf, issueDate, 
           <View style={[styles.half, { textAlign: "right" }]}><View style={styles.totalRow}><Text>SubTotal</Text><Text>{money(subtotal, currency)}</Text></View><View style={styles.totalRow}><Text>ITBIS</Text><Text>{money(itbis, currency)}</Text></View><View style={[styles.totalRow, styles.grandTotal]}><Text>Total</Text><Text>{money(total, currency)}</Text></View></View>
         </View>
         {notes ? <Text style={{ marginTop: 16, borderTop: "1px solid #cbd5e1", paddingTop: 6 }}>Notas: {notes}</Text> : null}
+        {ecf ? (
+          <View style={[styles.grid, { borderTop: "1px solid #cbd5e1", paddingTop: 10 }]}>
+            <Image src={ecf.qrDataUrl} style={{ width: 82, height: 82 }} />
+            <View style={{ width: "72%" }}>
+              <Text style={{ fontFamily: "Helvetica-Bold" }}>COMPROBANTE FISCAL ELECTRÓNICO (e-CF)</Text>
+              <Text style={styles.small}>e-NCF: {ecf.encf}</Text>
+              {ecf.securityCode ? <Text style={styles.small}>Código de seguridad: {ecf.securityCode}</Text> : null}
+              {ecf.trackId ? <Text style={styles.small}>Track ID: {ecf.trackId}</Text> : null}
+              <Text style={styles.small}>El código QR y sus importes de consulta se expresan en DOP.</Text>
+            </View>
+          </View>
+        ) : null}
       </Page>
     </Document>
   );

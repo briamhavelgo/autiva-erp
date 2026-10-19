@@ -9,7 +9,7 @@ import { fmtDate, fmtMoney } from "@/lib/format";
 import { buildForeignPaymentPrefill, findPendingForeignPayments, type FinancePaymentRow } from "@/lib/foreign-payments-609";
 import { Payments609Client } from "./609-client";
 
-const FINANCE_PAYMENT_SELECT = "id, date, amount, currency, note, record_status, payables!payments_payable_id_fkey(description, suppliers(name, rnc, country_code, is_foreign))";
+const FINANCE_PAYMENT_SELECT = "id, date, amount, currency, note, record_status, payables!payments_payable_id_fkey(description, is_609_reportable, suppliers(name, rnc, country_code, is_foreign))";
 
 export default async function Ncf609Page({ searchParams }: { searchParams: Promise<{ payment?: string }> }) {
   const session = await requireActiveDealer();
@@ -19,14 +19,14 @@ export default async function Ncf609Page({ searchParams }: { searchParams: Promi
   const { payment: prefillPaymentId } = await searchParams;
   const supabase = await createSupabaseServerClient();
 
-  const [reportsResult, paymentsResult, financePaymentsResult, linkedResult] = await Promise.all([
+  const [reportsResult, paymentsResult, financePaymentsResult, linkedResult, b17DocumentsResult, b17SequenceResult] = await Promise.all([
     supabase.from("sales_tax_609_reports")
       .select("id, period, format_version, sha256, record_count, generated_at, prevalidation_status, prevalidation_notes, prevalidated_at, submission_status, ofv_reference, submission_notes, submitted_at, receipt_file_path")
       .eq("dealer_id", dealerId)
       .order("generated_at", { ascending: false })
       .limit(25),
     supabase.from("foreign_service_payments")
-      .select("id, beneficiary_name, beneficiary_type, beneficiary_id, country_code, service_type, service_detail, related_party, document_number, document_date, currency, exchange_rate, amount, renta_presunta, isr_retained, isr_retained_at, notes")
+      .select("id, beneficiary_name, beneficiary_type, beneficiary_id, country_code, service_type, service_detail, related_party, document_number, document_date, currency, exchange_rate, amount, renta_presunta, isr_retention_type, isr_retained, isr_retained_at, payment_id, notes")
       .eq("dealer_id", dealerId)
       .order("document_date", { ascending: false })
       .limit(200),
@@ -41,16 +41,35 @@ export default async function Ncf609Page({ searchParams }: { searchParams: Promi
       .select("payment_id")
       .eq("dealer_id", dealerId)
       .not("payment_id", "is", null)
-      .limit(500)
+      .limit(500),
+    supabase.from("supplier_tax_documents")
+      .select("b17_payment_id")
+      .eq("dealer_id", dealerId)
+      .not("b17_payment_id", "is", null)
+      .limit(500),
+    supabase.from("b17_sequences")
+      .select("range_start, range_end, current, valid_until, approval_reference, evidence_file_path, enabled")
+      .eq("dealer_id", dealerId)
+      .maybeSingle()
   ]);
   if (reportsResult.error) throw new Error("No se pudo cargar el historial del 609.");
   if (paymentsResult.error) throw new Error("No se pudieron cargar los pagos al exterior.");
   if (financePaymentsResult.error || linkedResult.error) throw new Error("No se pudieron cargar los pagos de Finanzas.");
+  if (b17DocumentsResult.error || b17SequenceResult.error) throw new Error("No se pudo cargar la configuración B17.");
 
   const financePayments = (financePaymentsResult.data ?? []) as unknown as FinancePaymentRow[];
   const pendingForeignPayments = findPendingForeignPayments(financePayments, linkedResult.data ?? []);
   const prefillPayment = prefillPaymentId ? financePayments.find((financePayment) => financePayment.id === prefillPaymentId) ?? null : null;
   const prefill = prefillPayment ? buildForeignPaymentPrefill(prefillPayment) : null;
+  const b17PaymentIds = new Set((b17DocumentsResult.data ?? []).map((document) => document.b17_payment_id).filter((id): id is string => Boolean(id)));
+  const b17Sequence = b17SequenceResult.data
+    ? {
+        ...b17SequenceResult.data,
+        range_start: Number(b17SequenceResult.data.range_start),
+        range_end: Number(b17SequenceResult.data.range_end),
+        current: Number(b17SequenceResult.data.current)
+      }
+    : null;
 
   return (
     <div className="space-y-5">
@@ -90,9 +109,13 @@ export default async function Ncf609Page({ searchParams }: { searchParams: Promi
           exchange_rate: Number(payment.exchange_rate),
           amount: Number(payment.amount),
           renta_presunta: Number(payment.renta_presunta),
-          isr_retained: Number(payment.isr_retained)
+          isr_retention_type: payment.isr_retention_type === null ? null : Number(payment.isr_retention_type),
+          isr_retained: Number(payment.isr_retained),
+          b17_issued: payment.payment_id ? b17PaymentIds.has(payment.payment_id) : false
         }))}
         prefill={prefill}
+        b17Sequence={b17Sequence}
+        canManageB17={session.profile.role === "owner" || session.profile.role === "admin"}
       />
     </div>
   );

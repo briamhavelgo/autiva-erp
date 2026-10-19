@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Transformer } from "dgii-ecf";
-import { buildEcfJson, type EcfBuildResult, type EcfInvoiceInput } from "@/lib/ecf";
+import { buildEcfJson, ecfAmountInDop, ecfInvoiceTotalInDop, type EcfBuildResult, type EcfInvoiceInput } from "@/lib/ecf";
 
 const base: EcfInvoiceInput = {
   encf: "E320000000001",
@@ -30,7 +30,7 @@ describe("buildEcfJson", () => {
     expect(enc.IdDoc.TipoeCF).toBe("32");
     expect(enc.IdDoc.eNCF).toBe("E320000000001");
     expect(enc.IdDoc.FechaVencimientoSecuencia).toBe("31-12-2026");
-    expect(enc.IdDoc.IndicadorMontoGravado).toBe("1");
+    expect(enc.IdDoc.IndicadorMontoGravado).toBe("0");
     expect(enc.IdDoc.TipoPago).toBe("1");
     expect(enc.Emisor.FechaEmision).toBe("14-10-2026");
     expect(enc.Totales).toMatchObject({
@@ -66,7 +66,39 @@ describe("buildEcfJson", () => {
     });
     const totals = encabezado(built).Totales;
     expect(totals).toMatchObject({ MontoGravadoTotal: 6000, TotalITBIS: 1080, MontoTotal: 7080, MontoExento: 0 });
-    expect(encabezado(built).IdDoc.IndicadorMontoGravado).toBe("0");
+    const enc = encabezado(built);
+    expect(enc.IdDoc.IndicadorMontoGravado).toBe("0");
+    expect(enc.OtraMoneda).toMatchObject({
+      TipoMoneda: "USD",
+      TipoCambio: 60,
+      MontoGravadoTotalOtraMoneda: 100,
+      MontoGravado1OtraMoneda: 100,
+      TotalITBISOtraMoneda: 18,
+      TotalITBIS1OtraMoneda: 18,
+      MontoTotalOtraMoneda: 118
+    });
+    const xml = new Transformer().json2xml(built.json);
+    expect(xml).toContain("<PrecioOtraMoneda>100</PrecioOtraMoneda>");
+    expect(xml).toContain("<MontoItemOtraMoneda>100</MontoItemOtraMoneda>");
+  });
+
+  it("el total del impreso/QR coincide con el XML en USD multi-línea (mismo redondeo por grupo)", () => {
+    const usd: EcfInvoiceInput = {
+      ...base,
+      currency: "USD",
+      exchangeRate: 59.3147,
+      lines: [
+        { description: "Vehículo", qty: 1, unitPrice: 10000.37, amount: 10000.37, itbis: 1800.07, itbisRate: 18, isExempt: false },
+        { description: "Primera Placa", qty: 1, unitPrice: 1650.23, amount: 1650.23, itbis: 0, itbisRate: 0, isExempt: true },
+        { description: "Marbete", qty: 1, unitPrice: 300.19, amount: 300.19, itbis: 0, itbisRate: 0, isExempt: true }
+      ]
+    };
+    const built = buildEcfJson(usd);
+    const printable = ecfInvoiceTotalInDop(usd.lines, "USD", usd.exchangeRate);
+
+    expect(printable).toBe(built.montoTotal);
+    expect(encabezado(built).Totales.MontoTotal).toBe(printable);
+    expect(printable).toBe(815628.14);
   });
 
   it("usa tipo 31 y tipo de pago crédito para B01 financiado", () => {
@@ -88,6 +120,33 @@ describe("buildEcfJson", () => {
   it("rechaza e-NCF mal formado y USD sin tasa", () => {
     expect(() => buildEcfJson({ ...base, encf: "E32001" })).toThrow(/e-NCF inválido/);
     expect(() => buildEcfJson({ ...base, currency: "USD", exchangeRate: null })).toThrow("ERROR_TASA_CAMBIO_FALTANTE");
+  });
+
+  it("construye una E34 enlazada al e-CF original con el código de modificación", () => {
+    const built = buildEcfJson({
+      ...base,
+      encf: "E340000000001",
+      ecfType: "34",
+      reference: {
+        modifiedNcf: "E320000000001",
+        modifiedDate: "2026-10-14",
+        modificationCode: "3",
+        creditNoteIndicator: "1"
+      }
+    });
+    const xml = new Transformer().json2xml(built.json);
+
+    expect(encabezado(built).IdDoc.TipoeCF).toBe("34");
+    expect(encabezado(built).IdDoc.IndicadorNotaCredito).toBe("1");
+    expect(xml).toContain("<NCFModificado>E320000000001</NCFModificado>");
+    expect(xml).toContain("<FechaNCFModificado>14-10-2026</FechaNCFModificado>");
+    expect(xml).toContain("<CodigoModificacion>3</CodigoModificacion>");
+  });
+
+  it("convierte a DOP con el mismo redondeo usado por XML y QR", () => {
+    expect(ecfAmountInDop(118.125, "USD", 60)).toBe(7087.5);
+    expect(ecfAmountInDop(118.125, "DOP", null)).toBe(118.13);
+    expect(() => ecfAmountInDop(100, "USD", 0)).toThrow("ERROR_TASA_CAMBIO_FALTANTE");
   });
 
   it("genera XML válido con Transformer", () => {

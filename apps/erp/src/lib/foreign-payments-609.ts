@@ -18,6 +18,7 @@ export type FinancePaymentRow = {
   record_status: string;
   payables: {
     description: string | null;
+    is_609_reportable: boolean;
     suppliers: {
       name: string;
       rnc: string | null;
@@ -28,6 +29,17 @@ export type FinancePaymentRow = {
 };
 
 export type LinkedForeignPaymentRow = { payment_id: string | null };
+
+export function validateForeignPaymentCurrencyRate(currency: string, exchangeRate: number): string | null {
+  if (currency !== "DOP" && currency !== "USD") return "Selecciona DOP o USD como moneda";
+  if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) return "La tasa de cambio debe ser mayor que cero";
+  if (currency === "DOP" && exchangeRate !== 1) return "La tasa de cambio para DOP debe ser 1";
+  return null;
+}
+
+export function canMutateForeignServicePayment(b17Issued: boolean): boolean {
+  return !b17Issued;
+}
 
 export interface PendingForeignPayment {
   id: string;
@@ -60,7 +72,7 @@ export function findPendingForeignPayments(
   const pending: PendingForeignPayment[] = [];
   for (const payment of payments) {
     const supplier = payment.payables?.suppliers;
-    if (payment.record_status !== "active" || !supplier?.is_foreign) continue;
+    if (payment.record_status !== "active" || !supplier?.is_foreign || !payment.payables?.is_609_reportable) continue;
     if (linked.has(payment.id)) continue;
     pending.push({
       id: payment.id,
@@ -76,7 +88,7 @@ export function findPendingForeignPayments(
 
 export function buildForeignPaymentPrefill(payment: FinancePaymentRow): ForeignPaymentPrefill | null {
   const supplier = payment.payables?.suppliers;
-  if (!supplier?.is_foreign || payment.record_status !== "active") return null;
+  if (!supplier?.is_foreign || !payment.payables?.is_609_reportable || payment.record_status !== "active") return null;
 
   return {
     financePaymentId: payment.id,

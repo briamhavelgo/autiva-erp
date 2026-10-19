@@ -8,11 +8,14 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DgiiReportPanel, type DgiiReportRow } from "@/components/dgii-report-panel";
 import { FormDialog } from "@/components/form-dialog";
 import { COUNTRIES, DETAILS_BY_TYPE, SERVICE_DETAILS, SERVICE_TYPES, countryName } from "@/lib/dgii-609-catalog";
-import type { ForeignPaymentPrefill } from "@/lib/foreign-payments-609";
+import { canMutateForeignServicePayment, type ForeignPaymentPrefill } from "@/lib/foreign-payments-609";
+import { dateKeyInSantoDomingo } from "@/lib/tax-date";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import {
   createForeignServicePaymentAction,
   deleteForeignServicePaymentAction,
+  issueB17FromForeignPaymentAction,
+  saveB17SequenceAction,
   updateForeignServicePaymentAction
 } from "./actions";
 import { recordDgiiReportStatusAction } from "../dgii-report-actions";
@@ -32,10 +35,23 @@ export interface ForeignPaymentRow {
   exchange_rate: number;
   amount: number;
   renta_presunta: number;
+  isr_retention_type: number | null;
   isr_retained: number;
   isr_retained_at: string | null;
+  payment_id: string | null;
+  b17_issued: boolean;
   notes: string | null;
 }
+
+export type B17SequenceView = {
+  readonly range_start: number;
+  readonly range_end: number;
+  readonly current: number;
+  readonly valid_until: string;
+  readonly approval_reference: string;
+  readonly evidence_file_path: string | null;
+  readonly enabled: boolean;
+};
 
 function PaymentFields({ payment }: { payment?: Partial<ForeignPaymentRow> }) {
   const [serviceType, setServiceType] = useState(String(payment?.service_type ?? 1));
@@ -91,8 +107,15 @@ function PaymentFields({ payment }: { payment?: Partial<ForeignPaymentRow> }) {
         <div className="grid gap-2"><Label htmlFor="fp-rate">Tasa de cambio *</Label><Input id="fp-rate" name="exchange_rate" type="number" step="0.000001" min="0.000001" defaultValue={payment?.exchange_rate ?? 1} required /></div>
         <div className="grid gap-2"><Label htmlFor="fp-amount">Monto facturado *</Label><Input id="fp-amount" name="amount" type="number" step="0.01" min="0.01" defaultValue={payment?.amount ?? ""} required /></div>
       </div>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="grid gap-2"><Label htmlFor="fp-renta">Renta presunta</Label><Input id="fp-renta" name="renta_presunta" type="number" step="0.01" min="0" defaultValue={payment?.renta_presunta ?? 0} /></div>
+        <div className="grid gap-2">
+          <Label htmlFor="fp-isr-type">Tipo retención ISR</Label>
+          <select id="fp-isr-type" name="isr_retention_type" defaultValue={payment?.isr_retention_type ?? ""} className="h-9 rounded-md border bg-background px-3 text-sm">
+            <option value="">Sin retención</option>
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((type) => <option key={type} value={type}>Tipo {type}</option>)}
+          </select>
+        </div>
         <div className="grid gap-2"><Label htmlFor="fp-isr">ISR retenido</Label><Input id="fp-isr" name="isr_retained" type="number" step="0.01" min="0" defaultValue={payment?.isr_retained ?? 0} /></div>
         <div className="grid gap-2"><Label htmlFor="fp-isr-date">Fecha retención ISR</Label><Input id="fp-isr-date" name="isr_retained_at" type="date" defaultValue={payment?.isr_retained_at ?? ""} /></div>
       </div>
@@ -101,7 +124,9 @@ function PaymentFields({ payment }: { payment?: Partial<ForeignPaymentRow> }) {
   );
 }
 
-export function Payments609Client({ reports, payments, prefill = null }: { reports: DgiiReportRow[]; payments: ForeignPaymentRow[]; prefill?: ForeignPaymentPrefill | null }) {
+export function Payments609Client({ reports, payments, prefill = null, b17Sequence, canManageB17 }: { reports: DgiiReportRow[]; payments: ForeignPaymentRow[]; prefill?: ForeignPaymentPrefill | null; b17Sequence: B17SequenceView | null; canManageB17: boolean }) {
+  const today = dateKeyInSantoDomingo(new Date());
+  const b17SequenceReady = Boolean(b17Sequence?.enabled && b17Sequence.valid_until >= today && b17Sequence.current < b17Sequence.range_end);
   const prefillDefaults: Partial<ForeignPaymentRow> | undefined = prefill
     ? {
         beneficiary_name: prefill.beneficiaryName,
@@ -148,30 +173,56 @@ export function Payments609Client({ reports, payments, prefill = null }: { repor
       header: "",
       cell: (row) => (
         <div className="flex items-center justify-end gap-2">
-          <FormDialog
-            key={row.id}
-            title="Editar pago al exterior"
-            description="Actualiza los datos fiscales del pago; el período del 609 se recalcula solo."
-            action={updateForeignServicePaymentAction}
-            submitLabel="Guardar pago"
-            hiddenInputs={[{ name: "payment_id", value: row.id }]}
-            trigger={<Button size="sm" variant="outline">Editar</Button>}
-          >
-            <PaymentFields payment={row} />
-          </FormDialog>
-          <ConfirmDialog
-            title="Eliminar pago al exterior"
-            description={`${row.beneficiary_name} · ${fmtMoney(row.amount, row.currency)}. Los TXT 609 ya archivados no cambian.`}
-            confirmLabel="Eliminar"
-            destructive
-            action={async (formData) => {
-              const result = await deleteForeignServicePaymentAction({}, formData);
-              if (result?.error) toast.error(result.error);
-              else toast.success(result?.success ?? "Pago eliminado");
-            }}
-            hiddenInputs={[{ name: "payment_id", value: row.id }]}
-            trigger={<Button size="sm" variant="destructive">Eliminar</Button>}
-          />
+          {canMutateForeignServicePayment(row.b17_issued) ? (
+            <FormDialog
+              key={row.id}
+              title="Editar pago al exterior"
+              description="Actualiza los datos fiscales del pago; el período del 609 se recalcula solo."
+              action={updateForeignServicePaymentAction}
+              submitLabel="Guardar pago"
+              hiddenInputs={[{ name: "payment_id", value: row.id }]}
+              trigger={<Button size="sm" variant="outline">Editar</Button>}
+            >
+              <PaymentFields payment={row} />
+            </FormDialog>
+          ) : (
+            <span className="text-xs text-muted-foreground">Expediente 609 bloqueado por B17</span>
+          )}
+          {row.payment_id && !row.b17_issued ? (
+            b17SequenceReady ? (
+              <ConfirmDialog
+                title="Emitir comprobante B17"
+                description="Asignará el siguiente número del rango B17 aprobado y creará el comprobante de compra para el 606. La operación es atómica e idempotente."
+                confirmLabel="Emitir B17"
+                action={async (formData) => {
+                  const result = await issueB17FromForeignPaymentAction({}, formData);
+                  if (result?.error) toast.error(result.error);
+                  else toast.success(result?.success ?? "B17 emitido");
+                }}
+                hiddenInputs={[{ name: "finance_payment_id", value: row.payment_id }]}
+                trigger={<Button size="sm" variant="outline">Emitir B17</Button>}
+              />
+            ) : (
+              <span className="text-xs text-muted-foreground">Configura un rango B17 aprobado</span>
+            )
+          ) : row.b17_issued ? (
+            <span className="text-xs text-success">B17 emitido</span>
+          ) : null}
+          {canMutateForeignServicePayment(row.b17_issued) ? (
+            <ConfirmDialog
+              title="Eliminar pago al exterior"
+              description={`${row.beneficiary_name} · ${fmtMoney(row.amount, row.currency)}. Los TXT 609 ya archivados no cambian.`}
+              confirmLabel="Eliminar"
+              destructive
+              action={async (formData) => {
+                const result = await deleteForeignServicePaymentAction({}, formData);
+                if (result?.error) toast.error(result.error);
+                else toast.success(result?.success ?? "Pago eliminado");
+              }}
+              hiddenInputs={[{ name: "payment_id", value: row.id }]}
+              trigger={<Button size="sm" variant="destructive">Eliminar</Button>}
+            />
+          ) : null}
         </div>
       )
     }
@@ -179,6 +230,56 @@ export function Payments609Client({ reports, payments, prefill = null }: { repor
 
   return (
     <div className="space-y-5">
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
+        <div>
+          <h2 className="text-sm font-semibold">Secuencia B17</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {b17Sequence
+              ? `${b17Sequence.enabled ? "Habilitada" : "Deshabilitada"} · ${b17Sequence.current || b17Sequence.range_start - 1} de ${b17Sequence.range_end} · vence ${fmtDate(b17Sequence.valid_until)}`
+              : "Sin rango aprobado configurado. La emisión B17 permanece deshabilitada."}
+          </p>
+        </div>
+        {canManageB17 ? (
+          <FormDialog
+            title={b17Sequence ? "Actualizar rango B17" : "Configurar rango B17"}
+            description="Usa exclusivamente el rango autorizado por la DGII. El sistema nunca permite retroceder la secuencia."
+            action={saveB17SequenceAction}
+            submitLabel="Guardar rango"
+            encType="multipart/form-data"
+            trigger={<Button variant="outline">Configurar B17</Button>}
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-2">
+                <Label htmlFor="b17-start">Inicio autorizado *</Label>
+                <Input id="b17-start" name="range_start" type="number" min="1" max="99999999" defaultValue={b17Sequence?.range_start ?? ""} readOnly={Boolean(b17Sequence)} required />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="b17-end">Final autorizado *</Label>
+                <Input id="b17-end" name="range_end" type="number" min={b17Sequence ? Math.max(b17Sequence.range_start, b17Sequence.current) : 1} max="99999999" defaultValue={b17Sequence?.range_end ?? ""} required />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="b17-valid">Válido hasta *</Label>
+                <Input id="b17-valid" name="valid_until" type="date" defaultValue={b17Sequence?.valid_until ?? ""} required />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="b17-approval">Referencia de aprobación *</Label>
+                <Input id="b17-approval" name="approval_reference" maxLength={120} defaultValue={b17Sequence?.approval_reference ?? ""} required />
+              </div>
+              <div className="grid gap-2 sm:col-span-2">
+                <Label htmlFor="b17-evidence">Autorización DGII en PDF *</Label>
+                <Input id="b17-evidence" name="evidence_file" type="file" accept="application/pdf,.pdf" required={!b17Sequence?.evidence_file_path} />
+                <p className="text-xs text-muted-foreground">
+                  {b17Sequence?.evidence_file_path ? "Hay una autorización archivada. Puedes adjuntar una versión nueva." : "Se requiere evidencia para habilitar la secuencia. PDF de hasta 10 MB; se guarda en almacenamiento privado."}
+                </p>
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input name="enabled" type="checkbox" defaultChecked={b17Sequence?.enabled ?? false} />
+              Habilitar emisión con este rango
+            </label>
+          </FormDialog>
+        ) : null}
+      </section>
       {prefill ? (
         <FormDialog
           defaultOpen

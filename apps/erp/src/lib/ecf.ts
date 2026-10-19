@@ -10,6 +10,14 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+export function ecfAmountInDop(value: number, currency: string, exchangeRate: number | null): number {
+  if (currency === "DOP") return round2(value);
+  if (currency !== "USD") throw new Error("Moneda e-CF no soportada");
+  const rate = Number(exchangeRate ?? 0);
+  if (rate <= 0) throw new Error("ERROR_TASA_CAMBIO_FALTANTE");
+  return round2(value * rate);
+}
+
 export type EcfLine = {
   description: string;
   qty: number;
@@ -23,6 +31,7 @@ export type EcfLine = {
 export type EcfInvoiceInput = {
   encf: string;
   ncfType: "B01" | "B02";
+  ecfType?: "31" | "32" | "33" | "34";
   issueDate: string;
   dueDate: string | null;
   paymentCondition: string | null;
@@ -32,6 +41,12 @@ export type EcfInvoiceInput = {
   issuer: { rnc: string; name: string; address: string };
   customer: { name: string; rnc: string | null };
   lines: EcfLine[];
+  reference?: {
+    modifiedNcf: string;
+    modifiedDate: string;
+    modificationCode: "1" | "2" | "3";
+    creditNoteIndicator?: "1" | "2";
+  };
   signedAt?: string;
 };
 
@@ -51,29 +66,57 @@ function indicadorFacturacion(line: EcfLine): string {
   return "4";
 }
 
+export type EcfTotalsLine = Pick<EcfLine, "amount" | "itbis" | "itbisRate" | "isExempt">;
+
+/**
+ * Totales agrupados como los exige el XML e-CF (gravado 18/16, exento, ITBIS).
+ * El redondeo por grupo es la fuente de verdad: QR e impresión deben pasar por aquí
+ * para que sus importes coincidan con el XML.
+ */
+function computeTotals(lines: readonly EcfTotalsLine[], convert: (value: number) => number) {
+  const gravado18 = lines.filter((l) => !l.isExempt && l.itbisRate >= 18);
+  const gravado16 = lines.filter((l) => !l.isExempt && l.itbisRate >= 16 && l.itbisRate < 18);
+  const exentos = lines.filter((l) => l.isExempt);
+  const sum = (group: readonly EcfTotalsLine[], field: "amount" | "itbis") => group.reduce((acc, l) => acc + l[field], 0);
+
+  const montoGravado18 = convert(sum(gravado18, "amount"));
+  const montoGravado16 = convert(sum(gravado16, "amount"));
+  const montoExento = convert(sum(exentos, "amount"));
+  const itbis18 = convert(sum(gravado18, "itbis"));
+  const itbis16 = convert(sum(gravado16, "itbis"));
+  const montoGravadoTotal = round2(montoGravado18 + montoGravado16);
+  const totalItbis = round2(itbis18 + itbis16);
+  const montoTotal = round2(montoGravadoTotal + montoExento + totalItbis);
+  return { montoGravado18, montoGravado16, montoExento, itbis18, itbis16, montoGravadoTotal, totalItbis, montoTotal };
+}
+
+/** Total de la factura en DOP con el mismo redondeo por grupo del XML e-CF (QR/impreso coinciden). */
+export function ecfInvoiceTotalInDop(lines: readonly EcfTotalsLine[], currency: string, exchangeRate: number | null): number {
+  if (currency !== "DOP" && currency !== "USD") throw new Error("Moneda e-CF no soportada");
+  const convert = currency === "USD"
+    ? (value: number) => ecfAmountInDop(value, "USD", exchangeRate)
+    : (value: number) => round2(value);
+  return computeTotals(lines, convert).montoTotal;
+}
+
 /**
  * Construye el JSON e-CF v31 desde datos persistidos. Puro y determinístico
  * salvo `signedAt` (FechaHoraFirma), que se puede inyectar en pruebas.
  */
 export function buildEcfJson(input: EcfInvoiceInput): EcfBuildResult {
   if (!/^E\d{2}\d{10}$/.test(input.encf)) throw new Error(`e-NCF inválido: ${input.encf}`);
+  const ecfType = input.ecfType ?? (input.ncfType === "B01" ? "31" : "32");
+  if (input.encf.slice(1, 3) !== ecfType) throw new Error("El tipo e-CF no coincide con la secuencia e-NCF");
+  if ((ecfType === "33" || ecfType === "34") && !input.reference) {
+    throw new Error("Las notas E33/E34 requieren el e-CF modificado");
+  }
+  if (input.currency !== "DOP" && input.currency !== "USD") throw new Error("Moneda e-CF no soportada");
   const rate = input.currency === "USD" ? Number(input.exchangeRate ?? 0) : 1;
   if (rate <= 0) throw new Error("ERROR_TASA_CAMBIO_FALTANTE");
-  const toDop = (value: number) => round2(value * rate);
+  const toDop = (value: number) => ecfAmountInDop(value, input.currency, input.exchangeRate);
 
-  const gravado18 = input.lines.filter((l) => !l.isExempt && l.itbisRate >= 18);
-  const gravado16 = input.lines.filter((l) => !l.isExempt && l.itbisRate >= 16 && l.itbisRate < 18);
-  const exentos = input.lines.filter((l) => l.isExempt);
-  const sum = (lines: EcfLine[], field: "amount" | "itbis") => lines.reduce((acc, l) => acc + l[field], 0);
-
-  const montoGravado18 = toDop(sum(gravado18, "amount"));
-  const montoGravado16 = toDop(sum(gravado16, "amount"));
-  const montoExento = toDop(sum(exentos, "amount"));
-  const itbis18 = toDop(sum(gravado18, "itbis"));
-  const itbis16 = toDop(sum(gravado16, "itbis"));
-  const montoGravadoTotal = round2(montoGravado18 + montoGravado16);
-  const totalItbis = round2(itbis18 + itbis16);
-  const montoTotal = round2(montoGravadoTotal + montoExento + totalItbis);
+  const { montoGravado18, montoGravado16, montoExento, itbis18, itbis16, montoGravadoTotal, totalItbis, montoTotal } = computeTotals(input.lines, toDop);
+  const { montoGravado18: montoGravado18Original, montoGravado16: montoGravado16Original, montoExento: montoExentoOriginal, itbis18: itbis18Original, itbis16: itbis16Original, montoGravadoTotal: montoGravadoTotalOriginal, totalItbis: totalItbisOriginal, montoTotal: montoTotalOriginal } = computeTotals(input.lines, round2);
 
   const items = input.lines.map((line, index) => ({
     NumeroLinea: String(index + 1),
@@ -83,7 +126,13 @@ export function buildEcfJson(input: EcfInvoiceInput): EcfBuildResult {
     CantidadItem: line.qty,
     UnidadMedida: "43",
     PrecioUnitarioItem: toDop(line.unitPrice),
-    MontoItem: toDop(line.amount)
+    MontoItem: toDop(line.amount),
+    ...(input.currency === "USD" ? {
+      OtraMonedaDetalle: {
+        PrecioOtraMoneda: round2(line.unitPrice),
+        MontoItemOtraMoneda: round2(line.amount)
+      }
+    } : {})
   }));
 
   const tipoPago = input.paymentCondition === "credit" ? "2" : "1";
@@ -95,10 +144,13 @@ export function buildEcfJson(input: EcfInvoiceInput): EcfBuildResult {
       Encabezado: {
         Version: "1.0",
         IdDoc: {
-          TipoeCF: input.ncfType === "B01" ? "31" : "32",
+          TipoeCF: ecfType,
           eNCF: input.encf,
           ...(input.sequenceExpiresAt ? { FechaVencimientoSecuencia: ddMMyyyy(input.sequenceExpiresAt) } : {}),
-          IndicadorMontoGravado: montoExento > 0 ? "1" : "0",
+          IndicadorMontoGravado: "0",
+          ...(ecfType === "34" && input.reference?.creditNoteIndicator
+            ? { IndicadorNotaCredito: input.reference.creditNoteIndicator }
+            : {}),
           TipoIngresos: "01",
           TipoPago: tipoPago,
           ...(tipoPago === "2" && input.dueDate ? { FechaLimitePago: ddMMyyyy(input.dueDate) } : {}),
@@ -124,7 +176,22 @@ export function buildEcfJson(input: EcfInvoiceInput): EcfBuildResult {
           TotalITBIS: totalItbis,
           MontoTotal: montoTotal,
           MontoNoFacturable: 0
-        }
+        },
+        ...(input.currency === "USD" ? {
+          OtraMoneda: {
+            TipoMoneda: "USD",
+            TipoCambio: rate,
+            MontoGravadoTotalOtraMoneda: montoGravadoTotalOriginal,
+            ...(montoGravado18Original > 0 ? { MontoGravado1OtraMoneda: montoGravado18Original } : {}),
+            ...(montoGravado16Original > 0 ? { MontoGravado2OtraMoneda: montoGravado16Original } : {}),
+            MontoExentoOtraMoneda: montoExentoOriginal,
+            TotalITBISOtraMoneda: totalItbisOriginal,
+            ...(montoGravado18Original > 0 ? { TotalITBIS1OtraMoneda: itbis18Original } : {}),
+            ...(montoGravado16Original > 0 ? { TotalITBIS2OtraMoneda: itbis16Original } : {}),
+            MontoImpuestoAdicionalOtraMoneda: 0,
+            MontoTotalOtraMoneda: montoTotalOriginal
+          }
+        } : {})
       },
       DetallesItems: { Item: items },
       Paginacion: {
@@ -143,6 +210,13 @@ export function buildEcfJson(input: EcfInvoiceInput): EcfBuildResult {
           SubtotalMontoNoFacturablePagina: 0
         }
       },
+      ...(input.reference ? {
+        InformacionReferencia: {
+          NCFModificado: input.reference.modifiedNcf,
+          FechaNCFModificado: ddMMyyyy(input.reference.modifiedDate),
+          CodigoModificacion: input.reference.modificationCode
+        }
+      } : {}),
       FechaHoraFirma: fechaFirma
     }
   };
