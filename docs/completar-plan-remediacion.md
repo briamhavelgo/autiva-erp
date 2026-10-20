@@ -33,6 +33,8 @@ Dejar la decisión registrada en `docs/auditoria-tecnica-erp.md`.
 
 ## 1. Confirmar `IndicadorNotaCredito` contra el XSD oficial
 
+**Revisión de `dgii-ecf` (github.com/victors1681/dgii-ecf):** la librería solo expone autenticación, firma, transformación XML, envío/recepción y aprobación comercial. **No define el enum `IndicadorNotaCredito` ni implementa anulación e-CF**; su plantilla usa `'0'` por defecto. Por eso las tareas 1 y 2 no se pueden cerrar cambiando de versión de la librería: requieren el XSD/API oficial de DGII.
+
 **Necesitas:** XSD/catálogo oficial vigente de e-CF de DGII o confirmación de la OFV.
 
 1. Descarga el paquete oficial de documentación técnica de Facturación Electrónica desde el portal de DGII o solicítalo a la OFV.
