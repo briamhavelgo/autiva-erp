@@ -13,7 +13,7 @@ const items = [
   { href: "/admin/demos", label: "Solicitudes de demo", icon: Inbox }
 ];
 
-export function AdminNav() {
+export function AdminNav({ onNavigate }: { onNavigate?: () => void } = {}) {
   const pathname = usePathname();
 
   return (
@@ -24,6 +24,7 @@ export function AdminNav() {
           <Link
             key={item.href}
             href={item.href}
+            onClick={onNavigate}
             className={`flex items-center gap-2 rounded-md px-3 py-2 text-sm ${
               active ? "bg-brand text-brand-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"
             }`}

@@ -1,13 +1,13 @@
 import { notFound } from "next/navigation";
-import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
+import { requireModuleEdit } from "@/lib/module-access";
 import { CustomerForm } from "../../new/customer-form";
 import { updateCustomerAction } from "../../actions";
 
 export default async function EditCustomerPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await requireActiveDealer();
+  await requireModuleEdit("customers");
   const supabase = await createSupabaseServerClient();
   const { data: customer } = await supabase.from("customers").select("*").eq("id", id).maybeSingle();
   if (!customer) notFound();

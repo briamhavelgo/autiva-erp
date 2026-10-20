@@ -268,6 +268,7 @@ export function UsersClient({
           emptyTitle="Sin usuarios"
           emptyDescription="Invita a nuevos miembros a tu equipo desde el botón superior."
           pageSize={10}
+          tableScrollLabel="Tabla de miembros. Desplázate horizontalmente para consultar todas las columnas."
         />
       </TabsContent>
 
@@ -280,6 +281,7 @@ export function UsersClient({
           emptyTitle="No hay invitaciones pendientes"
           emptyDescription="Todas las invitaciones enviadas han sido aceptadas o no hay invitaciones activas."
           pageSize={10}
+          tableScrollLabel="Tabla de invitaciones. Desplázate horizontalmente para consultar todas las columnas."
         />
       </TabsContent>
     </Tabs>

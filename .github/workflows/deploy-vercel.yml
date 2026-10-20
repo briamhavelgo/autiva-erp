@@ -1,13 +1,9 @@
 name: Deploy Vercel
 
+# La integración Git de Vercel despliega landing/ERP/CRM al hacer merge a main.
+# Este workflow queda como ejecución manual de respaldo.
 on:
-  push:
-    branches: [staging, main]
-    paths-ignore:
-      - "supabase/**"
-      - "docs/**"
-      - "*.md"
-      - ".github/**"
+  workflow_dispatch:
 
 concurrency:
   group: vercel-${{ github.ref_name }}
@@ -18,9 +14,9 @@ permissions:
 
 jobs:
   deploy:
-    name: Deploy ${{ github.ref_name }}
+    name: Deploy production
     runs-on: ubuntu-latest
-    environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+    environment: production
     timeout-minutes: 20
     env:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}

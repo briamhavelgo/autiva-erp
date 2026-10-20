@@ -96,10 +96,7 @@ export async function fetchBancoCentralExchangeRate(targetDateStr: string): Prom
       cache: "no-store"
     });
 
-    if (!res.ok) {
-      console.error(`[banco-central] HTTP ${res.status}: ${await res.text().catch(() => "")}`);
-      return null;
-    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text().catch(() => "")}`);
 
     const data = (await res.json()) as BancoCentralApiResponse;
     const items = data.result?.items ?? [];
@@ -128,7 +125,7 @@ export async function fetchBancoCentralExchangeRate(targetDateStr: string): Prom
     return null;
   } catch (error) {
     console.error("[banco-central] Error consultando histórico de tasas:", error);
-    return null;
+    throw new Error("No se pudo consultar el Banco Central. Intenta de nuevo.");
   }
 }
 

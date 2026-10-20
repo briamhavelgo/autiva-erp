@@ -1,0 +1,219 @@
+export interface Dgii606Document {
+  id: string;
+  supplier_name: string;
+  supplier_document: string | null;
+  supplier_document_type: number | null;
+  ncf: string;
+  modified_ncf: string | null;
+  issue_date: string;
+  expense_type: number;
+  currency: "DOP" | "USD";
+  exchange_rate: number | string;
+  amount_services: number | string;
+  amount_goods: number | string;
+  itbis_facturado: number | string;
+  itbis_proportionality: number | string;
+  itbis_to_cost: number | string;
+  itbis_perceived: number | string;
+  isr_perceived: number | string;
+  isc: number | string;
+  other_taxes: number | string;
+  legal_tip: number | string;
+  default_payment_form: number;
+  ecf_status: string;
+  // nullable: los B17 usan su propio comprobante como soporte (migración 20261016182137)
+  source_file_path: string | null;
+}
+
+export interface Dgii606Payment {
+  document_id: string;
+  paid_at: string;
+  amount_paid: number | string;
+  payment_form: number;
+  exchange_rate: number | string;
+  itbis_retained: number | string;
+  isr_retention_type: number | null;
+  isr_retained: number | string;
+}
+
+import { validateDocument } from "./document-validation";
+
+export class Dgii606ValidationError extends Error {
+  constructor(public readonly issues: string[]) {
+    super(issues.join(" "));
+    this.name = "Dgii606ValidationError";
+  }
+}
+
+function scaledInteger(value: number | string, decimals: number, label: string): bigint {
+  const raw = String(value).trim();
+  const match = raw.match(/^(\d+)(?:\.(\d+))?$/);
+  if (!match) throw new Dgii606ValidationError([`${label}: monto inválido.`]);
+
+  const whole = match[1]!;
+  const fraction = match[2] ?? "";
+  const kept = fraction.slice(0, decimals).padEnd(decimals, "0");
+  let result = BigInt(whole) * 10n ** BigInt(decimals) + BigInt(kept || "0");
+  if (fraction.length > decimals && Number(fraction[decimals]) >= 5) result += 1n;
+  return result;
+}
+
+function toDopCents(value: number | string, currency: "DOP" | "USD", rate: number | string, label: string): bigint {
+  const amount = scaledInteger(value, 2, label);
+  if (currency === "DOP") return amount;
+  const rateMicros = scaledInteger(rate, 6, "Tasa de cambio");
+  if (rateMicros <= 0n) throw new Dgii606ValidationError(["La tasa de cambio USD debe ser mayor que cero."]);
+  return (amount * rateMicros + 500_000n) / 1_000_000n;
+}
+
+function money(cents: bigint, label: string): string {
+  const value = cents.toString().padStart(3, "0");
+  const rendered = `${value.slice(0, -2)}.${value.slice(-2)}`;
+  if (rendered.length > 12) throw new Dgii606ValidationError([`${label}: excede los 12 caracteres permitidos por DGII.`]);
+  return rendered;
+}
+
+function dateField(value: string, label: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Dgii606ValidationError([`${label}: fecha inválida.`]);
+  const [year, month, day] = value.split("-");
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    throw new Dgii606ValidationError([`${label}: fecha inválida.`]);
+  }
+  return `${year}${month}${day}`;
+}
+
+function validPeriod(period: string): boolean {
+  if (!/^\d{6}$/.test(period)) return false;
+  const month = Number(period.slice(4, 6));
+  return month >= 1 && month <= 12;
+}
+
+export function isValidDgiiNcf(value: string): boolean {
+  return /^B\d{10}$/.test(value) || /^E\d{12}$/.test(value) || /^[A-Z0-9]{19}$/.test(value);
+}
+
+function padCode(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+function field(value: string): string {
+  if (/[|\r\n]/.test(value)) throw new Dgii606ValidationError(["Un campo contiene separadores no permitidos para el TXT 606."]);
+  return value;
+}
+
+function paymentSummary(payments: Dgii606Payment[], documentId: string, period: string, currency: "DOP" | "USD") {
+  const monthPayments = payments.filter((payment) => payment.document_id === documentId && payment.paid_at.slice(0, 7).replace("-", "") === period);
+  const withholdingPayments = monthPayments.filter((payment) => Number(payment.itbis_retained) > 0 || Number(payment.isr_retained) > 0);
+  const paymentDates = [...new Set(monthPayments.map((payment) => payment.paid_at))];
+  if (withholdingPayments.length > 0 && paymentDates.length > 1) {
+    throw new Dgii606ValidationError([`El documento ${documentId} tiene varios pagos en el período ${period}; el 606 solo admite una fecha por registro.`]);
+  }
+  const isrTypes = [...new Set(withholdingPayments
+    .filter((payment) => Number(payment.isr_retained) > 0)
+    .map((payment) => payment.isr_retention_type)
+    .filter((value): value is number => value !== null))];
+  if (isrTypes.length > 1) {
+    throw new Dgii606ValidationError([`El documento ${documentId} tiene más de un tipo de retención ISR en el período ${period}.`]);
+  }
+  const paymentForms = [...new Set(monthPayments.map((payment) => payment.payment_form))];
+  const latestPayment = [...monthPayments].sort((a, b) => a.paid_at.localeCompare(b.paid_at)).at(-1);
+  return {
+    monthPayments,
+    hasWithholding: withholdingPayments.length > 0,
+    paymentDate: latestPayment ? dateField(latestPayment.paid_at, "Fecha pago") : "",
+    paymentForm: paymentForms.length > 1 ? 7 : (paymentForms[0] ?? null),
+    isrRetentionType: isrTypes[0] ?? null,
+    itbisRetained: withholdingPayments.reduce((sum, payment) => sum + toDopCents(payment.itbis_retained, currency, payment.exchange_rate, "ITBIS retenido"), 0n),
+    isrRetained: withholdingPayments.reduce((sum, payment) => sum + toDopCents(payment.isr_retained, currency, payment.exchange_rate, "ISR retenido"), 0n)
+  };
+}
+
+export function buildDgii606Text(input: {
+  issuerDocument: string;
+  period: string;
+  documents: Dgii606Document[];
+  payments: Dgii606Payment[];
+}): string {
+  if (!validPeriod(input.period)) throw new Dgii606ValidationError(["El período debe tener formato AAAAMM válido."]);
+  const issuerDocument = input.issuerDocument.replace(/\D/g, "");
+  if (![9, 11].includes(issuerDocument.length)) throw new Dgii606ValidationError(["Configura un RNC de 9 dígitos o cédula de 11 dígitos para el emisor."]);
+  const issuerKind = issuerDocument.length === 9 ? "rnc" : "cedula";
+  if (!validateDocument(issuerDocument, issuerKind).verified) {
+    throw new Dgii606ValidationError([`El documento del emisor inválido: no supera la validación DGII (RNC/cédula).`]);
+  }
+
+  const rows: string[] = [];
+  const documents = [...input.documents].sort((a, b) => a.issue_date.localeCompare(b.issue_date) || a.ncf.localeCompare(b.ncf));
+  for (const document of documents) {
+    const issuedThisPeriod = document.issue_date.slice(0, 7).replace("-", "") === input.period;
+    const payment = paymentSummary(input.payments, document.id, input.period, document.currency);
+    if (!issuedThisPeriod && !payment.hasWithholding) continue;
+
+    const issues: string[] = [];
+    if (!document.source_file_path && !document.ncf.startsWith("B17")) issues.push(`${document.ncf}: adjunta la factura soporte antes de exportar.`);
+    if (!isValidDgiiNcf(document.ncf)) issues.push(`${document.ncf}: NCF inválido.`);
+    if (document.modified_ncf && !isValidDgiiNcf(document.modified_ncf)) issues.push(`${document.ncf}: el NCF modificado es inválido.`);
+    if (document.ncf.startsWith("E") && document.ecf_status !== "accepted") issues.push(`${document.ncf}: verifica en DGII que el e-CF esté aceptado.`);
+    if (!document.ncf.startsWith("B17") && (!document.supplier_document || ![1, 2].includes(document.supplier_document_type ?? 0))) {
+      issues.push(`${document.ncf}: falta tipo o número de RNC/cédula del proveedor.`);
+    }
+    if (!Number.isInteger(document.expense_type) || document.expense_type < 1 || document.expense_type > 11) issues.push(`${document.ncf}: clasificación de gasto inválida.`);
+    if (document.currency === "USD" && Number(document.exchange_rate) <= 0) issues.push(`${document.ncf}: falta una tasa de cambio válida.`);
+    if (issues.length) throw new Dgii606ValidationError(issues);
+
+    const b17 = document.ncf.startsWith("B17");
+    const docType = b17 ? (issuerDocument.length === 9 ? 1 : 2) : document.supplier_document_type!;
+    const supplierDocument = b17 ? issuerDocument : document.supplier_document!.replace(/\D/g, "");
+    const expectedLength = docType === 1 ? 9 : 11;
+    if (supplierDocument.length !== expectedLength) throw new Dgii606ValidationError([`${document.ncf}: el documento del proveedor no coincide con el tipo seleccionado.`]);
+    const supplierKind = docType === 1 ? "rnc" : "cedula";
+    if (!validateDocument(supplierDocument, supplierKind).verified) {
+      throw new Dgii606ValidationError([`${document.ncf}: el documento del proveedor inválido: no supera la validación DGII (RNC/cédula).`]);
+    }
+
+    const services = toDopCents(document.amount_services, document.currency, document.exchange_rate, "Monto facturado en servicios");
+    const goods = toDopCents(document.amount_goods, document.currency, document.exchange_rate, "Monto facturado en bienes");
+    const itbis = toDopCents(document.itbis_facturado, document.currency, document.exchange_rate, "ITBIS facturado");
+    const itbisRetained = b17 ? 0n : payment.itbisRetained;
+    const proportionality = b17 ? 0n : toDopCents(document.itbis_proportionality, document.currency, document.exchange_rate, "ITBIS sujeto a proporcionalidad");
+    const toCost = b17 ? 0n : toDopCents(document.itbis_to_cost, document.currency, document.exchange_rate, "ITBIS llevado al costo");
+    const advance = itbis - toCost;
+    if (advance < 0n || proportionality > itbis) throw new Dgii606ValidationError([`${document.ncf}: desglose de ITBIS inconsistente.`]);
+    const retentionType = b17 ? "" : payment.isrRetentionType === null ? "" : padCode(payment.isrRetentionType);
+    const isrRetained = b17 ? 0n : payment.isrRetained;
+    if (isrRetained > 0n && !retentionType) throw new Dgii606ValidationError([`${document.ncf}: la retención ISR requiere su tipo.`]);
+    if ((itbisRetained > 0n || isrRetained > 0n) && !payment.paymentDate) throw new Dgii606ValidationError([`${document.ncf}: las retenciones requieren fecha de pago.`]);
+
+    const values = [
+      supplierDocument,
+      String(docType),
+      padCode(document.expense_type),
+      document.ncf,
+      document.modified_ncf ?? "",
+      dateField(document.issue_date, "Fecha comprobante"),
+      payment.paymentDate,
+      money(services, "Monto facturado en servicios"),
+      money(goods, "Monto facturado en bienes"),
+      money(services + goods, "Total monto facturado"),
+      money(itbis, "ITBIS facturado"),
+      money(itbisRetained, "ITBIS retenido"),
+      money(proportionality, "ITBIS proporcionalidad"),
+      money(toCost, "ITBIS llevado al costo"),
+      money(advance, "ITBIS por adelantar"),
+      money(b17 ? 0n : toDopCents(document.itbis_perceived, document.currency, document.exchange_rate, "ITBIS percibido en compras"), "ITBIS percibido en compras"),
+      retentionType,
+      money(isrRetained, "Monto retención renta"),
+      money(b17 ? 0n : toDopCents(document.isr_perceived, document.currency, document.exchange_rate, "ISR percibido en compras"), "ISR percibido en compras"),
+      money(b17 ? 0n : toDopCents(document.isc, document.currency, document.exchange_rate, "ISC"), "ISC"),
+      money(b17 ? 0n : toDopCents(document.other_taxes, document.currency, document.exchange_rate, "Otros impuestos"), "Otros impuestos"),
+      money(b17 ? 0n : toDopCents(document.legal_tip, document.currency, document.exchange_rate, "Propina legal"), "Propina legal"),
+      padCode(payment.paymentForm ?? document.default_payment_form)
+    ].map((value) => field(value));
+    rows.push(values.join("|"));
+  }
+
+  if (!rows.length) throw new Dgii606ValidationError([`No hay operaciones 606 para ${input.period}. Si el período es informativo, preséntalo en cero desde la OFV.`]);
+  if (rows.length > 10_000) throw new Dgii606ValidationError(["El 606 admite hasta 10,000 registros por archivo."]);
+  return [`606|${issuerDocument}|${input.period}|${rows.length}`, ...rows].join("\r\n") + "\r\n";
+}

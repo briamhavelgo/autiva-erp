@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@autiva/database";
 import { getSession, logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
+import { validateDocumentFile } from "@/lib/document-files";
 
 export const createBranchAction = withPermission("branches", async (formData: FormData, dealerId: string) => {
   const name = String(formData.get("name") ?? "").trim();
@@ -60,6 +61,10 @@ export const createDocumentAction = withPermission("branches", async (formData: 
   const supabase = await createSupabaseServerClient();
 
   if (file && file.size > 0) {
+    const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    const validationError = validateDocumentFile({ name: file.name, type: file.type, size: file.size, bytes: head });
+    if (validationError) return { error: validationError };
+
     const cleanFileName = file.name.replace(/[^a-zA-Z0-9_.-]/g, "_");
     const storagePath = `${dealerId}/documents/${Date.now()}-${cleanFileName}`;
     const { error: uploadError } = await supabase.storage
@@ -70,8 +75,7 @@ export const createDocumentAction = withPermission("branches", async (formData: 
       return { error: `Error al subir archivo: ${uploadError.message}` };
     }
 
-    const { data: publicUrlData } = supabase.storage.from("documents").getPublicUrl(storagePath);
-    filePath = publicUrlData.publicUrl;
+    filePath = storagePath;
     mime = file.type || mime;
     size = file.size;
   }
@@ -115,9 +119,11 @@ export const deleteDocumentAction = withPermission("branches", async (formData: 
   if (fetchError || !doc) return { error: "Documento no encontrado" };
 
   if (doc.file_path) {
-    const match = doc.file_path.match(/\/documents\/(.+)$/);
-    if (match?.[1]) {
-      await supabase.storage.from("documents").remove([decodeURIComponent(match[1])]);
+    const storagePath = doc.file_path.startsWith("http")
+      ? doc.file_path.match(/\/documents\/(.+)$/)?.[1] ?? null
+      : doc.file_path;
+    if (storagePath) {
+      await supabase.storage.from("documents").remove([decodeURIComponent(storagePath)]);
     }
   }
 

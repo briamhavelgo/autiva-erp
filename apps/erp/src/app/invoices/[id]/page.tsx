@@ -1,9 +1,17 @@
 import { notFound } from "next/navigation";
+import QRCode from "qrcode";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { DownloadPdfButton, PrintButton } from "@/components/print-button";
 import { fmtDate, formatCedula, formatCurrencyLabel, formatPhoneList, formatRnc } from "@/lib/format";
+import { CANCELLATION_TYPE_LABELS } from "@/lib/dgii-608-types";
+import { ecfInvoiceTotalInDop } from "@/lib/ecf";
+import { canCancelUnissuedEcf } from "@/lib/ecf-lifecycle";
 import { NCF_DESCRIPTORS, resolveCustomer, resolveIssuer } from "@/lib/fiscal-document";
+import { canEditModule } from "@/lib/permissions";
+import { AdjustmentsPanel } from "./adjustments-panel";
+import { CancelInvoiceDialog } from "./cancel-invoice";
+import { EcfActions } from "./ecf-panel";
 
 function fmt(n: number | null | undefined, currency: string): string {
   if (n == null) return "-";
@@ -46,16 +54,110 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   }
 
   const currency = invoice.currency ?? order?.sale_currency ?? "DOP";
+  const exchangeRate = currency === "USD" ? Number(order?.exchange_rate ?? 0) : null;
+  // Mismo redondeo por grupo que el XML e-CF: el total impreso debe coincidir con el QR/XML.
+  const fiscalLines = (invoice.invoice_lines ?? []).map((line) => ({
+    amount: Number(line.amount),
+    itbis: Number(line.itbis),
+    itbisRate: Number(line.itbis_rate),
+    isExempt: Boolean(line.is_exempt)
+  }));
+  const isEcf = /^E\d{2}\d{10}$/.test(invoice.ncf);
   const descriptor = NCF_DESCRIPTORS[invoice.ncf_type] ?? { code: invoice.ncf_type, title: "FACTURA", electronic: false as const };
+  const descriptorTitle = isEcf ? `${descriptor.title} ELECTRÓNICA` : descriptor.title;
+  const descriptorCode = isEcf ? invoice.ncf.slice(0, 3) : descriptor.code;
   const issuer = resolveIssuer(invoice.issuer_snapshot, dealer ?? {});
+
+  const { data: transmission } = await supabase
+    .from("ecf_transmissions")
+    .select("id, encf, track_id, status, error, security_code, qr_url, signed_xml")
+    .eq("invoice_id", id)
+    .maybeSingle();
+
+  const { data: rfceTransmission } = await supabase
+    .from("ecf_rfce_transmissions")
+    .select("encf, status, signed_xml, last_error")
+    .eq("invoice_id", id)
+    .maybeSingle();
+
+  const { data: adjustments } = await supabase
+    .from("ecf_adjustments")
+    .select("id, ecf_type, modification_code, reason, status, amount, itbis, total, currency, encf, error, applied_at, created_at")
+    .eq("original_invoice_id", id)
+    .order("created_at", { ascending: false });
+
+  const adjustmentList = (adjustments ?? []).map((adjustment) => ({
+    id: adjustment.id,
+    ecf_type: adjustment.ecf_type,
+    modification_code: adjustment.modification_code,
+    reason: adjustment.reason,
+    status: adjustment.status,
+    amount: Number(adjustment.amount),
+    itbis: Number(adjustment.itbis),
+    total: Number(adjustment.total),
+    currency: adjustment.currency,
+    encf: adjustment.encf,
+    error: adjustment.error,
+    applied_at: adjustment.applied_at,
+    created_at: adjustment.created_at
+  }));
+
+  // Solo las facturas E31/E32 aceptadas por DGII (o vía RFCE) pueden originar notas E33/E34.
+  const acceptedByDgii = ["accepted", "accepted_conditional"].includes(transmission?.status ?? "") ||
+    ["accepted", "accepted_conditional"].includes(rfceTransmission?.status ?? "");
+  const canCreateAdjustment = invoice.status !== "cancelled" &&
+    /^E3[12]\d{10}$/.test(invoice.ncf) &&
+    acceptedByDgii &&
+    canEditModule(session.profile.role, "ncf");
+  // Un e-CF solo se anula por web si nunca llegó a la DGII y no tiene notas asociadas.
+  const canCancelEcfInvoice = isEcf && invoice.status !== "cancelled" &&
+    canEditModule(session.profile.role, "ncf") &&
+    !adjustmentList.some((adjustment) => adjustment.status !== "cancelled") &&
+    (!transmission || canCancelUnissuedEcf({ status: transmission.status, trackId: transmission.track_id, signedXml: transmission.signed_xml })) &&
+    (!rfceTransmission || canCancelUnissuedEcf({ status: rfceTransmission.status, trackId: null, signedXml: rfceTransmission.signed_xml }));
+
+  const transmissionView = transmission
+    ? {
+        id: transmission.id,
+        encf: transmission.encf,
+        track_id: transmission.track_id,
+        status: transmission.status,
+        error: transmission.error,
+        has_signed_xml: Boolean(transmission.signed_xml)
+      }
+    : null;
+
+  let qrDataUrl: string | null = null;
+  if (transmission?.qr_url) {
+    try {
+      qrDataUrl = await QRCode.toDataURL(transmission.qr_url, { margin: 1, width: 128 });
+    } catch {
+      qrDataUrl = null;
+    }
+  }
 
   return (
     <div className="print-page min-h-screen bg-muted/40 p-6">
       <div className="mx-auto max-w-3xl">
-        <div className="mb-4 flex items-center justify-between">
+        {invoice.status === "cancelled" ? (
+          <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive print:hidden">
+            Comprobante anulado {invoice.cancelled_at ? `el ${fmtDate(invoice.cancelled_at.slice(0, 10))}` : ""} · {invoice.cancellation_type ? CANCELLATION_TYPE_LABELS[invoice.cancellation_type] ?? `Motivo ${invoice.cancellation_type}` : "—"}
+            {invoice.cancellation_notes ? ` · ${invoice.cancellation_notes}` : ""}
+          </div>
+        ) : null}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground print:hidden">Vista previa de la factura — la PII se descifra solo para esta visualización.</p>
-          <div className="flex gap-2"><PrintButton /><DownloadPdfButton href={`/api/invoices/${id}/pdf`} /></div>
+          <div className="flex flex-wrap items-center gap-2">
+            <EcfActions invoiceId={id} transmission={transmissionView} rfceTransmission={rfceTransmission ?? null} />
+            {(!isEcf || canCancelEcfInvoice) && invoice.status !== "cancelled" && canEditModule(session.profile.role, "ncf") ? <CancelInvoiceDialog invoiceId={id} ncf={invoice.ncf} /> : null}
+            <PrintButton />
+            <DownloadPdfButton href={`/api/invoices/${id}/pdf`} />
+          </div>
         </div>
+
+        {adjustmentList.length > 0 || canCreateAdjustment ? (
+          <AdjustmentsPanel invoiceId={id} adjustments={adjustmentList} canCreate={canCreateAdjustment} />
+        ) : null}
 
         <div className="paper-preview print-document rounded-lg border bg-white p-8 shadow-sm print:border-0 print:shadow-none text-black">
           <div className="flex items-center justify-between border-b-2 border-slate-800 pb-4">
@@ -70,9 +172,14 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
             ) : null}
           </div>
 
-           <h2 className="mt-4 text-center text-lg font-semibold">{descriptor.title}</h2>
-           <p className="mt-1 text-center font-mono text-sm">Tipo: {descriptor.code} · NCF: {invoice.ncf}</p>
+           <h2 className="mt-4 text-center text-lg font-semibold">{descriptorTitle}</h2>
+           <p className="mt-1 text-center font-mono text-sm">Tipo: {descriptorCode} · NCF: {invoice.ncf}</p>
            <p className="text-center text-sm">Moneda: {formatCurrencyLabel(invoice.currency)}</p>
+           {currency === "USD" && exchangeRate && exchangeRate > 0 ? (
+             <p className="text-center text-xs text-slate-600">
+               Tasa fiscal: {exchangeRate.toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 6 })} DOP/USD · Total equivalente: {fmt(ecfInvoiceTotalInDop(fiscalLines, currency, exchangeRate), "DOP")}
+             </p>
+           ) : null}
 
           <div className="mt-6 grid grid-cols-2 gap-4 text-sm">
             <div>
@@ -91,7 +198,14 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
             </div>
           </div>
 
-          <table className="mt-6 w-full border-collapse text-sm">
+          <p className="mb-2 mt-6 text-xs text-slate-500 print:hidden sm:hidden">Desliza la tabla para consultar todas las columnas.</p>
+          <div
+            className="max-w-full overflow-x-auto print:overflow-visible"
+            role="region"
+            tabIndex={0}
+            aria-label="Detalle de líneas de la factura. Desplázate horizontalmente para consultar todas las columnas."
+          >
+          <table className="w-full min-w-[32rem] border-collapse text-sm sm:min-w-full">
             <thead>
               <tr className="border-b border-slate-300 text-left text-slate-600">
                 <th className="py-2">Descripción</th>
@@ -113,6 +227,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               ))}
             </tbody>
           </table>
+          </div>
 
           <div className="mt-6 grid grid-cols-2 gap-4 text-sm">
             <div className="space-y-1">
@@ -130,9 +245,26 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               <p className="flex justify-between"><span>SubTotal</span><span>{fmt(invoice.subtotal, currency)}</span></p>
               <p className="flex justify-between"><span>ITBIS</span><span>{fmt(invoice.itbis, currency)}</span></p>
               <p className="flex justify-between border-t border-slate-300 pt-1 text-base font-bold"><span>Total</span><span>{fmt(invoice.total, currency)}</span></p>
+              {currency === "USD" && exchangeRate && exchangeRate > 0 ? (
+                <p className="flex justify-between text-xs text-slate-600"><span>Total fiscal DOP</span><span>{fmt(ecfInvoiceTotalInDop(fiscalLines, currency, exchangeRate), "DOP")}</span></p>
+              ) : null}
            </div>
           </div>
           {invoice.notes ? <p className="mt-5 border-t pt-3 text-sm"><span className="font-medium">Notas:</span> {invoice.notes}</p> : null}
+
+          {transmission?.qr_url && qrDataUrl ? (
+            <div className="mt-5 flex items-start gap-4 border-t pt-4">
+              <img src={qrDataUrl} alt="Código QR e-CF" className="h-24 w-24" />
+              <div className="space-y-0.5 text-xs">
+                <p className="font-semibold">COMPROBANTE FISCAL ELECTRÓNICO (e-CF)</p>
+                <p>e-NCF: {transmission.encf}</p>
+                {transmission.security_code ? <p>Código de seguridad: {transmission.security_code}</p> : null}
+                {transmission.track_id ? <p>Track ID: {transmission.track_id}</p> : null}
+                <p>Verifique este comprobante en dgii.gov.do escaneando el código QR.</p>
+                <p>El código QR y sus importes de consulta se expresan en DOP.</p>
+              </div>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

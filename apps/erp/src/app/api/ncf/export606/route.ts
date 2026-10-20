@@ -1,12 +1,244 @@
+import { createHash, randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-import { requireActiveDealer } from "@autiva/auth";
+import { requireActiveDealer, logAudit } from "@autiva/auth";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
+import { createSupabaseServerClient, decryptPii } from "@autiva/database";
+import { canEditModule } from "@/lib/permissions";
+import { buildDgii606Text, Dgii606ValidationError, type Dgii606Document, type Dgii606Payment } from "@/lib/dgii-606";
+import { readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 
-/**
- * Este endpoint se conserva por compatibilidad, pero no representa un archivo
- * oficial DGII. La exportación 606/607 requiere el formato validado antes de
- * habilitarse para usuarios.
- */
-export async function GET(_req: NextRequest) {
-  await requireActiveDealer();
-  return new NextResponse("La exportación DGII 606/607 todavía no está habilitada.", { status: 501 });
+export const runtime = "nodejs";
+
+const MAX_REPORT_RECORDS = 10_000;
+const PAGE_SIZE = 1_000;
+const DGII_606_FORMAT_VERSION = "DGII-606-2026-02";
+
+type SupplierTaxDocumentRecord = {
+  id: string;
+  dealer_id: string;
+  supplier_name: string;
+  supplier_document_enc: string | null;
+  supplier_document_type: number | null;
+  ncf: string;
+  modified_ncf: string | null;
+  issue_date: string;
+  expense_type: number;
+  currency: "DOP" | "USD";
+  exchange_rate: number;
+  amount_services: number;
+  amount_goods: number;
+  itbis_facturado: number;
+  itbis_proportionality: number;
+  itbis_to_cost: number;
+  itbis_perceived: number;
+  isr_perceived: number;
+  isc: number;
+  other_taxes: number;
+  legal_tip: number;
+  default_payment_form: number;
+  ecf_status: string;
+  source_file_path: string | null;
+  record_status: string;
+};
+
+type SupplierTaxPaymentRecord = {
+  id: string;
+  document_id: string;
+  paid_at: string;
+  amount_paid: number;
+  payment_form: number;
+  exchange_rate: number;
+  itbis_retained: number;
+  isr_retention_type: number | null;
+  isr_retained: number;
+  record_status: string;
+};
+
+export async function GET(request: NextRequest) {
+  const session = await requireActiveDealer();
+  const dealerId = session.dealer?.id;
+  if (!dealerId) return NextResponse.json({ error: "Sin concesionario activo." }, { status: 401, headers: { "Cache-Control": "private, no-store" } });
+  if (!canEditModule(session.profile.role, "ncf")) {
+    return NextResponse.json({ error: "No tienes permiso para exportar el 606." }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  const period = request.nextUrl.searchParams.get("period") ?? "";
+  const previewOnly = request.nextUrl.searchParams.get("preview") === "1";
+  const expectedHash = request.nextUrl.searchParams.get("expected_sha256");
+  if (!/^\d{4}(0[1-9]|1[0-2])$/.test(period)) {
+    return NextResponse.json({ error: "Selecciona un período válido en formato AAAAMM." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
+  }
+  if (!previewOnly && (!expectedHash || !/^[a-f0-9]{64}$/.test(expectedHash))) {
+    return NextResponse.json({ error: "Genera una vista previa válida antes de descargar el TXT 606." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  const year = Number(period.slice(0, 4));
+  const month = Number(period.slice(4, 6));
+  const startDate = `${period.slice(0, 4)}-${period.slice(4, 6)}-01`;
+  const endDate = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+  const supabase = await createSupabaseServerClient();
+  const { data: issuer, error: issuerError } = await supabase.from("dealers").select("issuer_document").eq("id", dealerId).maybeSingle();
+  if (issuerError) return NextResponse.json({ error: "No se pudieron leer los datos fiscales del emisor." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
+
+  let issuedDocuments: SupplierTaxDocumentRecord[];
+  try {
+    issuedDocuments = await readPaginatedRows<SupplierTaxDocumentRecord>((from, to) => supabase.from("supplier_tax_documents")
+      .select("id, dealer_id, supplier_name, supplier_document_enc, supplier_document_type, ncf, modified_ncf, issue_date, expense_type, currency, exchange_rate, amount_services, amount_goods, itbis_facturado, itbis_proportionality, itbis_to_cost, itbis_perceived, isr_perceived, isc, other_taxes, legal_tip, default_payment_form, ecf_status, source_file_path, record_status")
+      .eq("dealer_id", dealerId)
+      .eq("record_status", "active")
+      .gte("issue_date", startDate)
+      .lt("issue_date", endDate)
+      .order("issue_date")
+      .order("id")
+      .range(from, to), PAGE_SIZE, MAX_REPORT_RECORDS);
+  } catch {
+    return NextResponse.json({ error: "No se pudieron leer las facturas del período." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
+  }
+  if ((issuedDocuments?.length ?? 0) > MAX_REPORT_RECORDS) {
+    return NextResponse.json({ error: "El período supera los 10,000 registros permitidos por el 606." }, { status: 422, headers: { "Cache-Control": "private, no-store" } });
+  }
+  if (!issuer?.issuer_document) {
+    return NextResponse.json({ error: "Completa el documento fiscal del emisor en Configuración." }, { status: 422, headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  let paymentEvents: SupplierTaxPaymentRecord[];
+  try {
+    paymentEvents = await readPaginatedRows<SupplierTaxPaymentRecord>((from, to) => supabase.from("supplier_tax_document_payments")
+      .select("id, document_id, paid_at, amount_paid, payment_form, exchange_rate, itbis_retained, isr_retention_type, isr_retained, record_status")
+      .eq("dealer_id", dealerId)
+      .eq("record_status", "active")
+      .gte("paid_at", startDate)
+      .lt("paid_at", endDate)
+      .order("paid_at")
+      .order("id")
+      .range(from, to), PAGE_SIZE, MAX_REPORT_RECORDS);
+  } catch {
+    return NextResponse.json({ error: "No se pudieron leer los pagos del período." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
+  }
+  if ((paymentEvents?.length ?? 0) > MAX_REPORT_RECORDS) {
+    return NextResponse.json({ error: "El período supera los 10,000 eventos de pago; divide la revisión y consulta soporte." }, { status: 422, headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  const documentsById = new Map((issuedDocuments ?? []).map((document) => [document.id, document]));
+  const includedIds = new Set(documentsById.keys());
+  const lateRetentionIds = [...new Set((paymentEvents ?? [])
+    .filter((payment) => Number(payment.itbis_retained) > 0 || Number(payment.isr_retained) > 0)
+    .map((payment) => payment.document_id))]
+    .filter((id) => !includedIds.has(id));
+
+  if (lateRetentionIds.length) {
+    for (const idBatch of splitIntoChunks(lateRetentionIds, 250)) {
+      const { data: lateDocuments, error } = await supabase.from("supplier_tax_documents")
+        .select("id, dealer_id, supplier_name, supplier_document_enc, supplier_document_type, ncf, modified_ncf, issue_date, expense_type, currency, exchange_rate, amount_services, amount_goods, itbis_facturado, itbis_proportionality, itbis_to_cost, itbis_perceived, isr_perceived, isc, other_taxes, legal_tip, default_payment_form, ecf_status, source_file_path, record_status")
+        .eq("dealer_id", dealerId)
+        .eq("record_status", "active")
+        .in("id", idBatch);
+      if (error) return NextResponse.json({ error: "No se pudieron leer facturas con retenciones de períodos anteriores." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
+      for (const document of lateDocuments ?? []) documentsById.set(document.id, document);
+    }
+  }
+
+  let text: string;
+  try {
+    const documents: Dgii606Document[] = [...documentsById.values()].map((document) => ({
+      id: document.id,
+      supplier_name: document.supplier_name,
+      supplier_document: document.supplier_document_enc ? decryptPii(document.supplier_document_enc) : null,
+      supplier_document_type: document.supplier_document_type,
+      ncf: document.ncf,
+      modified_ncf: document.modified_ncf,
+      issue_date: document.issue_date,
+      expense_type: document.expense_type,
+      currency: document.currency,
+      exchange_rate: document.exchange_rate,
+      amount_services: document.amount_services,
+      amount_goods: document.amount_goods,
+      itbis_facturado: document.itbis_facturado,
+      itbis_proportionality: document.itbis_proportionality,
+      itbis_to_cost: document.itbis_to_cost,
+      itbis_perceived: document.itbis_perceived,
+      isr_perceived: document.isr_perceived,
+      isc: document.isc,
+      other_taxes: document.other_taxes,
+      legal_tip: document.legal_tip,
+      default_payment_form: document.default_payment_form,
+      ecf_status: document.ecf_status,
+      source_file_path: document.source_file_path
+    }));
+    const activePayments: Dgii606Payment[] = (paymentEvents ?? [])
+      .filter((payment) => documentsById.has(payment.document_id))
+      .map((payment) => ({
+        document_id: payment.document_id,
+        paid_at: payment.paid_at,
+        amount_paid: payment.amount_paid,
+        payment_form: payment.payment_form,
+        exchange_rate: payment.exchange_rate,
+        itbis_retained: payment.itbis_retained,
+        isr_retention_type: payment.isr_retention_type,
+        isr_retained: payment.isr_retained
+      }));
+    text = buildDgii606Text({ issuerDocument: issuer.issuer_document, period, documents, payments: activePayments });
+  } catch (error) {
+    if (error instanceof Dgii606ValidationError) {
+      if (previewOnly) return NextResponse.json({ ready: false, period, records: 0, issues: error.issues }, { headers: { "Cache-Control": "private, no-store" } });
+      return NextResponse.json({ error: error.issues.join(" ") }, { status: 422, headers: { "Cache-Control": "private, no-store" } });
+    }
+    return NextResponse.json({ error: "No se pudieron preparar los datos fiscales. Verifica PII_KEY y el estado de los documentos." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  const hash = createHash("sha256").update(text, "utf8").digest("hex");
+  if (!previewOnly && hash !== expectedHash) {
+    return NextResponse.json({ error: "Los datos del período cambiaron después de la vista previa. Actualízala antes de descargar." }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
+  }
+  const detailRows = text.trimEnd().split("\r\n").slice(1).map((row) => row.split("|"));
+  const recordCount = detailRows.length;
+  const totalAmountDop = detailRows.reduce((sum, row) => sum + Number(row[9] ?? 0), 0);
+  const itbisDop = detailRows.reduce((sum, row) => sum + Number(row[10] ?? 0), 0);
+  if (previewOnly) {
+    return NextResponse.json({
+      ready: true,
+      period,
+      records: recordCount,
+      total_amount_dop: totalAmountDop,
+      itbis_dop: itbisDop,
+      sha256: hash,
+      format_version: DGII_606_FORMAT_VERSION
+    }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  const reportId = randomUUID();
+  const filePath = `${dealerId}/606/${reportId}.txt`;
+  const adminSupabase = createSupabaseAdminClient();
+  const { error: uploadError } = await adminSupabase.storage.from("tax-documents").upload(
+    filePath,
+    new Blob([text], { type: "text/plain" }),
+    { contentType: "text/plain", upsert: false }
+  );
+  if (uploadError) return NextResponse.json({ error: "No se pudo guardar el TXT en el expediente privado." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
+
+  const { error: reportError } = await adminSupabase.from("supplier_tax_606_reports").insert({
+    id: reportId,
+    dealer_id: dealerId,
+    period,
+    format_version: DGII_606_FORMAT_VERSION,
+    sha256: hash,
+    record_count: recordCount,
+    file_path: filePath,
+    generated_by: session.profile.id
+  });
+  if (reportError) {
+    await adminSupabase.storage.from("tax-documents").remove([filePath]);
+    return NextResponse.json({ error: "No se pudo registrar la generación del TXT." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  await logAudit({ action: "custom", entity: "dgii_report", entityId: reportId, meta: { event: "export_606", period, records: recordCount, sha256: hash, format_version: DGII_606_FORMAT_VERSION }, dealerId });
+  const issuerDigits = issuer.issuer_document.replace(/\D/g, "");
+  return new NextResponse(text, {
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Content-Disposition": `attachment; filename="DGII_F_606_${issuerDigits}_${period}.TXT"`,
+      "Cache-Control": "private, no-store",
+      "X-DGII-606-Report-Id": reportId
+    }
+  });
 }

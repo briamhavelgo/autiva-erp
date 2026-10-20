@@ -1,8 +1,7 @@
 import { createAuthMiddleware } from "@autiva/auth/middleware";
 
 export default createAuthMiddleware({
-  publicPaths: ["/setup", "/suspended"],
-  loginUrl: `${process.env.NEXT_PUBLIC_LANDING_URL ?? ""}/login`,
+  publicPaths: ["/login", "/setup", "/suspended"],
   requirePlan: ["pro"],
   planRedirectUrl: process.env.NEXT_PUBLIC_ERP_URL ?? "/",
 });

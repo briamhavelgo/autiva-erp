@@ -27,7 +27,7 @@ export function DashboardShell({
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <div className="flex h-screen min-h-0 flex-col overflow-hidden md:flex-row">
+    <div className="fixed inset-0 flex min-h-0 flex-col overflow-hidden md:flex-row">
       <Sidebar
         plan={plan}
         role={role}

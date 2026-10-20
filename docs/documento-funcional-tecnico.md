@@ -5,6 +5,8 @@
 - **Estado:** Especificación Técnica Definitiva de Arquitectura y Producto
 - **Proyecto:** Autiva (crm y erp para dealers)
 
+> **Actualización 2026-10-19:** el stack real es Next.js 15.x, React 19, Tailwind v4 y Supabase PostgreSQL 15. **No** están implementados Zustand, TanStack Query, React Hook Form en las apps, Upstash, Google Gemini, WhatsApp Cloud API ni ExcelJS; la importación usa `xlsx@0.18.5`. Los módulos CRM 12–19 y la pasarela de pagos son roadmap, no funcionalidad entregada. Para el estado real, ver `AGENTS.md` y `docs/estado-del-proyecto-autiva.md`.
+
 ## 1. Visión General del Proyecto y Declaración del Problema
 
 ### 1.1 Propósito del Sistema
@@ -74,7 +76,7 @@ autiva-monorepo/
 - **Estado Local y Data Fetching:** Zustand 5.0 (estados de UI), TanStack React Query 5 (caching de peticiones asíncronas).
 - **Formularios y Validación:** React Hook Form 7, Zod 4 (validación de esquemas tipados en frontend y backend).
 - **Backend & Base de Datos:** Supabase (PostgreSQL 15+ con Row-Level Security), Supabase SSR (`@supabase/ssr`).
-- **Inteligencia Artificial:** Google Generative AI SDK (`@google/generative-ai` - Gemini Flash/Pro), ejecutado con control estricto de créditos de usuario (`ia_credits`).
+- **Inteligencia Artificial (roadmap, no implementada):** Google Generative AI SDK (`@google/generative-ai` - Gemini Flash/Pro) con control de créditos (`ia_credits`) queda para Fase 2; hoy no existe tabla ni integración.
 - **Mensajería Omnicanal:** Meta WhatsApp Cloud API cliente HTTP nativo con validación HMAC SHA-256.
 - **Procesamiento en Segundo Plano & Rate Limiting:** Upstash QStash (gestión de colas de webhooks) y `@upstash/ratelimit` (protección contra abuso de peticiones).
 - **Procesamiento de Documentos:** ExcelJS 4.4 (importación/exportación de datos) y cifrado simétrico AES-256-GCM para PII.
@@ -129,7 +131,7 @@ En la fase inicial MVP, se prescinde de pasarelas de pago automatizadas (Stripe/
 - El prospecto solicita acceso desde la Landing Page (`demo_requests`).
 - El SuperAdmin crea el concesionario en la consola del Módulo 20, le asigna el plan (`erp_free` o `crm_premium`) y define la fecha de vencimiento (`trial_ends_at`).
 - El middleware de autenticación (`packages/auth`) valida en cada petición que `dealer.active == true`. En caso de suspensión por impago o vencimiento, la sesión es redirigida automáticamente a la pantalla de suspensión.
-- La recarga de saldos de créditos de IA (`ia_credits`) se ejecuta manualmente desde el panel SuperAdmin.
+- La recarga de créditos de IA (`ia_credits`) es roadmap; el panel SuperAdmin actual no la implementa.
 
 
 ## 6. Requisitos No Funcionales (NFRs) y Límites de Rendimiento
@@ -142,19 +144,19 @@ En la fase inicial MVP, se prescinde de pasarelas de pago automatizadas (Stripe/
 ### 6.2 Rate Limiting y Protección de Infraestructura
 
 - **Vercel / Middleware Rate Limiting:** Implementación de `@upstash/ratelimit` para limitar tráfico abusivo: 60 peticiones/minuto en rutas públicas y 120 peticiones/minuto en rutas autenticadas.
-- **Cuotas de IA y WhatsApp:** Verificación previa del saldo disponible en `ia_credits` antes de invocar la API de Google Gemini o Meta WhatsApp API, evitando sobrecostos no autorizados.
+- **Cuotas de IA y WhatsApp (roadmap):** La verificación de `ia_credits` antes de invocar Gemini/WhatsApp API aplicará cuando esos módulos se implementen; hoy no hay integración ni saldo persistido.
 
 ### 6.3 Disponibilidad y Respaldos
 
 - **Acuerdo de Nivel de Servicio (SLA):** 99.9% de disponibilidad operativa mediante la infraestructura distribuida de Supabase Pro y Vercel Enterprise/Pro.
-- **Copias de Seguridad:** Respaldos automáticos diarios de base de datos con capacidad de restauración por punto en el tiempo (PITR) y retención de 7 días.
+- **Copias de Seguridad:** Respaldos automáticos diarios de base de datos con capacidad de restauración por punto en el tiempo (PITR) y retención de 7 días. **Requisito fiscal (módulo e-CF/DGII):** la retención de 10 años de XML firmado, respuestas DGII, QR, ajustes E33/E34 y constancias está garantizada **dentro de la base** por `retain_until` + triggers de inmutabilidad (`fiscal_artifacts`, `ecf_transmissions`, `ecf_adjustments`, `ecf_rfce_transmissions`, `ecf_adjustment_ledger`), pero el PITR de 7 días **no** cubre esa ventana: en despliegue hay que configurar retención de backups/exportaciones lógicas programadas (pg_dump a almacenamiento con política de retención) acorde a los 10 años. Ver `docs/manual-dgii-ecf.md` §8.
 
 ## 7. Estrategia de Despliegue, CI/CD y Ambientes
 
 ### 7.1 Ambientes Aislados
 
 - **Development:** Entorno local apoyado por Supabase CLI, ejecuciones de PostgreSQL en Docker y variables de entorno `.env.local`.
-- **Staging:** Despliegues automáticos en Vercel Preview para la rama `staging`, conectados a un proyecto de prueba independiente en Supabase.
+- **Preview:** Cada PR genera un despliegue Preview en Vercel; la rama `staging` fue retirada. La validación con datos de prueba se hace en un proyecto Supabase aislado cuando aplique.
 - **Production:** Despliegue de producción en Vercel para la rama `main`, conectado al proyecto principal de Supabase Production.
 
 ### 7.2 Flujo CI/CD (GitHub Actions)

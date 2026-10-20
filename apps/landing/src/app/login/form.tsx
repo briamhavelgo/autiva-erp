@@ -1,63 +1,45 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
-import { Button, Input, Label, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
-import { loginAction, signupAction, type FormState } from "./actions";
+import { Button, Input, Label } from "@autiva/ui/components";
+import { loginAction, type FormState } from "./actions";
 
 const initialState: FormState = {};
 
 export function AuthForm() {
-  const [loginState, loginSubmit, loginPending] = useActionState(loginAction, initialState);
-  const [signupState, signupSubmit, signupPending] = useActionState(signupAction, initialState);
+  const [state, submit, pending] = useActionState(loginAction, initialState);
 
   return (
-    <Tabs defaultValue="login" className="w-full">
-      <TabsList className="grid w-full grid-cols-2">
-        <TabsTrigger value="login">Iniciar sesión</TabsTrigger>
-        <TabsTrigger value="signup">Crear cuenta</TabsTrigger>
-      </TabsList>
-
-      <TabsContent value="login">
-        <form action={loginSubmit}>
-          <div className="space-y-4">
-            <div className="grid gap-2">
-              <Label htmlFor="email">Email</Label>
-              <Input id="email" name="email" type="email" placeholder="usuario@concesionario.do" required />
-            </div>
-            <div className="grid gap-2">
+    <div className="space-y-4">
+      <form action={submit}>
+        <div className="space-y-4">
+          <div className="grid gap-2">
+            <Label htmlFor="email">Email</Label>
+            <Input id="email" name="email" type="email" placeholder="usuario@concesionario.do" required />
+          </div>
+          <div className="grid gap-2">
+            <div className="flex items-center justify-between">
               <Label htmlFor="password">Contraseña</Label>
-              <Input id="password" name="password" type="password" required />
+              <Link href="/forgot-password" className="text-xs text-muted-foreground transition-colors hover:text-foreground">
+                ¿Olvidaste tu contraseña?
+              </Link>
             </div>
-            {loginState.error ? <p className="text-sm font-medium text-destructive">{loginState.error}</p> : null}
-            <Button type="submit" className="w-full" disabled={loginPending}>
-              {loginPending ? "Entrando…" : "Entrar"}
-            </Button>
+            <Input id="password" name="password" type="password" required />
           </div>
-        </form>
-      </TabsContent>
-
-      <TabsContent value="signup">
-        <form action={signupSubmit}>
-          <div className="space-y-4">
-            <div className="grid gap-2">
-              <Label htmlFor="fullName">Nombre completo</Label>
-              <Input id="fullName" name="fullName" placeholder="Ana Rodríguez" required />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="email2">Email</Label>
-              <Input id="email2" name="email" type="email" placeholder="ana@concesionario.do" required />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="password2">Contraseña</Label>
-              <Input id="password2" name="password" type="password" required />
-            </div>
-            {signupState.error ? <p className="text-sm font-medium text-destructive">{signupState.error}</p> : null}
-            <Button type="submit" className="w-full" disabled={signupPending}>
-              {signupPending ? "Creando…" : "Crear cuenta"}
-            </Button>
-          </div>
-        </form>
-      </TabsContent>
-    </Tabs>
+          {state.error ? <p className="text-sm font-medium text-destructive">{state.error}</p> : null}
+          <Button type="submit" className="w-full" disabled={pending}>
+            {pending ? "Entrando…" : "Entrar"}
+          </Button>
+        </div>
+      </form>
+      <p className="text-center text-xs text-muted-foreground">
+        ¿No tienes cuenta?{" "}
+        <Link href="/contacto" className="font-medium text-foreground underline-offset-4 hover:underline">
+          Solicita una demo
+        </Link>
+        . El alta de concesionarios es por invitación.
+      </p>
+    </div>
   );
 }

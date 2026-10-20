@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import Link from "next/link";
 import { Button, Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
 import { Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
@@ -8,7 +10,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { RoleGate } from "@/components/role-gate";
 import { HelpLabel } from "@/components/help-label";
 import { fmtMoney, fmtDate } from "@/lib/format";
-import { ReceiptForm, SettlePayable } from "./finance-forms";
+import { CommissionPayButton, ReceiptForm, RecordPayablePayment, type SupplierTaxDocumentOption } from "./finance-forms";
 import { createBankAccountAction, createCashBoxAction, createPayableAction, createTransactionAction } from "./actions";
 
 export interface AccountRow {
@@ -39,21 +41,42 @@ export interface BoxRow {
 export interface ReceivableRow {
   id: string;
   order_no: string | null;
+  customer: string | null;
   currency: string;
   total: number;
   paid: number;
   remaining: number;
+  next_due_date: string | null;
   status: string;
+  payment_id: string;
+}
+
+export interface CommissionRow {
+  id: string;
+  order_no: string | null;
+  sale_order_id: string | null;
+  salesperson: string | null;
+  rate: number;
+  amount: number;
+  currency: string;
+  status: string;
+  created_at: string;
 }
 
 export interface PayableRow {
   id: string;
   description: string | null;
   supplier: string | null;
+  supplier_id: string | null;
   amount: number;
+  paid: number;
+  remaining: number;
   currency: string;
   due_date: string | null;
   status: string;
+  payment_id: string;
+  taxDocuments: SupplierTaxDocumentOption[];
+  today: string;
 }
 
 const accountColumns: Column<AccountRow>[] = [
@@ -100,10 +123,21 @@ const boxColumns: Column<BoxRow>[] = [
 ];
 
 const receivableColumns: Column<ReceivableRow>[] = [
-  { key: "order_no", header: "Orden", sortValue: (r) => r.order_no ?? "", cell: (r) => <span className="font-medium">{r.order_no ?? "-"}</span> },
+  { key: "customer", header: "Cliente", sortValue: (r) => r.customer ?? "", cell: (r) => <span className="font-medium">{r.customer ?? "Consumidor final"}</span> },
+  {
+    key: "order_no",
+    header: "Orden",
+    sortValue: (r) => r.order_no ?? "",
+    cell: (r) => (
+      <Link href={`/finance/receivables/${r.id}`} className="text-brand hover:underline">
+        {r.order_no ?? "Ver cuenta"}
+      </Link>
+    )
+  },
   { key: "total", header: "Total", className: "text-right", sortValue: (r) => r.total, cell: (r) => fmtMoney(r.total, r.currency) },
   { key: "paid", header: "Pagado", className: "text-right", sortValue: (r) => r.paid, cell: (r) => <span className="text-success">{fmtMoney(r.paid, r.currency)}</span> },
   { key: "remaining", header: "Pendiente", className: "text-right", sortValue: (r) => r.remaining, cell: (r) => <span className="text-destructive">{fmtMoney(r.remaining, r.currency)}</span> },
+  { key: "next_due_date", header: "Próxima cuota", cell: (r) => (r.next_due_date ? fmtDate(r.next_due_date) : "-") },
   {
     key: "status",
     header: "Estado",
@@ -111,8 +145,8 @@ const receivableColumns: Column<ReceivableRow>[] = [
     cell: (r) => (
       <StatusBadge
         value={r.status}
-        variants={{ paid: "success", defaulted: "destructive", pending: "warning" }}
-        labels={{ paid: "Pagada", defaulted: "Vencida", pending: "Pendiente" }}
+        variants={{ paid: "success", defaulted: "destructive", pending: "warning", cancelled: "outline" }}
+        labels={{ active: "Activa", paid: "Pagada", defaulted: "Vencida", pending: "Pendiente", cancelled: "Cerrada" }}
         fallback="outline"
       />
     )
@@ -121,18 +155,65 @@ const receivableColumns: Column<ReceivableRow>[] = [
     key: "action",
     header: "Cobrar",
     cell: (r) =>
-      r.status !== "paid" ? (
-        <ReceiptForm receivableId={r.id} remaining={r.remaining} />
+      r.status !== "paid" && r.status !== "cancelled" && r.remaining > 0 ? (
+        <ReceiptForm receivableId={r.id} remaining={r.remaining} paymentId={r.payment_id} />
       ) : (
-        <span className="text-xs text-muted-foreground">Liquidado</span>
+        <span className="text-xs text-muted-foreground">{r.status === "paid" ? "Liquidado" : r.status === "cancelled" ? "Cerrada" : "No cobrable"}</span>
       )
   }
 ];
 
-const payableColumns: Column<PayableRow>[] = [
+const commissionColumns = (role: string): Column<CommissionRow>[] => [
+  {
+    key: "order_no",
+    header: "Orden",
+    sortValue: (c) => c.order_no ?? "",
+    cell: (c) =>
+      c.sale_order_id ? (
+        <Link href={`/sales/${c.sale_order_id}`} className="text-brand hover:underline">
+          {c.order_no ?? "Ver orden"}
+        </Link>
+      ) : (
+        <span className="font-medium">{c.order_no ?? "-"}</span>
+      )
+  },
+  { key: "salesperson", header: "Vendedor", sortValue: (c) => c.salesperson ?? "", cell: (c) => c.salesperson ?? "-" },
+  { key: "created_at", header: "Fecha", sortValue: (c) => c.created_at, cell: (c) => <span className="whitespace-nowrap text-xs">{fmtDate(c.created_at)}</span> },
+  { key: "rate", header: "Tasa", className: "text-right", cell: (c) => `${c.rate}%` },
+  { key: "amount", header: "Monto", className: "text-right", sortValue: (c) => c.amount, cell: (c) => fmtMoney(c.amount, c.currency) },
+  {
+    key: "status",
+    header: "Estado",
+    sortValue: (c) => c.status,
+    cell: (c) => (
+      <StatusBadge
+        value={c.status}
+        variants={{ paid: "success", pending: "warning" }}
+        labels={{ paid: "Pagada", pending: "Pendiente" }}
+        fallback="outline"
+      />
+    )
+  },
+  {
+    key: "action",
+    header: "Acción",
+    cell: (c) =>
+      c.status !== "paid" ? (
+        <RoleGate role={role} module="finance">
+          <CommissionPayButton commissionId={c.id} />
+        </RoleGate>
+      ) : (
+        <span className="text-xs text-muted-foreground">Pagada</span>
+      )
+  }
+];
+
+const payableColumns = (role: string): Column<PayableRow>[] => [
   { key: "description", header: "Descripción", cell: (p) => <span className="max-w-[260px] truncate">{p.description}</span> },
   { key: "supplier", header: "Proveedor", cell: (p) => <span className="text-muted-foreground">{p.supplier ?? "-"}</span> },
   { key: "amount", header: "Monto", className: "text-right", sortValue: (p) => p.amount, cell: (p) => fmtMoney(p.amount, p.currency) },
+  { key: "paid", header: "Aplicado", className: "text-right", sortValue: (p) => p.paid, cell: (p) => fmtMoney(p.paid, p.currency) },
+  { key: "remaining", header: "Pendiente", className: "text-right", sortValue: (p) => p.remaining, cell: (p) => fmtMoney(p.remaining, p.currency) },
   { key: "due_date", header: "Vence", cell: (p) => (p.due_date ? fmtDate(p.due_date) : "-") },
   {
     key: "status",
@@ -151,8 +232,10 @@ const payableColumns: Column<PayableRow>[] = [
     key: "action",
     header: "Acción",
     cell: (p) =>
-      p.status !== "paid" ? (
-        <SettlePayable payableId={p.id} />
+      p.status !== "paid" && p.remaining > 0 ? (
+        <RoleGate role={role} module="finance">
+          <RecordPayablePayment payableId={p.id} paymentId={p.payment_id} currency={p.currency} remaining={p.remaining} today={p.today} documents={p.taxDocuments} />
+        </RoleGate>
       ) : (
         <span className="text-xs text-muted-foreground">Pagado</span>
       )
@@ -165,6 +248,7 @@ export function FinanceClient({
   boxes,
   receivables,
   payables,
+  commissions,
   accountOptions,
   costCenters,
   supplierOptions,
@@ -175,19 +259,24 @@ export function FinanceClient({
   boxes: BoxRow[];
   receivables: ReceivableRow[];
   payables: PayableRow[];
+  commissions: CommissionRow[];
   accountOptions: { id: string; label: string }[];
   costCenters: { id: string; name: string }[];
   supplierOptions: { id: string; name: string }[];
   role: string;
 }) {
+  const [commissionFilter, setCommissionFilter] = useState<"pending" | "paid" | "all">("pending");
+  const visibleCommissions = commissionFilter === "all" ? commissions : commissions.filter((c) => c.status === commissionFilter);
+
   return (
     <Tabs defaultValue="accounts">
-      <TabsList>
+      <TabsList className="h-auto w-full flex-wrap justify-start gap-1">
         <TabsTrigger value="accounts">Bancos</TabsTrigger>
         <TabsTrigger value="transactions">Movimientos</TabsTrigger>
         <TabsTrigger value="cashboxes">Cajas</TabsTrigger>
         <TabsTrigger value="receivables">Por cobrar</TabsTrigger>
         <TabsTrigger value="payables">Por pagar</TabsTrigger>
+        <TabsTrigger value="commissions">Comisiones</TabsTrigger>
       </TabsList>
 
       <TabsContent value="accounts" className="space-y-4">
@@ -367,7 +456,7 @@ export function FinanceClient({
       <TabsContent value="payables" className="space-y-4">
         <DataTable
           data={payables}
-          columns={payableColumns}
+          columns={payableColumns(role)}
           searchKeys={["description", "supplier"]}
           emptyTitle="Sin cuentas por pagar"
           pageSize={10}
@@ -413,9 +502,36 @@ export function FinanceClient({
                       </SelectContent>
                     </Select>
                   </div>
+                  <div className="flex items-start gap-2 rounded-md border p-3">
+                    <input id="pa-609" name="is_609_reportable" type="checkbox" className="mt-0.5 h-4 w-4 rounded border-primary" />
+                    <HelpLabel htmlFor="pa-609" help="Marca únicamente pagos por servicios prestados por proveedores no residentes. Las compras de mercancías del exterior no pertenecen al 609.">
+                      Servicio del exterior sujeto al 609
+                    </HelpLabel>
+                  </div>
                 </div>
               </FormDialog>
             </RoleGate>
+          }
+        />
+      </TabsContent>
+
+      <TabsContent value="commissions" className="space-y-4">
+        <DataTable
+          data={visibleCommissions}
+          columns={commissionColumns(role)}
+          searchKeys={["salesperson", "order_no"]}
+          searchPlaceholder="Buscar vendedor u orden…"
+          emptyTitle={commissionFilter === "pending" ? "Sin comisiones pendientes" : "Sin comisiones"}
+          pageSize={10}
+          toolbar={
+            <Select value={commissionFilter} onValueChange={(value) => setCommissionFilter(value as "pending" | "paid" | "all")}>
+              <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="pending">Pendientes</SelectItem>
+                <SelectItem value="paid">Pagadas</SelectItem>
+                <SelectItem value="all">Todas</SelectItem>
+              </SelectContent>
+            </Select>
           }
         />
       </TabsContent>

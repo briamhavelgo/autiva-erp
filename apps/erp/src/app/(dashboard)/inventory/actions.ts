@@ -45,6 +45,7 @@ const vehicleSchema = z.object({
   list_currency: z.enum(["DOP", "USD"]).default("DOP"),
   acquired_at: z.string().optional(),
   location: z.string().optional(),
+  branch_id: z.string().optional(),
   description: z.string().optional()
 }).superRefine((value, ctx) => {
   if (value.source !== "dealer_purchase") return;
@@ -58,6 +59,24 @@ const vehicleSchema = z.object({
 
 function toNullable<T>(v: T | undefined): T | null {
   return v === undefined || v === "" ? null : v;
+}
+
+async function hasInvoicedSale(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>, dealerId: string, vehicleId: string) {
+  const { data, error } = await supabase
+    .from("sale_orders")
+    .select("id")
+    .eq("dealer_id", dealerId)
+    .eq("vehicle_id", vehicleId)
+    .in("status", ["invoiced", "delivered"])
+    .limit(1);
+  if (error) return null;
+  return (data?.length ?? 0) > 0;
+}
+
+async function isForeignBranch(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>, dealerId: string, branchId: string | undefined) {
+  if (!branchId) return false;
+  const { data } = await supabase.from("branches").select("id").eq("id", branchId).eq("dealer_id", dealerId).maybeSingle();
+  return !data;
 }
 
 type VehicleFinancials = {
@@ -382,6 +401,7 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
   const supabase = await createSupabaseServerClient();
   const financials = calculateVehicleFinancials(d);
   if ("error" in financials) return financials;
+  if (await isForeignBranch(supabase, dealerId, d.branch_id)) return { error: "Sucursal no válida" };
 
   const photoFiles = formData.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0);
   const uploadResult = await uploadVehiclePhotos(supabase, dealerId, d.stock_no, photoFiles, []);
@@ -419,6 +439,7 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
       list_currency: financials.listCurrency,
       acquired_at: toNullable(d.acquired_at),
       location: toNullable(d.location),
+      branch_id: toNullable(d.branch_id),
       description: toNullable(d.description),
       photos: uploadResult.photos
     })
@@ -487,6 +508,10 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
     .eq("dealer_id", dealerId)
     .single();
   if (!existing) return { error: "Vehículo no encontrado" };
+  const hasSale = await hasInvoicedSale(supabase, dealerId, vehicleId);
+  if (hasSale === null) return { error: "No se pudo verificar si el vehículo tiene una venta facturada." };
+  if (d.status !== "sold" && hasSale) return { error: "El vehículo tiene una venta facturada: su estado no puede cambiar." };
+  if (await isForeignBranch(supabase, dealerId, d.branch_id)) return { error: "Sucursal no válida" };
 
   const photoFiles = formData.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0);
   const uploadResult = await uploadVehiclePhotos(supabase, dealerId, d.stock_no, photoFiles, existing?.photos ?? []);
@@ -510,7 +535,7 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
     co2_currency: financials.co2Currency,
     list_price: financials.listPrice,
     list_currency: financials.listCurrency,
-    acquired_at: toNullable(d.acquired_at), location: toNullable(d.location),
+    acquired_at: toNullable(d.acquired_at), location: toNullable(d.location), branch_id: toNullable(d.branch_id),
     description: toNullable(d.description), photos: uploadResult.photos
   }).eq("id", vehicleId).eq("dealer_id", dealerId);
 
@@ -753,6 +778,9 @@ export const updateVehicleStatusAction = withPermission("inventory", async (form
   const vehicleId = String(formData.get("vehicle_id"));
   const status = String(formData.get("status")) as VehicleStatus;
   const supabase = await createSupabaseServerClient();
+  const hasSale = await hasInvoicedSale(supabase, dealerId, vehicleId);
+  if (hasSale === null) return { error: "No se pudo verificar si el vehículo tiene una venta facturada." };
+  if (status !== "sold" && hasSale) return { error: "El vehículo tiene una venta facturada: su estado no puede cambiar." };
   const { error } = await supabase
     .from("vehicles")
     .update({ status })

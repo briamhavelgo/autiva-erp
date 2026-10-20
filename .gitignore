@@ -11,3 +11,9 @@ supabase/.branches/
 .DS_Store
 *.log
 qa/
+.playwright-mcp/
+.agents
+.agent
+# worktrees de planes (plan-manager)
+.worktrees/
+.omo/

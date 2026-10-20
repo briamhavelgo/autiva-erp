@@ -123,9 +123,10 @@ export async function logAudit(input: {
   actorId?: string | null;
 }) {
   const supabase = await createSupabaseServerClient();
+  const actorId = input.actorId !== undefined ? input.actorId : (await supabase.auth.getUser()).data.user?.id ?? null;
   await supabase.from("audit_logs").insert({
     dealer_id: input.dealerId,
-    actor_id: input.actorId ?? null,
+    actor_id: actorId,
     action: input.action,
     entity: input.entity ?? null,
     entity_id: input.entityId ?? null,

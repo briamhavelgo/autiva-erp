@@ -28,6 +28,9 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
   const { data: customer } = await supabase.from("customers").select("*").eq("id", id).maybeSingle();
   if (!customer) notFound();
 
+  const warrantyLabel = customer.warranty_status === "active" ? "Activa" : customer.warranty_status === "expired" ? "Vencida" : "Sin registrar";
+  const warrantyVariant = customer.warranty_status === "active" ? "success" : customer.warranty_status === "expired" ? "warning" : "outline";
+
   let cedula: string | null = null;
   let rnc: string | null = null;
   try {
@@ -157,8 +160,8 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
                         <StatusBadge value={o.status} />
                       </TableCell>
                       <TableCell>
-                        <Badge variant="success" className="text-xs">
-                          Garantía 6 Meses / Cobertura Activa
+                        <Badge variant={warrantyVariant} className="text-xs">
+                          {warrantyLabel}
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right space-x-2">
@@ -187,7 +190,15 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
       </Card>
 
       {/* Formulario de Calificación y Encuesta de Satisfacción Post-Venta */}
-      <PostSaleForm customerId={customer.id} />
+      <PostSaleForm
+        customerId={customer.id}
+        initial={{
+          rating: customer.satisfaction_rating ?? null,
+          feedback: customer.satisfaction_comment ?? null,
+          warrantyStatus: customer.warranty_status === "active" || customer.warranty_status === "expired" ? customer.warranty_status : "none",
+          warrantyNotes: customer.warranty_notes ?? null
+        }}
+      />
     </div>
   );
 }

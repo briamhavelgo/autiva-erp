@@ -8,7 +8,7 @@ export function AuditFilter({ dealers, current }: { dealers: { id: string; name:
 
   return (
     <Select value={current} onValueChange={(v) => router.push(v ? `/admin/audit?dealer=${v}` : "/admin/audit")}>
-      <SelectTrigger className="w-56">
+      <SelectTrigger className="w-full sm:w-56">
         <SelectValue placeholder="Filtrar por dealer" />
       </SelectTrigger>
       <SelectContent>

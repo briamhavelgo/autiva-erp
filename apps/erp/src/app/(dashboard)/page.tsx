@@ -3,8 +3,10 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { Card, CardContent } from "@autiva/ui/components";
 import { Car, Users, BadgeDollarSign, Wallet, TrendingUp, Wrench } from "lucide-react";
 import { fmtMoney } from "@/lib/format";
+import { saleTotalDop } from "@/lib/sale-amounts";
+import { inventoryValueByCurrency } from "@/lib/inventory-value";
 import { SalesChart, RevenueChart, InventoryPie, WorkshopChart } from "@/components/dashboard-charts";
-import { VEHICLE_STATUS_LABELS, ORDER_STATUS_LABELS } from "@/lib/format";
+import { VEHICLE_STATUS_LABELS } from "@/lib/format";
 
 function lastMonths(n: number) {
   const out: { key: string; label: string }[] = [];
@@ -43,12 +45,12 @@ export default async function DashboardPage() {
       .from("sale_orders")
       .select("*", { count: "exact", head: true })
       .gte("sale_date", since.toISOString().slice(0, 10))
-      .neq("status", "cancelled"),
+      .in("status", ["confirmed", "invoiced", "delivered"]),
     supabase
       .from("sale_orders")
-      .select("sale_date, sale_price, sale_currency, status")
+      .select("sale_date, total, sale_currency, exchange_rate, status")
       .gte("sale_date", since.toISOString().slice(0, 10))
-      .neq("status", "cancelled"),
+      .in("status", ["confirmed", "invoiced", "delivered"]),
     supabase
       .from("vehicles")
       .select("status")
@@ -62,10 +64,11 @@ export default async function DashboardPage() {
       month: m.label,
       ventas: orders.length,
       ingresos: Math.round(
-        orders.reduce((acc, o) => acc + (o.sale_currency === "USD" ? Number(o.sale_price) * 60 : Number(o.sale_price)), 0)
+        orders.reduce((acc, o) => acc + (saleTotalDop(o) ?? 0), 0)
       )
     };
   });
+  const salesMissingExchangeRate = (recentOrders ?? []).filter((order) => saleTotalDop(order) === null).length;
 
   const invCounts: Record<string, number> = {};
   for (const v of vehicles ?? []) invCounts[v.status] = (invCounts[v.status] ?? 0) + 1;
@@ -86,19 +89,22 @@ export default async function DashboardPage() {
 
   const { data: inventoryValue } = await supabase
     .from("vehicles")
-    .select("list_price")
+    .select("list_price, list_currency")
     .in("status", ["in_stock", "available", "reserved"]);
-  const stockValue = (inventoryValue ?? []).reduce((acc, v) => acc + Number(v.list_price ?? 0), 0);
+  const stockByCurrency = inventoryValueByCurrency(inventoryValue ?? []);
+  const stockValueLabel = stockByCurrency.USD > 0
+    ? `${fmtMoney(stockByCurrency.DOP, "DOP")} + ${fmtMoney(stockByCurrency.USD, "USD")}`
+    : fmtMoney(stockByCurrency.DOP, "DOP");
 
   const cards = [
     { title: "Vehículos disponibles", value: String(available ?? 0), icon: Car, accent: "text-brand", bg: "bg-brand/10" },
     { title: "Leads activos", value: String(leadsOpen ?? 0), icon: Users, accent: "text-chart-4", bg: "bg-chart-4/10" },
     { title: "Ventas (6 meses)", value: String(monthSales ?? 0), icon: BadgeDollarSign, accent: "text-chart-2", bg: "bg-chart-2/10" },
-    { title: "Valor en inventario", value: fmtMoney(stockValue), icon: Wallet, accent: "text-chart-3", bg: "bg-chart-3/10" }
+    { title: "Valor en inventario", value: stockValueLabel, icon: Wallet, accent: "text-chart-3", bg: "bg-chart-3/10" }
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <div className="flex items-start justify-between">
         <div>
           <h1 className="text-2xl font-semibold">Panel</h1>
@@ -109,11 +115,14 @@ export default async function DashboardPage() {
         <Card className="flex items-center gap-3 px-4 py-2">
           <TrendingUp className="h-4 w-4 text-chart-2" />
           <div className="text-sm">
-            <p className="font-medium">{ORDER_STATUS_LABELS.confirmed}</p>
+            <p className="font-medium">Ventas confirmadas (6 meses)</p>
             <p className="text-muted-foreground">{fmtMoney(salesByMonth.reduce((a, m) => a + m.ingresos, 0))}</p>
           </div>
         </Card>
       </div>
+      {salesMissingExchangeRate > 0 ? (
+        <p className="text-sm text-warning">Se excluyeron {salesMissingExchangeRate} venta(s) en USD sin tasa de cambio.</p>
+      ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {cards.map((c) => (
@@ -131,12 +140,12 @@ export default async function DashboardPage() {
         ))}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-2 [&>*]:min-w-0">
         <SalesChart data={salesByMonth.map(({ month, ventas }) => ({ month, ventas }))} />
         <RevenueChart data={salesByMonth.map(({ month, ingresos }) => ({ month, ingresos }))} />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-3 [&>*]:min-w-0">
         <InventoryPie data={inventoryPie} />
         <WorkshopChart data={workshopData} />
         <Card>

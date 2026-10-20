@@ -16,6 +16,12 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   ]);
   if (!invoice || !dealer) return Response.json({ error: "Factura no encontrada" }, { status: 404 });
 
+  const { data: transmission } = await supabase
+    .from("ecf_transmissions")
+    .select("security_code, sent_at, qr_url")
+    .eq("invoice_id", id)
+    .maybeSingle();
+
   const order = invoice.sale_orders;
   const customer = resolveCustomer(invoice.customer_snapshot, order?.customers);
   let customerDocument: string | null = null;
@@ -40,7 +46,8 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     moneda: invoice.currency,
     exchange_rate: order?.exchange_rate,
     total: invoice.total,
-    lineas: (invoice.invoice_lines ?? []).map((line) => ({ qty: line.qty, unit_price: line.unit_price, amount: line.amount, itbis: line.itbis, itbis_rate: line.itbis_rate, is_exempt: line.is_exempt, description: line.description }))
+    lineas: (invoice.invoice_lines ?? []).map((line) => ({ qty: line.qty, unit_price: line.unit_price, amount: line.amount, itbis: line.itbis, itbis_rate: line.itbis_rate, is_exempt: line.is_exempt, description: line.description })),
+    ecf: transmission ? { security_code: transmission.security_code, signed_at: transmission.sent_at, qr: transmission.qr_url } : null
   });
 
   return Response.json(report, { headers: { "Cache-Control": "private, no-store" } });

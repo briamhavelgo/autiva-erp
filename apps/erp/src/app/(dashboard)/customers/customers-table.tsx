@@ -96,7 +96,7 @@ export function CustomersTable({ data, role }: { data: CustomerRow[]; role: stri
       emptyDescription="Registra tu primer cliente."
       pageSize={10}
       toolbar={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <ExportDropdown type="customers" data={data as never} />
           <RoleGate role={role} module="customers">
             <ImportWizardDialog

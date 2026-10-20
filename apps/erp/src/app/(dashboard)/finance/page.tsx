@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
@@ -7,20 +8,42 @@ export default async function FinancePage() {
   const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }] = await Promise.all([
+  const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }] = await Promise.all([
     supabase.from("bank_accounts").select("*").order("name"),
     supabase.from("transactions").select("*, bank_accounts(name)").order("created_at", { ascending: false }).limit(50),
     supabase.from("cash_boxes").select("*").order("name"),
-    supabase.from("receivables").select("*, sale_orders(order_no, sale_currency)").order("created_at", { ascending: false }).limit(50),
+    supabase.from("receivables").select("*, sale_orders(order_no, sale_currency), customers(full_name)").order("created_at", { ascending: false }).limit(50),
     supabase.from("amortizations").select("receivable_id, amount, paid_amount, status").order("due_date"),
     supabase.from("payables").select("*, suppliers(name)").order("created_at", { ascending: false }).limit(50),
     supabase.from("cost_centers").select("id, name").order("name"),
-    supabase.from("suppliers").select("id, name").order("name")
+    supabase.from("suppliers").select("id, name").order("name"),
+    supabase.from("supplier_tax_documents").select("id, supplier_id, ncf, currency, exchange_rate").eq("record_status", "active").order("issue_date", { ascending: false }).limit(500),
+    supabase.from("commissions").select("id, rate, amount, currency, status, created_at, sale_order_id, sale_orders(order_no), profiles!commissions_salesperson_id_fkey(full_name)").order("created_at", { ascending: false }).limit(500)
   ]);
+
+  const payableIds = (payables ?? []).map((payable) => payable.id);
+  const { data: payments, error: paymentsError } = payableIds.length
+    ? await supabase.from("payments").select("id, payable_id, amount, record_status").eq("dealer_id", session.dealer?.id ?? "").in("payable_id", payableIds)
+    : { data: [], error: null };
+  if (paymentsError) throw new Error("No se pudieron leer los pagos aplicados a las cuentas por pagar.");
+  const paymentIds = (payments ?? []).map((payment) => payment.id);
+  const { data: fiscalPayments, error: fiscalPaymentsError } = paymentIds.length
+    ? await supabase.from("supplier_tax_document_payments").select("payment_id, itbis_retained, isr_retained, record_status").eq("dealer_id", session.dealer?.id ?? "").in("payment_id", paymentIds)
+    : { data: [], error: null };
+  if (fiscalPaymentsError) throw new Error("No se pudieron leer las retenciones registradas para las cuentas por pagar.");
 
   const accountOptions = (accounts ?? []).map((a) => ({ id: a.id, label: `${a.name} (${a.currency})` }));
   const costCenterOptions = costCenters ?? [];
   const supplierOptions = (suppliers ?? []).map((s) => ({ id: s.id, name: s.name }));
+  const fiscalByPayment = new Map((fiscalPayments ?? []).map((event) => [event.payment_id, event]));
+  const paidByPayable = new Map<string, number>();
+  for (const payment of payments ?? []) {
+    if (payment.record_status === "voided" || !payment.payable_id) continue;
+    const fiscalPayment = fiscalByPayment.get(payment.id);
+    const amount = Number(payment.amount) + (fiscalPayment?.record_status === "active" ? Number(fiscalPayment.itbis_retained) + Number(fiscalPayment.isr_retained) : 0);
+    paidByPayable.set(payment.payable_id, (paidByPayable.get(payment.payable_id) ?? 0) + amount);
+  }
+  const today = new Date().toISOString().slice(0, 10);
 
   const paidByReceivable = new Map<string, number>();
   for (const am of amortizations ?? []) {
@@ -41,14 +64,45 @@ export default async function FinancePage() {
           return {
             id: r.id,
             order_no: r.sale_orders?.order_no ?? null,
+            customer: r.customers?.full_name ?? null,
             currency,
             total: r.total,
             paid,
-            remaining: r.total - paid,
-            status: r.status
+            remaining: Math.round((Number(r.total) - paid) * 100) / 100,
+            next_due_date: r.next_due_date,
+            status: r.status,
+            payment_id: randomUUID()
           };
         })}
-        payables={(payables ?? []).map((p) => ({ id: p.id, description: p.description, supplier: p.suppliers?.name ?? null, amount: p.amount, currency: p.currency, due_date: p.due_date, status: p.status }))}
+        commissions={(commissions ?? []).map((c) => ({
+          id: c.id,
+          order_no: c.sale_orders?.order_no ?? null,
+          sale_order_id: c.sale_order_id,
+          salesperson: c.profiles?.full_name ?? null,
+          rate: Number(c.rate),
+          amount: Number(c.amount),
+          currency: c.currency,
+          status: c.status,
+          created_at: c.created_at
+        }))}
+        payables={(payables ?? []).map((p) => {
+          const paid = paidByPayable.get(p.id) ?? 0;
+          return {
+            id: p.id,
+            description: p.description,
+            supplier: p.suppliers?.name ?? null,
+            supplier_id: p.supplier_id,
+            amount: Number(p.amount),
+            paid,
+            remaining: Math.max(Number(p.amount) - paid, 0),
+            currency: p.currency,
+            due_date: p.due_date,
+            status: p.status,
+            payment_id: randomUUID(),
+            taxDocuments: (taxDocuments ?? []).filter((document) => p.supplier_id !== null && document.supplier_id === p.supplier_id && document.currency === p.currency).map((document) => ({ id: document.id, ncf: document.ncf, currency: document.currency, exchange_rate: Number(document.exchange_rate) })),
+            today
+          };
+        })}
         accountOptions={accountOptions}
         costCenters={costCenterOptions}
         supplierOptions={supplierOptions}

@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+import { canAccessCRM, canEditModule, canManageUsers, canViewModule } from "@/lib/permissions";
+
+describe("RBAC module matrix", () => {
+  it("limits purchases writes to owner/admin/manager/sales", () => {
+    expect(canEditModule("owner", "purchases")).toBe(true);
+    expect(canEditModule("admin", "purchases")).toBe(true);
+    expect(canEditModule("manager", "purchases")).toBe(true);
+    expect(canEditModule("sales", "purchases")).toBe(true);
+    expect(canEditModule("finance", "purchases")).toBe(false);
+    expect(canEditModule("mechanic", "purchases")).toBe(false);
+    expect(canEditModule("viewer", "purchases")).toBe(false);
+  });
+
+  it("keeps viewers read-only and outside user management", () => {
+    expect(canViewModule("viewer", "inventory")).toBe(true);
+    expect(canEditModule("viewer", "inventory")).toBe(false);
+    expect(canManageUsers("viewer")).toBe(false);
+    expect(canManageUsers("owner")).toBe(true);
+  });
+
+  it("locks CRM access to commercial roles", () => {
+    expect(canAccessCRM("sales")).toBe(true);
+    expect(canAccessCRM("manager")).toBe(true);
+    expect(canAccessCRM("finance")).toBe(false);
+    expect(canAccessCRM("mechanic")).toBe(false);
+    expect(canAccessCRM(null)).toBe(false);
+  });
+});

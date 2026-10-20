@@ -61,6 +61,8 @@ Debes importar el repositorio en Vercel **tres veces**, una por cada aplicación
 
 Configura las siguientes variables en cada proyecto de Vercel (**Settings -> Environment Variables**), seleccionando los entornos **Production**, **Preview** y **Development**.
 
+> Con subdominios `*.vercel.app` las cookies **no** se comparten entre proyectos (Public Suffix List), así que cada app tiene su propio `/login` contra el mismo Supabase. `NEXT_PUBLIC_SUPABASE_ANON_KEY` y `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` son intercambiables: el código acepta cualquiera de las dos.
+
 ### 1. `apps/landing` (Marketing, SuperAdmin y Auth Central)
 
 | Variable | Tipo | Ejemplo de Valor | Descripción |
@@ -82,7 +84,7 @@ Configura las siguientes variables en cada proyecto de Vercel (**Settings -> Env
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Público | `eyJhbGciOi...` | Clave anónima pública de Supabase. |
 | `SUPABASE_SERVICE_ROLE_KEY` | **Secreto** | `eyJhbGciOi...` | **Obligatorio.** Clave de servicio para emisión atómica de facturas e invitaciones. |
 | `PII_KEY` | **Secreto** | `64 caracteres hex` | **Obligatorio.** Clave AES-256-GCM para cifrado de cédulas/RNCs. |
-| `NEXT_PUBLIC_LANDING_URL` | Público | `https://autiva-landing.vercel.app` | Redirección hacia login centralizado. |
+| `NEXT_PUBLIC_LANDING_URL` | Público | `https://autiva-landing.vercel.app` | Reset de contraseña y enlaces al sitio. |
 | `NEXT_PUBLIC_ERP_URL` | Público | `https://autiva-erp.vercel.app` | URL pública propia del ERP. |
 | `NEXT_PUBLIC_CRM_URL` | Público | `https://autiva-crm.vercel.app` | Enlace al CRM para planes `pro`. |
 | `COOKIE_DOMAIN` | Vacío | *(No definir si usas .vercel.app)* | Dejar vacío en subdominios Vercel. |
@@ -102,7 +104,7 @@ Configura las siguientes variables en cada proyecto de Vercel (**Settings -> Env
 | :--- | :--- | :--- | :--- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Público | `https://xxxx.supabase.co` | URL del proyecto Supabase. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Público | `eyJhbGciOi...` | Clave anónima pública de Supabase. |
-| `NEXT_PUBLIC_LANDING_URL` | Público | `https://autiva-landing.vercel.app` | Redirección de login central. |
+| `NEXT_PUBLIC_LANDING_URL` | Público | `https://autiva-landing.vercel.app` | Reset de contraseña y enlaces al sitio. |
 | `NEXT_PUBLIC_ERP_URL` | Público | `https://autiva-erp.vercel.app` | Redirección de fallback para cuentas sin plan `pro`. |
 | `NEXT_PUBLIC_CRM_URL` | Público | `https://autiva-crm.vercel.app` | URL pública propia del CRM. |
 | `COOKIE_DOMAIN` | Vacío | *(No definir si usas .vercel.app)* | Dejar vacío en subdominios Vercel. |
@@ -126,20 +128,32 @@ Para permitir que el flujo de autenticación, confirmación de correo y redirecc
    - `http://localhost:3001/**` *(para desarrollo local)*
    - `http://localhost:3002/**` *(para desarrollo local)*
 
+4. **Authentication -> Providers -> Email**: desactiva **Enable Sign Ups** (el alta es solo por invitación/demo), ajusta el OTP a 6 dígitos y 600 s, y configura la plantilla `recovery` y la notificación de contraseña cambiada con tu SMTP.
+
+### Crear el primer SuperAdmin de producción
+
+Los usuarios de desarrollo y los datos demo viven en `supabase/seed.sql`; `supabase db push` no ejecuta ese archivo. En un proyecto remoto nuevo, crea primero el usuario autorizado desde **Supabase Dashboard -> Authentication -> Users** y luego marca su metadata de aplicación desde **SQL Editor**:
+
+```sql
+update auth.users
+set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"superadmin":true}'::jsonb
+where email = 'admin@tu-dominio.do';
+```
+
+Usa una cuenta de producción propia, no `admin@autiva.io` ni la contraseña de desarrollo. Cierra e inicia sesión de nuevo para que Supabase emita un JWT con el permiso `superadmin`.
+
 ---
 
 ## 5. Automatización CI/CD con GitHub Actions
 
-El repositorio incluye el workflow [`.github/workflows/deploy-vercel.yml`](../.github/workflows/deploy-vercel.yml) que despliega automáticamente las tres aplicaciones cuando se hace merge a `staging` o `main`.
+El despliegue de las tres apps lo hace la **integración Git de Vercel** al hacer merge a `main` (cada PR genera su Preview). El workflow [`.github/workflows/deploy-vercel.yml`](../.github/workflows/deploy-vercel.yml) queda como ejecución manual de respaldo (`workflow_dispatch`). La rama `staging` fue eliminada y no se usa.
 
 ### A. Configurar Entornos en GitHub
 1. Ve a **GitHub -> Tu Repositorio -> Settings -> Environments**.
-2. Crea dos entornos:
-   - `staging`
-   - `production` (puedes activar *Required reviewers* para requerir aprobación antes de desplegar a producción).
+2. Crea el entorno `production` (activa *Required reviewers* para requerir aprobación antes de desplegar).
 
 ### B. Secretos Requeridos en GitHub
-Configura estos secretos en cada entorno (`staging` y `production`):
+Configura estos secretos en el entorno `production`:
 
 | Secreto de GitHub | Dónde encontrarlo |
 | :--- | :--- |
@@ -165,6 +179,7 @@ Configura estos secretos en cada entorno (`staging` y `production`):
 - **Regla fundamental**: `COOKIE_DOMAIN` debe dejarse **vacío** o no definirse.
 - Si colocas `COOKIE_DOMAIN=.vercel.app`, el navegador rechazará todas las cookies por protección de seguridad y el login no funcionará.
 - Al no compartir cookies entre subdominios `*.vercel.app`, la sesión es independiente por origen.
+- Por eso cada app (landing, ERP, CRM) tiene su propio formulario de login; no hay SSO entre ellas hasta usar un dominio propio.
 
 ### Despliegue con Dominio Personalizado (Recomendado para Producción)
 Cuando adquieras tu propio dominio (ej. `autiva.do`), configúralo en Vercel de la siguiente manera:
@@ -186,6 +201,10 @@ Cuando adquieras tu propio dominio (ej. `autiva.do`), configúralo en Vercel de 
 ### 🔴 Error: "Invalid credentials" o el login recarga la página sin iniciar sesión
 - **Causa**: Se configuró `COOKIE_DOMAIN=.vercel.app` en un despliegue sin dominio personalizado.
 - **Solución**: Elimina la variable `COOKIE_DOMAIN` en Vercel y vuelve a desplegar.
+
+### 🔴 Error: 500 `MIDDLEWARE_INVOCATION_FAILED` en todas las rutas
+- **Causa**: falta `NEXT_PUBLIC_SUPABASE_ANON_KEY` (o `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) en el proyecto de Vercel. El middleware crea el cliente Supabase en cada request y lanza excepción.
+- **Solución**: define una de las dos variables en Production y Preview con la key del proyecto Supabase y **redeploy** (las `NEXT_PUBLIC_*` se incrustan en build).
 
 ### 🔴 Error: "PII_KEY is not set or invalid" al guardar clientes o facturas
 - **Causa**: Falta la variable `PII_KEY` en el proyecto `autiva-erp` o tiene una longitud distinta de 64 caracteres hexadecimales.

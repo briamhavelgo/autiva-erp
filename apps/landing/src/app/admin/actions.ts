@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@autiva/database";
+import { passwordSchema } from "@/lib/password-rules";
 
 export interface ProvisionState {
   error?: string;
@@ -11,7 +12,7 @@ export interface ProvisionState {
 
 const schema = z.object({
   email: z.string().email("Email inválido"),
-  password: z.string().min(8, "Mínimo 8 caracteres"),
+  password: passwordSchema,
   name: z.string().min(3, "Nombre del concesionario requerido"),
   slug: z.string().min(3, "Slug requerido").regex(/^[a-z0-9-]+$/, "Solo minúsculas, números y guiones"),
   plan: z.enum(["starter", "pro"]).default("starter")

@@ -171,26 +171,33 @@ export const verifyCustomerDocumentsAction = withPermission("customers", async (
 
 export const updateCustomerSatisfactionAction = withPermission("customers", async (formData: FormData, dealerId: string) => {
   const customerId = String(formData.get("customer_id") ?? "");
-  const rating = String(formData.get("rating") ?? "5");
-  const feedback = String(formData.get("feedback") ?? "");
+  const rating = Number(formData.get("rating") ?? 0);
+  const feedback = String(formData.get("feedback") ?? "").trim();
+  const warrantyStatus = String(formData.get("warranty_status") ?? "none");
+  const warrantyNotes = String(formData.get("warranty_notes") ?? "").trim();
   if (!customerId) return { error: "Cliente requerido" };
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) return { error: "La calificación debe estar entre 1 y 5" };
+  if (!["none", "active", "expired"].includes(warrantyStatus)) return { error: "Estado de garantía inválido" };
 
   const supabase = await createSupabaseServerClient();
-  const { data: current } = await supabase.from("customers").select("notes").eq("id", customerId).eq("dealer_id", dealerId).single();
-  if (!current) return { error: "Cliente no encontrado" };
+  const { data, error } = await supabase
+    .from("customers")
+    .update({
+      satisfaction_rating: rating,
+      satisfaction_comment: feedback || null,
+      satisfaction_updated_at: new Date().toISOString(),
+      warranty_status: warrantyStatus,
+      warranty_notes: warrantyNotes || null
+    })
+    .eq("id", customerId)
+    .eq("dealer_id", dealerId)
+    .select("id")
+    .single();
 
-  const timestamp = new Date().toLocaleDateString("es-DO");
-  const postSaleEntry = `[Post-Venta ${timestamp} - Calificación: ${rating}/5★] ${feedback}`;
-  const updatedNotes = current.notes ? `${current.notes}\n${postSaleEntry}` : postSaleEntry;
-
-  const { error } = await supabase.from("customers").update({
-    notes: updatedNotes
-  }).eq("id", customerId).eq("dealer_id", dealerId);
-
-  if (error) return { error: error.message };
+  if (error || !data) return { error: error?.message ?? "Cliente no encontrado" };
   await logAudit({ action: "update", entity: "customer_satisfaction", entityId: customerId, dealerId });
   revalidatePath(`/customers/${customerId}`);
-  return { success: "Calificación y encuesta post-venta registradas" };
+  return { success: "Encuesta y garantía post-venta registradas" };
 });
 
 export const importCustomersAction = withPermission("customers", async (formData: FormData, dealerId: string) => {
