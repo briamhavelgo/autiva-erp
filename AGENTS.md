@@ -29,6 +29,7 @@ This rule applies to every response, including ones that only produce a summary.
 - `docs/manual-dgii-ecf.md` — operación e-CF, RFCE, E33/E34, B17, anulación manual y recuperación.
 - `docs/backup-retention.md` — PITR, exportación lógica y retención fiscal de 10 años.
 - `docs/security-rate-limiting.md` — límites recomendados y configuración de 429.
+- `docs/completar-plan-remediacion.md` — guía paso a paso para cerrar las tareas pendientes del plan 20261019-cb46.
 - `docs/superpowers/specs/` — approved design specifications for scoped changes.
 - `qa/` — ignored local QA artifacts currently include `qa/e2e-606/`, `qa/e2e-607/`, `qa/e2e-ecf-real/`, `qa/e2e-receipts/` and `qa/erp_evidence/` (DGII 606 manual QA, e-CF TesteCF preflight evidence, screenshots, logs and scripts). Redacted Playwright MCP UI captures are stored in ignored `.playwright-mcp/`. The suite tree, master runner and consolidated functional/UI audit reports are not present in this workspace.
 
