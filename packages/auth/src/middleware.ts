@@ -7,8 +7,6 @@ export interface AuthMiddlewareOptions {
   dealerOptionalPaths?: string[];
   /** Rutas protegidas solo para superadmin (p. ej. /admin). */
   superadminPaths?: string[];
-  /** URL absoluta del login compartido (landing). Sin sesión -> redirect aquí. */
-  loginUrl?: string;
   /** Planes con acceso a la app. Si el dealer no califica -> planRedirectUrl. */
   requirePlan?: string[];
   /** URL absoluta a donde redirigir si el plan no califica (p. ej. ERP). */
@@ -52,7 +50,6 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
 
     if (!user) {
       if (isPublic) return res;
-      if (options.loginUrl) return NextResponse.redirect(options.loginUrl);
       const url = req.nextUrl.clone();
       url.pathname = "/login";
       url.searchParams.set("next", pathname);

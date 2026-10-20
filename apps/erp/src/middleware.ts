@@ -2,8 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createAuthMiddleware } from "@autiva/auth/middleware";
 
 const authMiddleware = createAuthMiddleware({
-  publicPaths: ["/setup", "/suspended", "/unauthorized", "/auth"],
-  loginUrl: `${process.env.NEXT_PUBLIC_LANDING_URL ?? ""}/login`,
+  publicPaths: ["/login", "/setup", "/suspended", "/unauthorized", "/auth"],
 });
 
 const DGII_606_DOWNLOAD_PATH = /^\/api\/ncf\/(?:606\/(?:source|reports|retentions)|607\/reports|608\/reports|609\/reports)\/[^/]+$/;
