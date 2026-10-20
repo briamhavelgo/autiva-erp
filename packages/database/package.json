@@ -18,9 +18,9 @@
   },
   "devDependencies": {
     "@autiva/config": "workspace:*",
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.5",
     "next": "^15.5.28",
-    "typescript": "^5.7.0"
+    "typescript": "^7.0.2"
   }
 }
 
