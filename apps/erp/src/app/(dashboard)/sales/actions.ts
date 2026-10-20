@@ -14,6 +14,7 @@ import { missingIssuerFields } from "@/lib/fiscal-document";
 import { validateDocument } from "@/lib/document-validation";
 import { validateFiscalInvoice } from "@/lib/fiscal-accounting-validation";
 import { evaluateTraditionalNcfEmission } from "@/lib/ecf-lifecycle";
+import { logEvent } from "@/lib/logger";
 
 export interface ActionResult {
   error?: string;
@@ -447,6 +448,13 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
     revalidatePath(`/invoices/${rpcData.invoice_id}`);
     const transmission = await transmitEcfInvoice(rpcData.invoice_id);
     if (!transmission.ok) {
+      logEvent("error", "ecf_transmission_failed", {
+        invoiceId: rpcData.invoice_id,
+        dealerId,
+        route: transmission.route,
+        status: transmission.status,
+        error: transmission.error
+      });
       const instruction = transmission.status === "unknown"
         ? "Consulta DGII/OFV por e-NCF antes de reintentar."
         : transmission.status === "not_sent"
