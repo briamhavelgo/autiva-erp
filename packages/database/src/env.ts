@@ -5,7 +5,10 @@ export function supabaseUrl() {
 }
 
 export function supabaseAnonKey() {
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  // La integración de Vercel/Supabase publica la misma key como PUBLISHABLE_KEY.
+  const key =
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!key) throw new Error("NEXT_PUBLIC_SUPABASE_ANON_KEY no está configurada");
   return key;
 }
