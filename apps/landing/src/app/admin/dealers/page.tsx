@@ -15,6 +15,17 @@ export default async function DealersPage({ searchParams }: { searchParams: Prom
     .select("id, name, slug, plan, status, created_at")
     .order("created_at", { ascending: false });
 
+  const dealerIds = dealers?.map((d) => d.id) ?? [];
+  const { data: invitations } = dealerIds.length
+    ? await supabase
+        .from("dealer_invitations")
+        .select("id, dealer_id, email, token")
+        .in("dealer_id", dealerIds)
+        .eq("role", "owner")
+        .eq("status", "pending")
+    : { data: [] };
+  const inviteByDealer = new Map((invitations ?? []).map((invite) => [invite.dealer_id, invite]));
+
   return (
     <div className="space-y-6">
       <div>
@@ -25,7 +36,7 @@ export default async function DealersPage({ searchParams }: { searchParams: Prom
       <Card>
         <CardHeader>
           <CardTitle>Provisionar concesionario</CardTitle>
-          <CardDescription>Crea el espacio de un dealer nuevo: usuario, concesionario, sede y secuencias NCF.</CardDescription>
+          <CardDescription>Crea el dealer y la invitación del owner. Sede y secuencias NCF se crean automáticamente; el owner define su contraseña desde el correo.</CardDescription>
         </CardHeader>
         <CardContent>
           <ProvisionForm initialEmail={email} initialName={name} />
@@ -66,7 +77,7 @@ export default async function DealersPage({ searchParams }: { searchParams: Prom
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">{fmtDate(d.created_at)}</TableCell>
                     <TableCell className="text-right">
-                      <DealerRowActions dealer={d} />
+                      <DealerRowActions dealer={d} invite={inviteByDealer.get(d.id) ?? null} />
                     </TableCell>
                   </TableRow>
                 ))}
