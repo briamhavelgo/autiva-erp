@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Analytics } from "@vercel/analytics/next";
 import { Toaster } from "@autiva/ui/components";
 import { Providers } from "@/components/providers";
 import { display, body } from "./fonts";
@@ -49,6 +50,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           {children}
           <Toaster position="top-right" />
         </Providers>
+        <Analytics />
       </body>
     </html>
   );
