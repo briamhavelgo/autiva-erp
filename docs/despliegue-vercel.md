@@ -69,6 +69,7 @@ Configura las siguientes variables en cada proyecto de Vercel (**Settings -> Env
 | :--- | :--- | :--- | :--- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Público | `https://xxxx.supabase.co` | URL del proyecto Supabase. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Público | `eyJhbGciOi...` | Clave anónima pública de Supabase. |
+| `SUPABASE_SERVICE_ROLE_KEY` | **Secreto** | `eyJhbGciOi...` | **Obligatorio** para enviar las invitaciones de owner desde `/admin`. |
 | `NEXT_PUBLIC_LANDING_URL` | Público | `https://autiva-landing.vercel.app` | URL pública de la landing. |
 | `NEXT_PUBLIC_ERP_URL` | Público | `https://autiva-erp.vercel.app` | Redirección de login/setup al ERP. |
 | `NEXT_PUBLIC_CRM_URL` | Público | `https://autiva-crm.vercel.app` | Enlace al CRM desde el menú de usuario. |
