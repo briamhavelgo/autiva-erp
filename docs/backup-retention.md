@@ -36,7 +36,7 @@ La exportación lógica debe incluir, como mínimo: `invoices`, `invoice_lines`,
 
 ## 5. Prueba periódica
 
-- **Trimestral:** restaurar una exportación en staging y ejecutar el checklist de integridad.
+- **Trimestral:** restaurar una exportación en un entorno aislado (local o proyecto de prueba) y ejecutar el checklist de integridad.
 - **Anual:** revisar la política de retención del proveedor y la rotación de claves.
 - **Cada release fiscal:** confirmar que las tablas nuevas tienen `retain_until` y triggers de inmutabilidad.
 
@@ -46,10 +46,10 @@ La aplicación requiere `PII_KEY` (AES-256-GCM, 64 hex) y `SUPABASE_SERVICE_ROLE
 
 ## 7. Simulacro local ejecutado
 
-El **2026-10-20** se ejecutó un simulacro de restauración local en una base aislada (`autiva_restore_test`): dump de `public` + `auth`/`storage`/`extensions`, restauración y comparación de conteos. Resultado: **PASS local**; `audit_logs`, `ncf_sequences`, `customers` y `vehicles` coinciden. Evidencia local en `qa/backup-restore-20261020.md`. No sustituye la restauración en staging ni la prueba de objetos binarios de `tax-documents`.
+El **2026-10-20** se ejecutó un simulacro de restauración local en una base aislada (`autiva_restore_test`): dump de `public` + `auth`/`storage`/`extensions`, restauración y comparación de conteos. Resultado: **PASS local**; `audit_logs`, `ncf_sequences`, `customers` y `vehicles` coinciden. Evidencia local en `qa/backup-restore-20261020.md`. No sustituye una restauración en un proyecto de prueba separado ni la prueba de objetos binarios de `tax-documents`.
 
 ## 8. Pendientes de infraestructura
 
 - Configurar el job de exportación lógica y su bucket con retención de 10 años.
 - Configurar alertas si un backup falla o si un objeto fiscal se acerca a `retain_until` sin copia verificada.
-- Ejecutar la restauración de staging y registrar la evidencia.
+- Ejecutar la restauración en un proyecto de prueba separado y registrar la evidencia.

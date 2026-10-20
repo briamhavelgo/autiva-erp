@@ -156,7 +156,7 @@ En la fase inicial MVP, se prescinde de pasarelas de pago automatizadas (Stripe/
 ### 7.1 Ambientes Aislados
 
 - **Development:** Entorno local apoyado por Supabase CLI, ejecuciones de PostgreSQL en Docker y variables de entorno `.env.local`.
-- **Staging:** Despliegues automáticos en Vercel Preview para la rama `staging`, conectados a un proyecto de prueba independiente en Supabase.
+- **Preview:** Cada PR genera un despliegue Preview en Vercel; la rama `staging` fue retirada. La validación con datos de prueba se hace en un proyecto Supabase aislado cuando aplique.
 - **Production:** Despliegue de producción en Vercel para la rama `main`, conectado al proyecto principal de Supabase Production.
 
 ### 7.2 Flujo CI/CD (GitHub Actions)

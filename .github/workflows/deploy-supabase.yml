@@ -2,7 +2,7 @@ name: Deploy Supabase Migrations
 
 on:
   push:
-    branches: [staging, main]
+    branches: [main]
     paths:
       - "supabase/migrations/**"
       - "supabase/config.toml"
@@ -16,9 +16,9 @@ permissions:
 
 jobs:
   migrate:
-    name: Migrate ${{ github.ref_name }}
+    name: Migrate production
     runs-on: ubuntu-latest
-    environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+    environment: production
     timeout-minutes: 15
     defaults:
       run:

@@ -8,12 +8,12 @@ Estado de partida: **88/98 tareas**. Todo el código ejecutable está implementa
 |---|---|---|---|
 | 1 | Confirmar `IndicadorNotaCredito` | XSD/catálogo DGII | Test + doc con versión del XSD |
 | 2 | Anulación e-CF por web service | API DGII + certificado | Código, RPC, test y respuesta DGII |
-| 3 | Restauración completa en staging | Proyecto staging + dump | Log de restore + conteos |
+| 3 | Restauración en entorno aislado | Proyecto de prueba + dump | Log de restore + conteos |
 | 4 | Alertas e-CF/secuencias | Sentry/Vercel/Webhook | Regla creada + prueba de alerta |
 | 5 | URL privada de documento / logo público | Apps corriendo | Captura o video de la prueba manual |
 | 6 | Validación e-CF real | TesteCF/cert + `.p12` + rangos | TrackId/estado DGII + evidencias |
 | 7 | Evidencia de restauración de backup | Tarea 3 | Informe firmado con hashes/conteos |
-| 8 | Merge + staging + smoke | Aprobación + secrets | PR mergeado + CI + smoke |
+| 8 | Merge + Preview + smoke | Aprobación + secrets | PR mergeado + CI + smoke |
 | 9 | Producción + monitoreo | Aprobación manual | Deploy + dashboard 24–48 h |
 | 10 | Cerrar el plan | Tareas 1–9 | `plan.mjs complete` + worktree limpio |
 
@@ -80,21 +80,23 @@ pnpm typecheck
 
 ---
 
-## 3. Probar restauración completa en staging
+## 3. Probar restauración en un entorno aislado
 
-**Necesitas:** proyecto Supabase staging, una exportación lógica y un entorno aislado para restaurar (nunca sobre producción).
+**Estado:** simulacro local **PASS** el 2026-10-20 (`qa/backup-restore-20261020.md`). Falta repetirlo en un proyecto de prueba separado con datos fiscales reales.
 
-1. Genera el dump desde staging o desde una copia de producción:
+**Necesitas:** una exportación lógica y una base/proyecto aislado para restaurar (nunca sobre producción).
+
+1. Genera el dump desde producción o desde una copia autorizada:
 
 ```bash
 pg_dump "$SOURCE_DB_URL" \
   --format=custom \
   --no-owner \
   --no-privileges \
-  --file=autiva-staging.dump
+  --file=autiva-restore.dump
 ```
 
-2. Crea un proyecto/DB de restauración aislado.
+2. Crea una base/proyecto de restauración aislado.
 3. Restaura:
 
 ```bash
@@ -102,7 +104,7 @@ pg_restore \
   --clean --if-exists \
   --no-owner --no-privileges \
   --dbname="$RESTORE_DB_URL" \
-  autiva-staging.dump
+  autiva-restore.dump
 ```
 
 4. Verifica integridad:
@@ -125,7 +127,7 @@ pg_restore \
 ### Opción A — Sentry (recomendada)
 
 1. Crea un proyecto Sentry para `apps/erp`.
-2. Configura en Vercel/staging/producción:
+2. Configura en Vercel/producción:
    - `SENTRY_DSN`
    - `SENTRY_AUTH_TOKEN`
    - `SENTRY_ORG`
@@ -219,9 +221,9 @@ pnpm dev
 
 ---
 
-## 8. Merge, staging y smoke tests
+## 8. Merge, Preview y smoke tests
 
-**Necesitas:** aprobación del PR, secrets de staging y CI verde.
+**Necesitas:** aprobación del PR y CI verde. La rama `staging` fue eliminada; la validación previa se hace en el **Preview de Vercel del PR**.
 
 1. Verifica el worktree:
 
@@ -240,26 +242,17 @@ pnpm build
 cd supabase && supabase test db
 ```
 
-3. Publica la rama y crea el PR a `develop`:
-
-```bash
-git -C .worktrees/remediacion-integral-de-hallazgos-de-plataforma-mu push -u origin bugfix/remediacion-integral-de-hallazgos-de-plataforma-mu
-gh pr create --base develop --head bugfix/remediacion-integral-de-hallazgos-de-plataforma-mu --title "fix: remediación integral de hallazgos" --body "Cierre de fases 0–7 del plan 20261019-cb46."
-```
-
-4. Revisa el diff y espera CI (`typecheck`, lint, tests, build, pgTAP).
-5. Merge a `develop`.
-6. Promueve a `staging` según `docs/git-flow-ci-cd.md`.
-7. Configura los environment secrets de staging: `VERCEL_*`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`.
-8. Ejecuta el smoke de staging:
+3. El PR **#14** ya está abierto contra `develop`; revisa el diff y espera CI (`Verify` + `Database tests`).
+4. Abre el Preview de Vercel del PR y ejecuta el smoke:
    - login;
    - inventario/cliente/venta/factura;
    - 606/607;
    - `/api/documents/<id>` sin sesión;
    - panel e-CF en `cert/test`.
-9. Adjunta el resultado al PR/plan.
+5. Merge a `develop`.
+6. Adjunta el resultado al PR/plan.
 
-**Done cuando:** CI verde, PR mergeado, staging desplegado y smoke documentado.
+**Done cuando:** CI verde, Preview validado y PR mergeado a `develop`.
 
 ---
 
@@ -267,7 +260,7 @@ gh pr create --base develop --head bugfix/remediacion-integral-de-hallazgos-de-p
 
 **Necesitas:** aprobación manual del environment `production`, ventana de despliegue y backups verificados.
 
-1. Crea el PR de `staging` → `main` (o `release/*` según git flow).
+1. Crea el PR de `develop` o `release/*` → `main` (la rama `staging` fue eliminada).
 2. Confirma variables de producción:
    - `ECF_ENV=prod`
    - `PII_KEY`
@@ -329,7 +322,7 @@ git worktree remove .worktrees/remediacion-integral-de-hallazgos-de-plataforma-m
 
 - XSD/catálogo oficial de DGII o confirmación de OFV.
 - Credenciales TesteCF/cert, `.p12` y rangos autorizados.
-- Acceso a staging Supabase y una exportación lógica.
+- Acceso a un proyecto Supabase de prueba y una exportación lógica.
 - Canal/proveedor de alertas y credenciales.
-- Aprobación para PR, staging y producción.
+- Aprobación para merge y producción.
 - Decisión sobre el advisory de `node-forge`.

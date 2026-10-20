@@ -32,4 +32,4 @@ Los límites por correo de Supabase (un correo cada 60 s) siguen aplicando y no 
 
 ## Pendiente
 
-Configurar la regla en Vercel o las variables de Upstash en staging/producción y adjuntar evidencia de la prueba 429. Hasta entonces, este documento es la especificación, no una implementación activa.
+Configurar la regla en Vercel o las variables de Upstash en producción y adjuntar evidencia de la prueba 429. Hasta entonces, este documento es la especificación, no una implementación activa.

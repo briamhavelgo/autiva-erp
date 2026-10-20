@@ -83,7 +83,7 @@ docs/                # Documento funcional-técnico, estado real, auditoría, e-
 - **`docs/manual-dgii-ecf.md`** — operación e-CF, RFCE, E33/E34, B17 y recuperación.
 - **`docs/backup-retention.md`** — respaldo, PITR y retención fiscal de 10 años.
 - **`docs/security-rate-limiting.md`** — límites recomendados y cómo aplicar 429.
-- **`docs/completar-plan-remediacion.md`** — paso a paso para cerrar DGII, staging, backups, alertas y despliegue del plan de remediación.
+- **`docs/completar-plan-remediacion.md`** — paso a paso para cerrar DGII, backups, alertas y despliegue del plan de remediación.
 - **`docs/auditoria-tecnica-erp.md`** — auditoría de seguridad; contrastar con `AGENTS.md` porque parte del contenido es histórico.
 
 ## Notas
