@@ -56,6 +56,14 @@ enabled = true
 subject = "CÃ³digo para recuperar tu contraseÃ±a de Autiva"
 content_path = "./supabase/templates/recovery.html"
 
+[auth.email.template.invite]
+subject = "Invitación a Autiva"
+content_path = "./supabase/templates/invite.html"
+
+[auth.email.template.magic_link]
+subject = "Completa tu invitación a Autiva"
+content_path = "./supabase/templates/magic-link.html"
+
 [storage]
 enabled = true
 file_size_limit = "50MiB"
