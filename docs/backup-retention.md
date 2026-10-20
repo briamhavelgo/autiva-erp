@@ -44,8 +44,12 @@ La exportación lógica debe incluir, como mínimo: `invoices`, `invoice_lines`,
 
 La aplicación requiere `PII_KEY` (AES-256-GCM, 64 hex) y `SUPABASE_SERVICE_ROLE_KEY` solo server-side. El respaldo debe conservar la clave necesaria para descifrar PII/secrets de forma segura; **nunca** dentro del mismo bucket de exportación. La rotación de `PII_KEY` requiere re-cifrado planificado: hoy no hay versionado de clave.
 
-## 7. Pendientes de infraestructura
+## 7. Simulacro local ejecutado
+
+El **2026-10-20** se ejecutó un simulacro de restauración local en una base aislada (`autiva_restore_test`): dump de `public` + `auth`/`storage`/`extensions`, restauración y comparación de conteos. Resultado: **PASS local**; `audit_logs`, `ncf_sequences`, `customers` y `vehicles` coinciden. Evidencia local en `qa/backup-restore-20261020.md`. No sustituye la restauración en staging ni la prueba de objetos binarios de `tax-documents`.
+
+## 8. Pendientes de infraestructura
 
 - Configurar el job de exportación lógica y su bucket con retención de 10 años.
 - Configurar alertas si un backup falla o si un objeto fiscal se acerca a `retain_until` sin copia verificada.
-- Ejecutar la primera restauración de prueba y registrar la evidencia.
+- Ejecutar la restauración de staging y registrar la evidencia.
