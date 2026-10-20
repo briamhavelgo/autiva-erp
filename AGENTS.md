@@ -112,6 +112,7 @@ Run from repo root unless noted:
 
 ## Env / infra
 
+- **Producción**: Supabase project-ref `jlpghcdtlxqfdkmwygki` (Postgres 17; migraciones 01–40 + serie `2026…` aplicadas), Vercel team `team_2ZH37i2Fng256XtxoacsDrvJ`, proyecto landing `prj_lUEiN3ERPBHh1ICyGp10N4tBs0vV`. Dominios `*.vercel.app` → login por app (ver gotcha #6).
 - Each app needs `.env.local` (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` — `supabaseAnonKey()` acepta también `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, el nombre que usa la integración de Vercel/Supabase); `apps/erp` also needs `PII_KEY` and the server-only `SUPABASE_SERVICE_ROLE_KEY` for atomic invoice emission. **`ECF_ENV` es obligatorio en producción** (`test|cert|prod`): el resolver `apps/erp/src/lib/ecf-environment.ts` falla cerrado si falta o es inválido; en local/desarrollo cae a `test`. Cross-app URLs: `NEXT_PUBLIC_LANDING_URL`/`NEXT_PUBLIC_ERP_URL`/`NEXT_PUBLIC_CRM_URL` (3000/3002/3001). Template: `.env.example`. Values come from `supabase status -o env`.
 - Las tres apps envían cabeceras base desde `next.config.ts` (CSP, HSTS, frame, nosniff, referrer, permissions). El rate limiting distribuido **no** está implementado en código: debe configurarse en Vercel WAF o Upstash según `docs/security-rate-limiting.md`.
 - Local stack ports: Kong API 54321, Postgres 54322, Studio 54323, 54324; `config.toml` `project_id = "autiva"`, DB major version 15. Changing `project_id` orphans the running local instance (`.temp/` is keyed by old id) — run `supabase stop && supabase start` (or `db reset`) to recreate it.
