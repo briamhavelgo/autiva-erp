@@ -1,8 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createSupabaseServerClient, type UserRole } from "@autiva/database";
-import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
+import { createSupabaseServerClient, type UserRole, sendInvitationEmail } from "@autiva/database";
 import { currentDealerId } from "@autiva/auth";
 import { canManageUsers } from "@/lib/permissions";
 
@@ -47,24 +46,16 @@ export async function inviteUserAction(_prev: ActionResult, formData: FormData):
   const landingUrl = process.env.NEXT_PUBLIC_LANDING_URL ?? "http://localhost:3000";
   const inviteLink = inviteData?.token ? `${landingUrl}/accept-invite?token=${inviteData.token}` : undefined;
 
-  // Despachar correo electrónico a través de Supabase Auth
-  try {
-    const adminSupabase = createSupabaseAdminClient();
-    const { error: emailErr } = await adminSupabase.auth.admin.inviteUserByEmail(email, {
-      redirectTo: inviteLink
-    });
-    if (emailErr) {
-      await adminSupabase.auth.resetPasswordForEmail(email, {
-        redirectTo: inviteLink
-      });
-    }
-  } catch (err) {
-    console.error("No se pudo enviar el correo de invitación:", err);
-  }
+  // Enviar la invitación con el correo de Supabase Auth (invite o magic link).
+  const mail = inviteLink
+    ? await sendInvitationEmail({ email, inviteUrl: inviteLink })
+    : { sent: false, error: "No se pudo generar el enlace de invitación" };
 
   revalidatePath("/users");
   return {
-    success: `Invitación enviada para ${email}`,
+    success: mail.sent
+      ? `Invitación enviada a ${email}`
+      : `Invitación creada para ${email}, pero el correo no se pudo enviar (${mail.error}). Copia el enlace.`,
     inviteLink,
     token: inviteData?.token
   };
@@ -101,26 +92,15 @@ export async function resendInvitationAction(_prev: ActionResult, formData: Form
   const landingUrl = process.env.NEXT_PUBLIC_LANDING_URL ?? "http://localhost:3000";
   const inviteLink = inviteData?.token ? `${landingUrl}/accept-invite?token=${inviteData.token}` : undefined;
 
-  // Despachar correo de reenvío vía Supabase Auth
-  if (inviteData?.email) {
-    try {
-      const adminSupabase = createSupabaseAdminClient();
-      const { error: emailErr } = await adminSupabase.auth.admin.inviteUserByEmail(inviteData.email, {
-        redirectTo: inviteLink
-      });
-      if (emailErr) {
-        await adminSupabase.auth.resetPasswordForEmail(inviteData.email, {
-          redirectTo: inviteLink
-        });
-      }
-    } catch (err) {
-      console.error("No se pudo reenviar el correo de invitación:", err);
-    }
-  }
+  const mail = inviteData?.email && inviteLink
+    ? await sendInvitationEmail({ email: inviteData.email, inviteUrl: inviteLink })
+    : { sent: false, error: "No se pudo generar el enlace de invitación" };
 
   revalidatePath("/users");
   return {
-    success: `Invitación renovada por 7 días${inviteData?.email ? ` (${inviteData.email})` : ""}`,
+    success: mail.sent
+      ? `Invitación reenviada a ${inviteData?.email ?? ""}`
+      : `Invitación renovada por 7 días, pero el correo falló (${mail.error}). Copia el enlace.`,
     inviteLink
   };
 }
