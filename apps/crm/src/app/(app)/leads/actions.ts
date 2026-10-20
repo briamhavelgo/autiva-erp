@@ -4,8 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@autiva/database";
-import { currentDealerId, logAudit } from "@autiva/auth";
+import { getSession, logAudit } from "@autiva/auth";
 import type { LeadStage } from "@autiva/database";
+import { canAccessCRM } from "@/lib/permissions";
 
 export interface ActionResult {
   error?: string;
@@ -35,9 +36,24 @@ function toNum(v: string | number | undefined | null): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+async function currentCrmContext(): Promise<{ error: string } | { dealerId: string }> {
+  const session = await getSession();
+  if (
+    !session?.profile ||
+    !session.profile.is_active ||
+    session.dealer?.status === "suspended" ||
+    !canAccessCRM(session.profile.role)
+  ) {
+    return { error: "Sin permisos para el CRM" };
+  }
+  if (!session.profile.dealer_id) return { error: "Sin concesionario" };
+  return { dealerId: session.profile.dealer_id };
+}
+
 export async function createLeadAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
+  const context = await currentCrmContext();
+  if ("error" in context) return { error: context.error };
+  const dealerId = context.dealerId;
 
   const parsed = leadSchema.safeParse({
     name: formData.get("name"),
@@ -77,8 +93,9 @@ export async function createLeadAction(_prev: ActionResult, formData: FormData):
 
 export async function moveLeadStageAction(leadId: string, stage: LeadStage): Promise<{ error?: string }> {
   if (!LEAD_STAGES.includes(stage)) return { error: "Etapa inválida" };
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
+  const context = await currentCrmContext();
+  if ("error" in context) return { error: context.error };
+  const dealerId = context.dealerId;
 
   const supabase = await createSupabaseServerClient();
   const patch: { stage: LeadStage; won_at?: string | null } = { stage };
@@ -92,8 +109,9 @@ export async function moveLeadStageAction(leadId: string, stage: LeadStage): Pro
 }
 
 export async function deleteLeadAction(leadId: string): Promise<{ error?: string }> {
-  const dealerId = await currentDealerId();
-  if (!dealerId) return { error: "Sin concesionario" };
+  const context = await currentCrmContext();
+  if ("error" in context) return { error: context.error };
+  const dealerId = context.dealerId;
 
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.from("leads").delete().eq("id", leadId);

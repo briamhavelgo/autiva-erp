@@ -1,5 +1,7 @@
 # Informe Ejecutivo y Auditoría de Avance — Autiva SaaS
 
+> **Actualización 2026-10-20:** este informe es una fotografía de agosto de 2026. El estado real debe leerse en el código y en `AGENTS.md`. Correcciones importantes: el ERP y la fiscalidad están maduros; post-venta ya guarda encuesta estructurada (rating/comentario) y un estado manual de garantía, pero **no es un módulo completo de reclamaciones**; el CRM sigue siendo un Kanban mínimo, sin WhatsApp/Gemini/agenda/cotizador/automatizaciones; **los créditos IA no existen** en base de datos ni se recargan; y landing/admin ya comparten una única fuente de precios (Starter RD$4,900 / Pro RD$9,900). No tomar las cifras de “100%” como certificación de producto.
+
 - **Fecha de Evaluación:** Agosto 2026
 - **Proyecto:** Autiva (ERP + CRM Multi-Tenant para Concesionarios de Vehículos en la República Dominicana)
 - **Alcance del Informe:** Evaluación comparativa del desarrollo actual frente al [Documento Funcional y Técnico de Arquitectura](file:///C:/Users/Usuario/projects/autiva-erp/docs/documento-funcional-tecnico.md) (v1.0).
@@ -103,8 +105,8 @@ La siguiente tabla resume el grado de cumplimiento de los **20 Módulos Funciona
 - **Logro Principal:** Plataforma lista para la comercialización, monitoreo financiero de Unit Economics e incorporación (*onboarding*) de clientes SaaS.
 - **Detalle Operativo:**
   - **Landing Page de Alta Conversión:** Rediseñada con la identidad visual corporativa "Autiva Brand", optimizada para motores de búsqueda (SEO, JSON-LD, sitemap, robots) y con captura de solicitudes de demostración (`demo_requests`).
-  - **Consola SuperAdmin (/admin):** Permite al equipo directivo de Autiva dar de alta nuevos concesionarios, cambiar sus planes (`starter` / `pro`), recargar bolsas de **créditos de IA (`ia_credits`)**, activar o suspender el servicio e inspeccionar auditorías globales mediante funciones administrativas protegidas (`admin_*`).
-  - **Calculadora de Unit Economics SaaS:** Evaluación en tiempo real del costo estimado de infraestructura por tenant ($40 USD: Supabase + WhatsApp Meta + Gemini IA) versus la tarifa cobrada ($149 USD/mes en Plan Pro), ofreciendo una visión clara del margen bruto de la empresa SaaS.
+  - **Consola SuperAdmin (/admin):** Permite dar de alta concesionarios, cambiar plan (`starter`/`pro`), activar/suspender el servicio e inspeccionar auditorías globales mediante RPCs `admin_*`. **Los “créditos IA” no existen en la base ni se recargan; son roadmap.**
+  - **Precios y MRR:** La landing y el admin usan la misma fuente (`apps/landing/src/lib/pricing.ts`): Starter RD$4,900/mes y Pro RD$9,900/mes. El admin calcula MRR con esos valores; no estima costos de WhatsApp/Gemini porque esos módulos no están implementados.
 
 ---
 

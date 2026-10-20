@@ -16,13 +16,15 @@ export function passwordChecks(password: string, confirmPassword: string): Passw
   };
 }
 
+export const passwordSchema = z
+  .string()
+  .min(8, "La contraseña debe tener al menos 8 caracteres")
+  .regex(/[0-9]/, "Debe contener al menos un número")
+  .regex(/[^a-zA-Z0-9]/, "Debe contener al menos un carácter especial (@$!%*?&)");
+
 export const newPasswordSchema = z
   .object({
-    password: z
-      .string()
-      .min(8, "La contraseña debe tener al menos 8 caracteres")
-      .regex(/[0-9]/, "Debe contener al menos un número")
-      .regex(/[^a-zA-Z0-9]/, "Debe contener al menos un carácter especial (@$!%*?&)"),
+    password: passwordSchema,
     confirmPassword: z.string()
   })
   .refine((data) => data.password === data.confirmPassword, {

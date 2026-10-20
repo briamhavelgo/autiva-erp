@@ -15,6 +15,7 @@ import {
 import { decryptPii, decryptSecret, type Json } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { buildEcfJson } from "./ecf";
+import { resolveEcfEnvironment } from "./ecf-environment";
 import { submitEcfThroughExclusiveRoute } from "./ecf-lifecycle";
 import {
   hashRfceResponse,
@@ -42,17 +43,14 @@ export type EcfSendResult =
     };
 
 export function ecfEnvironment(): ENVIRONMENT {
-  const value = (process.env.ECF_ENV ?? "test").toLowerCase();
-  if (value === "prod" || value === "production") return ENVIRONMENT.PROD;
-  if (value === "cert" || value === "certecf") return ENVIRONMENT.CERT;
+  const environment = resolveEcfEnvironment({ raw: process.env.ECF_ENV, nodeEnv: process.env.NODE_ENV });
+  if (environment === "prod") return ENVIRONMENT.PROD;
+  if (environment === "cert") return ENVIRONMENT.CERT;
   return ENVIRONMENT.DEV;
 }
 
 function rfceEnvironment(): "test" | "cert" | "prod" {
-  const value = (process.env.ECF_ENV ?? "test").toLowerCase();
-  if (value === "prod" || value === "production") return "prod";
-  if (value === "cert" || value === "certecf") return "cert";
-  return "test";
+  return resolveEcfEnvironment({ raw: process.env.ECF_ENV, nodeEnv: process.env.NODE_ENV });
 }
 
 type TransmissionRow = {

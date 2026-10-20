@@ -1,4 +1,4 @@
-"use server";
+﻿"use server";
 
 import { createSupabaseServerClient } from "@autiva/database";
 import { redirect } from "next/navigation";
@@ -13,14 +13,14 @@ const setupSchema = z.object({
   slug: z
     .string()
     .min(2, "Slug requerido")
-    .regex(/^[a-z0-9-]+$/, "Solo minúsculas, números y guiones"),
+    .regex(/^[a-z0-9-]+$/, "Solo minÃºsculas, nÃºmeros y guiones"),
   legal_name: z.string().optional(),
   issuer_document_type: z.enum(["rnc", "cedula"]).default("rnc"),
   issuer_document: z.string().optional(),
   phone: z.string().optional(),
-  email: z.string().email("Correo inválido").optional().or(z.literal("")),
+  email: z.string().email("Correo invÃ¡lido").optional().or(z.literal("")),
   address: z.string().optional(),
-  theme_color: z.union([z.string().regex(/^#[0-9a-fA-F]{6}$/, "Color inválido"), z.literal("")]).default("#0ea5e9")
+  theme_color: z.union([z.string().regex(/^#[0-9a-fA-F]{6}$/, "Color invÃ¡lido"), z.literal("")]).default("#0ea5e9")
 });
 
 function toNullable(val: string | undefined): string | null {
@@ -65,11 +65,11 @@ export async function createDealerAction(_prev: SetupState, formData: FormData):
     const cleanFileName = logoFile.name.replace(/[^a-zA-Z0-9_.-]/g, "_");
     const storagePath = `${dealerId}/logos/${Date.now()}-${cleanFileName}`;
     const { error: uploadError } = await supabase.storage
-      .from("documents")
+      .from("brand-assets")
       .upload(storagePath, logoFile, { contentType: logoFile.type, upsert: true });
 
     if (!uploadError) {
-      const { data: publicUrlData } = supabase.storage.from("documents").getPublicUrl(storagePath);
+      const { data: publicUrlData } = supabase.storage.from("brand-assets").getPublicUrl(storagePath);
       await supabase.from("dealers").update({ logo_url: publicUrlData.publicUrl }).eq("id", dealerId);
     } else {
       return { error: `Error subiendo logo: ${uploadError.message}` };
@@ -78,3 +78,4 @@ export async function createDealerAction(_prev: SetupState, formData: FormData):
 
   redirect("/");
 }
+

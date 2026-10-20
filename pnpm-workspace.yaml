@@ -1,6 +1,11 @@
 packages:
   - "apps/*"
   - "packages/*"
+overrides:
+  postcss: ^8.5.31
+  "@supabase/auth-js": 2.70.0
 allowBuilds:
   esbuild: true
   sharp: true
+minimumReleaseAgeExclude:
+  - postcss@8.5.31

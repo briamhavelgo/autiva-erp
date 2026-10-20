@@ -4,6 +4,7 @@ import { Card, CardContent } from "@autiva/ui/components";
 import { Car, Users, BadgeDollarSign, Wallet, TrendingUp, Wrench } from "lucide-react";
 import { fmtMoney } from "@/lib/format";
 import { saleTotalDop } from "@/lib/sale-amounts";
+import { inventoryValueByCurrency } from "@/lib/inventory-value";
 import { SalesChart, RevenueChart, InventoryPie, WorkshopChart } from "@/components/dashboard-charts";
 import { VEHICLE_STATUS_LABELS } from "@/lib/format";
 
@@ -88,15 +89,18 @@ export default async function DashboardPage() {
 
   const { data: inventoryValue } = await supabase
     .from("vehicles")
-    .select("list_price")
+    .select("list_price, list_currency")
     .in("status", ["in_stock", "available", "reserved"]);
-  const stockValue = (inventoryValue ?? []).reduce((acc, v) => acc + Number(v.list_price ?? 0), 0);
+  const stockByCurrency = inventoryValueByCurrency(inventoryValue ?? []);
+  const stockValueLabel = stockByCurrency.USD > 0
+    ? `${fmtMoney(stockByCurrency.DOP, "DOP")} + ${fmtMoney(stockByCurrency.USD, "USD")}`
+    : fmtMoney(stockByCurrency.DOP, "DOP");
 
   const cards = [
     { title: "Vehículos disponibles", value: String(available ?? 0), icon: Car, accent: "text-brand", bg: "bg-brand/10" },
     { title: "Leads activos", value: String(leadsOpen ?? 0), icon: Users, accent: "text-chart-4", bg: "bg-chart-4/10" },
     { title: "Ventas (6 meses)", value: String(monthSales ?? 0), icon: BadgeDollarSign, accent: "text-chart-2", bg: "bg-chart-2/10" },
-    { title: "Valor en inventario", value: fmtMoney(stockValue), icon: Wallet, accent: "text-chart-3", bg: "bg-chart-3/10" }
+    { title: "Valor en inventario", value: stockValueLabel, icon: Wallet, accent: "text-chart-3", bg: "bg-chart-3/10" }
   ];
 
   return (

@@ -142,16 +142,14 @@ Usa una cuenta de producción propia, no `admin@autiva.io` ni la contraseña de 
 
 ## 5. Automatización CI/CD con GitHub Actions
 
-El repositorio incluye el workflow [`.github/workflows/deploy-vercel.yml`](../.github/workflows/deploy-vercel.yml) que despliega automáticamente las tres aplicaciones cuando se hace merge a `staging` o `main`.
+El repositorio incluye el workflow [`.github/workflows/deploy-vercel.yml`](../.github/workflows/deploy-vercel.yml) que despliega automáticamente las tres aplicaciones cuando se hace merge a `main`. Los PRs generan Preview deployments en Vercel para validación; la rama `staging` fue eliminada y no se usa.
 
 ### A. Configurar Entornos en GitHub
 1. Ve a **GitHub -> Tu Repositorio -> Settings -> Environments**.
-2. Crea dos entornos:
-   - `staging`
-   - `production` (puedes activar *Required reviewers* para requerir aprobación antes de desplegar a producción).
+2. Crea el entorno `production` (activa *Required reviewers* para requerir aprobación antes de desplegar).
 
 ### B. Secretos Requeridos en GitHub
-Configura estos secretos en cada entorno (`staging` y `production`):
+Configura estos secretos en el entorno `production`:
 
 | Secreto de GitHub | Dónde encontrarlo |
 | :--- | :--- |

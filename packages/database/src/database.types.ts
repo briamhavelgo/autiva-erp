@@ -579,7 +579,12 @@ export type Database = {
           rnc_enc: string | null
           rnc_hash: string | null
           rnc_verified: boolean
+          satisfaction_comment: string | null
+          satisfaction_rating: number | null
+          satisfaction_updated_at: string | null
           updated_at: string
+          warranty_notes: string | null
+          warranty_status: string
         }
         Insert: {
           address?: string | null
@@ -598,7 +603,12 @@ export type Database = {
           rnc_enc?: string | null
           rnc_hash?: string | null
           rnc_verified?: boolean
+          satisfaction_comment?: string | null
+          satisfaction_rating?: number | null
+          satisfaction_updated_at?: string | null
           updated_at?: string
+          warranty_notes?: string | null
+          warranty_status?: string
         }
         Update: {
           address?: string | null
@@ -617,7 +627,12 @@ export type Database = {
           rnc_enc?: string | null
           rnc_hash?: string | null
           rnc_verified?: boolean
+          satisfaction_comment?: string | null
+          satisfaction_rating?: number | null
+          satisfaction_updated_at?: string | null
           updated_at?: string
+          warranty_notes?: string | null
+          warranty_status?: string
         }
         Relationships: [
           {
@@ -3895,6 +3910,10 @@ export type Database = {
           p_type: Database["public"]["Enums"]["ncf_type"]
         }
         Returns: string
+      }
+      save_ecf_policy: {
+        Args: { p_dealer_id: string; p_disable?: string[]; p_sequences: Json }
+        Returns: Json
       }
       pii_hash: { Args: { v: string }; Returns: string }
       pii_normalize: { Args: { v: string }; Returns: string }

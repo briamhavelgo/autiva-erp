@@ -1,7 +1,8 @@
 import { createSupabaseServerClient } from "@autiva/database";
-import { Badge, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
+import { Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { DealerRowActions } from "../dealers/dealer-row-actions";
 import { DEALER_STATUS_LABELS, PLAN_LABELS } from "@/lib/format";
+import { PLANS, formatPlanPrice } from "@/lib/pricing";
 
 export const dynamic = "force-dynamic";
 
@@ -18,47 +19,37 @@ export default async function SubscriptionsPage() {
     if (s in byStatus) byStatus[s]++;
   }
 
-  // Calculadora de Unit Economics SaaS (Valores de referencia del Spec)
-  const priceProUSD = 149; // Precio del plan Pro / mes
-  const costSupabaseUSD = 15; // Costo por DB & Storage Supabase
-  const costWhatsappUSD = 10; // Costo Meta WhatsApp Cloud API por tenant
-  const costGeminiUSD = 15; // Costo consumo tokens Gemini IA por tenant
-  const totalCostPerProTenant = costSupabaseUSD + costWhatsappUSD + costGeminiUSD; // $40 USD/mes
-
-  const mrrProyectado = byPlan.pro * priceProUSD;
-  const costoTotalInfra = (byPlan.pro * totalCostPerProTenant) + (byPlan.starter * costSupabaseUSD);
-  const margenBrutoUSD = mrrProyectado - costoTotalInfra;
-  const margenBrutoPct = mrrProyectado > 0 ? ((margenBrutoUSD / mrrProyectado) * 100).toFixed(1) : "0.0";
+  const mrrDop = byPlan.starter * PLANS.starter.price + byPlan.pro * PLANS.pro.price;
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold">Suscripciones y Unit Economics SaaS</h1>
-        <p className="text-sm text-muted-foreground">Monitoreo de concesionarios, balance de licencias y calculadora de rentabilidad unitaria.</p>
+        <h1 className="text-2xl font-semibold">Suscripciones</h1>
+        <p className="text-sm text-muted-foreground">Concesionarios, planes y MRR calculado con los precios canónicos de la landing.</p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Starter (Gratuito)</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Starter ({formatPlanPrice(PLANS.starter.price)})</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-2xl font-bold">{byPlan.starter}</p>
-            <p className="text-xs text-muted-foreground pt-1">Solo ERP Base</p>
+            <p className="text-xs text-muted-foreground pt-1">ERP base</p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Pro ($149 USD/mes)</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Pro ({formatPlanPrice(PLANS.pro.price)})</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-2xl font-bold">{byPlan.pro}</p>
-            <p className="text-xs text-muted-foreground pt-1">ERP + CRM + IA Gemini</p>
+            <p className="text-xs text-muted-foreground pt-1">ERP + CRM</p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Concesionarios Activos</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Concesionarios activos</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-2xl font-bold">{byStatus.active}</p>
@@ -67,7 +58,7 @@ export default async function SubscriptionsPage() {
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Suspendidos / Prueba</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Suspendidos / prueba</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-2xl font-bold">{byStatus.suspended + byStatus.trial}</p>
@@ -76,41 +67,22 @@ export default async function SubscriptionsPage() {
         </Card>
       </div>
 
-      {/* Widget / Calculadora de Unit Economics por Tenant */}
       <Card className="border-brand/20 bg-brand/5">
         <CardHeader>
-          <CardTitle className="text-base font-semibold flex items-center justify-between">
-            <span>Calculadora de Unit Economics (Rentabilidad por Tenant)</span>
-            <Badge variant="brand">Margen Bruto: {margenBrutoPct}%</Badge>
-          </CardTitle>
+          <CardTitle className="text-base font-semibold">MRR estimado</CardTitle>
         </CardHeader>
-        <CardContent className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4 text-sm">
-          <div>
-            <p className="text-xs font-medium text-muted-foreground">Ingreso Recurrente (MRR Est.):</p>
-            <p className="text-xl font-bold text-emerald-600">${mrrProyectado} USD / mes</p>
-            <p className="text-xs text-muted-foreground pt-1">{byPlan.pro} suscripciones Pro x $149 USD</p>
-          </div>
-          <div>
-            <p className="text-xs font-medium text-muted-foreground">Costo Est. Infraestructura / Tenant Pro:</p>
-            <p className="text-xl font-bold text-amber-600">${totalCostPerProTenant} USD / mes</p>
-            <p className="text-xs text-muted-foreground pt-1">Supabase ($15) + WhatsApp ($10) + Gemini ($15)</p>
-          </div>
-          <div>
-            <p className="text-xs font-medium text-muted-foreground">Costo Total de Servidores / APIs:</p>
-            <p className="text-xl font-bold text-amber-600">${costoTotalInfra} USD / mes</p>
-            <p className="text-xs text-muted-foreground pt-1">Infraestructura global combinada</p>
-          </div>
-          <div>
-            <p className="text-xs font-medium text-muted-foreground">Ganancia Neta Estimada (Profit):</p>
-            <p className="text-xl font-bold text-brand">${margenBrutoUSD} USD / mes</p>
-            <p className="text-xs text-muted-foreground pt-1">Utilidad mensual proyectada</p>
-          </div>
+        <CardContent className="text-sm">
+          <p className="text-2xl font-bold text-emerald-600">{formatPlanPrice(mrrDop)} / mes</p>
+          <p className="text-xs text-muted-foreground pt-1">
+            {byPlan.starter} Starter × {formatPlanPrice(PLANS.starter.price)} + {byPlan.pro} Pro × {formatPlanPrice(PLANS.pro.price)}.
+            Los costos de infraestructura se revisan por separado; no se estiman aquí.
+          </p>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>Gestión de Suscripciones y Créditos de IA</CardTitle>
+          <CardTitle>Gestión de suscripciones</CardTitle>
         </CardHeader>
         <CardContent>
           {!dealers?.length ? (
@@ -122,7 +94,6 @@ export default async function SubscriptionsPage() {
                   <TableHead>Concesionario</TableHead>
                   <TableHead>Plan</TableHead>
                   <TableHead>Estado</TableHead>
-                  <TableHead>Bolsa Créditos IA</TableHead>
                   <TableHead className="text-right">Acciones de SuperAdmin</TableHead>
                 </TableRow>
               </TableHeader>
@@ -135,15 +106,6 @@ export default async function SubscriptionsPage() {
                     </TableCell>
                     <TableCell>{PLAN_LABELS[d.plan] ?? d.plan}</TableCell>
                     <TableCell className="capitalize">{DEALER_STATUS_LABELS[d.status] ?? d.status}</TableCell>
-                    <TableCell>
-                      {d.plan === "pro" ? (
-                        <Badge variant="success" className="text-xs font-mono">
-                          1,500 IA / mes
-                        </Badge>
-                      ) : (
-                        <span className="text-xs text-muted-foreground italic">No aplica (Starter)</span>
-                      )}
-                    </TableCell>
                     <TableCell className="text-right">
                       <DealerRowActions dealer={d} />
                     </TableCell>

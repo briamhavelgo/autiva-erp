@@ -63,7 +63,7 @@ function DocumentActions({ doc, role }: { doc: DocumentRow; role: string }) {
     <div className="flex items-center justify-end gap-2">
       {doc.file_path ? (
         <Button variant="ghost" size="icon" asChild title="Ver/Descargar archivo">
-          <a href={doc.file_path} target="_blank" rel="noopener noreferrer">
+          <a href={`/api/documents/${doc.id}`} target="_blank" rel="noopener noreferrer">
             <Download className="h-4 w-4 text-brand" />
           </a>
         </Button>

@@ -1,6 +1,7 @@
 import { createSupabaseServerClient } from "@autiva/database";
 import { currentDealerId } from "@autiva/auth";
 import { canEditModule, type Module } from "./permissions";
+import { logEvent } from "./logger";
 import { type ActionResult } from "./use-toast-action";
 
 export function withPermission(
@@ -9,19 +10,38 @@ export function withPermission(
 ) {
   return async (_prev: ActionResult, formData: FormData): Promise<ActionResult> => {
     const dealerId = await currentDealerId();
-    if (!dealerId) return { error: "Sin concesionario" };
+    if (!dealerId) {
+      logEvent("warn", "action_denied", { module, reason: "no_dealer" });
+      return { error: "Sin concesionario" };
+    }
 
     const supabase = await createSupabaseServerClient();
     const { data: user } = await supabase.auth.getUser();
-    if (!user.user) return { error: "Sin sesión" };
+    if (!user.user) {
+      logEvent("warn", "action_denied", { module, dealerId, reason: "no_session" });
+      return { error: "Sin sesión" };
+    }
 
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", user.user.id)
-      .maybeSingle();
+    const [{ data: profile }, { data: dealer }] = await Promise.all([
+      supabase
+        .from("profiles")
+        .select("role, is_active")
+        .eq("id", user.user.id)
+        .maybeSingle(),
+      supabase
+        .from("dealers")
+        .select("status")
+        .eq("id", dealerId)
+        .maybeSingle()
+    ]);
 
-    if (!canEditModule(profile?.role, module)) {
+    if (!profile?.is_active || dealer?.status === "suspended") {
+      logEvent("warn", "action_denied", { module, dealerId, userId: user.user.id, role: profile?.role ?? null, reason: "inactive" });
+      return { error: "Tu usuario o el concesionario está inactivo. Contacta al administrador." };
+    }
+
+    if (!canEditModule(profile.role, module)) {
+      logEvent("warn", "action_denied", { module, dealerId, userId: user.user.id, role: profile.role, reason: "missing_permission" });
       return { error: "Acceso denegado. No tienes permisos para este módulo." };
     }
 

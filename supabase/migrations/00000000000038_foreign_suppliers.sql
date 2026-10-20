@@ -14,10 +14,11 @@ alter table public.suppliers
   add constraint suppliers_country_foreign_check
     check (country_code is null or is_foreign);
 
+-- La FK compuesta depende de `payments_id_dealer_unique`, creada en una
+-- migración con timestamp posterior. Se agrega en 20261019120100 para que
+-- `db reset` funcione en orden.
 alter table public.foreign_service_payments
-  add column payment_id uuid,
-  add constraint foreign_service_payments_payment_fk
-    foreign key (payment_id, dealer_id) references public.payments (id, dealer_id) on delete restrict;
+  add column payment_id uuid;
 
 create unique index foreign_service_payments_payment_unique_idx
   on public.foreign_service_payments (payment_id)

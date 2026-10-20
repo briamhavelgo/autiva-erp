@@ -131,6 +131,8 @@ alter table public.ecf_adjustments
   add column if not exists applied_at timestamptz;
 
 alter table public.ecf_adjustments
+  drop constraint if exists ecf_adjustments_reason_check;
+alter table public.ecf_adjustments
   add constraint ecf_adjustments_reason_check
     check (length(btrim(reason)) between 5 and 1000) not valid;
 

@@ -2,7 +2,7 @@ name: Deploy Vercel
 
 on:
   push:
-    branches: [staging, main]
+    branches: [main]
     paths-ignore:
       - "supabase/**"
       - "docs/**"
@@ -18,9 +18,9 @@ permissions:
 
 jobs:
   deploy:
-    name: Deploy ${{ github.ref_name }}
+    name: Deploy production
     runs-on: ubuntu-latest
-    environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+    environment: production
     timeout-minutes: 20
     env:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
