@@ -3869,6 +3869,15 @@ export type Database = {
         }
         Returns: Json
       }
+      admin_provision_dealer: {
+        Args: {
+          p_email: string
+          p_name: string
+          p_plan?: string
+          p_slug: string
+        }
+        Returns: Json
+      }
       current_dealer_id: { Args: never; Returns: string }
       dealer_create_user: {
         Args: { p_email: string; p_full_name?: string; p_password: string; p_role?: string }
