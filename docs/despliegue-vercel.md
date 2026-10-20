@@ -128,6 +128,8 @@ Para permitir que el flujo de autenticación, confirmación de correo y redirecc
    - `http://localhost:3001/**` *(para desarrollo local)*
    - `http://localhost:3002/**` *(para desarrollo local)*
 
+4. **Authentication -> Providers -> Email**: desactiva **Enable Sign Ups** (el alta es solo por invitación/demo), ajusta el OTP a 6 dígitos y 600 s, y configura la plantilla `recovery` y la notificación de contraseña cambiada con tu SMTP.
+
 ### Crear el primer SuperAdmin de producción
 
 Los usuarios de desarrollo y los datos demo viven en `supabase/seed.sql`; `supabase db push` no ejecuta ese archivo. En un proyecto remoto nuevo, crea primero el usuario autorizado desde **Supabase Dashboard -> Authentication -> Users** y luego marca su metadata de aplicación desde **SQL Editor**:
