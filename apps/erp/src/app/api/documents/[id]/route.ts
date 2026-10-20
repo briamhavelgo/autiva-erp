@@ -15,7 +15,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       reason: "no_active_dealer"
     });
     const target = !session
-      ? new URL("/login", process.env.NEXT_PUBLIC_LANDING_URL ?? request.url)
+      ? new URL("/login", request.url)
       : new URL(session.dealer?.status === "suspended" || !session.profile?.is_active ? "/suspended" : "/setup", request.url);
     return NextResponse.redirect(target, { headers: { "Cache-Control": "private, no-store" } });
   }

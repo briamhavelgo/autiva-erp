@@ -2,9 +2,38 @@
 
 import { createSupabaseServerClient } from "@autiva/database";
 import { redirect } from "next/navigation";
+import { z } from "zod";
+
+const credentialsSchema = z.object({
+  email: z.string().email("Email inválido"),
+  password: z.string().min(6, "Mínimo 6 caracteres")
+});
+
+export interface FormState {
+  error?: string;
+}
+
+export async function loginAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = credentialsSchema.safeParse({
+    email: formData.get("email"),
+    password: formData.get("password")
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.auth.signInWithPassword({
+    email: parsed.data.email,
+    password: parsed.data.password
+  });
+  if (error) return { error: "Credenciales inválidas" };
+
+  const { data: isAdmin } = await supabase.rpc("is_superadmin");
+  if (isAdmin) redirect(`${process.env.NEXT_PUBLIC_LANDING_URL ?? ""}/admin`);
+  redirect("/");
+}
 
 export async function logoutAction() {
   const supabase = await createSupabaseServerClient();
   await supabase.auth.signOut();
-  redirect(`${process.env.NEXT_PUBLIC_LANDING_URL ?? ""}/login`);
+  redirect("/login");
 }
