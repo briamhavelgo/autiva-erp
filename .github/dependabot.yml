@@ -2,6 +2,7 @@ version: 2
 updates:
   - package-ecosystem: npm
     directory: "/"
+    target-branch: develop
     schedule:
       interval: weekly
       day: monday
@@ -9,14 +10,20 @@ updates:
     groups:
       production-dependencies:
         dependency-type: production
+        update-types: ["minor", "patch"]
       development-dependencies:
         dependency-type: development
+        update-types: ["minor", "patch"]
     ignore:
       # Pinned intentionally: newer supabase-js resolves columns to never.
       - dependency-name: "@supabase/supabase-js"
-        versions: [">=2.50.0"]
+        versions: [">2.49.5"]
+      # Majors (Next, React, TypeScript, Recharts, lucide...) need a dedicated migration.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: "/"
+    target-branch: develop
     schedule:
       interval: monthly
     open-pull-requests-limit: 3
