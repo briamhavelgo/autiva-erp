@@ -40,6 +40,7 @@ cp .env.example apps/landing/.env.local
 cp .env.example apps/crm/.env.local
 cp .env.example apps/erp/.env.local
 # apps/erp necesita además PII_KEY (64 hex): node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+# Notificaciones: SMTP (Mailpit local, Resend, Gmail o cualquier proveedor) y CRON_SECRET para el cron diario del ERP.
 
 # 4. Levantar todo
 pnpm dev
@@ -56,6 +57,7 @@ Desde la raíz:
 | `pnpm dev` | Todos los apps en paralelo (3000/3001/3002). |
 | `pnpm build` / `pnpm typecheck` / `pnpm lint` / `pnpm test` | Turbo, todos los workspaces. |
 | `pnpm db:reset` | Re-aplica migraciones + seed (borra datos) en Supabase local. |
+| `pnpm --filter @autiva/erp db:seed-demo -- --reset` | Siembra el dealer `demo` con data de todos los módulos en Supabase local. |
 | `supabase test db` | pgTAP contra Supabase local (desde `supabase/`). |
 | `pnpm db:gen-types` | Regenera tipos de Supabase — **no correr a ciegas**, ver AGENTS.md gotcha #1. |
 

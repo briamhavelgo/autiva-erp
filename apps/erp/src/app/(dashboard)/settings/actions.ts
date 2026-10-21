@@ -356,3 +356,30 @@ export const revokeEcfContingencyAction = withPermission("settings", async (form
   return { success: "AutorizaciÃ³n de contingencia revocada" };
 });
 
+export const updateAlertSettingsAction = withPermission("settings", async (formData: FormData, dealerId: string) => {
+  const parsed = z
+    .object({
+      low_stock_threshold: z.coerce.number().int().min(0).max(100),
+      aged_days: z.coerce.number().int().min(1).max(365)
+    })
+    .safeParse({
+      low_stock_threshold: formData.get("low_stock_threshold"),
+      aged_days: formData.get("aged_days")
+    });
+  if (!parsed.success) return { error: "Usa un umbral entre 0 y 100 y una antigüedad entre 1 y 365 días." };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: dealer, error: readError } = await supabase.from("dealers").select("settings").eq("id", dealerId).maybeSingle();
+  if (readError || !dealer) return { error: "No se encontró el concesionario" };
+
+  // El spread conserva otras claves de settings; solo se tipan las dos de alertas.
+  const currentSettings = (dealer.settings ?? {}) as { low_stock_threshold?: number; aged_days?: number };
+  const { error } = await supabase
+    .from("dealers")
+    .update({ settings: { ...currentSettings, ...parsed.data } })
+    .eq("id", dealerId);
+  if (error) return { error: error.message };
+
+  revalidatePath("/settings");
+  return { success: "Preferencias de alertas guardadas" };
+});
