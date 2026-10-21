@@ -20,7 +20,7 @@ export default async function NotificationsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Notificaciones" description="Novedades del concesionario para el owner." />
+      <PageHeader title="Notificaciones" description="Novedades de tu concesionario." />
       <NotificationsList items={(data ?? []) as NotificationRow[]} />
     </div>
   );

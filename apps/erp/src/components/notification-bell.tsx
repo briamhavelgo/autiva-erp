@@ -56,26 +56,34 @@ export function NotificationBell() {
       }}
     >
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="iconSm" className="relative" aria-label="Notificaciones">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="relative"
+          aria-label={unread > 0 ? `Notificaciones, ${unread} sin leer` : "Notificaciones"}
+        >
           <Bell className="h-4 w-4" />
           {unread > 0 ? (
-            <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground">
+            <span
+              aria-hidden
+              className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground"
+            >
               {unread > 9 ? "9+" : unread}
             </span>
           ) : null}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 p-0">
+      <PopoverContent align="end" sideOffset={8} collisionPadding={12} className="w-[min(20rem,calc(100vw-1.5rem))] p-0">
         <div className="flex items-center justify-between px-4 py-3">
           <p className="text-sm font-semibold">Notificaciones</p>
           {unread > 0 ? (
-            <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={markAll}>
+            <Button type="button" variant="ghost" size="sm" className="-mr-2 h-8 px-2 text-xs" onClick={markAll}>
               Marcar todas
             </Button>
           ) : null}
         </div>
         <Separator />
-        <div className="max-h-80 overflow-y-auto">
+        <div className="max-h-[min(20rem,55dvh)] overflow-y-auto overscroll-contain">
           {items.length === 0 ? (
             <p className="px-4 py-6 text-center text-sm text-muted-foreground">Sin notificaciones todavía.</p>
           ) : (
@@ -98,7 +106,7 @@ export function NotificationBell() {
                     item.app === "crm" ? (
                       <a
                         href={href}
-                        className="block px-4 py-3 hover:bg-muted/50"
+                        className="block px-4 py-3 hover:bg-muted/50 active:bg-muted/70"
                         onClick={() => void markNotificationsReadAction([item.id])}
                       >
                         {body}
@@ -106,7 +114,7 @@ export function NotificationBell() {
                     ) : (
                       <Link
                         href={href}
-                        className="block px-4 py-3 hover:bg-muted/50"
+                        className="block px-4 py-3 hover:bg-muted/50 active:bg-muted/70"
                         onClick={() => void markNotificationsReadAction([item.id])}
                       >
                         {body}
@@ -121,11 +129,13 @@ export function NotificationBell() {
           )}
         </div>
         <Separator />
-        <div className="px-4 py-2 text-center">
-          <Link href="/notifications" className="text-xs font-medium text-brand hover:underline" onClick={() => setOpen(false)}>
-            Ver todas
-          </Link>
-        </div>
+        <Link
+          href="/notifications"
+          className="block px-4 py-3 text-center text-sm font-medium text-brand hover:bg-muted/50 active:bg-muted/70"
+          onClick={() => setOpen(false)}
+        >
+          Ver todas
+        </Link>
       </PopoverContent>
     </Popover>
   );

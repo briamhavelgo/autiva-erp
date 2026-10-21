@@ -22,8 +22,8 @@ export function AlertSettingsForm({ settings }: { settings: unknown }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Alertas del owner</CardTitle>
-        <CardDescription>Umbrales para las alertas diarias de inventario que recibe el owner en la campana y por correo.</CardDescription>
+        <CardTitle>Alertas del concesionario</CardTitle>
+        <CardDescription>Define cuándo quieres que te avisemos del inventario, en la campana y por correo.</CardDescription>
       </CardHeader>
       <CardContent>
         <form action={action} className="grid gap-4 sm:grid-cols-2">
@@ -33,20 +33,30 @@ export function AlertSettingsForm({ settings }: { settings: unknown }) {
               id="low_stock_threshold"
               name="low_stock_threshold"
               type="number"
+              inputMode="numeric"
               min={0}
               max={100}
               defaultValue={lowStockThreshold}
               required
             />
-            <p className="text-xs text-muted-foreground">Avisa cuando queden estos vehículos disponibles o menos.</p>
+            <p className="text-xs text-muted-foreground">Te avisamos cuando queden estos vehículos disponibles o menos.</p>
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="aged_days">Días para inventario parado</Label>
-            <Input id="aged_days" name="aged_days" type="number" min={1} max={365} defaultValue={agedDays} required />
-            <p className="text-xs text-muted-foreground">Avisa de los vehículos disponibles con más antigüedad.</p>
+            <Label htmlFor="aged_days">Días sin vender</Label>
+            <Input
+              id="aged_days"
+              name="aged_days"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={365}
+              defaultValue={agedDays}
+              required
+            />
+            <p className="text-xs text-muted-foreground">Te avisamos de los vehículos disponibles con más días en inventario.</p>
           </div>
           <div className="sm:col-span-2">
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" className="w-full sm:w-auto" disabled={pending}>
               {pending ? "Guardando…" : "Guardar alertas"}
             </Button>
           </div>
