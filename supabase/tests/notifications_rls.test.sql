@@ -69,7 +69,7 @@ select throws_ok(
     values ('ffffffff-ffff-4fff-8fff-000000000001', 'invoice_issued', 'Duplicada', 'invoice:ffffffff-ffff-4fff-8fff-000000000010')$$,
   '23505', null, 'dedupe_key prevents duplicated notifications'
 );
-select is((select count(*) from public.notifications where type = 'lead_new' and app = 'crm'), 1::bigint, 'lead trigger creates a CRM notification');
+select is((select count(*) from public.notifications where type = 'lead_new' and app = 'crm' and dealer_id = 'ffffffff-ffff-4fff-8fff-000000000001'), 1::bigint, 'lead trigger creates a CRM notification');
 select is((select count(*) from public.notifications where type = 'ecf_failed'), 1::bigint, 'e-CF failure trigger creates a notification');
 select is((select count(*) from public.notifications where type = 'member_joined'), 1::bigint, 'accepted invitation trigger creates a notification');
 
