@@ -60,34 +60,70 @@ interface SidebarProps {
   onToggle: () => void;
   mobileOpen: boolean;
   onMobileClose: () => void;
+  offline?: boolean;
+  offlineKeys?: string[];
+  activeSection?: string;
 }
 
-function SidebarNav({ plan, role, collapsed, onMobileClose }: { plan?: string; role?: string | null; collapsed: boolean; onMobileClose: () => void }) {
+function SidebarNav({
+  plan,
+  role,
+  collapsed,
+  onMobileClose,
+  offline,
+  offlineKeys,
+  activeSection
+}: {
+  plan?: string;
+  role?: string | null;
+  collapsed: boolean;
+  onMobileClose: () => void;
+  offline?: boolean;
+  offlineKeys?: string[];
+  activeSection?: string;
+}) {
   const pathname = usePathname();
 
   return (
     <nav className="flex-1 space-y-4 overflow-y-auto p-3">
-      {plan === "pro" && canAccessCRM(role) ? (
+      {!offline && plan === "pro" && canAccessCRM(role) ? (
         <div>
           {!collapsed && <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Apps</p>}
           <div className="space-y-0.5">
-            <a
-              href={process.env.NEXT_PUBLIC_CRM_URL ?? "/"}
-              onClick={onMobileClose}
-              className={cn(
-                "flex items-center gap-2 rounded-md px-2 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:py-1.5",
-                collapsed && "justify-center px-0"
-              )}
-              title={collapsed ? "CRM" : undefined}
-            >
-              <Target className="h-4 w-4 shrink-0" />
-              {!collapsed && <span className="flex-1 truncate">CRM</span>}
-            </a>
+            {offline ? (
+              <span
+                className={cn(
+                  "flex items-center gap-2 rounded-md px-2 py-2.5 text-sm text-muted-foreground md:py-1.5",
+                  collapsed && "justify-center px-0"
+                )}
+                title={collapsed ? "CRM" : undefined}
+              >
+                <Target className="h-4 w-4 shrink-0" />
+                {!collapsed && <span className="flex-1 truncate">CRM</span>}
+              </span>
+            ) : (
+              <a
+                href={process.env.NEXT_PUBLIC_CRM_URL ?? "/"}
+                onClick={onMobileClose}
+                className={cn(
+                  "flex items-center gap-2 rounded-md px-2 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:py-1.5",
+                  collapsed && "justify-center px-0"
+                )}
+                title={collapsed ? "CRM" : undefined}
+              >
+                <Target className="h-4 w-4 shrink-0" />
+                {!collapsed && <span className="flex-1 truncate">CRM</span>}
+              </a>
+            )}
           </div>
         </div>
       ) : null}
       {NAV.map((group) => {
-        const visibleItems = group.items.filter(item => !item.module || canViewModule(role, item.module));
+        const visibleItems = group.items.filter((item) => {
+          if (item.module && !canViewModule(role, item.module)) return false;
+          const key = item.href === "/" ? "resumen" : item.href.slice(1);
+          return !offline || !offlineKeys || offlineKeys.includes(key);
+        });
         if (visibleItems.length === 0) return null;
 
         return (
@@ -99,17 +135,32 @@ function SidebarNav({ plan, role, collapsed, onMobileClose }: { plan?: string; r
             )}
             <div className="space-y-0.5">
               {visibleItems.map((item) => {
-                const active = pathname === item.href || pathname.startsWith(item.href + "/");
-                return (
+                const itemKey = item.href === "/" ? "resumen" : item.href.slice(1);
+                const active = offline
+                  ? activeSection === itemKey
+                  : pathname === item.href || pathname.startsWith(item.href + "/");
+                const itemClass = cn(
+                  "flex items-center gap-2 rounded-md px-2 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:py-1.5",
+                  active && "bg-brand-muted font-medium text-brand",
+                  collapsed && "justify-center px-0"
+                );
+                return offline ? (
+                  <a
+                    key={item.href}
+                    href={`#${itemKey}`}
+                    onClick={onMobileClose}
+                    className={itemClass}
+                    title={collapsed ? item.label : undefined}
+                  >
+                    <item.icon className="h-4 w-4 shrink-0" />
+                    {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+                  </a>
+                ) : (
                   <Link
                     key={item.href}
                     href={item.href}
                     onClick={onMobileClose}
-                    className={cn(
-                      "flex items-center gap-2 rounded-md px-2 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:py-1.5",
-                      active && "bg-brand-muted font-medium text-brand",
-                      collapsed && "justify-center px-0"
-                    )}
+                    className={itemClass}
                     title={collapsed ? item.label : undefined}
                   >
                     <item.icon className="h-4 w-4 shrink-0" />
@@ -129,6 +180,7 @@ function SidebarLogo({ logoUrl, dealerName, collapsed }: { logoUrl?: string | nu
   return (
     <div className={cn("flex h-14 shrink-0 items-center gap-2 border-b", collapsed ? "justify-center px-2" : "px-4")}>
       {logoUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element -- el logo puede ser SVG; next/image no lo sirve sin dangerouslyAllowSVG
         <img src={logoUrl} alt="Logo concesionario" className="h-8 shrink-0 object-contain" />
       ) : (
         <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-brand text-brand-foreground">
@@ -145,7 +197,7 @@ function SidebarLogo({ logoUrl, dealerName, collapsed }: { logoUrl?: string | nu
   );
 }
 
-export function Sidebar({ plan, role, logoUrl, dealerName, collapsed, onToggle, mobileOpen, onMobileClose }: SidebarProps) {
+export function Sidebar({ plan, role, logoUrl, dealerName, collapsed, onToggle, mobileOpen, onMobileClose, offline, offlineKeys, activeSection }: SidebarProps) {
   return (
     <>
       {/* Desktop sidebar */}
@@ -156,7 +208,15 @@ export function Sidebar({ plan, role, logoUrl, dealerName, collapsed, onToggle, 
         )}
       >
         <SidebarLogo logoUrl={logoUrl} dealerName={dealerName} collapsed={collapsed} />
-        <SidebarNav plan={plan} role={role} collapsed={collapsed} onMobileClose={() => {}} />
+        <SidebarNav
+          plan={plan}
+          role={role}
+          collapsed={collapsed}
+          onMobileClose={() => {}}
+          offline={offline}
+          offlineKeys={offlineKeys}
+          activeSection={activeSection}
+        />
         <div className="border-t p-2">
           <Button
             variant="ghost"
@@ -175,7 +235,15 @@ export function Sidebar({ plan, role, logoUrl, dealerName, collapsed, onToggle, 
         <SheetContent side="left" className="w-64 p-0">
           <SheetTitle className="sr-only">Menú de navegación</SheetTitle>
           <SidebarLogo logoUrl={logoUrl} dealerName={dealerName} collapsed={false} />
-          <SidebarNav plan={plan} role={role} collapsed={false} onMobileClose={onMobileClose} />
+          <SidebarNav
+            plan={plan}
+            role={role}
+            collapsed={false}
+            onMobileClose={onMobileClose}
+            offline={offline}
+            offlineKeys={offlineKeys}
+            activeSection={activeSection}
+          />
         </SheetContent>
       </Sheet>
     </>

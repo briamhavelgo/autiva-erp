@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell } from "lucide-react";
 import { Button, Popover, PopoverContent, PopoverTrigger, Separator } from "@autiva/ui/components";
+import { createSupabaseBrowserClient } from "@autiva/database/supabase-browser";
 import { fmtDate } from "@/lib/format";
 import { markNotificationsReadAction } from "@/app/(dashboard)/notifications/actions";
 
@@ -19,7 +20,7 @@ interface NotificationItem {
 
 const CRM_URL = process.env.NEXT_PUBLIC_CRM_URL ?? "http://localhost:3001";
 
-export function NotificationBell() {
+export function NotificationBell({ dealerId }: { dealerId?: string }) {
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
@@ -32,15 +33,45 @@ export function NotificationBell() {
       setItems(data.items);
       setUnread(data.unreadCount);
     } catch {
-      // Red caída: se reintenta en el siguiente ciclo.
+      // Sin red: se sincroniza al volver a la pestaña o con Realtime.
     }
   }, []);
 
   useEffect(() => {
     void load();
-    const timer = setInterval(() => void load(), 60000);
-    return () => clearInterval(timer);
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    window.addEventListener("focus", refreshWhenVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+      window.removeEventListener("focus", refreshWhenVisible);
+    };
   }, [load]);
+
+  useEffect(() => {
+    if (!dealerId) return;
+    const supabase = createSupabaseBrowserClient();
+    const channel = supabase
+      .channel(`notifications:${dealerId}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "notifications", filter: `dealer_id=eq.${dealerId}` },
+        () => void load()
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "notifications", filter: `dealer_id=eq.${dealerId}` },
+        () => void load()
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") void load();
+      });
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [dealerId, load]);
 
   async function markAll() {
     await markNotificationsReadAction();

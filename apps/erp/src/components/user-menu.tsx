@@ -15,6 +15,7 @@ import {
   Badge
 } from "@autiva/ui/components";
 import { useTheme } from "@/components/theme-provider";
+import { clearOfflineSnapshot } from "@/lib/offline-snapshot";
 import { logoutAction } from "@/app/(auth)/login/actions";
 
 const ROLE_LABELS: Record<string, string> = {
@@ -136,6 +137,7 @@ export function UserMenu({
         <form action={logoutAction} className="w-full">
           <button
             type="submit"
+            onClick={() => void clearOfflineSnapshot()}
             className="flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-2 text-sm text-destructive outline-none transition-colors hover:bg-destructive/10 focus:bg-destructive/10"
           >
             <LogOut className="h-4 w-4" />
