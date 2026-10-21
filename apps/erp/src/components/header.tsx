@@ -2,6 +2,7 @@
 
 import { Menu } from "lucide-react";
 import { Button } from "@autiva/ui/components";
+import { NotificationBell } from "@/components/notification-bell";
 import { UserMenu } from "@/components/user-menu";
 
 interface HeaderProps {
@@ -38,6 +39,7 @@ export function Header({
         </div>
       </div>
       <div className="flex items-center gap-3">
+        {role === "owner" ? <NotificationBell /> : null}
         <UserMenu
           userName={userName}
           userEmail={userEmail}
