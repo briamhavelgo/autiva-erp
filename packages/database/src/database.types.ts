@@ -1912,6 +1912,59 @@ export type Database = {
           },
         ]
       }
+      notifications: {
+        Row: {
+          app: string
+          body: string | null
+          created_at: string
+          dealer_id: string
+          dedupe_key: string | null
+          email_sent_at: string | null
+          entity_id: string | null
+          id: string
+          link: string | null
+          read_at: string | null
+          title: string
+          type: string
+        }
+        Insert: {
+          app?: string
+          body?: string | null
+          created_at?: string
+          dealer_id: string
+          dedupe_key?: string | null
+          email_sent_at?: string | null
+          entity_id?: string | null
+          id?: string
+          link?: string | null
+          read_at?: string | null
+          title: string
+          type: string
+        }
+        Update: {
+          app?: string
+          body?: string | null
+          created_at?: string
+          dealer_id?: string
+          dedupe_key?: string | null
+          email_sent_at?: string | null
+          entity_id?: string | null
+          id?: string
+          link?: string | null
+          read_at?: string | null
+          title?: string
+          type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notifications_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       payables: {
         Row: {
           amount: number

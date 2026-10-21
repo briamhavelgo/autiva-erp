@@ -40,6 +40,7 @@ cp .env.example apps/landing/.env.local
 cp .env.example apps/crm/.env.local
 cp .env.example apps/erp/.env.local
 # apps/erp necesita además PII_KEY (64 hex): node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+# Notificaciones: SMTP (Mailpit local, Resend, Gmail o cualquier proveedor) y CRON_SECRET para el cron diario del ERP.
 
 # 4. Levantar todo
 pnpm dev

@@ -24,6 +24,8 @@ api_url = "http://127.0.0.1"
 [local_smtp]
 enabled = true
 port = 54324
+# SMTP expuesto para que el ERP envíe el correo de notificaciones en local.
+smtp_port = 54325
 
 [auth]
 enabled = true
