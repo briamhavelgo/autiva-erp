@@ -1,0 +1,118 @@
+export interface DailyAlertData {
+  /** Fecha local del dealer en formato YYYY-MM-DD. */
+  date: string;
+  /** Período DGII del mes anterior en formato YYYYMM. */
+  period: string;
+  overdue: { currency: string; count: number; amount: number }[];
+  lowStock: { available: number; threshold: number };
+  aged: { count: number; days: number };
+  missingFiscal: string[];
+}
+
+export interface DailyAlert {
+  type: string;
+  title: string;
+  body: string;
+  link: string | null;
+  app: "erp";
+  dedupe_key: string;
+}
+
+const MONTHS = [
+  "enero",
+  "febrero",
+  "marzo",
+  "abril",
+  "mayo",
+  "junio",
+  "julio",
+  "agosto",
+  "septiembre",
+  "octubre",
+  "noviembre",
+  "diciembre"
+];
+
+function santoDomingoParts(now: Date): { year: number; month: number; day: number } {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Santo_Domingo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(now);
+  const value = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+  return { year: value("year"), month: value("month"), day: value("day") };
+}
+
+export function santoDomingoDate(now: Date = new Date()): string {
+  const { year, month, day } = santoDomingoParts(now);
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+export function previousPeriod(now: Date = new Date()): string {
+  const { year, month } = santoDomingoParts(now);
+  const previousYear = month === 1 ? year - 1 : year;
+  const previousMonth = month === 1 ? 12 : month - 1;
+  return `${previousYear}${String(previousMonth).padStart(2, "0")}`;
+}
+
+export function periodLabel(period: string): string {
+  const year = period.slice(0, 4);
+  const month = Number(period.slice(4, 6));
+  return `${MONTHS[month - 1] ?? period} ${year}`;
+}
+
+function moneyAmount(amount: number): string {
+  return new Intl.NumberFormat("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
+}
+
+export function buildDailyAlerts(data: DailyAlertData): DailyAlert[] {
+  const alerts: DailyAlert[] = [];
+  const overdueCount = data.overdue.reduce((sum, item) => sum + item.count, 0);
+
+  if (overdueCount > 0) {
+    alerts.push({
+      type: "cxc_overdue",
+      title: `CxC vencidas: ${overdueCount} cuota(s)`,
+      body: data.overdue.map((item) => `${item.currency} ${moneyAmount(item.amount)}`).join(" · "),
+      link: "/finance",
+      app: "erp",
+      dedupe_key: `cxc-overdue:${data.date}`
+    });
+  }
+
+  if (data.lowStock.available <= data.lowStock.threshold) {
+    alerts.push({
+      type: "low_stock",
+      title: `Stock bajo: ${data.lowStock.available} vehículo(s) disponibles`,
+      body: `El umbral configurado es ${data.lowStock.threshold}.`,
+      link: "/inventory",
+      app: "erp",
+      dedupe_key: `low-stock:${data.date}`
+    });
+  }
+
+  if (data.aged.count > 0) {
+    alerts.push({
+      type: "aged_inventory",
+      title: `Inventario parado: ${data.aged.count} vehículo(s)`,
+      body: `Llevan más de ${data.aged.days} días disponibles sin venderse.`,
+      link: "/inventory",
+      app: "erp",
+      dedupe_key: `aged-inventory:${data.date}`
+    });
+  }
+
+  if (data.missingFiscal.length > 0) {
+    alerts.push({
+      type: "fiscal_pending",
+      title: `Reportes DGII pendientes (${periodLabel(data.period)})`,
+      body: `Sin generar: ${data.missingFiscal.join(", ")}.`,
+      link: "/ncf",
+      app: "erp",
+      dedupe_key: `fiscal:${data.date}`
+    });
+  }
+
+  return alerts;
+}

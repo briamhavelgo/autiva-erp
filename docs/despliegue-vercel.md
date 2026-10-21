@@ -89,6 +89,15 @@ Configura las siguientes variables en cada proyecto de Vercel (**Settings -> Env
 | `NEXT_PUBLIC_ERP_URL` | Público | `https://autiva-erp.vercel.app` | URL pública propia del ERP. |
 | `NEXT_PUBLIC_CRM_URL` | Público | `https://autiva-crm.vercel.app` | Enlace al CRM para planes `pro`. |
 | `COOKIE_DOMAIN` | Vacío | *(No definir si usas .vercel.app)* | Dejar vacío en subdominios Vercel. |
+| `SMTP_HOST` | **Secreto** | `smtp.resend.com` | Servidor SMTP: Mailpit local (`127.0.0.1`), Resend (`smtp.resend.com`), Gmail (`smtp.gmail.com`) o cualquier proveedor. |
+| `SMTP_PORT` | **Secreto** | `465` | Puerto SMTP: 465 con TLS directo, 587 con STARTTLS, 54325 en Mailpit local. |
+| `SMTP_SECURE` | **Secreto** | `true` | `true` para 465; `false` para 587/STARTTLS o Mailpit local. |
+| `SMTP_USER` | **Secreto** | `resend` | Usuario SMTP. Resend usa `resend`; Gmail tu correo; Mailpit no lo necesita. |
+| `SMTP_PASS` | **Secreto** | `re_...` | Contraseña SMTP: API key de Resend, app password de Gmail o vacío en Mailpit. |
+| `SMTP_FROM` | Público | `Autiva <notificaciones@autiva.do>` | Remitente verificado en el proveedor. |
+| `CRON_SECRET` | **Secreto** | `openssl rand -hex 32` | Autoriza el cron diario `/api/cron/notifications`; Vercel lo envía como `Authorization: Bearer`. |
+
+> **Cron de notificaciones:** `apps/erp/vercel.json` agenda `/api/cron/notifications` a las 12:00 UTC (08:00 AST). Genera las alertas del día (CxC vencidas, stock bajo, inventario parado y reportes DGII del mes anterior) y envía un solo correo al owner con todo lo pendiente. Si el SMTP falla, la alerta queda en la campana y el correo se reintenta en la siguiente corrida. En local, Supabase expone Mailpit por SMTP en `127.0.0.1:54325` (config `[local_smtp] smtp_port`).
 
 > **Generar `PII_KEY`:**
 > Ejecuta en tu terminal local:
