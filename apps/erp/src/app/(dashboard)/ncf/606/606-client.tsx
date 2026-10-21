@@ -124,6 +124,7 @@ export function Ncf606Client({
     {
       key: "payments",
       header: "Pagos/retenciones",
+      mobileFullWidth: true,
       cell: (row) => {
         const events = paymentSummary.get(row.id) ?? [];
         const active = events.filter((item) => item.record_status === "active");

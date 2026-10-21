@@ -75,7 +75,7 @@ function SidebarNav({ plan, role, collapsed, onMobileClose }: { plan?: string; r
               href={process.env.NEXT_PUBLIC_CRM_URL ?? "/"}
               onClick={onMobileClose}
               className={cn(
-                "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
+                "flex items-center gap-2 rounded-md px-2 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:py-1.5",
                 collapsed && "justify-center px-0"
               )}
               title={collapsed ? "CRM" : undefined}
@@ -106,7 +106,7 @@ function SidebarNav({ plan, role, collapsed, onMobileClose }: { plan?: string; r
                     href={item.href}
                     onClick={onMobileClose}
                     className={cn(
-                      "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
+                      "flex items-center gap-2 rounded-md px-2 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:py-1.5",
                       active && "bg-brand-muted font-medium text-brand",
                       collapsed && "justify-center px-0"
                     )}

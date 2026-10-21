@@ -14,13 +14,13 @@ export function PageHeader({
   createLabel?: string;
 }) {
   return (
-    <div className="mb-6 flex items-start justify-between gap-4">
-      <div>
+    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+      <div className="min-w-0">
         <h1 className="text-2xl font-semibold">{title}</h1>
         {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
       </div>
       {createHref ? (
-        <Button asChild>
+        <Button asChild className="w-full sm:w-auto">
           <Link href={createHref}>
             <Plus />
             {createLabel ?? "Nuevo"}

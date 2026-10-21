@@ -56,6 +56,7 @@ const columns: Column<OrderRow>[] = [
     header: "Subtotal",
     sortValue: (o) => o.subtotal,
     className: "text-right",
+    hideOnMobile: true,
     cell: (o) => fmtMoney(o.subtotal || Math.round((o.sale_price / 1.18) * 100) / 100, o.sale_currency)
   },
   {
@@ -63,6 +64,7 @@ const columns: Column<OrderRow>[] = [
     header: "ITBIS",
     sortValue: (o) => o.itbis,
     className: "text-right",
+    hideOnMobile: true,
     cell: (o) => fmtMoney(o.itbis || Math.round((o.sale_price / 1.18 * 0.18) * 100) / 100, o.sale_currency)
   },
   {

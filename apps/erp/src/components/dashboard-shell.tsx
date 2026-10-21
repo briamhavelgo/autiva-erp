@@ -48,7 +48,7 @@ export function DashboardShell({
           avatarUrl={avatarUrl}
           onMenuClick={() => setMobileOpen(true)}
         />
-        <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 md:p-6">{children}</main>
+        <main className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain scrollbar-none p-4 md:p-6">{children}</main>
       </div>
     </div>
   );

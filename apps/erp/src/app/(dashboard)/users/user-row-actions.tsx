@@ -26,8 +26,8 @@ export function UserRowActions({
   }
 
   return (
-    <div className="flex items-center gap-3">
-      <form action={roleState.submit} className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <form action={roleState.submit} className="flex flex-wrap items-center gap-2">
         <input type="hidden" name="user_id" value={user.id} />
         <div className="flex items-center gap-1">
           <HelpTooltip text="Rol que tendrá el usuario. Cada rol determina los módulos y acciones que puede utilizar." />

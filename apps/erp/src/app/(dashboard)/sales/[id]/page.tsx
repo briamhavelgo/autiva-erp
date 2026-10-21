@@ -75,7 +75,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
 
       <OrderActions orderId={order.id} status={order.status} ncfType={order.ncf_type} />
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-2 [&>*]:min-w-0">
         <Card>
           <CardHeader><CardTitle>Detalle</CardTitle></CardHeader>
           <CardContent className="space-y-2 text-sm">

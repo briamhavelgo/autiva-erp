@@ -26,6 +26,8 @@ export interface Column<T> {
   cell: (row: T) => ReactNode;
   sortValue?: (row: T) => string | number;
   className?: string;
+  hideOnMobile?: boolean;
+  mobileFullWidth?: boolean;
 }
 
 interface DataTableProps<T> {
@@ -135,6 +137,20 @@ export function DataTable<T extends AnyRow>({
     }
   };
 
+  const mobileColumns = columns.filter((col) => !col.hideOnMobile);
+  const emptyContent = (
+    <div className="mx-auto flex max-w-sm flex-col items-center justify-center space-y-2.5 py-8 text-center">
+      <div className="rounded-full bg-muted/60 p-3 text-muted-foreground border shadow-xs">
+        {emptyIcon ?? <Inbox className="h-6 w-6" />}
+      </div>
+      <p className="text-sm font-semibold text-foreground">{emptyTitle}</p>
+      {emptyDescription ? (
+        <p className="text-xs text-muted-foreground max-w-xs">{emptyDescription}</p>
+      ) : null}
+      {emptyAction ? <div className="pt-1">{emptyAction}</div> : null}
+    </div>
+  );
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -153,10 +169,50 @@ export function DataTable<T extends AnyRow>({
         {toolbar}
       </div>
 
-      <div className="rounded-lg border">
-        {tableScrollLabel ? (
-          <p className="px-3 pt-2 text-xs text-muted-foreground sm:hidden">Desliza horizontalmente para consultar todas las columnas.</p>
-        ) : null}
+      <div className="space-y-2 md:hidden">
+        {rows.length ? (
+          rows.map((row, i) => {
+            const [lead, ...fields] = mobileColumns;
+            const isAction = (col: Column<T>) => col.key === "actions" || !col.header;
+            const mutedFields = fields.filter((col) => !isAction(col));
+            const actionFields = mobileColumns.filter(isAction);
+            return (
+              <div key={i} className="rounded-lg border bg-card p-3">
+                {lead ? (
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{lead.header}</p>
+                    <div className="mt-0.5 min-w-0 break-words text-sm">{lead.cell(row)}</div>
+                  </div>
+                ) : null}
+                {mutedFields.length ? (
+                  <dl className="mt-2 space-y-1.5 border-t pt-2">
+                    {mutedFields.map((col) =>
+                      col.mobileFullWidth ? (
+                        <div key={col.key} className="space-y-1">
+                          <dt className="text-xs text-muted-foreground">{col.header}</dt>
+                          <dd className="min-w-0">{col.cell(row)}</dd>
+                        </div>
+                      ) : (
+                        <div key={col.key} className="flex items-start justify-between gap-3 text-sm">
+                          <dt className="shrink-0 text-xs text-muted-foreground">{col.header}</dt>
+                          <dd className={cn("min-w-0 overflow-hidden break-words text-right", col.className)}>{col.cell(row)}</dd>
+                        </div>
+                      )
+                    )}
+                  </dl>
+                ) : null}
+                {actionFields.map((col) => (
+                  <div key={col.key} className="mt-2 border-t pt-2">{col.cell(row)}</div>
+                ))}
+              </div>
+            );
+          })
+        ) : (
+          <div className="rounded-lg border bg-card">{emptyContent}</div>
+        )}
+      </div>
+
+      <div className="hidden rounded-lg border md:block">
         <Table scrollRegionLabel={tableScrollLabel}>
           <TableHeader>
             <TableRow>
@@ -195,17 +251,8 @@ export function DataTable<T extends AnyRow>({
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan={columns.length} className="h-44 text-center py-8">
-                  <div className="flex flex-col items-center justify-center max-w-sm mx-auto space-y-2.5">
-                    <div className="rounded-full bg-muted/60 p-3 text-muted-foreground border shadow-xs">
-                      {emptyIcon ?? <Inbox className="h-6 w-6" />}
-                    </div>
-                    <p className="text-sm font-semibold text-foreground">{emptyTitle}</p>
-                    {emptyDescription ? (
-                      <p className="text-xs text-muted-foreground max-w-xs">{emptyDescription}</p>
-                    ) : null}
-                    {emptyAction ? <div className="pt-1">{emptyAction}</div> : null}
-                  </div>
+                <TableCell colSpan={columns.length} className="py-8 text-center">
+                  {emptyContent}
                 </TableCell>
               </TableRow>
             )}

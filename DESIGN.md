@@ -40,7 +40,7 @@ Autiva uses a restrained operational interface for dealership work. Fiscal scree
 
 - Required coverage: 390 px mobile, 768 px tablet and 1440 px desktop.
 - Configuration cards stack on mobile. Action rows wrap and keep each control at least 40 px high.
-- Printable documents preserve Letter proportions and may expose a horizontal detail scroller on small screens outside print mode.
+- Operational `DataTable` lists render as stacked cards below 768 px; secondary columns are hidden with `hideOnMobile`. Printable documents preserve Letter proportions and may expose a horizontal detail scroller on small screens outside print mode.
 
 ## 7. Accepted debt
 

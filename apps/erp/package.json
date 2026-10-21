@@ -8,7 +8,8 @@
     "start": "next start -p 3002",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:seed-demo": "tsx --conditions=react-server --env-file=.env.local scripts/seed-demo.mjs"
   },
   "dependencies": {
     "@autiva/auth": "workspace:*",

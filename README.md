@@ -57,6 +57,7 @@ Desde la raíz:
 | `pnpm dev` | Todos los apps en paralelo (3000/3001/3002). |
 | `pnpm build` / `pnpm typecheck` / `pnpm lint` / `pnpm test` | Turbo, todos los workspaces. |
 | `pnpm db:reset` | Re-aplica migraciones + seed (borra datos) en Supabase local. |
+| `pnpm --filter @autiva/erp db:seed-demo -- --reset` | Siembra el dealer `demo` con data de todos los módulos en Supabase local. |
 | `supabase test db` | pgTAP contra Supabase local (desde `supabase/`). |
 | `pnpm db:gen-types` | Regenera tipos de Supabase — **no correr a ciegas**, ver AGENTS.md gotcha #1. |
 

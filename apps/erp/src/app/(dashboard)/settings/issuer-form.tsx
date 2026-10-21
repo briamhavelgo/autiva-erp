@@ -150,7 +150,7 @@ export function IssuerForm({ issuer }: { issuer: Issuer }) {
         </CardContent>
       </Card>
 
-      <Button type="submit" size="lg" disabled={pending}>
+      <Button type="submit" size="lg" disabled={pending} className="w-full whitespace-normal sm:w-auto">
         {pending ? "Guardando..." : "Guardar Cambios de Configuración"}
       </Button>
     </form>

@@ -65,6 +65,7 @@ const columns: Column<CustomerRow>[] = [
     key: "cedula_verified",
     header: "Cédula",
     sortValue: (c) => String(c.cedula_verified),
+    hideOnMobile: true,
     cell: (c) =>
       c.cedula ? (
         <StatusBadge value={c.cedula_verified ? "Verificada" : "Pendiente"} variants={{ Verificada: "success", Pendiente: "warning" }} />
@@ -76,6 +77,7 @@ const columns: Column<CustomerRow>[] = [
     key: "rnc_verified",
     header: "RNC",
     sortValue: (c) => String(c.rnc_verified),
+    hideOnMobile: true,
     cell: (c) =>
       c.rnc_hash ? (
         <StatusBadge value={c.rnc_verified ? "Verificado" : "Pendiente"} variants={{ Verificado: "success", Pendiente: "warning" }} />

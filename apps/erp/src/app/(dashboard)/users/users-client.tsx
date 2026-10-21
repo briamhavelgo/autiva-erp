@@ -237,7 +237,7 @@ export function UsersClient({
         <TabsList className="grid w-full sm:w-auto grid-cols-2">
           <TabsTrigger value="members" className="gap-2">
             <Users className="h-4 w-4" />
-            <span>Miembros activos</span>
+            <span>Miembros</span>
             <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-xs font-normal">
               {users.length}
             </Badge>
@@ -245,7 +245,7 @@ export function UsersClient({
 
           <TabsTrigger value="invitations" className="gap-2">
             <Send className="h-4 w-4" />
-            <span>Invitaciones pendientes</span>
+            <span>Invitaciones</span>
             {invitations.length > 0 && (
               <Badge variant="brand" className="ml-1 px-1.5 py-0 text-xs font-normal">
                 {invitations.length}

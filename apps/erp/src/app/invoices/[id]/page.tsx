@@ -200,7 +200,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
 
           <p className="mb-2 mt-6 text-xs text-slate-500 print:hidden sm:hidden">Desliza la tabla para consultar todas las columnas.</p>
           <div
-            className="max-w-full overflow-x-auto print:overflow-visible"
+            className="max-w-full overflow-x-auto scrollbar-thumb-accent print:overflow-visible"
             role="region"
             tabIndex={0}
             aria-label="Detalle de líneas de la factura. Desplázate horizontalmente para consultar todas las columnas."

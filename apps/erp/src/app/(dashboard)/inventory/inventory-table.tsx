@@ -40,6 +40,7 @@ const columns: Column<VehicleRow>[] = [
   {
     key: "photo",
     header: "Foto",
+    hideOnMobile: true,
     cell: (v) => {
       const firstPhoto = v.photos && v.photos.length > 0 ? v.photos[0] : null;
       return firstPhoto ? (
@@ -121,7 +122,7 @@ export function InventoryTable({ data, role, totalCount }: { data: VehicleRow[];
       serverPagination={true}
       totalServerCount={totalCount ?? 0}
       toolbar={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <ExportDropdown type="inventory" data={data as never} />
           <RoleGate role={role} module="inventory">
             <ImportWizardDialog
