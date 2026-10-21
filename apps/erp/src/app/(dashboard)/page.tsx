@@ -105,14 +105,14 @@ export default async function DashboardPage() {
 
   return (
     <div className="min-w-0 space-y-6">
-      <div className="flex items-start justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold">Panel</h1>
           <p className="text-sm text-muted-foreground">
             Bienvenido, {session.user.full_name} · {session.dealer?.name}
           </p>
         </div>
-        <Card className="flex items-center gap-3 px-4 py-2">
+        <Card className="flex w-full items-center gap-3 px-4 py-2 sm:w-auto">
           <TrendingUp className="h-4 w-4 text-chart-2" />
           <div className="text-sm">
             <p className="font-medium">Ventas confirmadas (6 meses)</p>
@@ -124,16 +124,16 @@ export default async function DashboardPage() {
         <p className="text-sm text-warning">Se excluyeron {salesMissingExchangeRate} venta(s) en USD sin tasa de cambio.</p>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 sm:gap-4 lg:grid-cols-4">
         {cards.map((c) => (
           <Card key={c.title}>
-            <CardContent className="flex items-center gap-4 pt-6">
-              <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${c.bg}`}>
-                <c.icon className={`h-5 w-5 ${c.accent}`} />
+            <CardContent className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:gap-4 sm:p-6">
+              <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg sm:h-11 sm:w-11 ${c.bg}`}>
+                <c.icon className={`h-4 w-4 sm:h-5 sm:w-5 ${c.accent}`} />
               </div>
-              <div>
-                <p className="text-sm text-muted-foreground">{c.title}</p>
-                <p className="text-2xl font-bold">{c.value}</p>
+              <div className="min-w-0">
+                <p className="text-xs leading-tight text-muted-foreground sm:text-sm">{c.title}</p>
+                <p className="mt-0.5 text-lg font-bold leading-tight sm:text-2xl">{c.value}</p>
               </div>
             </CardContent>
           </Card>

@@ -50,8 +50,8 @@ const columns: Column<AuditRow>[] = [
     )
   },
   { key: "entity", header: "Entidad", cell: (l) => <span className="text-xs">{l.entity ?? "-"}</span> },
-  { key: "entity_id", header: "ID", cell: (l) => <span className="font-mono text-xs">{l.entity_id ? l.entity_id.slice(0, 8) : "-"}</span> },
-  { key: "meta", header: "Detalle", cell: (l) => <span className="max-w-[300px] truncate text-xs">{l.meta || "-"}</span> },
+  { key: "entity_id", header: "ID", hideOnMobile: true, cell: (l) => <span className="font-mono text-xs">{l.entity_id ? l.entity_id.slice(0, 8) : "-"}</span> },
+  { key: "meta", header: "Detalle", cell: (l) => <span className="block max-w-[300px] truncate text-xs">{l.meta || "-"}</span> },
   { key: "actor", header: "Usuario", cell: (l) => <span className="text-xs">{l.actor ?? "sistema"}</span> }
 ];
 

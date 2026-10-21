@@ -66,7 +66,7 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
         </p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-3 [&>*]:min-w-0">
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle className="flex items-center justify-between">
@@ -75,11 +75,11 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <dl className="grid grid-cols-2 gap-4 text-sm md:grid-cols-3">
+            <dl className="grid grid-cols-1 gap-4 text-sm min-[400px]:grid-cols-2 md:grid-cols-3">
               {spec.map(([k, v]) => (
                 <div key={k}>
                   <dt className="text-muted-foreground">{k}</dt>
-                  <dd className="font-medium">{v ?? "-"}</dd>
+                  <dd className="break-words font-medium">{v ?? "-"}</dd>
                 </div>
               ))}
               <div>

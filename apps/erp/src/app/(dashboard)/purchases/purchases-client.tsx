@@ -59,8 +59,8 @@ const orderColumns: Column<OrderRow>[] = [
   { key: "supplier", header: "Proveedor", sortValue: (o) => o.supplier ?? "", cell: (o) => o.supplier ?? "-" },
   { key: "placed_at", header: "Fecha", sortValue: (o) => o.placed_at ?? "", cell: (o) => (o.placed_at ? fmtDate(o.placed_at) : "-") },
   { key: "dealer_invoice_no", header: "Factura", cell: (o) => <span className="font-mono text-xs">{o.dealer_invoice_no ?? "-"}</span> },
-  { key: "subtotal", header: "Subtotal", className: "text-right", sortValue: (o) => o.subtotal, cell: (o) => fmtMoney(o.subtotal, o.currency) },
-  { key: "itbis", header: "ITBIS", className: "text-right", sortValue: (o) => o.itbis, cell: (o) => fmtMoney(o.itbis, o.currency) },
+  { key: "subtotal", header: "Subtotal", className: "text-right", sortValue: (o) => o.subtotal, hideOnMobile: true, cell: (o) => fmtMoney(o.subtotal, o.currency) },
+  { key: "itbis", header: "ITBIS", className: "text-right", sortValue: (o) => o.itbis, hideOnMobile: true, cell: (o) => fmtMoney(o.itbis, o.currency) },
   { key: "total", header: "Total", className: "text-right", sortValue: (o) => o.total, cell: (o) => <span className="font-semibold">{fmtMoney(o.total, o.currency)}</span> },
   { key: "status", header: "Estado", sortValue: (o) => o.status, cell: (o) => <span className="capitalize">{o.status}</span> }
 ];

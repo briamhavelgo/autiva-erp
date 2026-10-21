@@ -7,7 +7,7 @@ import { addRepairItemAction, assignMechanicAction, setRepairStatusAction } from
 export function AssignMechanicForm({ orderId, mechanics }: { orderId: string; mechanics: { id: string; full_name: string | null }[] }) {
   const { submit, pending } = useToastAction(assignMechanicAction);
   return (
-    <form action={submit} className="flex items-center gap-2">
+    <form action={submit} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="order_id" value={orderId} />
       <HelpTooltip text="Mecánico responsable de ejecutar el trabajo de esta orden." />
       <Select name="mechanic_id" required>
@@ -24,7 +24,7 @@ export function AssignMechanicForm({ orderId, mechanics }: { orderId: string; me
 export function RepairItemsForm({ orderId }: { orderId: string }) {
   const { submit, pending } = useToastAction(addRepairItemAction);
   return (
-    <form action={submit} className="flex items-center gap-2">
+    <form action={submit} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="order_id" value={orderId} />
       <HelpTooltip text="Descripción de la pieza, servicio o mano de obra que se agrega a la orden." />
       <Input name="description" placeholder="Partida" className="h-8 w-40" />
@@ -43,7 +43,7 @@ export function RepairItemsForm({ orderId }: { orderId: string }) {
 export function RepairActions({ orderId, status }: { orderId: string; status: string }) {
   const { submit, pending } = useToastAction(setRepairStatusAction);
   return (
-    <form action={submit} className="flex items-center gap-2">
+    <form action={submit} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="order_id" value={orderId} />
       <HelpTooltip text="Estado actual de la orden de reparación. Cambiarlo comunica el avance del trabajo." />
       <StatusSelect name="status" value={status} />
