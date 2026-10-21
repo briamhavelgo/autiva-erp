@@ -122,6 +122,7 @@ export function IssuerForm({ issuer }: { issuer: Issuer }) {
             />
             {logoPreview ? (
               <div className="relative h-20 w-28 overflow-hidden rounded-lg border bg-muted p-1">
+                {/* eslint-disable-next-line @next/next/no-img-element -- logo remoto puede ser SVG o preview blob:; next/image no optimiza SVG sin dangerouslyAllowSVG */}
                 <img src={logoPreview} alt="Logo concesionario" className="h-full w-full object-contain" />
                 <button
                   type="button"

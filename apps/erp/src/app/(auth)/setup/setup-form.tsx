@@ -151,6 +151,7 @@ export function SetupForm() {
           />
           {logoPreview ? (
             <div className="relative h-20 w-20 overflow-hidden rounded-lg border bg-muted p-1">
+              {/* eslint-disable-next-line @next/next/no-img-element -- preview local (blob:), next/image solo lo puede mostrar sin optimizar */}
               <img src={logoPreview} alt="Logo preview" className="h-full w-full object-contain" />
               <button
                 type="button"

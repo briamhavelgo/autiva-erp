@@ -168,6 +168,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               {issuer.email ? <p className="text-sm">{issuer.email}</p> : null}
             </div>
             {dealer?.logo_url ? (
+              // eslint-disable-next-line @next/next/no-img-element -- el logo puede ser SVG; next/image no lo sirve sin dangerouslyAllowSVG
               <img src={dealer.logo_url} alt="Logo" className="h-16 w-auto object-contain" />
             ) : null}
           </div>
@@ -254,6 +255,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
 
           {transmission?.qr_url && qrDataUrl ? (
             <div className="mt-5 flex items-start gap-4 border-t pt-4">
+              {/* eslint-disable-next-line @next/next/no-img-element -- QR generado como data: URL en memoria; no hay nada que optimizar */}
               <img src={qrDataUrl} alt="Código QR e-CF" className="h-24 w-24" />
               <div className="space-y-0.5 text-xs">
                 <p className="font-semibold">COMPROBANTE FISCAL ELECTRÓNICO (e-CF)</p>
