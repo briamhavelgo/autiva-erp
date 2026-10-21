@@ -5,7 +5,7 @@ type TableProps = React.HTMLAttributes<HTMLTableElement> & { scrollRegionLabel?:
 
 const Table = React.forwardRef<HTMLTableElement, TableProps>(({ className, scrollRegionLabel, ...props }, ref) => (
   <div
-    className="relative w-full overflow-auto"
+    className="relative w-full overflow-auto scrollbar-thumb-accent"
     role={scrollRegionLabel ? "region" : undefined}
     tabIndex={scrollRegionLabel ? 0 : undefined}
     aria-label={scrollRegionLabel}
