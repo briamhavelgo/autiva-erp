@@ -95,7 +95,6 @@ export async function moveLeadStageAction(leadId: string, stage: LeadStage): Pro
   if (!LEAD_STAGES.includes(stage)) return { error: "Etapa inválida" };
   const context = await currentCrmContext();
   if ("error" in context) return { error: context.error };
-  const dealerId = context.dealerId;
 
   const supabase = await createSupabaseServerClient();
   const patch: { stage: LeadStage; won_at?: string | null } = { stage };
