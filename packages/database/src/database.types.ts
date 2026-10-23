@@ -742,6 +742,41 @@ export type Database = {
           },
         ]
       }
+      dealer_financial_entities: {
+        Row: {
+          created_at: string
+          dealer_id: string
+          id: string
+          is_active: boolean
+          kind: string
+          name: string
+        }
+        Insert: {
+          created_at?: string
+          dealer_id: string
+          id?: string
+          is_active?: boolean
+          kind: string
+          name: string
+        }
+        Update: {
+          created_at?: string
+          dealer_id?: string
+          id?: string
+          is_active?: boolean
+          kind?: string
+          name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dealer_financial_entities_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       dealer_invitations: {
         Row: {
           accepted_at: string | null
@@ -2699,13 +2734,17 @@ export type Database = {
           contract_id: string | null
           created_at: string
           customer_id: string | null
+          dealer_financed_amount: number
           dealer_id: string
+          dealer_interest_rate: number
+          dealer_term_months: number
           delivery_date: string | null
           down_payment: number
           due_date: string | null
           exchange_rate: number | null
           financed_amount: number
           financing_institution: string | null
+          financing_institution_id: string | null
           id: string
           interest_rate: number
           itbis: number
@@ -2714,6 +2753,7 @@ export type Database = {
           ncf_type: Database["public"]["Enums"]["ncf_type"] | null
           notes: string | null
           order_no: string
+          origin_bank_id: string | null
           payment_method: string | null
           placa_amount: number
           sale_currency: Database["public"]["Enums"]["currency"]
@@ -2735,13 +2775,17 @@ export type Database = {
           contract_id?: string | null
           created_at?: string
           customer_id?: string | null
+          dealer_financed_amount?: number
           dealer_id: string
+          dealer_interest_rate?: number
+          dealer_term_months?: number
           delivery_date?: string | null
           down_payment?: number
           due_date?: string | null
           exchange_rate?: number | null
           financed_amount?: number
           financing_institution?: string | null
+          financing_institution_id?: string | null
           id?: string
           interest_rate?: number
           itbis?: number
@@ -2750,6 +2794,7 @@ export type Database = {
           ncf_type?: Database["public"]["Enums"]["ncf_type"] | null
           notes?: string | null
           order_no: string
+          origin_bank_id?: string | null
           payment_method?: string | null
           placa_amount?: number
           sale_currency?: Database["public"]["Enums"]["currency"]
@@ -2771,13 +2816,17 @@ export type Database = {
           contract_id?: string | null
           created_at?: string
           customer_id?: string | null
+          dealer_financed_amount?: number
           dealer_id?: string
+          dealer_interest_rate?: number
+          dealer_term_months?: number
           delivery_date?: string | null
           down_payment?: number
           due_date?: string | null
           exchange_rate?: number | null
           financed_amount?: number
           financing_institution?: string | null
+          financing_institution_id?: string | null
           id?: string
           interest_rate?: number
           itbis?: number
@@ -2786,6 +2835,7 @@ export type Database = {
           ncf_type?: Database["public"]["Enums"]["ncf_type"] | null
           notes?: string | null
           order_no?: string
+          origin_bank_id?: string | null
           payment_method?: string | null
           placa_amount?: number
           sale_currency?: Database["public"]["Enums"]["currency"]
@@ -2823,10 +2873,24 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "sale_orders_financing_institution_id_fkey"
+            columns: ["financing_institution_id"]
+            isOneToOne: false
+            referencedRelation: "dealer_financial_entities"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "sale_orders_lead_id_fkey"
             columns: ["lead_id"]
             isOneToOne: false
             referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_orders_origin_bank_id_fkey"
+            columns: ["origin_bank_id"]
+            isOneToOne: false
+            referencedRelation: "dealer_financial_entities"
             referencedColumns: ["id"]
           },
           {

@@ -5,6 +5,7 @@ import { IssuerForm } from "./issuer-form";
 import { EcfForm, type EcfCertMeta } from "./ecf-form";
 import { EcfPolicyForm } from "./ecf-policy-form";
 import { AlertSettingsForm } from "./alert-settings-form";
+import { SalesCatalogsCard, type FinancialEntity } from "./sales-catalogs-card";
 
 function todayInSantoDomingo(): string {
   const parts = new Intl.DateTimeFormat("en", {
@@ -34,7 +35,7 @@ export default async function SettingsPage() {
     .select("name, legal_name, rnc, issuer_document_type, issuer_document, address, phone, email, logo_url, theme_color, ecf_enabled, ecf_cert_meta, ecf_cert_enc, ecf_mandatory_at, settings")
     .eq("id", dealerId)
     .single();
-  const [{ data: sequences }, { data: contingencies }] = await Promise.all([
+  const [{ data: sequences }, { data: contingencies }, { data: financialEntities }] = await Promise.all([
     supabase
       .from("ecf_sequences")
       .select("ecf_type, range_start, range_end, current, expires_at, enabled")
@@ -43,7 +44,13 @@ export default async function SettingsPage() {
       .from("ecf_contingency_authorizations")
       .select("id, reference, reason, valid_from, valid_until, document_path, revoked_at")
       .eq("dealer_id", dealerId)
-      .order("created_at", { ascending: false })
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("dealer_financial_entities")
+      .select("id, kind, name, is_active")
+      .eq("dealer_id", dealerId)
+      .order("kind")
+      .order("name")
   ]);
   const canManageEcfPolicy = session.profile.role === "owner" || session.profile.role === "admin";
 
@@ -56,6 +63,7 @@ export default async function SettingsPage() {
       </div>
       {dealer ? <IssuerForm issuer={dealer} /> : <p>No se encontró el concesionario.</p>}
       {dealer ? <AlertSettingsForm settings={dealer.settings} /> : null}
+      <SalesCatalogsCard entities={(financialEntities ?? []) as FinancialEntity[]} />
       {dealer ? (
         <EcfForm
           enabled={dealer.ecf_enabled}

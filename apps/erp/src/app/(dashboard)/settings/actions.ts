@@ -369,3 +369,88 @@ export const updateAlertSettingsAction = withPermission("settings", async (formD
   revalidatePath("/settings");
   return { success: "Preferencias de alertas guardadas" };
 });
+
+const financialEntitySchema = z.object({
+  kind: z.enum(["financing", "bank"]),
+  name: z.string().trim().min(2, "Nombre requerido").max(80, "Máximo 80 caracteres")
+});
+
+function financialEntityError(message: string): string {
+  return message.includes("dealer_financial_entities_name_idx")
+    ? "Ya existe un registro con ese nombre."
+    : message;
+}
+
+export const createFinancialEntityAction = withPermission("settings", async (formData: FormData, dealerId: string) => {
+  const parsed = financialEntitySchema.safeParse({ kind: formData.get("kind"), name: formData.get("name") });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("dealer_financial_entities")
+    .insert({ dealer_id: dealerId, kind: parsed.data.kind, name: parsed.data.name })
+    .select("id")
+    .single();
+  if (error || !data) return { error: financialEntityError(error?.message ?? "No se pudo agregar") };
+
+  await logAudit({ action: "create", entity: "dealer_financial_entity", entityId: data.id, dealerId, meta: parsed.data });
+  revalidatePath("/settings");
+  revalidatePath("/sales/new");
+  return { success: "Registro agregado" };
+});
+
+export const renameFinancialEntityAction = withPermission("settings", async (formData: FormData, dealerId: string) => {
+  const id = String(formData.get("id") ?? "");
+  const name = String(formData.get("name") ?? "").trim();
+  if (!id || name.length < 2 || name.length > 80) return { error: "Nombre inválido" };
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase
+    .from("dealer_financial_entities")
+    .update({ name })
+    .eq("id", id)
+    .eq("dealer_id", dealerId);
+  if (error) return { error: financialEntityError(error.message) };
+
+  await logAudit({ action: "update", entity: "dealer_financial_entity", entityId: id, dealerId, meta: { name } });
+  revalidatePath("/settings");
+  revalidatePath("/sales/new");
+  return { success: "Registro actualizado" };
+});
+
+export const toggleFinancialEntityAction = withPermission("settings", async (formData: FormData, dealerId: string) => {
+  const id = String(formData.get("id") ?? "");
+  const isActive = String(formData.get("is_active")) === "true";
+  if (!id) return { error: "Registro inválido" };
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase
+    .from("dealer_financial_entities")
+    .update({ is_active: isActive })
+    .eq("id", id)
+    .eq("dealer_id", dealerId);
+  if (error) return { error: error.message };
+
+  await logAudit({ action: "update", entity: "dealer_financial_entity", entityId: id, dealerId, meta: { is_active: isActive } });
+  revalidatePath("/settings");
+  revalidatePath("/sales/new");
+  return { success: isActive ? "Registro activado" : "Registro desactivado" };
+});
+
+export const deleteFinancialEntityAction = withPermission("settings", async (formData: FormData, dealerId: string) => {
+  const id = String(formData.get("id") ?? "");
+  if (!id) return { error: "Registro inválido" };
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase
+    .from("dealer_financial_entities")
+    .delete()
+    .eq("id", id)
+    .eq("dealer_id", dealerId);
+  if (error) return { error: error.message };
+
+  await logAudit({ action: "delete", entity: "dealer_financial_entity", entityId: id, dealerId });
+  revalidatePath("/settings");
+  revalidatePath("/sales/new");
+  return { success: "Registro eliminado" };
+});
