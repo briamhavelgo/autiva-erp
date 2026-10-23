@@ -10,7 +10,7 @@ Monorepo con **Turborepo + pnpm** (`pnpm@11.17.0`).
 | --- | --- | --- |
 | [`apps/landing`](apps/landing) | 3000 | Sitio de marketing, login y consola `/admin` SuperAdmin (dealers, demo requests, `provision_demo`). |
 | [`apps/crm`](apps/crm) | 3001 | Leads kanban (etapas `new…won\|lost`). |
-| [`apps/erp`](apps/erp) | 3002 | ERP transaccional: inventario, compras, ventas, taller, finanzas, NCF. |
+| [`apps/erp`](apps/erp) | 3002 | ERP transaccional: inventario con trazabilidad por etapas (adquisición → aduana/CIF → llegada → venta), compras, ventas, taller, finanzas, NCF. |
 
 ## Stack
 
