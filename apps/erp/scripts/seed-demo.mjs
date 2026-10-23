@@ -261,8 +261,8 @@ async function main() {
     { dealer_id: dealerId, name: "Banreservas · Dólares", account_type: "savings", currency: "USD", account_no: "9600112233", balance: 38000 }
   ]);
   const [mainBox, workshopBox] = await many("cash_boxes", [
-    { dealer_id: dealerId, branch_id: mainBranch.id, name: "Caja Principal", currency: "DOP", balance: 185000 },
-    { dealer_id: dealerId, branch_id: workshopBranch.id, name: "Caja Taller", currency: "DOP", balance: 22000 }
+    { dealer_id: dealerId, branch_id: mainBranch.id, name: "Caja Principal", currency: "DOP", balance: 185000, opening_balance: 185000, open_at: `${daysAgo(180)}T08:00:00.000Z` },
+    { dealer_id: dealerId, branch_id: workshopBranch.id, name: "Caja Taller", currency: "DOP", balance: 22000, opening_balance: 22000, open_at: `${daysAgo(180)}T08:00:00.000Z` }
   ]);
   const [salesCenter, workshopCenter, adminCenter] = await many("cost_centers", [
     { dealer_id: dealerId, name: "Ventas", budget: 500000, currency: "DOP" },
