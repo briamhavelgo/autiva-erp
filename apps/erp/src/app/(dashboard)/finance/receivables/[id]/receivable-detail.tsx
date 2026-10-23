@@ -7,7 +7,7 @@ import { RoleGate } from "@/components/role-gate";
 import { StatusBadge } from "@/components/status-badge";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { installmentSettlement } from "@/lib/receivable-installments";
-import { ReceiptDialog } from "../../finance-forms";
+import { ReceiptDialog, type CashBoxOption } from "../../finance-forms";
 
 export interface ReceivableDetailData {
   id: string;
@@ -57,7 +57,7 @@ const METHOD_LABELS: Record<string, string> = {
   other: "Otro"
 };
 
-const installmentColumns = (role: string, receivableId: string, currency: string, today: string): Column<InstallmentRow>[] => [
+const installmentColumns = (role: string, receivableId: string, currency: string, today: string, cashBoxes: CashBoxOption[]): Column<InstallmentRow>[] => [
   { key: "dueDate", header: "Vence", sortValue: (a) => a.dueDate, cell: (a) => fmtDate(a.dueDate) },
   { key: "amount", header: "Cuota", className: "text-right", sortValue: (a) => a.amount, cell: (a) => fmtMoney(a.amount, currency) },
   { key: "paid", header: "Pagado", className: "text-right", sortValue: (a) => a.paid, cell: (a) => <span className="text-success">{fmtMoney(a.paid, currency)}</span> },
@@ -90,6 +90,7 @@ const installmentColumns = (role: string, receivableId: string, currency: string
             currency={currency}
             remaining={a.remaining}
             today={today}
+            cashBoxes={cashBoxes}
           />
         </RoleGate>
       ) : <span className="text-xs text-muted-foreground">{settlement === "adjusted" ? "Ajustada" : settlement === "paid" ? "Saldada" : "No cobrable"}</span>;
@@ -112,12 +113,14 @@ export function ReceivableDetail({
   receivable,
   amortizations,
   payments,
+  cashBoxes,
   today
 }: {
   role: string;
   receivable: ReceivableDetailData;
   amortizations: InstallmentRow[];
   payments: ReceiptRow[];
+  cashBoxes: CashBoxOption[];
   today: string;
 }) {
   return (
@@ -167,7 +170,7 @@ export function ReceivableDetail({
         <h2 className="text-sm font-semibold">Cuotas</h2>
         <DataTable
           data={amortizations}
-          columns={installmentColumns(role, receivable.id, receivable.currency, today)}
+          columns={installmentColumns(role, receivable.id, receivable.currency, today, cashBoxes)}
           emptyTitle="Sin cuotas registradas"
           pageSize={12}
         />

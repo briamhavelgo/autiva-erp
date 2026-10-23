@@ -4,9 +4,15 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { createSupabaseServerClient } from "@autiva/database";
-import { getSession, logAudit } from "@autiva/auth";
+import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { installmentSettlement } from "@/lib/receivable-installments";
+import { parseTransactionSource } from "@/lib/transaction-source";
+
+function isValidDate(value: string) {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
 
 export const createBankAccountAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
   const bankName = String(formData.get("bank_name") ?? "");
@@ -31,48 +37,259 @@ export const createBankAccountAction = withPermission("finance", async (formData
   return { success: "Cuenta bancaria creada" };
 });
 
-export const createTransactionAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
-  const accountId = String(formData.get("account_id") ?? "");
-  const kind = String(formData.get("kind") ?? "") as "deposit" | "withdrawal";
+export const createTransactionAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const source = parseTransactionSource(String(formData.get("source") ?? ""));
+  if (!source) return { error: "Selecciona la cuenta o caja del movimiento" };
+  const type = String(formData.get("type") ?? "");
+  if (type !== "income" && type !== "expense") return { error: "Tipo de movimiento inválido" };
   const amount = Number(formData.get("amount") ?? 0);
-  if (!accountId) return { error: "Cuenta requerida" };
-  if (amount <= 0) return { error: "Monto inválido" };
+  if (!Number.isFinite(amount) || amount <= 0) return { error: "Monto inválido" };
+  const date = String(formData.get("date") ?? "").trim() || new Date().toISOString().slice(0, 10);
+  if (!isValidDate(date)) return { error: "La fecha del movimiento no es válida" };
 
   const supabase = await createSupabaseServerClient();
+  let currency: string;
+
+  if (source.kind === "bank") {
+    const { data, error } = await supabase
+      .from("bank_accounts")
+      .select("currency, is_active")
+      .eq("id", source.id)
+      .eq("dealer_id", dealerId)
+      .maybeSingle();
+    if (error || !data) return { error: "La cuenta bancaria no existe" };
+    if (!data.is_active) return { error: "La cuenta bancaria está inactiva" };
+    currency = data.currency;
+  } else {
+    const { data, error } = await supabase
+      .from("cash_boxes")
+      .select("currency, is_active, open_at, closed_at")
+      .eq("id", source.id)
+      .eq("dealer_id", dealerId)
+      .maybeSingle();
+    if (error || !data) return { error: "La caja no existe" };
+    if (!data.is_active) return { error: "La caja está inactiva" };
+    if (!data.open_at || data.closed_at) return { error: "La caja está cerrada; ábrela antes de registrar movimientos" };
+    currency = data.currency;
+  }
+
   const { data, error } = await supabase
     .from("transactions")
     .insert({
       dealer_id: dealerId,
-      bank_account_id: accountId,
-      type: kind,
+      bank_account_id: source.kind === "bank" ? source.id : null,
+      cash_box_id: source.kind === "cash" ? source.id : null,
+      type,
       amount,
-      currency: String(formData.get("currency") ?? "DOP") as "DOP" | "USD",
-      note: String(formData.get("concept") ?? "").trim() || null,
+      currency: currency as "DOP" | "USD",
+      counterparty: String(formData.get("counterparty") ?? "").trim().slice(0, 120) || null,
       cost_center_id: String(formData.get("cost_center_id") ?? "") || null,
-      date: new Date().toISOString().slice(0, 10),
-      created_by: (await getSession())?.profile?.id ?? null
+      note: String(formData.get("note") ?? "").trim().slice(0, 500) || null,
+      date,
+      created_by: userId
     })
     .select("id")
     .single();
   if (error) return { error: error.message };
   await logAudit({ action: "create", entity: "transaction", entityId: data.id, dealerId });
   revalidatePath("/finance");
+  if (source.kind === "cash") revalidatePath(`/finance/cash-boxes/${source.id}`);
   return { success: "Movimiento registrado" };
 });
 
-export const createCashBoxAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const createCashBoxAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const name = String(formData.get("name") ?? "").trim();
+  if (name.length < 2) return { error: "Nombre de caja requerido" };
+  const balance = Number(formData.get("balance") ?? 0);
+  if (!Number.isFinite(balance) || balance < 0) return { error: "El saldo inicial no es válido" };
+  const branchIdRaw = String(formData.get("branch_id") ?? "").trim();
+  const branchId = !branchIdRaw || branchIdRaw === "__none" ? null : branchIdRaw;
+  const currency = String(formData.get("currency") ?? "DOP");
+
   const supabase = await createSupabaseServerClient();
-  const { error } = await supabase
+  if (branchId) {
+    const { data: branch } = await supabase.from("branches").select("id").eq("id", branchId).eq("dealer_id", dealerId).maybeSingle();
+    if (!branch) return { error: "Sucursal no válida" };
+  }
+  const { data: existing } = await supabase
+    .from("cash_boxes")
+    .select("id")
+    .eq("dealer_id", dealerId)
+    .ilike("name", name)
+    .maybeSingle();
+  if (existing) return { error: "Ya existe una caja con ese nombre" };
+
+  const { data, error } = await supabase
     .from("cash_boxes")
     .insert({
       dealer_id: dealerId,
-      name: String(formData.get("name") ?? "").trim() || "Caja principal",
-      currency: String(formData.get("currency") ?? "DOP") as "DOP" | "USD",
-      balance: Number(formData.get("balance") ?? 0) || 0
-    });
+      name,
+      branch_id: branchId,
+      currency: currency as "DOP" | "USD",
+      balance,
+      opening_balance: balance,
+      is_active: true,
+      open_at: new Date().toISOString(),
+      opened_by: userId
+    })
+    .select("id")
+    .single();
   if (error) return { error: error.message };
+  await logAudit({ action: "create", entity: "cash_box", entityId: data.id, dealerId });
   revalidatePath("/finance");
-  return { success: "Caja creada" };
+  return { success: "Caja creada y abierta" };
+});
+
+export const openCashBoxAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const cashBoxId = String(formData.get("cash_box_id") ?? "");
+  if (!cashBoxId) return { error: "Caja requerida" };
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("open_cash_box", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_cash_box_id: cashBoxId
+  });
+  if (error) return { error: error.message };
+  await logAudit({ action: "update", entity: "cash_box", entityId: cashBoxId, meta: { to: "open" }, dealerId });
+  revalidatePath("/finance");
+  revalidatePath(`/finance/cash-boxes/${cashBoxId}`);
+  return { success: "Caja abierta" };
+});
+
+export const closeCashBoxAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const cashBoxId = String(formData.get("cash_box_id") ?? "");
+  const counted = Number(formData.get("counted_balance") ?? -1);
+  if (!cashBoxId) return { error: "Caja requerida" };
+  if (!Number.isFinite(counted) || counted < 0) return { error: "El efectivo contado no es válido" };
+  const notes = String(formData.get("notes") ?? "").trim().slice(0, 500) || null;
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { data, error } = await adminSupabase.rpc("close_cash_box", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_cash_box_id: cashBoxId,
+    p_counted_balance: counted,
+    p_notes: notes
+  });
+  if (error) return { error: error.message };
+  await logAudit({ action: "update", entity: "cash_box", entityId: cashBoxId, meta: { to: "closed", counted, difference: data }, dealerId });
+  revalidatePath("/finance");
+  revalidatePath(`/finance/cash-boxes/${cashBoxId}`);
+  const difference = Number(data ?? 0);
+  return { success: difference === 0 ? "Caja cerrada sin diferencia" : `Caja cerrada con ${difference > 0 ? "sobrante" : "faltante"} de ${Math.abs(difference).toFixed(2)}` };
+});
+
+export const updateCashBoxAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+  const cashBoxId = String(formData.get("cash_box_id") ?? "");
+  const name = String(formData.get("name") ?? "").trim();
+  const branchIdRaw = String(formData.get("branch_id") ?? "").trim();
+  const branchId = !branchIdRaw || branchIdRaw === "__none" ? null : branchIdRaw;
+  if (!cashBoxId) return { error: "Caja requerida" };
+  if (name.length < 2) return { error: "Nombre de caja requerido" };
+
+  const supabase = await createSupabaseServerClient();
+  if (branchId) {
+    const { data: branch } = await supabase.from("branches").select("id").eq("id", branchId).eq("dealer_id", dealerId).maybeSingle();
+    if (!branch) return { error: "Sucursal no válida" };
+  }
+  const { data: duplicate } = await supabase
+    .from("cash_boxes")
+    .select("id")
+    .eq("dealer_id", dealerId)
+    .ilike("name", name)
+    .neq("id", cashBoxId)
+    .maybeSingle();
+  if (duplicate) return { error: "Ya existe una caja con ese nombre" };
+
+  const { data, error } = await supabase
+    .from("cash_boxes")
+    .update({ name, branch_id: branchId })
+    .eq("id", cashBoxId)
+    .eq("dealer_id", dealerId)
+    .select("id");
+  if (error) return { error: error.message };
+  if (!data || data.length === 0) return { error: "La caja no existe" };
+  await logAudit({ action: "update", entity: "cash_box", entityId: cashBoxId, dealerId });
+  revalidatePath("/finance");
+  revalidatePath(`/finance/cash-boxes/${cashBoxId}`);
+  return { success: "Caja actualizada" };
+});
+
+export const toggleCashBoxActiveAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+  const cashBoxId = String(formData.get("cash_box_id") ?? "");
+  const isActive = String(formData.get("is_active") ?? "") === "true";
+  if (!cashBoxId) return { error: "Caja requerida" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: box, error: boxError } = await supabase
+    .from("cash_boxes")
+    .select("open_at, closed_at")
+    .eq("id", cashBoxId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (boxError || !box) return { error: "La caja no existe" };
+  if (!isActive && box.open_at && !box.closed_at) return { error: "Cierra la caja antes de desactivarla" };
+
+  const { error } = await supabase
+    .from("cash_boxes")
+    .update({ is_active: isActive })
+    .eq("id", cashBoxId)
+    .eq("dealer_id", dealerId);
+  if (error) return { error: error.message };
+  await logAudit({ action: "update", entity: "cash_box", entityId: cashBoxId, meta: { is_active: isActive }, dealerId });
+  revalidatePath("/finance");
+  revalidatePath(`/finance/cash-boxes/${cashBoxId}`);
+  return { success: isActive ? "Caja activada" : "Caja desactivada" };
+});
+
+export const voidTransactionAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const transactionId = String(formData.get("transaction_id") ?? "");
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!transactionId) return { error: "Movimiento requerido" };
+  if (reason.length < 5) return { error: "Indica un motivo de al menos cinco caracteres" };
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("void_transaction", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_transaction_id: transactionId,
+    p_reason: reason
+  });
+  if (error) return { error: error.message };
+  await logAudit({ action: "update", entity: "transaction", entityId: transactionId, meta: { to: "voided", reason }, dealerId });
+  revalidatePath("/finance");
+  return { success: "Movimiento anulado" };
+});
+
+export const transferFundsAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const from = parseTransactionSource(String(formData.get("from") ?? ""));
+  const to = parseTransactionSource(String(formData.get("to") ?? ""));
+  const amount = Number(formData.get("amount") ?? 0);
+  const date = String(formData.get("date") ?? "").trim() || new Date().toISOString().slice(0, 10);
+  const note = String(formData.get("note") ?? "").trim().slice(0, 500) || null;
+  if (!from || !to) return { error: "Selecciona el origen y el destino" };
+  if (from.kind === to.kind && from.id === to.id) return { error: "El origen y el destino deben ser diferentes" };
+  if (!Number.isFinite(amount) || amount <= 0) return { error: "Monto inválido" };
+  if (!isValidDate(date)) return { error: "La fecha de la transferencia no es válida" };
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("transfer_funds", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_from_bank_id: from.kind === "bank" ? from.id : null,
+    p_from_cash_id: from.kind === "cash" ? from.id : null,
+    p_to_bank_id: to.kind === "bank" ? to.id : null,
+    p_to_cash_id: to.kind === "cash" ? to.id : null,
+    p_amount: amount,
+    p_date: date,
+    p_note: note
+  });
+  if (error) return { error: error.message };
+  await logAudit({ action: "create", entity: "fund_transfer", entityId: undefined, meta: { from: `${from.kind}:${from.id}`, to: `${to.kind}:${to.id}`, amount, date }, dealerId });
+  revalidatePath("/finance");
+  if (from.kind === "cash") revalidatePath(`/finance/cash-boxes/${from.id}`);
+  if (to.kind === "cash") revalidatePath(`/finance/cash-boxes/${to.id}`);
+  return { success: "Transferencia registrada" };
 });
 
 export const createPayableAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
@@ -118,6 +335,7 @@ const supplierPaymentSchema = z.object({
   payment_id: z.string().uuid(),
   payable_id: z.string().uuid(),
   document_id: z.string().uuid().nullable(),
+  cash_box_id: z.string().uuid().nullable(),
   paid_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   amount: z.number().finite().positive(),
   payment_form: z.number().int().min(1).max(7),
@@ -152,6 +370,7 @@ export const registerSupplierPayablePaymentAction = withPermission("finance", as
     payment_id: readText("payment_id"),
     payable_id: readText("payable_id"),
     document_id: !rawDocumentId || rawDocumentId === "__none" ? null : rawDocumentId,
+    cash_box_id: readText("cash_box_id") || null,
     paid_at: readText("paid_at"),
     amount: readAmount("amount"),
     payment_form: Number(readText("payment_form")),
@@ -168,6 +387,8 @@ export const registerSupplierPayablePaymentAction = withPermission("finance", as
   if (payment.isr_retained > 0 && payment.isr_retention_type === null) return { error: "Selecciona el tipo de retención ISR" };
   if (payment.document_id && payment.exchange_rate <= 0) return { error: "Indica una tasa de cambio válida para el documento 606" };
   if (!payment.document_id && (payment.itbis_retained > 0 || payment.isr_retained > 0)) return { error: "Vincula una factura 606 para registrar retenciones" };
+  if (payment.payment_form === 1 && !payment.cash_box_id) return { error: "Selecciona la caja de donde sale el efectivo" };
+  const cashBoxId = payment.payment_form === 1 ? payment.cash_box_id : null;
 
   const supabase = await createSupabaseServerClient();
   const { data: payable, error: payableError } = await supabase.from("payables")
@@ -192,7 +413,8 @@ export const registerSupplierPayablePaymentAction = withPermission("finance", as
     p_exchange_rate: payment.document_id ? payment.exchange_rate : null,
     p_itbis_retained: payment.itbis_retained,
     p_isr_retention_type: payment.document_id ? payment.isr_retention_type : null,
-    p_isr_retained: payment.isr_retained
+    p_isr_retained: payment.isr_retained,
+    p_cash_box_id: cashBoxId
   });
   if (error) return { error: error.message };
 
@@ -206,6 +428,7 @@ const receiptSchema = z.object({
   payment_id: z.string().uuid(),
   receivable_id: z.string().uuid(),
   amortization_id: z.string().uuid().nullable(),
+  cash_box_id: z.string().uuid().nullable(),
   paid_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   amount: z.number().finite().positive(),
   itbis_retained: z.number().finite().nonnegative(),
@@ -227,6 +450,7 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
     payment_id: readText("payment_id"),
     receivable_id: readText("receivable_id"),
     amortization_id: !rawAmortizationId || rawAmortizationId === "__oldest" ? null : rawAmortizationId,
+    cash_box_id: readText("cash_box_id") || null,
     paid_at: readText("paid_at") || new Date().toISOString().slice(0, 10),
     amount: readAmount("amount"),
     itbis_retained: readAmount("itbis_retained"),
@@ -237,6 +461,8 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
   const receipt = parsed.data;
   const paidDate = new Date(`${receipt.paid_at}T00:00:00.000Z`);
   if (Number.isNaN(paidDate.getTime()) || paidDate.toISOString().slice(0, 10) !== receipt.paid_at) return { error: "La fecha del cobro no es válida" };
+  if (receipt.method === "cash" && !receipt.cash_box_id) return { error: "Selecciona la caja donde entra el efectivo" };
+  const cashBoxId = receipt.method === "cash" ? receipt.cash_box_id : null;
 
   const supabase = await createSupabaseServerClient();
   const { data: receivable, error: receivableError } = await supabase
@@ -277,7 +503,8 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
     p_itbis_retained: receipt.itbis_retained,
     p_method: receipt.method,
     p_payment_date: receipt.paid_at,
-    p_note: receipt.note
+    p_note: receipt.note,
+    p_cash_box_id: cashBoxId
   });
   if (error) return { error: error.message };
 
