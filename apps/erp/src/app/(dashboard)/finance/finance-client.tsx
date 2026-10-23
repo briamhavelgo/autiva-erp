@@ -10,7 +10,18 @@ import { StatusBadge } from "@/components/status-badge";
 import { RoleGate } from "@/components/role-gate";
 import { HelpLabel } from "@/components/help-label";
 import { fmtMoney, fmtDate } from "@/lib/format";
-import { CommissionPayButton, ReceiptForm, RecordPayablePayment, type SupplierTaxDocumentOption } from "./finance-forms";
+import {
+  CashBoxQuickActions,
+  CommissionPayButton,
+  RecordPayablePayment,
+  ReceiptDialog,
+  TransferDialog,
+  VoidTransactionButton,
+  type BranchOption,
+  type CashBoxOption,
+  type SupplierTaxDocumentOption,
+  type TransferOption
+} from "./finance-forms";
 import { createBankAccountAction, createCashBoxAction, createPayableAction, createTransactionAction } from "./actions";
 
 export interface AccountRow {
@@ -23,19 +34,29 @@ export interface AccountRow {
 
 export interface TxnRow {
   id: string;
+  date: string;
   created_at: string;
-  account: string | null;
+  source: string | null;
+  source_kind: "bank" | "cash" | null;
+  counterparty: string | null;
   note: string | null;
   amount: number;
   currency: string;
   type: string;
+  record_status: string;
+  void_reason: string | null;
 }
 
 export interface BoxRow {
   id: string;
   name: string;
+  branch: string | null;
   balance: number;
   currency: string;
+  is_active: boolean;
+  open_at: string | null;
+  closed_at: string | null;
+  opening_balance: number;
 }
 
 export interface ReceivableRow {
@@ -86,9 +107,19 @@ const accountColumns: Column<AccountRow>[] = [
   { key: "currency", header: "Moneda", cell: (a) => <StatusBadge value={a.currency} variants={{ DOP: "default", USD: "info" }} /> }
 ];
 
-const txnColumns: Column<TxnRow>[] = [
-  { key: "created_at", header: "Fecha", sortValue: (t) => t.created_at, cell: (t) => <span className="whitespace-nowrap text-xs">{fmtDate(t.created_at)}</span> },
-  { key: "account", header: "Cuenta", cell: (t) => t.account ?? "-" },
+const txnColumns = (role: string): Column<TxnRow>[] => [
+  { key: "date", header: "Fecha", sortValue: (t) => t.date, cell: (t) => <span className="whitespace-nowrap text-xs">{fmtDate(t.date)}</span> },
+  {
+    key: "source",
+    header: "Cuenta / Caja",
+    cell: (t) => (
+      <span className="flex flex-col">
+        <span>{t.source ?? "-"}</span>
+        <span className="text-[11px] uppercase tracking-wide text-muted-foreground">{t.source_kind === "cash" ? "Caja" : t.source_kind === "bank" ? "Banco" : ""}</span>
+      </span>
+    )
+  },
+  { key: "counterparty", header: "Beneficiario", hideOnMobile: true, cell: (t) => <span className="text-muted-foreground">{t.counterparty ?? "-"}</span> },
   { key: "note", header: "Concepto", cell: (t) => <span className="max-w-[240px] truncate text-muted-foreground">{t.note || "-"}</span> },
   {
     key: "amount",
@@ -96,8 +127,8 @@ const txnColumns: Column<TxnRow>[] = [
     className: "text-right",
     sortValue: (t) => t.amount,
     cell: (t) => (
-      <span className={`font-medium ${t.type === "deposit" ? "text-success" : "text-destructive"}`}>
-        {t.type === "deposit" ? "+" : "-"}{fmtMoney(t.amount, t.currency)}
+      <span className={`font-medium ${t.record_status === "voided" ? "text-muted-foreground line-through" : t.type === "income" ? "text-success" : "text-destructive"}`}>
+        {t.type === "income" ? "+" : "-"}{fmtMoney(t.amount, t.currency)}
       </span>
     )
   },
@@ -108,21 +139,85 @@ const txnColumns: Column<TxnRow>[] = [
     cell: (t) => (
       <StatusBadge
         value={t.type}
-        variants={{ deposit: "success", withdrawal: "destructive" }}
-        labels={{ deposit: "Depósito", withdrawal: "Retiro" }}
+        variants={{ income: "success", expense: "destructive" }}
+        labels={{ income: "Ingreso", expense: "Egreso" }}
         fallback="outline"
       />
+    )
+  },
+  {
+    key: "status",
+    header: "Estado",
+    sortValue: (t) => t.record_status,
+    cell: (t) => (
+      <StatusBadge
+        value={t.record_status}
+        variants={{ active: "success", voided: "outline" }}
+        labels={{ active: "Activo", voided: "Anulado" }}
+        fallback="outline"
+      />
+    )
+  },
+  {
+    key: "action",
+    header: "Acción",
+    cell: (t) => (
+      <RoleGate role={role} module="finance">
+        {t.record_status === "voided" ? (
+          <span className="text-xs text-muted-foreground" title={t.void_reason ?? undefined}>Anulado</span>
+        ) : (
+          <VoidTransactionButton transactionId={t.id} />
+        )}
+      </RoleGate>
     )
   }
 ];
 
-const boxColumns: Column<BoxRow>[] = [
-  { key: "name", header: "Nombre", sortValue: (b) => b.name, cell: (b) => <span className="font-medium">{b.name}</span> },
-  { key: "balance", header: "Saldo", className: "text-right", sortValue: (b) => b.balance, cell: (b) => fmtMoney(b.balance, b.currency) },
-  { key: "currency", header: "Moneda", cell: (b) => <StatusBadge value={b.currency} variants={{ DOP: "default", USD: "info" }} /> }
+const boxColumns = (role: string): Column<BoxRow>[] => [
+  {
+    key: "name",
+    header: "Nombre",
+    sortValue: (b) => b.name,
+    cell: (b) => (
+      <Link href={`/finance/cash-boxes/${b.id}`} className="font-medium text-brand hover:underline">
+        {b.name}
+      </Link>
+    )
+  },
+  { key: "branch", header: "Sucursal", hideOnMobile: true, cell: (b) => <span className="text-muted-foreground">{b.branch ?? "-"}</span> },
+  {
+    key: "status",
+    header: "Estado",
+    cell: (b) => (
+      <StatusBadge
+        value={!b.is_active ? "inactive" : b.open_at && !b.closed_at ? "open" : "closed"}
+        variants={{ open: "success", closed: "warning", inactive: "outline" }}
+        labels={{ open: "Abierta", closed: "Cerrada", inactive: "Inactiva" }}
+        fallback="outline"
+      />
+    )
+  },
+  { key: "balance", header: "Saldo", className: "text-right", sortValue: (b) => b.balance, cell: (b) => <span className="font-medium">{fmtMoney(b.balance, b.currency)}</span> },
+  { key: "currency", header: "Moneda", cell: (b) => <StatusBadge value={b.currency} variants={{ DOP: "default", USD: "info" }} /> },
+  {
+    key: "action",
+    header: "Acción",
+    cell: (b) => (
+      <RoleGate role={role} module="finance">
+        <CashBoxQuickActions
+          cashBoxId={b.id}
+          name={b.name}
+          currency={b.currency}
+          expected={b.balance}
+          isOpen={Boolean(b.open_at && !b.closed_at)}
+          isActive={b.is_active}
+        />
+      </RoleGate>
+    )
+  }
 ];
 
-const receivableColumns: Column<ReceivableRow>[] = [
+const receivableColumns = (role: string, cashBoxes: CashBoxOption[], today: string): Column<ReceivableRow>[] => [
   { key: "customer", header: "Cliente", sortValue: (r) => r.customer ?? "", cell: (r) => <span className="font-medium">{r.customer ?? "Consumidor final"}</span> },
   {
     key: "order_no",
@@ -156,7 +251,16 @@ const receivableColumns: Column<ReceivableRow>[] = [
     header: "Cobrar",
     cell: (r) =>
       r.status !== "paid" && r.status !== "cancelled" && r.remaining > 0 ? (
-        <ReceiptForm receivableId={r.id} remaining={r.remaining} paymentId={r.payment_id} />
+        <RoleGate role={role} module="finance">
+          <ReceiptDialog
+            receivableId={r.id}
+            paymentId={r.payment_id}
+            currency={r.currency}
+            remaining={r.remaining}
+            today={today}
+            cashBoxes={cashBoxes}
+          />
+        </RoleGate>
       ) : (
         <span className="text-xs text-muted-foreground">{r.status === "paid" ? "Liquidado" : r.status === "cancelled" ? "Cerrada" : "No cobrable"}</span>
       )
@@ -208,7 +312,7 @@ const commissionColumns = (role: string): Column<CommissionRow>[] => [
   }
 ];
 
-const payableColumns = (role: string): Column<PayableRow>[] => [
+const payableColumns = (role: string, cashBoxes: CashBoxOption[]): Column<PayableRow>[] => [
   { key: "description", header: "Descripción", cell: (p) => <span className="max-w-[260px] truncate">{p.description}</span> },
   { key: "supplier", header: "Proveedor", cell: (p) => <span className="text-muted-foreground">{p.supplier ?? "-"}</span> },
   { key: "amount", header: "Monto", className: "text-right", sortValue: (p) => p.amount, cell: (p) => fmtMoney(p.amount, p.currency) },
@@ -234,7 +338,15 @@ const payableColumns = (role: string): Column<PayableRow>[] => [
     cell: (p) =>
       p.status !== "paid" && p.remaining > 0 ? (
         <RoleGate role={role} module="finance">
-          <RecordPayablePayment payableId={p.id} paymentId={p.payment_id} currency={p.currency} remaining={p.remaining} today={p.today} documents={p.taxDocuments} />
+          <RecordPayablePayment
+            payableId={p.id}
+            paymentId={p.payment_id}
+            currency={p.currency}
+            remaining={p.remaining}
+            today={p.today}
+            documents={p.taxDocuments}
+            cashBoxes={cashBoxes}
+          />
         </RoleGate>
       ) : (
         <span className="text-xs text-muted-foreground">Pagado</span>
@@ -249,9 +361,12 @@ export function FinanceClient({
   receivables,
   payables,
   commissions,
-  accountOptions,
   costCenters,
   supplierOptions,
+  branches,
+  cashBoxOptions,
+  transferOptions,
+  today,
   role
 }: {
   accounts: AccountRow[];
@@ -260,9 +375,12 @@ export function FinanceClient({
   receivables: ReceivableRow[];
   payables: PayableRow[];
   commissions: CommissionRow[];
-  accountOptions: { id: string; label: string }[];
   costCenters: { id: string; name: string }[];
   supplierOptions: { id: string; name: string }[];
+  branches: BranchOption[];
+  cashBoxOptions: CashBoxOption[];
+  transferOptions: TransferOption[];
+  today: string;
   role: string;
 }) {
   const [commissionFilter, setCommissionFilter] = useState<"pending" | "paid" | "all">("pending");
@@ -330,58 +448,58 @@ export function FinanceClient({
       <TabsContent value="transactions" className="space-y-4">
         <DataTable
           data={txns}
-          columns={txnColumns}
-          searchKeys={["account", "note", "type"]}
+          columns={txnColumns(role)}
+          searchKeys={["source", "note", "counterparty", "type"]}
           emptyTitle="Sin movimientos"
           pageSize={10}
           toolbar={
             <RoleGate role={role} module="finance">
-              <FormDialog
-                title="Nuevo movimiento"
-                description="Registra un depósito o retiro bancario."
-                action={createTransactionAction}
-                submitLabel="Registrar movimiento"
-                trigger={<Button><Plus /> Nuevo movimiento</Button>}
-              >
-                <div className="space-y-3">
-                  <div className="grid gap-2">
-                     <HelpLabel help="Cuenta bancaria afectada por el depósito o retiro.">Cuenta *</HelpLabel>
-                    <Select name="account_id" required>
-                      <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
-                      <SelectContent>
-                        {accountOptions.length ? accountOptions.map((a) => <SelectItem key={a.id} value={a.id}>{a.label}</SelectItem>) : <SelectEmpty>Crea una cuenta bancaria antes de registrar movimientos.</SelectEmpty>}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
+              <div className="flex flex-wrap gap-2">
+                <FormDialog
+                  title="Nuevo movimiento"
+                  description="Registra un ingreso o egreso en una cuenta bancaria o caja."
+                  action={createTransactionAction}
+                  submitLabel="Registrar movimiento"
+                  trigger={<Button><Plus /> Nuevo movimiento</Button>}
+                >
+                  <div className="space-y-3">
                     <div className="grid gap-2">
-                       <HelpLabel help="Define si el movimiento aumenta el saldo (depósito) o lo reduce (retiro).">Tipo</HelpLabel>
-                      <Select name="kind" defaultValue="deposit">
-                        <SelectTrigger><SelectValue /></SelectTrigger>
+                      <HelpLabel help="Cuenta bancaria o caja afectada. Las cajas deben estar abiertas.">Cuenta o caja *</HelpLabel>
+                      <Select name="source" required>
+                        <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="deposit">Depósito (entrada)</SelectItem>
-                          <SelectItem value="withdrawal">Retiro (salida)</SelectItem>
+                          {transferOptions.length ? transferOptions.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>) : <SelectEmpty>Crea una cuenta o abre una caja antes de registrar movimientos.</SelectEmpty>}
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="grid gap-2">
-                       <HelpLabel htmlFor="tx-amount" help="Valor del depósito o retiro en la moneda seleccionada.">Monto *</HelpLabel>
-                      <Input id="tx-amount" name="amount" type="number" min={1} step="0.01" required />
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="grid gap-2">
+                        <HelpLabel help="Ingreso: entra dinero. Egreso: sale dinero.">Tipo *</HelpLabel>
+                        <Select name="type" defaultValue="income">
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="income">Ingreso (entrada)</SelectItem>
+                            <SelectItem value="expense">Egreso (salida)</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="grid gap-2">
+                        <HelpLabel htmlFor="tx-amount" help="Valor del movimiento en la moneda de la cuenta o caja.">Monto *</HelpLabel>
+                        <Input id="tx-amount" name="amount" type="number" min={0.01} step="0.01" required />
+                      </div>
                     </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="grid gap-2">
-                       <HelpLabel help="Moneda en la que se registra el movimiento bancario.">Moneda</HelpLabel>
-                      <Select name="currency" defaultValue="DOP">
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="DOP">DOP</SelectItem>
-                          <SelectItem value="USD">USD</SelectItem>
-                        </SelectContent>
-                      </Select>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="grid gap-2">
+                        <HelpLabel htmlFor="tx-date" help="Fecha en que ocurrió el movimiento.">Fecha *</HelpLabel>
+                        <Input id="tx-date" name="date" type="date" defaultValue={today} required />
+                      </div>
+                      <div className="grid gap-2">
+                        <HelpLabel htmlFor="tx-counterparty" help="Persona, proveedor o cliente relacionado con el movimiento.">Beneficiario</HelpLabel>
+                        <Input id="tx-counterparty" name="counterparty" maxLength={120} />
+                      </div>
                     </div>
                     <div className="grid gap-2">
-                       <HelpLabel help="Categoría o centro al que se imputa el movimiento para fines de control y análisis.">Centro de costo</HelpLabel>
+                      <HelpLabel help="Centro de costo al que se imputa el movimiento.">Centro de costo</HelpLabel>
                       <Select name="cost_center_id">
                         <SelectTrigger><SelectValue placeholder="Ninguno" /></SelectTrigger>
                         <SelectContent>
@@ -389,13 +507,14 @@ export function FinanceClient({
                         </SelectContent>
                       </Select>
                     </div>
+                    <div className="grid gap-2">
+                      <HelpLabel htmlFor="tx-note" help="Descripción breve que permite identificar el motivo del movimiento.">Concepto</HelpLabel>
+                      <Input id="tx-note" name="note" maxLength={500} />
+                    </div>
                   </div>
-                  <div className="grid gap-2">
-                     <HelpLabel htmlFor="tx-concept" help="Descripción breve que permite identificar el motivo del movimiento.">Concepto</HelpLabel>
-                    <Input id="tx-concept" name="concept" />
-                  </div>
-                </div>
-              </FormDialog>
+                </FormDialog>
+                <TransferDialog options={transferOptions} today={today} />
+              </div>
             </RoleGate>
           }
         />
@@ -404,30 +523,41 @@ export function FinanceClient({
       <TabsContent value="cashboxes" className="space-y-4">
         <DataTable
           data={boxes}
-          columns={boxColumns}
-          searchKeys={["name"]}
+          columns={boxColumns(role)}
+          searchKeys={["name", "branch"]}
           emptyTitle="Sin cajas"
           pageSize={10}
           toolbar={
             <RoleGate role={role} module="finance">
               <FormDialog
                 title="Nueva caja"
+                description="La caja se crea abierta con su saldo inicial."
                 action={createCashBoxAction}
                 submitLabel="Crear caja"
                 trigger={<Button><Plus /> Nueva caja</Button>}
               >
                 <div className="space-y-3">
                   <div className="grid gap-2">
-                     <HelpLabel htmlFor="cb-name" help="Nombre para identificar la caja, por ejemplo Caja principal o Caja de recepción.">Nombre</HelpLabel>
-                    <Input id="cb-name" name="name" defaultValue="Caja principal" />
+                    <HelpLabel htmlFor="cb-name" help="Nombre para identificar la caja, por ejemplo Caja principal o Caja de recepción.">Nombre *</HelpLabel>
+                    <Input id="cb-name" name="name" defaultValue="Caja principal" required />
+                  </div>
+                  <div className="grid gap-2">
+                    <HelpLabel help="Sucursal a la que pertenece la caja.">Sucursal</HelpLabel>
+                    <Select name="branch_id" defaultValue={branches.find((b) => b.is_main)?.id ?? branches[0]?.id ?? "__none"}>
+                      <SelectTrigger><SelectValue placeholder="Ninguna" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none">Sin sucursal</SelectItem>
+                        {branches.length ? branches.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>) : <SelectEmpty>No hay sucursales configuradas.</SelectEmpty>}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="grid gap-2">
-                       <HelpLabel htmlFor="cb-balance" help="Saldo con el que inicia la caja antes de registrar nuevos movimientos.">Saldo inicial</HelpLabel>
+                      <HelpLabel htmlFor="cb-balance" help="Efectivo con el que inicia la caja.">Saldo inicial</HelpLabel>
                       <Input id="cb-balance" name="balance" type="number" min={0} step="0.01" defaultValue={0} />
                     </div>
                     <div className="grid gap-2">
-                       <HelpLabel help="Moneda en la que se administra el saldo de la caja.">Moneda</HelpLabel>
+                      <HelpLabel help="Moneda en la que se administra el saldo de la caja.">Moneda</HelpLabel>
                       <Select name="currency" defaultValue="DOP">
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
@@ -447,7 +577,7 @@ export function FinanceClient({
       <TabsContent value="receivables" className="space-y-4">
         <DataTable
           data={receivables}
-          columns={receivableColumns}
+          columns={receivableColumns(role, cashBoxOptions, today)}
           emptyTitle="Sin cuentas por cobrar"
           pageSize={10}
         />
@@ -456,7 +586,7 @@ export function FinanceClient({
       <TabsContent value="payables" className="space-y-4">
         <DataTable
           data={payables}
-          columns={payableColumns(role)}
+          columns={payableColumns(role, cashBoxOptions)}
           searchKeys={["description", "supplier"]}
           emptyTitle="Sin cuentas por pagar"
           pageSize={10}
