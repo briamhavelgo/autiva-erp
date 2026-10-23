@@ -38,7 +38,7 @@ values
 select ok(
   not has_function_privilege(
     'authenticated',
-    'public.record_receivable_payment(uuid, uuid, uuid, uuid, uuid, numeric, numeric, text, date, text)',
+    'public.record_receivable_payment(uuid, uuid, uuid, uuid, uuid, numeric, numeric, text, date, text, uuid)',
     'execute'
   ),
   'authenticated users cannot call the receipt RPC directly'

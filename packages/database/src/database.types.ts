@@ -358,6 +358,81 @@ export type Database = {
           },
         ]
       }
+      cash_box_audits: {
+        Row: {
+          cash_box_id: string
+          closed_at: string
+          closed_by: string | null
+          counted_balance: number
+          created_at: string
+          dealer_id: string
+          difference: number | null
+          expected_balance: number
+          id: string
+          notes: string | null
+          opened_at: string
+          opened_by: string | null
+          opening_balance: number
+        }
+        Insert: {
+          cash_box_id: string
+          closed_at?: string
+          closed_by?: string | null
+          counted_balance: number
+          created_at?: string
+          dealer_id: string
+          expected_balance: number
+          id?: string
+          notes?: string | null
+          opened_at: string
+          opened_by?: string | null
+          opening_balance: number
+        }
+        Update: {
+          cash_box_id?: string
+          closed_at?: string
+          closed_by?: string | null
+          counted_balance?: number
+          created_at?: string
+          dealer_id?: string
+          expected_balance?: number
+          id?: string
+          notes?: string | null
+          opened_at?: string
+          opened_by?: string | null
+          opening_balance?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cash_box_audits_cash_box_id_fkey"
+            columns: ["cash_box_id"]
+            isOneToOne: false
+            referencedRelation: "cash_boxes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cash_box_audits_closed_by_fkey"
+            columns: ["closed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cash_box_audits_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cash_box_audits_opened_by_fkey"
+            columns: ["opened_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       cash_boxes: {
         Row: {
           balance: number
@@ -367,8 +442,11 @@ export type Database = {
           currency: Database["public"]["Enums"]["currency"]
           dealer_id: string
           id: string
+          is_active: boolean
           name: string
           open_at: string | null
+          opened_by: string | null
+          opening_balance: number
         }
         Insert: {
           balance?: number
@@ -378,8 +456,11 @@ export type Database = {
           currency?: Database["public"]["Enums"]["currency"]
           dealer_id: string
           id?: string
+          is_active?: boolean
           name: string
           open_at?: string | null
+          opened_by?: string | null
+          opening_balance?: number
         }
         Update: {
           balance?: number
@@ -389,8 +470,11 @@ export type Database = {
           currency?: Database["public"]["Enums"]["currency"]
           dealer_id?: string
           id?: string
+          is_active?: boolean
           name?: string
           open_at?: string | null
+          opened_by?: string | null
+          opening_balance?: number
         }
         Relationships: [
           {
@@ -405,6 +489,13 @@ export type Database = {
             columns: ["dealer_id"]
             isOneToOne: false
             referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cash_boxes_opened_by_fkey"
+            columns: ["opened_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -730,6 +821,7 @@ export type Database = {
           plan: string
           rnc: string | null
           settings: Json
+          setup_completed_at: string | null
           slug: string
           status: Database["public"]["Enums"]["dealer_status"]
           theme_color: string
@@ -754,6 +846,7 @@ export type Database = {
           plan?: string
           rnc?: string | null
           settings?: Json
+          setup_completed_at?: string | null
           slug: string
           status?: Database["public"]["Enums"]["dealer_status"]
           theme_color?: string
@@ -778,6 +871,7 @@ export type Database = {
           plan?: string
           rnc?: string | null
           settings?: Json
+          setup_completed_at?: string | null
           slug?: string
           status?: Database["public"]["Enums"]["dealer_status"]
           theme_color?: string
@@ -3544,7 +3638,11 @@ export type Database = {
           dealer_id: string
           id: string
           note: string | null
+          record_status: string
           type: string
+          void_reason: string | null
+          voided_at: string | null
+          voided_by: string | null
         }
         Insert: {
           amount?: number
@@ -3560,7 +3658,11 @@ export type Database = {
           dealer_id: string
           id?: string
           note?: string | null
+          record_status?: string
           type?: string
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
         }
         Update: {
           amount?: number
@@ -3576,7 +3678,11 @@ export type Database = {
           dealer_id?: string
           id?: string
           note?: string | null
+          record_status?: string
           type?: string
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
         }
         Relationships: [
           {
@@ -3603,6 +3709,13 @@ export type Database = {
           {
             foreignKeyName: "transactions_created_by_fkey"
             columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transactions_voided_by_fkey"
+            columns: ["voided_by"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
@@ -4086,6 +4199,7 @@ export type Database = {
           p_actor_id: string
           p_amortization_id: string | null
           p_amount: number
+          p_cash_box_id?: string | null
           p_dealer_id: string
           p_itbis_retained: number
           p_method: string
@@ -4100,6 +4214,7 @@ export type Database = {
         Args: {
           p_actor_id: string
           p_amount: number
+          p_cash_box_id?: string | null
           p_dealer_id: string
           p_document_id: string | null
           p_exchange_rate: number | null
@@ -4114,6 +4229,43 @@ export type Database = {
           p_payment_id: string
         }
         Returns: string
+      }
+      close_cash_box: {
+        Args: {
+          p_actor_id: string
+          p_cash_box_id: string
+          p_counted_balance: number
+          p_dealer_id: string
+          p_notes: string | null
+        }
+        Returns: number
+      }
+      open_cash_box: {
+        Args: { p_actor_id: string; p_cash_box_id: string; p_dealer_id: string }
+        Returns: undefined
+      }
+      transfer_funds: {
+        Args: {
+          p_actor_id: string
+          p_amount: number
+          p_date: string
+          p_dealer_id: string
+          p_from_bank_id: string | null
+          p_from_cash_id: string | null
+          p_note: string | null
+          p_to_bank_id: string | null
+          p_to_cash_id: string | null
+        }
+        Returns: undefined
+      }
+      void_transaction: {
+        Args: {
+          p_actor_id: string
+          p_dealer_id: string
+          p_reason: string
+          p_transaction_id: string
+        }
+        Returns: undefined
       }
       void_supplier_payable_payment: {
         Args: { p_actor_id: string; p_dealer_id: string; p_payment_id: string; p_reason: string }

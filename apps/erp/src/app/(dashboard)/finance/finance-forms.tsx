@@ -1,9 +1,21 @@
 "use client";
 
-import { Button, HelpTooltip, Input, Label } from "@autiva/ui/components";
+import { useState } from "react";
+import { ArrowRightLeft } from "lucide-react";
+import { Button, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
-import { payCommissionAction, registerSupplierPayablePaymentAction, registerReceiptAction } from "./actions";
+import {
+  closeCashBoxAction,
+  openCashBoxAction,
+  payCommissionAction,
+  registerSupplierPayablePaymentAction,
+  registerReceiptAction,
+  toggleCashBoxActiveAction,
+  transferFundsAction,
+  updateCashBoxAction,
+  voidTransactionAction
+} from "./actions";
 import { useToastAction } from "@/lib/use-toast-action";
 
 export interface SupplierTaxDocumentOption {
@@ -13,13 +25,31 @@ export interface SupplierTaxDocumentOption {
   exchange_rate: number;
 }
 
+export interface CashBoxOption {
+  id: string;
+  name: string;
+  currency: string;
+}
+
+export interface TransferOption {
+  value: string;
+  label: string;
+}
+
+export interface BranchOption {
+  id: string;
+  name: string;
+  is_main: boolean;
+}
+
 export function RecordPayablePayment({
   payableId,
   paymentId,
   currency,
   remaining,
   today,
-  documents
+  documents,
+  cashBoxes
 }: {
   payableId: string;
   paymentId: string;
@@ -27,11 +57,15 @@ export function RecordPayablePayment({
   remaining: number;
   today: string;
   documents: SupplierTaxDocumentOption[];
+  cashBoxes: CashBoxOption[];
 }) {
+  const [paymentForm, setPaymentForm] = useState("2");
+  const eligibleBoxes = cashBoxes.filter((box) => box.currency === currency);
+
   return (
     <FormDialog
       title="Registrar pago a proveedor"
-      description="Guarda el pago y actualiza la cuenta por pagar. No crea un movimiento bancario o de caja."
+      description="Guarda el pago y actualiza la cuenta por pagar. Si es en efectivo, descuenta la caja seleccionada."
       action={registerSupplierPayablePaymentAction}
       submitLabel="Registrar pago"
       hiddenInputs={[{ name: "payable_id", value: payableId }, { name: "payment_id", value: paymentId }]}
@@ -58,12 +92,28 @@ export function RecordPayablePayment({
         </div>
         <div className="grid gap-2">
           <Label htmlFor={`supplier-payment-form-${payableId}`}>Forma de pago *</Label>
-          <select id={`supplier-payment-form-${payableId}`} name="payment_form" defaultValue="2" className="h-9 rounded-md border bg-background px-3 text-sm">
+          <select
+            id={`supplier-payment-form-${payableId}`}
+            name="payment_form"
+            value={paymentForm}
+            onChange={(event) => setPaymentForm(event.target.value)}
+            className="h-9 rounded-md border bg-background px-3 text-sm"
+          >
             <option value="1">01 · Efectivo</option><option value="2">02 · Cheque/transferencia/depósito</option>
             <option value="3">03 · Tarjeta</option><option value="4">04 · Compra a crédito</option>
             <option value="5">05 · Permuta</option><option value="6">06 · Nota de crédito</option><option value="7">07 · Mixto</option>
           </select>
         </div>
+        {paymentForm === "1" ? (
+          <div className="grid gap-2">
+            <Label htmlFor={`supplier-cash-box-${payableId}`}>Caja de efectivo *</Label>
+            <select id={`supplier-cash-box-${payableId}`} name="cash_box_id" required className="h-9 rounded-md border bg-background px-3 text-sm">
+              <option value="">Selecciona la caja</option>
+              {eligibleBoxes.map((box) => <option key={box.id} value={box.id}>{box.name} ({box.currency})</option>)}
+            </select>
+            {eligibleBoxes.length === 0 ? <p className="text-xs text-destructive">No hay cajas abiertas en {currency}.</p> : null}
+          </div>
+        ) : null}
         <div className="grid gap-2">
           <Label htmlFor={`supplier-payment-rate-${payableId}`}>Tasa DOP por unidad para el 606</Label>
           <Input id={`supplier-payment-rate-${payableId}`} name="exchange_rate" type="number" min="0" step="0.000001" defaultValue={currency === "DOP" ? "1" : ""} />
@@ -80,46 +130,36 @@ export function RecordPayablePayment({
   );
 }
 
-export function ReceiptForm({ receivableId, remaining, paymentId }: { receivableId: string; remaining: number; paymentId: string }) {
-  const { submit, pending } = useToastAction(registerReceiptAction);
-  return (
-    <form action={submit} className="flex items-center gap-1">
-      <input type="hidden" name="receivable_id" value={receivableId} />
-      <input type="hidden" name="payment_id" value={paymentId} />
-       <div className="flex items-center gap-1">
-         <HelpTooltip text={`Monto que se está cobrando. No puede superar el saldo pendiente de ${remaining.toLocaleString("es-DO")} en la moneda de la cuenta.`} />
-         <Input name="amount" type="number" min={1} max={remaining} step="0.01" className="h-8 w-24" aria-label="Monto recibido" />
-         <Input name="itbis_retained" type="number" min={0} step="0.01" defaultValue={0} className="h-8 w-20" aria-label="ITBIS retenido por el cliente" title="ITBIS que el cliente retuvo de esta factura (si aplica)" />
-       </div>
-      <Button type="submit" size="sm" variant="outline" disabled={pending}>Cobrar</Button>
-    </form>
-  );
-}
-
 export function ReceiptDialog({
   receivableId,
   amortizationId,
   paymentId,
   currency,
   remaining,
-  today
+  today,
+  cashBoxes
 }: {
   receivableId: string;
-  amortizationId: string;
+  amortizationId?: string;
   paymentId: string;
   currency: string;
   remaining: number;
   today: string;
+  cashBoxes: CashBoxOption[];
 }) {
+  const [method, setMethod] = useState("cash");
+  const eligibleBoxes = cashBoxes.filter((box) => box.currency === currency);
+  const fieldId = amortizationId ?? receivableId;
+
   return (
     <FormDialog
       title="Registrar cobro"
-      description="Aplica el cobro a esta cuota y lo guarda en el historial de pagos. No crea un movimiento bancario."
+      description="Aplica el cobro a la cuota pendiente. Si es en efectivo, entra a la caja seleccionada."
       action={registerReceiptAction}
       submitLabel="Registrar cobro"
       hiddenInputs={[
         { name: "receivable_id", value: receivableId },
-        { name: "amortization_id", value: amortizationId },
+        ...(amortizationId ? [{ name: "amortization_id", value: amortizationId }] : []),
         { name: "payment_id", value: paymentId }
       ]}
       trigger={<Button size="sm" variant="outline">Cobrar</Button>}
@@ -127,22 +167,28 @@ export function ReceiptDialog({
       <div className="grid gap-3">
         <div className="grid grid-cols-2 gap-3">
           <div className="grid gap-2">
-            <Label htmlFor={`receipt-amount-${amortizationId}`}>Monto recibido ({currency}) *</Label>
-            <Input id={`receipt-amount-${amortizationId}`} name="amount" type="number" min="0.01" max={remaining} step="0.01" defaultValue={remaining.toFixed(2)} required />
+            <Label htmlFor={`receipt-amount-${fieldId}`}>Monto recibido ({currency}) *</Label>
+            <Input id={`receipt-amount-${fieldId}`} name="amount" type="number" min="0.01" max={remaining} step="0.01" defaultValue={remaining.toFixed(2)} required />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor={`receipt-itbis-${amortizationId}`}>ITBIS retenido</Label>
-            <Input id={`receipt-itbis-${amortizationId}`} name="itbis_retained" type="number" min="0" step="0.01" defaultValue="0" />
+            <Label htmlFor={`receipt-itbis-${fieldId}`}>ITBIS retenido</Label>
+            <Input id={`receipt-itbis-${fieldId}`} name="itbis_retained" type="number" min="0" step="0.01" defaultValue="0" />
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div className="grid gap-2">
-            <Label htmlFor={`receipt-date-${amortizationId}`}>Fecha del cobro *</Label>
-            <Input id={`receipt-date-${amortizationId}`} name="paid_at" type="date" defaultValue={today} required />
+            <Label htmlFor={`receipt-date-${fieldId}`}>Fecha del cobro *</Label>
+            <Input id={`receipt-date-${fieldId}`} name="paid_at" type="date" defaultValue={today} required />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor={`receipt-method-${amortizationId}`}>Método</Label>
-            <select id={`receipt-method-${amortizationId}`} name="method" defaultValue="cash" className="h-9 rounded-md border bg-background px-3 text-sm">
+            <Label htmlFor={`receipt-method-${fieldId}`}>Método</Label>
+            <select
+              id={`receipt-method-${fieldId}`}
+              name="method"
+              value={method}
+              onChange={(event) => setMethod(event.target.value)}
+              className="h-9 rounded-md border bg-background px-3 text-sm"
+            >
               <option value="cash">Efectivo</option>
               <option value="transfer">Transferencia</option>
               <option value="card">Tarjeta</option>
@@ -151,11 +197,214 @@ export function ReceiptDialog({
             </select>
           </div>
         </div>
+        {method === "cash" ? (
+          <div className="grid gap-2">
+            <Label htmlFor={`receipt-cash-box-${fieldId}`}>Caja de efectivo *</Label>
+            <select id={`receipt-cash-box-${fieldId}`} name="cash_box_id" required className="h-9 rounded-md border bg-background px-3 text-sm">
+              <option value="">Selecciona la caja</option>
+              {eligibleBoxes.map((box) => <option key={box.id} value={box.id}>{box.name} ({box.currency})</option>)}
+            </select>
+            {eligibleBoxes.length === 0 ? <p className="text-xs text-destructive">No hay cajas abiertas en {currency}.</p> : null}
+          </div>
+        ) : null}
         <div className="grid gap-2">
-          <Label htmlFor={`receipt-note-${amortizationId}`}>Nota</Label>
-          <Input id={`receipt-note-${amortizationId}`} name="note" maxLength={500} />
+          <Label htmlFor={`receipt-note-${fieldId}`}>Nota</Label>
+          <Input id={`receipt-note-${fieldId}`} name="note" maxLength={500} />
         </div>
         <p className="text-xs text-muted-foreground">El monto recibido más el ITBIS retenido no puede superar el saldo de la cuota.</p>
+      </div>
+    </FormDialog>
+  );
+}
+
+export function CashBoxQuickActions({
+  cashBoxId,
+  name,
+  currency,
+  expected,
+  isOpen,
+  isActive
+}: {
+  cashBoxId: string;
+  name: string;
+  currency: string;
+  expected: number;
+  isOpen: boolean;
+  isActive: boolean;
+}) {
+  if (!isActive) return <span className="text-xs text-muted-foreground">Inactiva</span>;
+  return isOpen ? (
+    <CloseCashBoxDialog cashBoxId={cashBoxId} name={name} currency={currency} expected={expected} trigger={<Button size="sm" variant="outline">Cerrar</Button>} />
+  ) : (
+    <OpenCashBoxButton cashBoxId={cashBoxId} name={name} />
+  );
+}
+
+export function OpenCashBoxButton({ cashBoxId, name }: { cashBoxId: string; name: string }) {
+  const open = useToastAction(openCashBoxAction);
+  return (
+    <ConfirmDialog
+      title={`Abrir ${name}`}
+      description="La caja queda disponible para registrar ingresos y egresos."
+      confirmLabel="Abrir caja"
+      action={open.submit}
+      hiddenInputs={[{ name: "cash_box_id", value: cashBoxId }]}
+      trigger={<Button size="sm" variant="outline" disabled={open.pending}>Abrir</Button>}
+    />
+  );
+}
+
+export function CloseCashBoxDialog({
+  cashBoxId,
+  name,
+  currency,
+  expected,
+  trigger
+}: {
+  cashBoxId: string;
+  name: string;
+  currency: string;
+  expected: number;
+  trigger?: React.ReactNode;
+}) {
+  return (
+    <FormDialog
+      title={`Cerrar ${name}`}
+      description={`Saldo esperado por el sistema: ${expected.toLocaleString("es-DO", { minimumFractionDigits: 2 })} ${currency}.`}
+      action={closeCashBoxAction}
+      submitLabel="Cerrar caja"
+      hiddenInputs={[{ name: "cash_box_id", value: cashBoxId }]}
+      trigger={trigger ?? <Button size="sm" variant="outline">Cerrar</Button>}
+    >
+      <div className="grid gap-3">
+        <div className="grid gap-2">
+          <Label htmlFor={`close-counted-${cashBoxId}`}>Efectivo contado ({currency}) *</Label>
+          <Input id={`close-counted-${cashBoxId}`} name="counted_balance" type="number" min={0} step="0.01" defaultValue={expected.toFixed(2)} required />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={`close-notes-${cashBoxId}`}>Notas del arqueo</Label>
+          <Input id={`close-notes-${cashBoxId}`} name="notes" maxLength={500} placeholder="Explica cualquier diferencia" />
+        </div>
+        <p className="text-xs text-muted-foreground">El saldo de la caja queda en el efectivo contado y se guarda el arqueo con la diferencia.</p>
+      </div>
+    </FormDialog>
+  );
+}
+
+export function EditCashBoxDialog({
+  cashBoxId,
+  name,
+  branchId,
+  branches
+}: {
+  cashBoxId: string;
+  name: string;
+  branchId: string | null;
+  branches: BranchOption[];
+}) {
+  return (
+    <FormDialog
+      title="Editar caja"
+      action={updateCashBoxAction}
+      submitLabel="Guardar cambios"
+      hiddenInputs={[{ name: "cash_box_id", value: cashBoxId }]}
+      trigger={<Button size="sm" variant="outline">Editar</Button>}
+    >
+      <div className="grid gap-3">
+        <div className="grid gap-2">
+          <Label htmlFor={`edit-box-name-${cashBoxId}`}>Nombre *</Label>
+          <Input id={`edit-box-name-${cashBoxId}`} name="name" defaultValue={name} required />
+        </div>
+        <div className="grid gap-2">
+          <Label>Sucursal</Label>
+          <Select name="branch_id" defaultValue={branchId ?? "__none"}>
+            <SelectTrigger><SelectValue placeholder="Ninguna" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none">Sin sucursal</SelectItem>
+              {branches.length ? branches.map((branch) => <SelectItem key={branch.id} value={branch.id}>{branch.name}</SelectItem>) : <SelectEmpty>No hay sucursales configuradas.</SelectEmpty>}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+    </FormDialog>
+  );
+}
+
+export function ToggleCashBoxActiveButton({ cashBoxId, isActive }: { cashBoxId: string; isActive: boolean }) {
+  const toggle = useToastAction(toggleCashBoxActiveAction);
+  return (
+    <ConfirmDialog
+      title={isActive ? "Desactivar caja" : "Activar caja"}
+      description={isActive ? "La caja conserva su historial y deja de aceptar movimientos." : "La caja vuelve a estar disponible para abrirse."}
+      confirmLabel={isActive ? "Desactivar" : "Activar"}
+      destructive={isActive}
+      action={toggle.submit}
+      hiddenInputs={[{ name: "cash_box_id", value: cashBoxId }, { name: "is_active", value: String(!isActive) }]}
+      trigger={<Button size="sm" variant="outline" disabled={toggle.pending}>{isActive ? "Desactivar" : "Activar"}</Button>}
+    />
+  );
+}
+
+export function VoidTransactionButton({ transactionId }: { transactionId: string }) {
+  return (
+    <FormDialog
+      title="Anular movimiento"
+      description="El saldo de la cuenta o caja se revierte. La anulación queda en la auditoría."
+      action={voidTransactionAction}
+      submitLabel="Anular movimiento"
+      hiddenInputs={[{ name: "transaction_id", value: transactionId }]}
+      trigger={<Button size="sm" variant="outline">Anular</Button>}
+    >
+      <div className="grid gap-2">
+        <Label htmlFor={`void-reason-${transactionId}`}>Motivo *</Label>
+        <Input id={`void-reason-${transactionId}`} name="reason" minLength={5} maxLength={500} required />
+      </div>
+    </FormDialog>
+  );
+}
+
+export function TransferDialog({ options, today }: { options: TransferOption[]; today: string }) {
+  return (
+    <FormDialog
+      title="Transferencia interna"
+      description="Mueve fondos entre bancos y cajas de la misma moneda en una sola operación."
+      action={transferFundsAction}
+      submitLabel="Transferir"
+      trigger={<Button variant="outline"><ArrowRightLeft /> Transferir</Button>}
+    >
+      <div className="grid gap-3">
+        <div className="grid gap-2">
+          <Label>Origen *</Label>
+          <Select name="from" required>
+            <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
+            <SelectContent>
+              {options.length ? options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>) : <SelectEmpty>No hay cuentas ni cajas disponibles.</SelectEmpty>}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="grid gap-2">
+          <Label>Destino *</Label>
+          <Select name="to" required>
+            <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
+            <SelectContent>
+              {options.length ? options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>) : <SelectEmpty>No hay cuentas ni cajas disponibles.</SelectEmpty>}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-2">
+            <Label htmlFor="transfer-amount">Monto *</Label>
+            <Input id="transfer-amount" name="amount" type="number" min={0.01} step="0.01" required />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="transfer-date">Fecha *</Label>
+            <Input id="transfer-date" name="date" type="date" defaultValue={today} required />
+          </div>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="transfer-note">Nota</Label>
+          <Input id="transfer-note" name="note" maxLength={500} />
+        </div>
       </div>
     </FormDialog>
   );

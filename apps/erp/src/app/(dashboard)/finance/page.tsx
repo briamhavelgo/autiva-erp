@@ -8,17 +8,18 @@ export default async function FinancePage() {
   const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }] = await Promise.all([
+  const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }] = await Promise.all([
     supabase.from("bank_accounts").select("*").order("name"),
-    supabase.from("transactions").select("*, bank_accounts(name)").order("created_at", { ascending: false }).limit(50),
-    supabase.from("cash_boxes").select("*").order("name"),
+    supabase.from("transactions").select("*, bank_accounts(name), cash_boxes(name)").order("created_at", { ascending: false }).limit(100),
+    supabase.from("cash_boxes").select("*, branches(name)").order("name"),
     supabase.from("receivables").select("*, sale_orders(order_no, sale_currency), customers(full_name)").order("created_at", { ascending: false }).limit(50),
     supabase.from("amortizations").select("receivable_id, amount, paid_amount, status").order("due_date"),
     supabase.from("payables").select("*, suppliers(name)").order("created_at", { ascending: false }).limit(50),
     supabase.from("cost_centers").select("id, name").order("name"),
     supabase.from("suppliers").select("id, name").order("name"),
     supabase.from("supplier_tax_documents").select("id, supplier_id, ncf, currency, exchange_rate").eq("record_status", "active").order("issue_date", { ascending: false }).limit(500),
-    supabase.from("commissions").select("id, rate, amount, currency, status, created_at, sale_order_id, sale_orders(order_no), profiles!commissions_salesperson_id_fkey(full_name)").order("created_at", { ascending: false }).limit(500)
+    supabase.from("commissions").select("id, rate, amount, currency, status, created_at, sale_order_id, sale_orders(order_no), profiles!commissions_salesperson_id_fkey(full_name)").order("created_at", { ascending: false }).limit(500),
+    supabase.from("branches").select("id, name, is_main").order("is_main", { ascending: false })
   ]);
 
   const payableIds = (payables ?? []).map((payable) => payable.id);
@@ -32,7 +33,6 @@ export default async function FinancePage() {
     : { data: [], error: null };
   if (fiscalPaymentsError) throw new Error("No se pudieron leer las retenciones registradas para las cuentas por pagar.");
 
-  const accountOptions = (accounts ?? []).map((a) => ({ id: a.id, label: `${a.name} (${a.currency})` }));
   const costCenterOptions = costCenters ?? [];
   const supplierOptions = (suppliers ?? []).map((s) => ({ id: s.id, name: s.name }));
   const fiscalByPayment = new Map((fiscalPayments ?? []).map((event) => [event.payment_id, event]));
@@ -44,6 +44,12 @@ export default async function FinancePage() {
     paidByPayable.set(payment.payable_id, (paidByPayable.get(payment.payable_id) ?? 0) + amount);
   }
   const today = new Date().toISOString().slice(0, 10);
+  const openBoxes = (boxes ?? []).filter((b) => b.is_active && b.open_at && !b.closed_at);
+  const transferOptions = [
+    ...(accounts ?? []).map((a) => ({ value: `bank:${a.id}`, label: `Banco · ${a.name} (${a.currency})` })),
+    ...openBoxes.map((b) => ({ value: `cash:${b.id}`, label: `Caja · ${b.name} (${b.currency})` }))
+  ];
+  const cashBoxOptions = openBoxes.map((b) => ({ id: b.id, name: b.name, currency: b.currency }));
 
   const paidByReceivable = new Map<string, number>();
   for (const am of amortizations ?? []) {
@@ -56,8 +62,31 @@ export default async function FinancePage() {
       <FinanceClient
         role={session.profile.role}
         accounts={(accounts ?? []).map((a) => ({ id: a.id, name: a.name, account_type: a.account_type, account_no: a.account_no, currency: a.currency }))}
-        txns={(txns ?? []).map((t) => ({ id: t.id, created_at: t.created_at, account: t.bank_accounts?.name ?? null, note: t.note, amount: t.amount, currency: t.currency, type: t.type }))}
-        boxes={(boxes ?? []).map((b) => ({ id: b.id, name: b.name, balance: b.balance, currency: b.currency }))}
+        txns={(txns ?? []).map((t) => ({
+          id: t.id,
+          date: t.date,
+          created_at: t.created_at,
+          source: t.bank_accounts?.name ?? t.cash_boxes?.name ?? null,
+          source_kind: t.bank_accounts ? "bank" : t.cash_boxes ? "cash" : null,
+          counterparty: t.counterparty,
+          note: t.note,
+          amount: Number(t.amount),
+          currency: t.currency,
+          type: t.type,
+          record_status: t.record_status,
+          void_reason: t.void_reason
+        }))}
+        boxes={(boxes ?? []).map((b) => ({
+          id: b.id,
+          name: b.name,
+          branch: b.branches?.name ?? null,
+          balance: Number(b.balance),
+          currency: b.currency,
+          is_active: b.is_active,
+          open_at: b.open_at,
+          closed_at: b.closed_at,
+          opening_balance: Number(b.opening_balance)
+        }))}
         receivables={(receivables ?? []).map((r) => {
           const paid = paidByReceivable.get(r.id) ?? 0;
           const currency = r.sale_orders?.sale_currency ?? "DOP";
@@ -103,9 +132,12 @@ export default async function FinancePage() {
             today
           };
         })}
-        accountOptions={accountOptions}
         costCenters={costCenterOptions}
         supplierOptions={supplierOptions}
+        branches={(branches ?? []).map((b) => ({ id: b.id, name: b.name, is_main: b.is_main }))}
+        cashBoxOptions={cashBoxOptions}
+        transferOptions={transferOptions}
+        today={today}
       />
     </div>
   );

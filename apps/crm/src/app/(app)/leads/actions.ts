@@ -38,12 +38,13 @@ function toNum(v: string | number | undefined | null): number | null {
 
 async function currentCrmContext(): Promise<{ error: string } | { dealerId: string }> {
   const session = await getSession();
-  if (
-    !session?.profile ||
-    !session.profile.is_active ||
-    session.dealer?.status === "suspended" ||
-    !canAccessCRM(session.profile.role)
-  ) {
+  if (!session?.profile || !session.profile.is_active) {
+    return { error: "Sin permisos para el CRM" };
+  }
+  if (session.dealer?.setup_completed_at === null) {
+    return { error: "El concesionario está en configuración; el owner debe completarla." };
+  }
+  if (session.dealer?.status === "suspended" || !canAccessCRM(session.profile.role)) {
     return { error: "Sin permisos para el CRM" };
   }
   if (!session.profile.dealer_id) return { error: "Sin concesionario" };
