@@ -17,7 +17,7 @@ export default async function ReceivableDetailPage({ params }: { params: Promise
     .maybeSingle();
   if (!receivable) notFound();
 
-  const [{ data: amortizations }, { data: payments }] = await Promise.all([
+  const [{ data: amortizations }, { data: payments }, { data: cashBoxes }] = await Promise.all([
     supabase
       .from("amortizations")
       .select("id, due_date, amount, paid_amount, itbis_retained, status")
@@ -28,7 +28,11 @@ export default async function ReceivableDetailPage({ params }: { params: Promise
       .select("id, date, created_at, amount, itbis_retained, method, note, profiles!payments_created_by_fkey(full_name)")
       .eq("receivable_id", id)
       .eq("record_status", "active")
-      .order("created_at", { ascending: false })
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("cash_boxes")
+      .select("id, name, currency, is_active, open_at, closed_at")
+      .order("name")
   ]);
 
   const paid = (amortizations ?? []).reduce((sum, a) => sum + Number(a.paid_amount ?? 0), 0);
@@ -80,6 +84,9 @@ export default async function ReceivableDetailPage({ params }: { params: Promise
           note: p.note,
           createdBy: p.profiles?.full_name ?? null
         }))}
+        cashBoxes={(cashBoxes ?? [])
+          .filter((box) => box.is_active && box.open_at && !box.closed_at)
+          .map((box) => ({ id: box.id, name: box.name, currency: box.currency }))}
         today={today}
       />
     </div>
