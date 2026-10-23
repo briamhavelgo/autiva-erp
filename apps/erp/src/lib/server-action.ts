@@ -30,14 +30,28 @@ export function withPermission(
         .maybeSingle(),
       supabase
         .from("dealers")
-        .select("status")
+        .select("status, setup_completed_at")
         .eq("id", dealerId)
         .maybeSingle()
     ]);
 
-    if (!profile?.is_active || dealer?.status === "suspended") {
+    if (!dealer) {
+      logEvent("warn", "action_denied", { module, dealerId, userId: user.user.id, role: profile?.role ?? null, reason: "dealer_missing" });
+      return { error: "No se encontró el concesionario." };
+    }
+
+    if (!profile?.is_active || dealer.status === "suspended") {
       logEvent("warn", "action_denied", { module, dealerId, userId: user.user.id, role: profile?.role ?? null, reason: "inactive" });
       return { error: "Tu usuario o el concesionario está inactivo. Contacta al administrador." };
+    }
+
+    if (dealer.setup_completed_at === null) {
+      logEvent("warn", "action_denied", { module, dealerId, userId: user.user.id, role: profile?.role ?? null, reason: "setup_pending" });
+      return {
+        error: profile.role === "owner"
+          ? "Completa la configuración inicial del concesionario antes de continuar."
+          : "El concesionario está en configuración; el owner debe completarla."
+      };
     }
 
     if (!canEditModule(profile.role, module)) {

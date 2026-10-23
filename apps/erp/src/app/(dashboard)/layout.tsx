@@ -1,9 +1,12 @@
-import { requireActiveDealer } from "@autiva/auth";
+import { redirect } from "next/navigation";
+import { dealerSetupRedirect, requireActiveDealer } from "@autiva/auth";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { ThemeProvider } from "@/components/theme-provider";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const session = await requireActiveDealer();
+  const setupPath = dealerSetupRedirect(session.profile.role, session.dealer);
+  if (setupPath) redirect(setupPath);
 
   const customColor = session.dealer?.theme_color || "#0ea5e9";
 

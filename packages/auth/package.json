@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./session": "./src/session.ts",
     "./rbac": "./src/rbac.ts",
+    "./setup": "./src/setup.ts",
     "./middleware": "./src/middleware.ts"
   },
   "dependencies": {
