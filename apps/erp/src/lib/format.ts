@@ -97,6 +97,18 @@ export const VEHICLE_STATUS_VARIANTS: Record<string, BadgeVariant> = {
   lost: "destructive"
 };
 
+export const VEHICLE_SOURCE_LABELS: Record<string, string> = {
+  purchase: "Importación directa",
+  import: "Importación directa",
+  auction: "Subasta",
+  auction_copart: "Subasta Copart",
+  auction_manheim: "Subasta Manheim",
+  dealer_purchase: "Compra a otro dealer",
+  trade_in: "Canje (trade-in)",
+  tradein: "Canje (trade-in)",
+  consignment: "Consignación"
+};
+
 export const ORDER_STATUS_LABELS: Record<string, string> = {
   draft: "Borrador",
   confirmed: "Confirmada",

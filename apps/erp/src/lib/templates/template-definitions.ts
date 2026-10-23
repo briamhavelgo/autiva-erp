@@ -102,6 +102,33 @@ export const INVENTORY_COLUMNS: TemplateColumnDefinition[] = [
     example: "purchase"
   },
   {
+    key: "acquired_at",
+    header: "Fecha Adquisición",
+    aliases: ["acquired_at", "fecha adquisicion", "fecha compra", "fecha de compra"],
+    description: "Fecha en que se adquirió el vehículo (AAAA-MM-DD o DD/MM/AAAA).",
+    required: false,
+    type: "date",
+    example: "2026-09-15"
+  },
+  {
+    key: "cif_issued_at",
+    header: "Fecha Emisión CIF",
+    aliases: ["cif_issued_at", "fecha cif", "emision cif", "fecha aduana"],
+    description: "Fecha de emisión del CIF; de aquí se toma la tasa del Banco Central para las tasas DGII.",
+    required: false,
+    type: "date",
+    example: "2026-10-01"
+  },
+  {
+    key: "arrived_at",
+    header: "Fecha Llegada",
+    aliases: ["arrived_at", "fecha llegada", "llegada dealer", "fecha arribo"],
+    description: "Fecha en que el vehículo llegó físicamente al dealer.",
+    required: false,
+    type: "date",
+    example: "2026-10-10"
+  },
+  {
     key: "lot_number",
     header: "No. Lote Subasta",
     aliases: ["lot_number", "lote", "no lote", "lot", "subasta lote"],
@@ -301,6 +328,9 @@ export const INVENTORY_SAMPLE_ROWS: Partial<VehicleImportData>[] = [
     transmission: "Automática",
     status: "available",
     source: "purchase",
+    acquired_at: "2026-09-15",
+    cif_issued_at: "2026-10-01",
+    arrived_at: "2026-10-10",
     lot_number: "58923012",
     purchase_price: 18500,
     purchase_currency: "USD",
@@ -323,6 +353,9 @@ export const INVENTORY_SAMPLE_ROWS: Partial<VehicleImportData>[] = [
     transmission: "Automática CVT",
     status: "available",
     source: "purchase",
+    acquired_at: "2026-09-15",
+    cif_issued_at: "2026-10-01",
+    arrived_at: "2026-10-10",
     lot_number: "47819203",
     purchase_price: 17800,
     purchase_currency: "USD",
@@ -345,6 +378,9 @@ export const INVENTORY_SAMPLE_ROWS: Partial<VehicleImportData>[] = [
     transmission: "Automática 8 Vel",
     status: "available",
     source: "purchase",
+    acquired_at: "2026-09-15",
+    cif_issued_at: "2026-10-01",
+    arrived_at: "2026-10-10",
     lot_number: "63201948",
     purchase_price: 21500,
     purchase_currency: "USD",
