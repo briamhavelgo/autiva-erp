@@ -1,6 +1,7 @@
 "use client";
 
-import { Button } from "@autiva/ui/components";
+import { useRouter } from "next/navigation";
+import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import Link from "next/link";
 import { Plus, Car } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
@@ -9,6 +10,7 @@ import { RoleGate } from "@/components/role-gate";
 import { ExportDropdown } from "@/components/templates/export-dropdown";
 import { ImportWizardDialog } from "@/components/templates/import-wizard-dialog";
 import { fmtMoney, VEHICLE_STATUS_LABELS, VEHICLE_STATUS_VARIANTS } from "@/lib/format";
+import { VEHICLE_TRACKING_LABELS } from "@/lib/vehicle-tracking";
 import { importVehiclesAction } from "./actions";
 
 export interface VehicleRow {
@@ -21,6 +23,7 @@ export interface VehicleRow {
   color: string | null;
   mileage: number;
   status: string;
+  stage?: string | null;
   engine?: string | null;
   transmission?: string | null;
   source?: string;
@@ -34,6 +37,9 @@ export interface VehicleRow {
   location?: string | null;
   description?: string | null;
   photos?: string[];
+  acquired_at?: string | null;
+  cif_issued_at?: string | null;
+  arrived_at?: string | null;
 }
 
 const columns: Column<VehicleRow>[] = [
@@ -101,6 +107,17 @@ const columns: Column<VehicleRow>[] = [
     )
   },
   {
+    key: "stage",
+    header: "Etapa",
+    hideOnMobile: true,
+    sortValue: (v) => v.stage ?? "",
+    cell: (v) => (
+      <span className={v.stage ? "text-xs font-medium" : "text-xs text-muted-foreground"}>
+        {v.stage ? VEHICLE_TRACKING_LABELS[v.stage as keyof typeof VEHICLE_TRACKING_LABELS] ?? v.stage : "Sin etapas"}
+      </span>
+    )
+  },
+  {
     key: "list_price",
     header: "Precio lista",
     sortValue: (v) => v.list_price,
@@ -109,7 +126,9 @@ const columns: Column<VehicleRow>[] = [
   }
 ];
 
-export function InventoryTable({ data, role, totalCount }: { data: VehicleRow[]; role: string; totalCount?: number }) {
+export function InventoryTable({ data, role, totalCount, status }: { data: VehicleRow[]; role: string; totalCount?: number; status?: string | null }) {
+  const router = useRouter();
+
   return (
     <DataTable
       data={data}
@@ -123,6 +142,18 @@ export function InventoryTable({ data, role, totalCount }: { data: VehicleRow[];
       totalServerCount={totalCount ?? 0}
       toolbar={
         <div className="flex flex-wrap items-center justify-end gap-2">
+          <Select value={status ?? "all"} onValueChange={(value) => router.push(value === "all" ? "/inventory" : `/inventory?status=${value}`)}>
+            <SelectTrigger className="h-9 w-40"><SelectValue placeholder="Estado" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos los estados</SelectItem>
+              <SelectItem value="in_transit">En tránsito</SelectItem>
+              <SelectItem value="in_stock">En stock</SelectItem>
+              <SelectItem value="available">Disponibles</SelectItem>
+              <SelectItem value="reserved">Reservados</SelectItem>
+              <SelectItem value="in_repair">En taller</SelectItem>
+              <SelectItem value="sold">Vendidos</SelectItem>
+            </SelectContent>
+          </Select>
           <ExportDropdown type="inventory" data={data as never} />
           <RoleGate role={role} module="inventory">
             <ImportWizardDialog
