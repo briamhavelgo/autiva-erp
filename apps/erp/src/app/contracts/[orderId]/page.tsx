@@ -24,9 +24,12 @@ function contractHtml(input: {
   price: string;
   currency: string;
   downPayment: string;
-  financed: string;
+  bankFinanced: string;
   term: number;
   rate: number;
+  dealerFinanced: string;
+  dealerTerm: number;
+  dealerRate: number;
   fees: { placa: string; marbete: string; co2: string; placaAmount: number; marbeteAmount: number; co2Amount: number };
   financingInstitution: string | null;
   salesperson: string | null;
@@ -65,8 +68,8 @@ function contractHtml(input: {
   <p style="margin: 10px 0;">La forma de pago es la siguiente:</p>
   <ul style="margin: 6px 0 12px; padding-left: 18px;">
     <li style="margin: 4px 0;">Cuota inicial: ${escapeHtml(input.downPayment)}</li>
-    <li style="margin: 4px 0;">Monto financiado: ${escapeHtml(input.financed)}${input.financingInstitution ? ` · ${escapeHtml(input.financingInstitution)}` : ""}</li>
-    <li style="margin: 4px 0;">Plazo: ${input.term} meses · Tasa anual: ${input.rate}%</li>
+    ${input.term > 0 ? `<li style="margin: 4px 0;">Financiamiento bancario: ${escapeHtml(input.bankFinanced)}${input.financingInstitution ? ` · ${escapeHtml(input.financingInstitution)}` : ""}</li><li style="margin: 4px 0;">Plazo banco: ${input.term} meses · Tasa anual: ${input.rate}%</li>` : ""}
+    ${input.dealerTerm > 0 ? `<li style="margin: 4px 0;">Financiamiento directo del dealer: ${escapeHtml(input.dealerFinanced)}</li><li style="margin: 4px 0;">Plazo dealer: ${input.dealerTerm} meses · Tasa anual: ${input.dealerRate}%</li>` : ""}
   </ul>
 
   <h3 style="font-size: 13px; margin: 15px 0 8px;">TERCERO — ENTREGA</h3>
@@ -136,9 +139,15 @@ export default async function ContractPage({ params }: { params: Promise<{ order
     price: fmtMoney(order.sale_price, order.sale_currency),
     currency: order.sale_currency,
     downPayment: fmtMoney(order.down_payment, order.sale_currency),
-    financed: fmtMoney(order.financed_amount, order.sale_currency),
+    bankFinanced: fmtMoney(
+      Math.max(0, Number(order.financed_amount) - Number(order.dealer_financed_amount ?? 0)),
+      order.sale_currency
+    ),
     term: order.term_months,
     rate: order.interest_rate,
+    dealerFinanced: fmtMoney(order.dealer_financed_amount ?? 0, order.sale_currency),
+    dealerTerm: order.dealer_term_months ?? 0,
+    dealerRate: order.dealer_interest_rate ?? 0,
     fees: {
       placa: fmtMoney(order.placa_amount, order.sale_currency),
       marbete: fmtMoney(order.marbete_amount, order.sale_currency),

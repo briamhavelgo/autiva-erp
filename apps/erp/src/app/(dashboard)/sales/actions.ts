@@ -8,6 +8,7 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { calcularFacturaDgii } from "@/lib/dgii-tax";
+import { splitSaleFinancing, buildFinancingPortion } from "@/lib/sale-financing";
 import { transmitEcfInvoice } from "@/lib/ecf-transmission";
 import { verifyCustomerDocuments } from "@/lib/document-verification";
 import { missingIssuerFields } from "@/lib/fiscal-document";
@@ -59,19 +60,24 @@ const orderSchema = z.object({
   sale_currency: z.enum(["DOP", "USD"]).default("DOP"),
   down_payment: z.coerce.number().min(0).default(0),
   financed_amount: z.coerce.number().min(0).default(0),
+  dealer_financed_amount: z.coerce.number().min(0).default(0),
+  dealer_term_months: z.coerce.number().int().min(0).default(0),
+  dealer_interest_rate: z.coerce.number().min(0).default(0),
   term_months: z.coerce.number().int().min(0).default(0),
   interest_rate: z.coerce.number().min(0).default(0),
   tasa_cambio: z.coerce.number().min(0).optional(),
   placa_amount: z.coerce.number().min(0).optional(),
   marbete_amount: z.coerce.number().min(0).optional(),
   co2_amount: z.coerce.number().min(0).optional(),
-  financing_institution: z.string().optional(),
+  financing_institution: z.string().trim().max(80).optional(),
+  financing_institution_id: z.string().optional(),
+  origin_bank_id: z.string().optional(),
   salesperson_id: z.string().optional(),
   sale_date: z.string().optional(),
   sale_type: z.enum(["cash", "financed"]).default("financed"),
   due_date: z.string().optional(),
   payment_method: z.string().trim().min(2).optional(),
-  bank_origin_destination: z.string().trim().optional(),
+  bank_origin_destination: z.string().trim().max(80).optional(),
   notes: z.string().trim().optional(),
   ncf_type: z.enum(["B01", "B02"]).optional(),
   customer_doc: z.string().optional(),
@@ -135,11 +141,46 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   const baseCo2 = vehicle.source === "dealer_purchase" ? co2 : d.co2_amount !== undefined ? d.co2_amount : co2;
 
   const totalVenta = Math.round((d.sale_price + finalPlaca + finalMarbete + baseCo2) * 100) / 100;
-  const downPayment = d.sale_type === "cash" ? totalVenta : (d.down_payment ?? 0);
-  const autoFinanced = d.sale_type === "cash" ? 0 : Math.max(0, totalVenta - downPayment);
-  const extra = d.sale_type === "cash" ? 0 : Math.max(0, (d.financed_amount ?? 0) - autoFinanced);
-  const co2Final = baseCo2 + extra;
-  const financedAmount = d.sale_type === "cash" ? 0 : Math.max(autoFinanced, d.financed_amount ?? autoFinanced);
+  const downPayment = d.sale_type === "cash" ? totalVenta : Math.round((d.down_payment ?? 0) * 100) / 100;
+  const dealerFinanced = d.sale_type === "cash" ? 0 : Math.round((d.dealer_financed_amount ?? 0) * 100) / 100;
+  const split = splitSaleFinancing({ total: totalVenta, downPayment, dealerAmount: dealerFinanced, saleType: d.sale_type });
+  if (split.error) return { error: split.error };
+  if (d.sale_type === "financed" && split.bankAmount > 0 && d.term_months <= 0) {
+    return { error: "Indica el plazo del financiamiento bancario." };
+  }
+  if (d.sale_type === "financed" && dealerFinanced > 0 && d.dealer_term_months <= 0) {
+    return { error: "Indica el plazo del financiamiento directo del dealer." };
+  }
+  const co2Final = baseCo2;
+  const financedAmount = split.financedAmount;
+
+  const financingInstitutionId = toNull(d.financing_institution_id);
+  const originBankId = toNull(d.origin_bank_id);
+  let financingInstitution = d.sale_type === "cash" ? null : toNull(d.financing_institution);
+  let bankOrigin = toNull(d.bank_origin_destination);
+
+  if (financingInstitutionId || originBankId) {
+    const ids = [financingInstitutionId, originBankId].filter((id): id is string => Boolean(id));
+    const { data: entities, error: entitiesError } = await supabase
+      .from("dealer_financial_entities")
+      .select("id, kind, name")
+      .eq("dealer_id", dealerId)
+      .eq("is_active", true)
+      .in("id", ids);
+    if (entitiesError) return { error: "No se pudieron validar los catálogos de venta." };
+    const entitiesById = new Map((entities ?? []).map((entity) => [entity.id, entity]));
+
+    if (financingInstitutionId) {
+      const entity = entitiesById.get(financingInstitutionId);
+      if (!entity || entity.kind !== "financing") return { error: "Institución financiera no válida." };
+      financingInstitution = entity.name;
+    }
+    if (originBankId) {
+      const entity = entitiesById.get(originBankId);
+      if (!entity || entity.kind !== "bank") return { error: "Banco de origen no válido." };
+      bankOrigin = entity.name;
+    }
+  }
   
   const orderNo = await nextOrderNo(supabase, dealerId);
   const vehicleSubtotal = Math.round((d.sale_price / 1.18) * 100) / 100;
@@ -162,19 +203,24 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
       total: orderTotal,
       down_payment: downPayment,
       financed_amount: financedAmount,
+      dealer_financed_amount: dealerFinanced,
+      dealer_term_months: d.sale_type === "cash" ? 0 : d.dealer_term_months,
+      dealer_interest_rate: d.sale_type === "cash" ? 0 : d.dealer_interest_rate,
       term_months: d.sale_type === "cash" ? 0 : d.term_months,
       interest_rate: d.sale_type === "cash" ? 0 : d.interest_rate,
       placa_amount: finalPlaca,
       marbete_amount: finalMarbete,
       co2_amount: co2Final,
       exchange_rate: d.sale_currency === "USD" || hasCif || storedCurrencyMismatch ? tasaCambio : null,
-      financing_institution: d.sale_type === "cash" ? null : toNull(d.financing_institution),
+      financing_institution: financingInstitution,
+      financing_institution_id: d.sale_type === "cash" ? null : financingInstitutionId,
+      origin_bank_id: originBankId,
       salesperson_id: toNull(d.salesperson_id),
       sale_date: d.sale_date || new Date().toISOString().slice(0, 10),
       sale_type: d.sale_type,
       due_date: d.due_date || null,
       payment_method: toNull(d.payment_method),
-      bank_origin_destination: toNull(d.bank_origin_destination),
+      bank_origin_destination: bankOrigin,
       notes: toNull(d.notes),
       ncf_type: d.ncf_type ?? null
     })
@@ -245,13 +291,6 @@ export const cancelSaleOrderAction = withPermission("sales", async (formData: Fo
   revalidatePath("/sales");
   return { success: "Orden cancelada" };
 });
-
-function annuityPayment(principal: number, annualRatePct: number, months: number): number {
-  if (months <= 0) return 0;
-  const r = annualRatePct / 100 / 12;
-  if (r === 0) return principal / months;
-  return (principal * r) / (1 - Math.pow(1 + r, -months));
-}
 
 export const emitInvoiceAction = withPermission("sales", async (formData: FormData, dealerId: string) => {
   const orderId = String(formData.get("order_id"));
@@ -391,28 +430,54 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
     has_commission: false
   };
 
-  // Financiamiento (solo si sale_type = financed)
-  if (order.sale_type === "financed" && Number(order.financed_amount) > 0 && Number(order.term_months) > 0) {
-    const principal = Number(order.financed_amount);
-    const months = Number(order.term_months);
-    const payment = annuityPayment(principal, Number(order.interest_rate), months);
-    const totalFinanced = Math.round(payment * months * 100) / 100;
+  // Financiamiento (solo si sale_type = financed): porción banco + porción dealer.
+  const dealerFinanced = Number(order.dealer_financed_amount ?? 0);
+  const bankPrincipal = Math.round((Number(order.financed_amount ?? 0) - dealerFinanced) * 100) / 100;
+
+  if (order.sale_type === "financed" && dealerFinanced > 0 && Number(order.dealer_term_months) <= 0) {
+    return { error: "El financiamiento directo del dealer requiere un plazo." };
+  }
+
+  if (order.sale_type === "financed" && bankPrincipal > 0 && Number(order.term_months) > 0) {
+    const portion = buildFinancingPortion(bankPrincipal, Number(order.interest_rate), Number(order.term_months));
 
     payload.has_financing = true;
     payload.financing = {
-      description: `Financiamiento ${order.order_no}`,
-      principal,
-      interest: Math.round((totalFinanced - principal) * 100) / 100,
-      total: totalFinanced,
-      months,
+      description: `Financiamiento bancario ${order.order_no}${order.financing_institution ? ` — ${order.financing_institution}` : ""}`,
+      principal: portion.principal,
+      interest: portion.interest,
+      total: portion.total,
+      months: portion.months,
       start_date: new Date().toISOString().slice(0, 10),
       next_due_date: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
     };
 
-    payload.amortizations = Array.from({ length: months }, (_, i) => {
+    payload.amortizations = Array.from({ length: portion.months }, (_, i) => {
       return {
         due_date: new Date(Date.now() + (i + 1) * 30 * 86400000).toISOString().slice(0, 10),
-        amount: Math.round(payment * 100) / 100
+        amount: portion.payment
+      };
+    });
+  }
+
+  if (order.sale_type === "financed" && dealerFinanced > 0 && Number(order.dealer_term_months) > 0) {
+    const portion = buildFinancingPortion(dealerFinanced, Number(order.dealer_interest_rate), Number(order.dealer_term_months));
+
+    payload.has_dealer_financing = true;
+    payload.dealer_financing = {
+      description: `Financiamiento directo ${order.order_no}`,
+      principal: portion.principal,
+      interest: portion.interest,
+      total: portion.total,
+      months: portion.months,
+      start_date: new Date().toISOString().slice(0, 10),
+      next_due_date: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
+    };
+
+    payload.dealer_amortizations = Array.from({ length: portion.months }, (_, i) => {
+      return {
+        due_date: new Date(Date.now() + (i + 1) * 30 * 86400000).toISOString().slice(0, 10),
+        amount: portion.payment
       };
     });
   }
