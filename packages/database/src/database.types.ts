@@ -12,6 +12,7 @@ export type UserRole = Database["public"]["Enums"]["user_role"]
 export type DealerStatus = Database["public"]["Enums"]["dealer_status"]
 export type Currency = Database["public"]["Enums"]["currency"]
 export type VehicleStatus = Database["public"]["Enums"]["vehicle_status"]
+export type VehicleTrackingStage = Database["public"]["Enums"]["vehicle_tracking_stage"]
 export type LeadStage = Database["public"]["Enums"]["lead_stage"]
 export type OrderStatus = Database["public"]["Enums"]["order_status"]
 export type NcfType = Database["public"]["Enums"]["ncf_type"]
@@ -3729,11 +3730,74 @@ export type Database = {
           },
         ]
       }
+      vehicle_tracking_events: {
+        Row: {
+          cost_id: string | null
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          id: string
+          notes: string | null
+          occurred_at: string
+          reference: string | null
+          stage: Database["public"]["Enums"]["vehicle_tracking_stage"]
+          vehicle_id: string
+        }
+        Insert: {
+          cost_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          id?: string
+          notes?: string | null
+          occurred_at: string
+          reference?: string | null
+          stage: Database["public"]["Enums"]["vehicle_tracking_stage"]
+          vehicle_id: string
+        }
+        Update: {
+          cost_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          id?: string
+          notes?: string | null
+          occurred_at?: string
+          reference?: string | null
+          stage?: Database["public"]["Enums"]["vehicle_tracking_stage"]
+          vehicle_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vehicle_tracking_events_cost_id_fkey"
+            columns: ["cost_id"]
+            isOneToOne: false
+            referencedRelation: "vehicle_costs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_tracking_events_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_tracking_events_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       vehicles: {
         Row: {
           acquired_at: string | null
+          arrived_at: string | null
           branch_id: string | null
           cif_exchange_rate: number | null
+          cif_issued_at: string | null
           cif_usd: number | null
           co2_amount: number | null
           co2_currency: Database["public"]["Enums"]["currency"]
@@ -3769,8 +3833,10 @@ export type Database = {
         }
         Insert: {
           acquired_at?: string | null
+          arrived_at?: string | null
           branch_id?: string | null
           cif_exchange_rate?: number | null
+          cif_issued_at?: string | null
           cif_usd?: number | null
           co2_amount?: number | null
           co2_currency?: Database["public"]["Enums"]["currency"]
@@ -3806,8 +3872,10 @@ export type Database = {
         }
         Update: {
           acquired_at?: string | null
+          arrived_at?: string | null
           branch_id?: string | null
           cif_exchange_rate?: number | null
+          cif_issued_at?: string | null
           cif_usd?: number | null
           co2_amount?: number | null
           co2_currency?: Database["public"]["Enums"]["currency"]
@@ -4100,6 +4168,14 @@ export type Database = {
         | "consigned"
         | "in_auction"
         | "lost"
+      vehicle_tracking_stage:
+        | "acquisition"
+        | "shipping"
+        | "customs"
+        | "taxes_paid"
+        | "arrival"
+        | "inspection"
+        | "ready_for_sale"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -4281,6 +4357,15 @@ export const Constants = {
         "consigned",
         "in_auction",
         "lost",
+      ],
+      vehicle_tracking_stage: [
+        "acquisition",
+        "shipping",
+        "customs",
+        "taxes_paid",
+        "arrival",
+        "inspection",
+        "ready_for_sale",
       ],
     },
   },
