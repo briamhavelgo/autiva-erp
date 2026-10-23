@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(7);
+select plan(9);
 
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -72,6 +72,11 @@ select is(
   4,
   'creates the four NCF sequences'
 );
+select is(
+  (select setup_completed_at from public.dealers where slug = 'provision-tenant'),
+  null::timestamptz,
+  'provisioned dealers start with setup pending'
+);
 
 select public.accept_dealer_invitation(
   (select res->>'token' from qa_provision),
@@ -100,6 +105,11 @@ select is(
   ),
   true,
   'confirms the pre-created invited email'
+);
+select is(
+  (select setup_completed_at from public.dealers where slug = 'provision-tenant'),
+  null::timestamptz,
+  'accepting the invitation does not complete the setup'
 );
 
 set local role authenticated;

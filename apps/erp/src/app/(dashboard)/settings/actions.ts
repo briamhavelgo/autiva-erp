@@ -7,8 +7,8 @@ import { createSupabaseServerClient, encryptSecret } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { P12Reader } from "dgii-ecf";
-import { validateDocument, type DocumentKind } from "@/lib/document-validation";
 import { ECF_SEQUENCE_TYPES, validateEcfSequence, type EcfSequenceType } from "@/lib/ecf-lifecycle";
+import { issuerSchema } from "@/lib/issuer-schema";
 import { withPermission } from "@/lib/server-action";
 
 function isDateOnly(value: string): boolean {
@@ -27,20 +27,6 @@ function todayInSantoDomingo(): string {
   const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
-
-const issuerSchema = z.object({
-  name: z.string().trim().min(2, "Nombre comercial requerido"),
-  legal_name: z.string().trim().min(2, "RazÃ³n social requerida"),
-  document_type: z.enum(["rnc", "cedula"]),
-  document: z.string().trim().transform((value) => value.replace(/\D/g, "")),
-  address: z.string().trim().min(5, "DirecciÃ³n requerida"),
-  phone: z.string().trim().refine((value) => value.split(" / ").every((phone) => phone.length >= 7), "TelÃ©fono invÃ¡lido").transform((value) => value.split(" / ").map((phone) => phone.replace(/\D/g, "")).join(" / ")),
-  email: z.string().trim().email("Correo electrÃ³nico invÃ¡lido"),
-}).superRefine((value, ctx) => {
-  if (!validateDocument(value.document, value.document_type as DocumentKind).verified) {
-    ctx.addIssue({ code: "custom", path: ["document"], message: value.document_type === "rnc" ? "RNC invÃ¡lido" : "CÃ©dula invÃ¡lida" });
-  }
-});
 
 export const updateIssuerAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
   const phones = formData.getAll("phone").map((value) => String(value).replace(/\D/g, "")).filter(Boolean);

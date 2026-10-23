@@ -729,6 +729,7 @@ export type Database = {
           plan: string
           rnc: string | null
           settings: Json
+          setup_completed_at: string | null
           slug: string
           status: Database["public"]["Enums"]["dealer_status"]
           theme_color: string
@@ -753,6 +754,7 @@ export type Database = {
           plan?: string
           rnc?: string | null
           settings?: Json
+          setup_completed_at?: string | null
           slug: string
           status?: Database["public"]["Enums"]["dealer_status"]
           theme_color?: string
@@ -777,6 +779,7 @@ export type Database = {
           plan?: string
           rnc?: string | null
           settings?: Json
+          setup_completed_at?: string | null
           slug?: string
           status?: Database["public"]["Enums"]["dealer_status"]
           theme_color?: string
