@@ -129,7 +129,6 @@ const RESET_ORDER = [
   "amortizations",
   "receivables",
   "commissions",
-  "anecf_cancellations",
   "ecf_adjustment_ledger",
   "ecf_adjustments",
   "ecf_transmissions",
@@ -279,9 +278,16 @@ async function main() {
     mechanic: await ensureStaff(dealerId, "mecanico@demo.do", "Miguel Mecánico", "mechanic"),
     viewer: await ensureStaff(dealerId, "viewer@demo.do", "Víctor Viewer", "viewer")
   };
-  const owner = await admin.from("profiles").select("id").eq("dealer_id", dealerId).eq("role", "owner").single();
+  const owner = await admin.from("profiles").select("id").eq("dealer_id", dealerId).eq("role", "owner").maybeSingle();
   if (owner.error) throw new Error(owner.error.message);
-  const ownerId = owner.data.id;
+  const ownerId = owner.data?.id ?? await rpc(superClient, "admin_create_user", {
+    p_email: "owner@autiva.io",
+    p_password: STAFF_PASSWORD,
+    p_full_name: "Olga Owner",
+    p_role: "owner",
+    p_dealer_id: dealerId,
+    p_is_superadmin: false
+  });
 
   step("Proveedores y clientes");
   const dealerSupplierRnc = nextValidDocument("rnc", 132000000);
@@ -360,6 +366,8 @@ async function main() {
   const vehicles = [];
   for (const seed of vehicleSeeds) {
     const isDealerPurchase = seed.source === "dealer_purchase";
+    const hasArrived = !["in_transit", "in_auction", "consigned"].includes(seed.status);
+    const acquiredOffset = 120 - vehicles.length * 3;
     const row = await one("vehicles", {
       dealer_id: dealerId,
       branch_id: mainBranch.id,
@@ -383,7 +391,9 @@ async function main() {
       co2_amount: isDealerPurchase ? 20000 : 0,
       supplier_id: isDealerPurchase ? dealerSupplier.id : null,
       dealer_invoice_no: isDealerPurchase ? "B0100000789" : null,
-      acquired_at: daysAgo(120 - vehicles.length * 3),
+      acquired_at: daysAgo(acquiredOffset),
+      cif_issued_at: isDealerPurchase ? null : daysAgo(acquiredOffset - 5),
+      arrived_at: hasArrived ? daysAgo(acquiredOffset - 12) : null,
       location: "Patio principal",
       description: `${seed.make} ${seed.model} ${seed.year} en excelente estado.`,
       photos: []
@@ -391,6 +401,34 @@ async function main() {
     vehicles.push(row);
   }
   const byStock = Object.fromEntries(vehicles.map((v) => [v.stock_no, v]));
+
+  // Etapas coherentes con el estado de cada vehículo demo.
+  const stagesByStatus = {
+    in_auction: ["acquisition"],
+    consigned: ["acquisition"],
+    in_transit: ["acquisition", "shipping", "customs"],
+    in_stock: ["acquisition", "customs", "taxes_paid", "arrival"],
+    in_repair: ["acquisition", "arrival", "inspection"],
+    reserved: ["acquisition", "shipping", "customs", "taxes_paid", "arrival", "inspection", "ready_for_sale"],
+    available: ["acquisition", "shipping", "customs", "taxes_paid", "arrival", "inspection", "ready_for_sale"]
+  };
+  const trackingEvents = [];
+  vehicleSeeds.forEach((seed, index) => {
+    const vehicle = byStock[seed.stock_no];
+    const importedStages = new Set(["shipping", "customs", "taxes_paid"]);
+    const stages = (stagesByStatus[seed.status] ?? ["acquisition"])
+      .filter((stage) => seed.source !== "dealer_purchase" || !importedStages.has(stage));
+    stages.forEach((stage, stageIndex) => {
+      trackingEvents.push({
+        dealer_id: dealerId,
+        vehicle_id: vehicle.id,
+        stage,
+        occurred_at: daysAgo(115 - index * 3 - stageIndex * 4),
+        reference: stage === "shipping" ? `BL-DEMO-${seed.stock_no}` : stage === "customs" ? `CIF-DEMO-${seed.stock_no}` : null
+      });
+    });
+  });
+  await many("vehicle_tracking_events", trackingEvents);
 
   await many("vehicle_costs", [
     { dealer_id: dealerId, vehicle_id: byStock["A-0001"].id, type: "auction_fee", amount: 450, currency: "USD", note: "Fee Copart", date: daysAgo(115) },
