@@ -12,7 +12,7 @@ export default async function DealersPage({ searchParams }: { searchParams: Prom
 
   const { data: dealers } = await supabase
     .from("dealers")
-    .select("id, name, slug, plan, status, created_at")
+    .select("id, name, slug, plan, status, created_at, setup_completed_at")
     .order("created_at", { ascending: false });
 
   const dealerIds = dealers?.map((d) => d.id) ?? [];
@@ -36,7 +36,7 @@ export default async function DealersPage({ searchParams }: { searchParams: Prom
       <Card>
         <CardHeader>
           <CardTitle>Provisionar concesionario</CardTitle>
-          <CardDescription>Crea el dealer y la invitación del owner. Sede y secuencias NCF se crean automáticamente; el owner define su contraseña desde el correo.</CardDescription>
+          <CardDescription>Crea el dealer y la invitación del owner. Sede y secuencias NCF se crean automáticamente; el owner define su contraseña y completa el setup fiscal.</CardDescription>
         </CardHeader>
         <CardContent>
           <ProvisionForm initialEmail={email} initialName={name} />
@@ -68,6 +68,9 @@ export default async function DealersPage({ searchParams }: { searchParams: Prom
                     <TableCell>
                       <p className="font-medium">{d.name}</p>
                       <p className="text-xs font-mono text-muted-foreground">{d.slug}</p>
+                      {!d.setup_completed_at ? (
+                        <Badge variant="warning" className="mt-1">Setup pendiente</Badge>
+                      ) : null}
                     </TableCell>
                     <TableCell>{PLAN_LABELS[d.plan] ?? d.plan}</TableCell>
                     <TableCell>
