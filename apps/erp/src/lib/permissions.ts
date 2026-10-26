@@ -21,6 +21,7 @@ export type Module =
   | "sales"
   | "customers"
   | "workshop"
+  | "claims"
   | "finance"
   | "ncf"
   | "branches"
@@ -34,6 +35,7 @@ const MODULE_WRITE_ROLES: Record<Module, Role[]> = {
   sales: ["owner", "admin", "manager", "sales"],
   customers: ["owner", "admin", "manager", "sales", "finance"],
   workshop: ["owner", "admin", "manager", "service", "mechanic"],
+  claims: ["owner", "admin", "manager", "service"],
   finance: ["owner", "admin", "manager", "finance"],
   ncf: ["owner", "admin", "manager", "finance"],
   branches: ["owner", "admin", "manager"],
@@ -54,6 +56,7 @@ export const MODULE_READ_ROLES: Record<Module, Role[]> = {
   sales: ["owner", "admin", "manager", "viewer", "sales"],
   customers: ["owner", "admin", "manager", "viewer", "sales", "finance", "service"],
   workshop: ["owner", "admin", "manager", "viewer", "service", "mechanic"],
+  claims: ["owner", "admin", "manager", "viewer", "service", "sales"],
   finance: ["owner", "admin", "manager", "viewer", "finance"],
   ncf: ["owner", "admin", "manager", "viewer", "finance"],
   branches: ["owner", "admin", "manager", "viewer"],

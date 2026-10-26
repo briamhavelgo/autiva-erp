@@ -2255,6 +2255,93 @@ export type Database = {
           },
         ]
       }
+      post_sale_claims: {
+        Row: {
+          category: string
+          claim_date: string
+          closed_at: string | null
+          created_at: string
+          created_by: string | null
+          customer_id: string
+          dealer_id: string
+          description: string
+          id: string
+          resolution: string | null
+          sale_order_id: string | null
+          status: string
+          updated_at: string
+          vehicle_id: string | null
+        }
+        Insert: {
+          category: string
+          claim_date?: string
+          closed_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          customer_id: string
+          dealer_id: string
+          description: string
+          id?: string
+          resolution?: string | null
+          sale_order_id?: string | null
+          status?: string
+          updated_at?: string
+          vehicle_id?: string | null
+        }
+        Update: {
+          category?: string
+          claim_date?: string
+          closed_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          customer_id?: string
+          dealer_id?: string
+          description?: string
+          id?: string
+          resolution?: string | null
+          sale_order_id?: string | null
+          status?: string
+          updated_at?: string
+          vehicle_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_sale_claims_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "post_sale_claims_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "post_sale_claims_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "post_sale_claims_sale_order_id_fkey"
+            columns: ["sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "post_sale_claims_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           avatar_url: string | null

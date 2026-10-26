@@ -1,7 +1,9 @@
 "use client";
 
 import { useActionState, useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { Button, Checkbox, HelpTooltip, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
+import type { EcfReadinessWarning } from "@/lib/ecf-readiness";
 import { createSaleOrderAction, getCustomerDocAction, type ActionResult } from "../actions";
 import { formatCedula, fmtMoney, fmtMoneyDecimal } from "@/lib/format";
 import { calcularFacturaDgii, calcularImpuestosVehiculo } from "@/lib/dgii-tax";
@@ -39,9 +41,12 @@ interface Props {
   salespeople: { id: string; full_name: string }[];
   financingEntities: { id: string; name: string }[];
   banks: { id: string; name: string }[];
+  ecfWarnings: EcfReadinessWarning[];
+  showSettingsLink: boolean;
+  showNcfLink: boolean;
 }
 
-export function OrderForm({ customers, vehicles, salespeople, financingEntities, banks }: Props) {
+export function OrderForm({ customers, vehicles, salespeople, financingEntities, banks, ecfWarnings, showSettingsLink, showNcfLink }: Props) {
   const [state, action, pending] = useActionState(createSaleOrderAction, initialState);
   const [vehicleId, setVehicleId] = useState("");
   const [listPrice, setListPrice] = useState(0);
@@ -184,6 +189,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   const institutionName = financingInstitutionId === "custom" ? customInstitution.trim() : selectedInstitution?.name ?? "";
   const selectedBank = banks.find((entity) => entity.id === originBankId);
   const bankName = originBankId === "custom" ? customBank.trim() : selectedBank?.name ?? "";
+  const hasDestructiveEcfWarning = ecfWarnings.some((warning) => warning.tone === "destructive");
 
   return (
     <form action={action} className="space-y-6">
@@ -205,6 +211,45 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
         name="origin_bank_id"
         value={originBankId === "custom" || originBankId === "none" ? "" : originBankId}
       />
+
+      {ecfWarnings.length > 0 ? (
+        <div
+          role="status"
+          className={
+            hasDestructiveEcfWarning
+              ? "rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm"
+              : "rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
+          }
+        >
+          <p className="font-medium">Preparación e-CF</p>
+          <ul className="mt-1 space-y-1">
+            {ecfWarnings.map((warning) => (
+              <li
+                key={`${warning.code}:${warning.subject}`}
+                className={warning.tone === "destructive" ? "text-destructive" : "text-muted-foreground"}
+              >
+                {warning.message}
+                {warning.link === "/settings" && showSettingsLink ? (
+                  <>
+                    {" "}
+                    <Link href="/settings" className="underline underline-offset-2">
+                      Configurar
+                    </Link>
+                  </>
+                ) : null}
+                {warning.link === "/ncf/609" && showNcfLink ? (
+                  <>
+                    {" "}
+                    <Link href="/ncf/609" className="underline underline-offset-2">
+                      Ver B17
+                    </Link>
+                  </>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <div className="grid gap-4 md:grid-cols-2">
         {/* 1. Cliente y Documentos Fiscales */}

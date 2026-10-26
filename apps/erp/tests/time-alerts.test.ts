@@ -27,6 +27,28 @@ describe("time alerts", () => {
     ).toEqual([]);
   });
 
+  it("adds e-CF readiness alerts", () => {
+    const alerts = buildDailyAlerts({
+      date: "2026-10-21",
+      period: "202609",
+      overdue: [],
+      lowStock: { available: 10, threshold: 3 },
+      aged: { count: 0, days: 60 },
+      missingFiscal: [],
+      ecf: {
+        enabled: true,
+        certificateValidTo: "2026-11-01",
+        sequences: [{ type: "E31", remaining: 4, expiresAt: "2027-01-01" }],
+        b17: { remaining: 2, validUntil: "2027-01-01" }
+      }
+    });
+
+    expect(alerts.map((alert) => alert.type)).toEqual(["ecf_certificate_expiring", "ecf_sequence_low", "b17_sequence_low"]);
+    expect(alerts[0]?.link).toBe("/settings");
+    expect(alerts[2]?.link).toBe("/ncf/609");
+    expect(alerts.every((alert) => alert.dedupe_key.endsWith("2026-10-21"))).toBe(true);
+  });
+
   it("builds one alert per issue with a per-day dedupe key", () => {
     const alerts = buildDailyAlerts({
       date: "2026-10-21",

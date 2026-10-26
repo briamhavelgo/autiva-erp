@@ -1,3 +1,5 @@
+import { buildEcfReadinessWarnings, type EcfReadinessInput } from "./ecf-readiness";
+
 export interface DailyAlertData {
   /** Fecha local del dealer en formato YYYY-MM-DD. */
   date: string;
@@ -7,6 +9,7 @@ export interface DailyAlertData {
   lowStock: { available: number; threshold: number };
   aged: { count: number; days: number };
   missingFiscal: string[];
+  ecf?: EcfReadinessInput;
 }
 
 export interface DailyAlert {
@@ -112,6 +115,19 @@ export function buildDailyAlerts(data: DailyAlertData): DailyAlert[] {
       app: "erp",
       dedupe_key: `fiscal:${data.date}`
     });
+  }
+
+  if (data.ecf) {
+    for (const warning of buildEcfReadinessWarnings(data.ecf, data.date)) {
+      alerts.push({
+        type: warning.code,
+        title: warning.tone === "destructive" ? "e-CF: acción requerida" : "e-CF: aviso de vencimiento",
+        body: warning.message,
+        link: warning.link,
+        app: "erp",
+        dedupe_key: `ecf-readiness:${warning.subject}:${data.date}`
+      });
+    }
   }
 
   return alerts;

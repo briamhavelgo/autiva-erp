@@ -4,6 +4,8 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { fmtDate, fmtMoney, formatCedula, formatPhone } from "@/lib/format";
+import { canEditModule, canViewModule } from "@/lib/permissions";
+import { CLAIM_CATEGORY_LABELS, CLAIM_STATUS_LABELS, CLAIM_STATUS_VARIANTS } from "@/lib/claims";
 import { StatusBadge } from "@/components/status-badge";
 import { VerifyDocumentsForm } from "./verify-documents-form";
 import { CustomerActions } from "./customer-actions";
@@ -22,7 +24,7 @@ interface InvoiceRecord {
 
 export default async function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await requireActiveDealer();
+  const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
 
   const { data: customer } = await supabase.from("customers").select("*").eq("id", id).maybeSingle();
@@ -60,6 +62,17 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
       if (inv.order_id) invoiceMap.set(inv.order_id, inv as InvoiceRecord);
     }
   }
+
+  const canViewClaims = canViewModule(session.profile.role, "claims");
+  const canEditClaims = canEditModule(session.profile.role, "claims");
+  const { data: claims } = canViewClaims
+    ? await supabase
+        .from("post_sale_claims")
+        .select("id, claim_date, status, category")
+        .eq("customer_id", id)
+        .order("claim_date", { ascending: false })
+        .limit(5)
+    : { data: [] };
 
   return (
     <div className="space-y-6">
@@ -120,6 +133,36 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
           </CardContent>
         </Card>
       </div>
+
+      {canViewClaims ? (
+        <Card>
+          <CardHeader><CardTitle>Reclamaciones post-venta</CardTitle></CardHeader>
+          <CardContent className="space-y-3">
+            {claims?.length ? (
+              <ul className="space-y-2 text-sm">
+                {claims.map((claim) => (
+                  <li key={claim.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <span>{fmtDate(claim.claim_date)} · {CLAIM_CATEGORY_LABELS[claim.category] ?? claim.category}</span>
+                    <StatusBadge value={claim.status} labels={CLAIM_STATUS_LABELS} variants={CLAIM_STATUS_VARIANTS} />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">Sin reclamaciones registradas.</p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="outline" size="sm">
+                <Link href={`/claims?customer=${customer.id}`}>Ver todas</Link>
+              </Button>
+              {canEditClaims ? (
+                <Button asChild size="sm">
+                  <Link href={`/claims?customer=${customer.id}&new=1`}>Nueva reclamación</Link>
+                </Button>
+              ) : null}
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {/* Expediente Único: Historial de Compras, Vehículos Adquiridos, Contratos Legales y Facturas NCF */}
       <Card>
