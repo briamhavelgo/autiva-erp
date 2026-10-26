@@ -200,7 +200,7 @@ Mitigación:
   - fija `search_path` en `set_updated_at`, `pii_normalize`, `pii_hash` y `reset_customer_document_verification`.
 - pgTAP `supabase/tests/function_privileges.test.sql` verifica que `anon` no ejecute RPCs/triggers fuera del flujo de invitación.
 - `mseller_tenant_configs` sin policy es **intencional**: grants revocados, solo `service_role`, 0 filas.
-- **Manual pendiente:** activar *leaked password protection* en Supabase Auth (Auth → Providers → Email). No se puede aplicar desde este repo.
+- **Leaked password protection:** requiere **Supabase Pro o superior** (documentación de Supabase Auth). El proyecto está en Hobby, así que no se puede activar; el advisor seguirá mostrando el WARN. Riesgo aceptado hasta el upgrade, con estas compensaciones: signup público cerrado, cuentas creadas por admin/invitación, `passwordSchema` de 8+ caracteres con número y carácter especial, recuperación por OTP y rate limits de Supabase Auth. Revisar al pasar a Pro.
 - Los 97 foreign keys sin índice son un tema de performance, no de seguridad; quedan para una tanda aparte.
 
 ### 6.2 Riesgo aceptado: `node-forge@1.4.0`
