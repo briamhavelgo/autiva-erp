@@ -14,6 +14,7 @@ export interface OrderRow {
   id: string;
   ro_no: string;
   vehicle: string;
+  vin: string | null;
   diagnosis: string | null;
   status: string;
 }
@@ -62,7 +63,17 @@ export function WorkshopClient({
 }) {
   const orderColumns: Column<OrderRow>[] = [
     { key: "ro_no", header: "RO", sortValue: (o) => o.ro_no, cell: (o) => <span className="font-medium">{o.ro_no}</span> },
-    { key: "vehicle", header: "Vehículo", sortValue: (o) => o.vehicle, cell: (o) => o.vehicle },
+    {
+      key: "vehicle",
+      header: "Vehículo",
+      sortValue: (o) => o.vehicle,
+      cell: (o) => (
+        <div>
+          <span>{o.vehicle}</span>
+          {o.vin ? <span className="block font-mono text-[11px] text-muted-foreground">{o.vin}</span> : null}
+        </div>
+      )
+    },
     { key: "diagnosis", header: "Descripción", cell: (o) => <span className="block max-w-[220px] truncate text-muted-foreground">{o.diagnosis || "-"}</span> },
     {
       key: "status",
@@ -94,8 +105,8 @@ export function WorkshopClient({
         <DataTable
           data={orders}
           columns={orderColumns}
-          searchKeys={["ro_no", "vehicle", "status"]}
-          searchPlaceholder="Buscar por RO, vehículo o estado…"
+          searchKeys={["ro_no", "vehicle", "vin", "status"]}
+          searchPlaceholder="Buscar por RO, vehículo, VIN o estado…"
           emptyTitle="Sin órdenes de reparación"
           pageSize={10}
           toolbar={
