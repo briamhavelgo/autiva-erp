@@ -2,7 +2,7 @@
 
 > **Actualización 2026-10-19:** este documento es una línea base histórica. Varios hallazgos ya están mitigados en el código actual: `withPermission` cubre las Server Actions (SEC-01), la emisión usa el RPC atómico `emit_invoice_transaction` (SEC-02), las listas principales usan paginación server-side (SEC-03) y cédula/RNC tienen validación de formato (SEC-04). Además se añadieron RBAC en base de datos, inmutabilidad de facturas, storage privado y bloqueo de secuencias fiscales. La fuente de verdad es `AGENTS.md` + el código, no este informe.
 >
-> **Riesgo pendiente de dependencia (auditoría 2026-10-19):** `next` quedó en `15.5.28` y `postcss`/`@supabase/auth-js` tienen overrides parchados. Quedan 3 advisories altos: `xlsx@0.18.5` (sin parche en npm; evaluar `@e965/xlsx`/build oficial o migrar a ExcelJS con pruebas de regresión y límite de tamaño) y `node-forge@1.4.0` vía `dgii-ecf` (el advisory pide >=1.4.1, que aún no está publicado; revisar en cada upgrade). No aceptar archivos de usuarios sin validación/límite.
+> **Riesgo de dependencias (actualización 2026-10-26):** `next` quedó en `15.5.28` y `postcss`/`@supabase/auth-js` tienen overrides parchados. Queda **1 advisory alto**: `node-forge@1.4.0` vía `dgii-ecf` (el advisory pide >=1.4.1, que aún no está publicado). `xlsx` se resolvió con el alias `@e965/xlsx@0.20.3`. Ver §6.2.
 
 ## 1. Resumen Ejecutivo
 - **Score General:** 6.5/10
@@ -184,3 +184,28 @@
   - [ ] Intento de ataque vía `curl` POST a `/inventory/actions` con credenciales de un "Mecánico": el sistema responde HTTP 403 o error de permisos.
   - [ ] Falla intencionada de inserción en `invoice_lines` dentro del ERP: el NCF no se incrementa, manteniendo la tabla `ncf_sequences` intacta.
   - [ ] Listado de ventas: Agregar 205 órdenes falsas en la BD, verificar que la paginación muestra la página 1 a la 5 correctamente.
+
+## 6. Hardening 2026-10-26
+
+### 6.1 Privilegios de funciones en Supabase
+
+Los advisors de producción marcaban **36 funciones `SECURITY DEFINER` ejecutables por `anon`** (incluidos `admin_*`, `dealer_*`, `provision_demo` y triggers), 4 funciones con `search_path` mutable y `auth_leaked_password_protection` desactivado. Las funciones críticas ya validan `is_superadmin()`/`has_role()`/`auth.uid()`, por lo que no se encontró un bypass directo; el problema era superficie de ataque innecesaria y riesgo de regresión.
+
+Mitigación:
+
+- Migración `supabase/migrations/20261026120000_function_privileges_hardening.sql`:
+  - revoca `EXECUTE` de todos los triggers a `public`, `anon` y `authenticated`;
+  - deja `anon` solo en `get_invitation_details` y `accept_dealer_invitation`;
+  - concede `authenticated`/`service_role` a los RPCs de la app;
+  - fija `search_path` en `set_updated_at`, `pii_normalize`, `pii_hash` y `reset_customer_document_verification`.
+- pgTAP `supabase/tests/function_privileges.test.sql` verifica que `anon` no ejecute RPCs/triggers fuera del flujo de invitación.
+- `mseller_tenant_configs` sin policy es **intencional**: grants revocados, solo `service_role`, 0 filas.
+- **Manual pendiente:** activar *leaked password protection* en Supabase Auth (Auth → Providers → Email). No se puede aplicar desde este repo.
+- Los 97 foreign keys sin índice son un tema de performance, no de seguridad; quedan para una tanda aparte.
+
+### 6.2 Riesgo aceptado: `node-forge@1.4.0`
+
+- `pnpm audit --prod` deja 1 advisory alto: `node-forge@1.4.0` vía `dgii-ecf`. No existe `1.4.1` publicado.
+- La vulnerabilidad (GHSA-86w9-cpqp-85rv) afecta la **verificación** de firmas RSA PKCS#1 v1.5. En Autiva `dgii-ecf` se usa para **firmar** el XML saliente de e-CF; no se verifican firmas de terceros no confiables. El canal con DGII es TLS.
+- Mitigaciones: uso exclusivamente server-side, sin input de usuario en la firma, certificados y passphrase cifrados, revisión en cada upgrade.
+- Se acepta el riesgo hasta que exista una versión parcheada; si se agrega un gate de `pnpm audit` en CI, este advisory debe ir en una allowlist documentada.

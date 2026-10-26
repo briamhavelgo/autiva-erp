@@ -1,3 +1,5 @@
+import * as Sentry from "@sentry/nextjs";
+
 export type LogLevel = "info" | "warn" | "error";
 
 export function logEvent(level: LogLevel, event: string, context: Record<string, unknown> = {}): void {
@@ -7,7 +9,13 @@ export function logEvent(level: LogLevel, event: string, context: Record<string,
     event,
     ...context
   });
-  if (level === "error") console.error(line);
-  else if (level === "warn") console.warn(line);
-  else console.log(line);
+  if (level === "error") {
+    console.error(line);
+    Sentry.captureMessage(event, { level: "error", tags: { event }, extra: context });
+  } else if (level === "warn") {
+    console.warn(line);
+    Sentry.captureMessage(event, { level: "warning", tags: { event }, extra: context });
+  } else {
+    console.log(line);
+  }
 }

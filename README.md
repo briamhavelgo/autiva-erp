@@ -72,7 +72,7 @@ packages/
   auth/              # Sesiones SSR, RBAC, middleware multi-tenant
   ui/                # Componentes compartidos (Radix + Tailwind v4)
   config/            # Presets de tsconfig, ESLint y Tailwind
-supabase/migrations/ # 55 migraciones; 01_schema.sql es el esquema base
+supabase/migrations/ # 66 migraciones; 01_schema.sql es el esquema base
 docs/                # Documento funcional-técnico, estado real, auditoría, e-CF y runbooks
 ```
 
@@ -83,12 +83,16 @@ docs/                # Documento funcional-técnico, estado real, auditoría, e-
 - **`docs/git-flow-ci-cd.md`** — ramas, CI/CD, secretos y protección de ramas.
 - **`docs/despliegue-vercel.md`** — guía paso a paso de configuración y despliegue en Vercel (monorepo, variables de entorno y Supabase).
 - **`docs/manual-dgii-ecf.md`** — operación e-CF, RFCE, E33/E34, B17 y recuperación.
-- **`docs/backup-retention.md`** — respaldo, PITR y retención fiscal de 10 años.
-- **`docs/security-rate-limiting.md`** — límites recomendados y cómo aplicar 429.
+- **`docs/backup-retention.md`** — respaldo, PITR, workflow diario cifrado y retención fiscal de 10 años.
+- **`docs/security-rate-limiting.md`** — reglas de Vercel WAF, límites y cómo aplicar 429.
+- **`docs/observability.md`** — Sentry server-only en ERP, eventos y alertas.
+- **`docs/pii-key-rotation.md`** — inventario y runbook de rotación de `PII_KEY`.
 - **`docs/completar-plan-remediacion.md`** — paso a paso para cerrar DGII, backups, alertas y despliegue del plan de remediación.
 - **`docs/auditoria-tecnica-erp.md`** — auditoría de seguridad; contrastar con `AGENTS.md` porque parte del contenido es histórico.
 
 ## Notas
 
+- **Backup fiscal:** `.github/workflows/backup-fiscal.yml` exporta base + `tax-documents`/`documents` a diario, cifrado con `age`, a `fiscal-backups` (Supabase Storage). La retención de 10 años con Object Lock en un proveedor externo sigue pendiente; ver `docs/backup-retention.md`.
+- **Observabilidad:** el ERP envía excepciones y eventos `error`/`warn` a Sentry server-only (`SENTRY_DSN`); no hay SDK de browser/Replay por PII.
 - Las sesiones de auth son por-app en localhost (sin `COOKIE_DOMAIN`); `COOKIE_DOMAIN=.autiva.io` las comparte cross-subdomain en prod.
 - `Caddyfile` + `docker-compose.yml` son opcionales (proxy a `erp/crm/landing.localhost`); los apps corren directo en puertos del host.
