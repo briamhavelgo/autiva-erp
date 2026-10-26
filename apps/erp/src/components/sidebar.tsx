@@ -67,7 +67,7 @@ function SidebarNav({ plan, role, collapsed, onMobileClose }: { plan?: string; r
   const pathname = usePathname();
 
   return (
-    <nav className="flex-1 space-y-4 overflow-y-auto p-3">
+    <nav className="flex-1 space-y-4 overflow-y-auto p-3 scrollbar-none">
       {plan === "pro" && canAccessCRM(role) ? (
         <div>
           {!collapsed && <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Apps</p>}
