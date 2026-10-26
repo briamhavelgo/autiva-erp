@@ -5,7 +5,7 @@
 El ERP emite logs JSON a stdout con `apps/erp/src/lib/logger.ts`:
 
 ```json
-{"ts":"2026-10-20T...","level":"error","event":"ecf_transmission_failed","invoiceId":"...","dealerId":"...","route":"full_ecf","status":"unknown","error":"..."}
+{"ts":"2026-10-26T...","level":"error","event":"ecf_transmission_failed","invoiceId":"...","dealerId":"...","route":"full_ecf","status":"unknown","error":"..."}
 ```
 
 Eventos instrumentados:
@@ -14,26 +14,32 @@ Eventos instrumentados:
 |---|---|---|
 | `action_denied` | warn | Sin dealer, sin sesión, usuario inactivo, dealer suspendido o rol sin permiso |
 | `ecf_transmission_failed` | error | La emisión quedó creada pero la transmisión a DGII falló |
+| `notification_cron_failed` | error | El cron diario de notificaciones falló |
+| `notification_email_failed` | error | Falló el envío SMTP de una notificación |
 
-Vercel/servidor conserva estos logs según su retención. No hay proveedor de error tracking conectado todavía.
+Además, el ERP tiene **Sentry server-only** (`@sentry/nextjs`) para excepciones y para los eventos `error`/`warn` de `logger.ts`.
 
-## 2. Alertas recomendadas
+## 2. Sentry
 
-- `ecf_transmission_failed` con `status=unknown`: alerta inmediata; no reintentar sin consultar DGII/OFV.
-- `ecf_transmission_failed` con `status=error`: revisar certificado, rango agotado/vencido o XML.
-- `action_denied` con `reason=missing_permission` repetido: posible ataque interno o configuración de rol incorrecta.
-- Fallos de exportación 606/607/608/609: alerta diaria si no se genera el período.
-- Backups: alerta si el job de exportación lógica falla o si un objeto fiscal se acerca a `retain_until` sin copia verificada.
+- Proyecto: `autiva-erp` (organización `havelgo`).
+- DSN en Vercel como `SENTRY_DSN` (sensitive, targets `production` y `preview`). Si falta, el SDK queda deshabilitado y la app sigue funcionando.
+- `apps/erp/sentry.server.config.ts`: `tracesSampleRate: 0`, `dataCollection` sin datos de usuario/bodies, `beforeSend` que elimina usuario, request data, headers, cookies y query string, y redacta claves sensibles (`cedula`, `rnc`, `document`, `password`, `cert`, `token`, `secret`, `api_key`).
+- `apps/erp/src/instrumentation.ts`: inicializa el SDK en Node y exporta `onRequestError`.
+- No se captura en browser ni se usa Replay: el ERP maneja PII y no queremos DOM/sesión en un tercero.
+- No hay source maps en esta tanda; los stack traces pueden aparecer minificados. Se pueden subir después con `SENTRY_AUTH_TOKEN` en CI.
 
-## 3. Integración con Sentry (pendiente de credenciales)
+### Reglas de alerta recomendadas
 
-1. Instalar `@sentry/nextjs` en `apps/erp`.
-2. Configurar `SENTRY_DSN` y `SENTRY_AUTH_TOKEN` por environment; no commitearlos.
-3. Ejecutar el wizard o añadir `sentry.client.config.ts`, `sentry.server.config.ts` y `sentry.edge.config.ts`.
-4. Envolver `next.config.ts` con `withSentryConfig` y mantener las cabeceras actuales.
-5. Enviar `logEvent("error", ...)` como `Sentry.captureException`/`captureMessage` con `event` y `dealerId` como tags.
-6. Verificar que PII/cédula/RNC no se envíe al proveedor; revisar `beforeSend`.
+Configurar en Sentry (el código no crea reglas):
 
-## 4. Retención
+- `event:ecf_transmission_failed status:unknown` → inmediata; no reintentar sin consultar DGII/OFV.
+- `event:ecf_transmission_failed status:error` → inmediata; revisar certificado, rango agotado/vencido o XML.
+- `event:action_denied reason:missing_permission` con volumen repetido → diaria; posible ataque interno o rol mal configurado.
+- `level:error` en producción → notificación por correo.
+- Fallos de exportación 606/607/608/609 → diaria si no se genera el período.
+
+## 3. Logs y retención
+
+Vercel conserva los logs según su plan. Sentry es el proveedor de error tracking; no sustituye el expediente fiscal.
 
 Los logs de aplicación no son el expediente fiscal. La evidencia fiscal vive en `fiscal_artifacts`/`audit_logs` y su respaldo de 10 años (`docs/backup-retention.md`). Los logs de Vercel/Sentry son operativos y tienen retención corta.
