@@ -1,6 +1,6 @@
 # Rotación de `PII_KEY` — Autiva
 
-`PII_KEY` es la clave AES-256-GCM (64 hex) que cifra cédulas, RNC, certificados e-CF y credenciales de integración. **Hoy no hay versionado de clave**: todos los textos cifrados usan la clave activa y no guardan un identificador de versión. Rotar la clave requiere una ventana de mantenimiento y un re-cifrado completo.
+`PII_KEY` es la clave AES-256-GCM (64 hex) que cifra cédulas, RNC, certificados e-CF y credenciales de integración. El ciphertext mantiene el formato `iv:tag:data` (sin id de versión), pero el código soporta `PII_KEY_PREVIOUS`: al descifrar intenta la clave activa y, si falla, la anterior. Las escrituras nuevas siempre usan `PII_KEY`.
 
 ## 1. Inventario de datos cifrados
 
@@ -19,38 +19,53 @@ Además, el snapshot JSON de la factura:
 
 Los hashes `cedula_hash`/`rnc_hash`/`supplier_document_hash` son SHA-256 y **no dependen de `PII_KEY`**; no se recalculan al rotar.
 
-## 2. Procedimiento (ventana de mantenimiento)
+## 2. Rotación sin ventana (recomendada)
 
 1. **Backup verificado** de la base y de los objetos (`docs/backup-retention.md`). Guardar también la clave vieja: sin ella, ese backup no se puede descifrar.
-2. **Anunciar la ventana** y detener escrituras de la app (modo mantenimiento o pausa de los deployments). No rotar con la app escribiendo.
-3. **Generar la clave nueva**:
+2. **Generar la clave nueva**:
    ```bash
    node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    ```
-4. **Re-cifrar** todas las columnas y el snapshot con un script temporal server-side (service role). El script debe:
-   - leer cada fila con la clave vieja,
-   - descifrar con el formato actual `iv:tag:data`,
-   - cifrar con la clave nueva,
-   - actualizar la fila,
-   - contar filas y verificar una muestra al final.
-   El script y las claves **no se commitean**. No imprimir valores descifrados en logs.
-5. **Verificar** que las filas cifradas se descifran con la clave nueva y que los conteos no cambiaron.
-6. **Desplegar `PII_KEY` nueva** en Vercel (ERP y cualquier app que cifre/descifre) y reiniciar.
-7. **Reactivar** la app y hacer smoke: cliente con cédula, factura, PDF, e-CF, 606/609.
-8. **Retirar la clave vieja** de los entornos, pero conservarla en el gestor de secretos junto a los backups que la usan.
+3. **Configurar ambas claves** en el entorno (Vercel del ERP y cualquier app que cifre/descifre):
+   - `PII_KEY` = clave nueva
+   - `PII_KEY_PREVIOUS` = clave vieja
+4. **Desplegar.** La app sigue leyendo datos viejos con el fallback y escribe con la clave nueva.
+5. **Dry-run** del re-cifrado:
+   ```bash
+   pnpm --filter @autiva/erp db:reencrypt-pii
+   ```
+   Debe reportar `0 fallidas`. Si hay fallidas, `PII_KEY_PREVIOUS` no es la clave correcta: **no aplicar**.
+6. **Aplicar**:
+   ```bash
+   RE_ENCRYPT_CONFIRM=YES pnpm --filter @autiva/erp db:reencrypt-pii -- --apply
+   ```
+   El script recorre `customers`, `dealers`, `supplier_tax_documents`, `mseller_tenant_configs` e `invoices.customer_snapshot.document_enc`. No imprime valores descifrados ni ciphertexts.
+7. **Verificar**: repetir el dry-run (0 fallidas) y hacer smoke de cliente, factura, PDF, e-CF y 606/609.
+8. **Retirar `PII_KEY_PREVIOUS`** del entorno. Conservar la clave vieja en el gestor de secretos junto a los backups que la usan.
 
-## 3. Backups y claves
+Notas:
+
+- Solo hay soporte para **una** clave anterior a la vez. Si se rota dos veces seguidas, terminar el re-cifrado de la primera rotación antes de iniciar la segunda.
+- El script requiere `NEXT_PUBLIC_SUPABASE_URL`/`SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` server-side. No se commitean claves.
+- `invoices.customer_snapshot` se actualiza preservando el resto del JSON.
+
+## 3. Contingencia con ventana (si no se puede usar el fallback)
+
+1. Anunciar la ventana y detener escrituras de la app.
+2. Re-cifrar todas las columnas y el snapshot con un script temporal server-side (service role), leyendo con la clave vieja y escribiendo con la nueva.
+3. Verificar que las filas se descifran con la clave nueva y que los conteos no cambiaron.
+4. Desplegar `PII_KEY` nueva y reiniciar.
+5. Reactivar la app y hacer smoke.
+6. Retirar la clave vieja, conservándola en el gestor de secretos.
+
+## 4. Backups y claves
 
 - Cada backup contiene datos cifrados con la `PII_KEY` vigente al momento del backup.
 - Guardar un historial `fecha → versión/clave` en el gestor de secretos (nunca en el bucket de backups).
 - Si se pierde la clave de un backup, ese backup es irrecuperable aunque el dump esté íntegro.
 
-## 4. Mejora recomendada (pendiente)
+## 5. Estado actual (2026-10-26)
 
-Implementar versionado en el ciphertext (`v1:iv:tag:data`) y una variable `PII_KEY_PREVIOUS` para permitir rotación sin ventana de mantenimiento:
-
-- descifrar con la clave actual y, si falla, con la anterior;
-- re-cifrar en background;
-- retirar la clave anterior cuando el conteo de filas migradas sea completo.
-
-Mientras no exista ese versionado, la rotación es un procedimiento planificado y con la app detenida.
+- `PII_KEY_PREVIOUS` implementado en `packages/database/src/pii.ts` con tests en `apps/erp/tests/pii.test.ts`.
+- Script `apps/erp/scripts/reencrypt-pii.mjs` (`pnpm --filter @autiva/erp db:reencrypt-pii`), dry-run por defecto y `--apply` con confirmación.
+- Pendiente: ejecutar una rotación real en producción con backup verificado y ventana de observación.

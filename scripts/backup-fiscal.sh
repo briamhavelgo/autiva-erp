@@ -12,6 +12,19 @@ set -euo pipefail
 : "${SUPABASE_POOLER_HOST:?}"
 : "${SUPABASE_POOLER_PORT:=5432}"
 : "${BACKUP_STORAGE_BUCKETS:=tax-documents documents}"
+: "${BACKUP_CREATE_BUCKET:=true}"
+: "${BACKUP_REQUIRE_OBJECT_LOCK:=false}"
+BACKUP_S3_ENDPOINT="${BACKUP_S3_ENDPOINT:-$SUPABASE_S3_ENDPOINT}"
+BACKUP_S3_REGION="${BACKUP_S3_REGION:-$SUPABASE_S3_REGION}"
+BACKUP_S3_ACCESS_KEY_ID="${BACKUP_S3_ACCESS_KEY_ID:-$AWS_ACCESS_KEY_ID}"
+BACKUP_S3_SECRET_ACCESS_KEY="${BACKUP_S3_SECRET_ACCESS_KEY:-$AWS_SECRET_ACCESS_KEY}"
+
+# Credenciales/endpoint del destino (R2/B2/S3); si no se configuran, usa Supabase Storage.
+dest_aws() {
+  AWS_ACCESS_KEY_ID="$BACKUP_S3_ACCESS_KEY_ID" \
+    AWS_SECRET_ACCESS_KEY="$BACKUP_S3_SECRET_ACCESS_KEY" \
+    aws "$@"
+}
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 WORKDIR="$(mktemp -d)"
@@ -91,33 +104,57 @@ echo "Manifest:"
 cat "$WORKDIR/manifest.txt"
 
 echo "Verificando bucket destino..."
-if ! aws s3api head-bucket --bucket "$BACKUP_BUCKET" --endpoint-url "$SUPABASE_S3_ENDPOINT" --region "$SUPABASE_S3_REGION" >/dev/null 2>&1; then
-  aws s3api create-bucket --bucket "$BACKUP_BUCKET" --endpoint-url "$SUPABASE_S3_ENDPOINT" --region "$SUPABASE_S3_REGION"
+if [ "$BACKUP_REQUIRE_OBJECT_LOCK" = "true" ] && [ "$BACKUP_CREATE_BUCKET" = "true" ]; then
+  echo "Con Object Lock, crea el bucket manualmente y define BACKUP_CREATE_BUCKET=false." >&2
+  exit 1
+fi
+if ! dest_aws s3api head-bucket --bucket "$BACKUP_BUCKET" --endpoint-url "$BACKUP_S3_ENDPOINT" --region "$BACKUP_S3_REGION" >/dev/null 2>&1; then
+  if [ "$BACKUP_CREATE_BUCKET" != "true" ]; then
+    echo "El bucket destino $BACKUP_BUCKET no existe y BACKUP_CREATE_BUCKET=false." >&2
+    exit 1
+  fi
+  dest_aws s3api create-bucket --bucket "$BACKUP_BUCKET" --endpoint-url "$BACKUP_S3_ENDPOINT" --region "$BACKUP_S3_REGION"
+fi
+
+if [ "$BACKUP_REQUIRE_OBJECT_LOCK" = "true" ]; then
+  LOCK_ENABLED="$(dest_aws s3api get-object-lock-configuration --bucket "$BACKUP_BUCKET" --endpoint-url "$BACKUP_S3_ENDPOINT" --region "$BACKUP_S3_REGION" --query "ObjectLockConfiguration.ObjectLockEnabled" --output text 2>/dev/null || true)"
+  if [ "$LOCK_ENABLED" != "Enabled" ]; then
+    echo "El bucket destino no tiene Object Lock habilitado." >&2
+    exit 1
+  fi
 fi
 
 KEY="fiscal/$(date -u +%Y/%m/%d)/autiva-${STAMP}.tar.gz.age"
-echo "Subiendo $KEY..."
-aws s3 cp "$WORKDIR/backup.tar.gz.age" "s3://$BACKUP_BUCKET/$KEY" \
-  --endpoint-url "$SUPABASE_S3_ENDPOINT" \
-  --region "$SUPABASE_S3_REGION" \
+echo "Subiendo $KEY a $BACKUP_S3_ENDPOINT/$BACKUP_BUCKET..."
+dest_aws s3 cp "$WORKDIR/backup.tar.gz.age" "s3://$BACKUP_BUCKET/$KEY" \
+  --endpoint-url "$BACKUP_S3_ENDPOINT" \
+  --region "$BACKUP_S3_REGION" \
   --no-progress \
   --only-show-errors
-aws s3 cp "$WORKDIR/backup.tar.gz.age.sha256" "s3://$BACKUP_BUCKET/$KEY.sha256" \
-  --endpoint-url "$SUPABASE_S3_ENDPOINT" \
-  --region "$SUPABASE_S3_REGION" \
+dest_aws s3 cp "$WORKDIR/backup.tar.gz.age.sha256" "s3://$BACKUP_BUCKET/$KEY.sha256" \
+  --endpoint-url "$BACKUP_S3_ENDPOINT" \
+  --region "$BACKUP_S3_REGION" \
   --no-progress \
   --only-show-errors
-aws s3 cp "$WORKDIR/manifest.txt" "s3://$BACKUP_BUCKET/$KEY.manifest.txt" \
-  --endpoint-url "$SUPABASE_S3_ENDPOINT" \
-  --region "$SUPABASE_S3_REGION" \
+dest_aws s3 cp "$WORKDIR/manifest.txt" "s3://$BACKUP_BUCKET/$KEY.manifest.txt" \
+  --endpoint-url "$BACKUP_S3_ENDPOINT" \
+  --region "$BACKUP_S3_REGION" \
   --no-progress \
   --only-show-errors
 
-REMOTE_SIZE="$(aws s3api head-object --bucket "$BACKUP_BUCKET" --key "$KEY" --endpoint-url "$SUPABASE_S3_ENDPOINT" --region "$SUPABASE_S3_REGION" --query ContentLength --output text)"
+REMOTE_SIZE="$(dest_aws s3api head-object --bucket "$BACKUP_BUCKET" --key "$KEY" --endpoint-url "$BACKUP_S3_ENDPOINT" --region "$BACKUP_S3_REGION" --query ContentLength --output text)"
 LOCAL_SIZE="$(stat -c %s "$WORKDIR/backup.tar.gz.age")"
 if [ "$REMOTE_SIZE" != "$LOCAL_SIZE" ]; then
   echo "Tamaño remoto ($REMOTE_SIZE) no coincide con local ($LOCAL_SIZE)." >&2
   exit 1
+fi
+
+if [ "$BACKUP_REQUIRE_OBJECT_LOCK" = "true" ]; then
+  LOCK_MODE="$(dest_aws s3api head-object --bucket "$BACKUP_BUCKET" --key "$KEY" --endpoint-url "$BACKUP_S3_ENDPOINT" --region "$BACKUP_S3_REGION" --query "ObjectLockMode" --output text 2>/dev/null || true)"
+  if [ -z "$LOCK_MODE" ] || [ "$LOCK_MODE" = "None" ]; then
+    echo "El objeto $KEY no tiene retención Object Lock." >&2
+    exit 1
+  fi
 fi
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
