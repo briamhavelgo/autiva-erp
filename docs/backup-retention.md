@@ -30,7 +30,7 @@ La exportación lógica incluye, como mínimo: `invoices`, `invoice_lines`, `ecf
 Workflow: `.github/workflows/backup-fiscal.yml`  
 Script: `scripts/backup-fiscal.sh`
 
-- **Horario:** diario a las 06:00 UTC + `workflow_dispatch`.
+- **Horario:** diario a las 06:00 UTC + `workflow_dispatch` (el schedule se activa cuando el workflow está en la rama por defecto, `main`).
 - **Entorno:** GitHub Environment `production` (sin aprobación manual; usa `SUPABASE_DB_PASSWORD` y `SUPABASE_PROJECT_REF`).
 - **Base de datos:** `pg_dump` 17 por session pooler (`aws-0-us-west-2.pooler.supabase.com:5432`), esquemas `public`, `auth` y `storage`, formato custom, `--no-owner --no-privileges`.
 - **Documentos:** `aws s3 sync` desde el endpoint S3 de Supabase Storage para `tax-documents` y `documents`.
