@@ -148,15 +148,18 @@ export type ContractPdfProps = {
   price: string;
   currency: string;
   downPayment: string;
-  financed: string;
+  bankFinanced: string;
   term: number;
   rate: number;
+  dealerFinanced: string;
+  dealerTerm: number;
+  dealerRate: number;
   fees: Array<{ label: string; amount: string }>;
   financingInstitution: string | null;
   salesperson: string | null;
 };
 
-export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, currency, downPayment, financed, term, rate, fees, financingInstitution, salesperson }: ContractPdfProps) {
+export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, currency, downPayment, bankFinanced, term, rate, dealerFinanced, dealerTerm, dealerRate, fees, financingInstitution, salesperson }: ContractPdfProps) {
   return (
     <Document title={`${customer.fullName} CONTRATO ${orderNo}`} author="Autiva">
       <Page size="LETTER" style={styles.page}>
@@ -174,8 +177,10 @@ export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, c
         {fees.map((fee) => <Text key={fee.label} style={styles.listItem}>• {fee.label}: {fee.amount}</Text>)}
         <Text style={styles.paragraph}>La forma de pago es la siguiente:</Text>
         <Text style={styles.listItem}>• Cuota inicial: {downPayment}</Text>
-        <Text style={styles.listItem}>• Monto financiado: {financed}{financingInstitution ? ` · ${financingInstitution}` : ""}</Text>
-        <Text style={styles.listItem}>• Plazo: {term} meses · Tasa anual: {rate}%</Text>
+        {term > 0 ? <Text style={styles.listItem}>• Financiamiento bancario: {bankFinanced}{financingInstitution ? ` · ${financingInstitution}` : ""}</Text> : null}
+        {term > 0 ? <Text style={styles.listItem}>• Plazo banco: {term} meses · Tasa anual: {rate}%</Text> : null}
+        {dealerTerm > 0 ? <Text style={styles.listItem}>• Financiamiento directo del dealer: {dealerFinanced}</Text> : null}
+        {dealerTerm > 0 ? <Text style={styles.listItem}>• Plazo dealer: {dealerTerm} meses · Tasa anual: {dealerRate}%</Text> : null}
         <Text style={styles.sectionTitle}>TERCERO — ENTREGA</Text>
         <Text style={styles.paragraph}>El VENDEDOR entregará el vehículo libre de gravámenes, en el estado en que se encuentra, en la fecha acordada. El COMPRADOR declara haber inspeccionado el vehículo y acepta su estado.</Text>
         <Text style={styles.sectionTitle}>CUARTO — ACEPTACIÓN</Text>

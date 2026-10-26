@@ -5,6 +5,7 @@ import { Button, Checkbox, HelpTooltip, Input, Label, Select, SelectContent, Sel
 import { createSaleOrderAction, getCustomerDocAction, type ActionResult } from "../actions";
 import { formatCedula, fmtMoney, fmtMoneyDecimal } from "@/lib/format";
 import { calcularFacturaDgii, calcularImpuestosVehiculo } from "@/lib/dgii-tax";
+import { buildFinancingPortion, splitSaleFinancing } from "@/lib/sale-financing";
 import { HelpLabel } from "@/components/help-label";
 import { REFERENCE_LINKS } from "@/lib/reference-links";
 
@@ -36,9 +37,11 @@ interface Props {
   customers: { id: string; full_name: string }[];
   vehicles: VehicleOption[];
   salespeople: { id: string; full_name: string }[];
+  financingEntities: { id: string; name: string }[];
+  banks: { id: string; name: string }[];
 }
 
-export function OrderForm({ customers, vehicles, salespeople }: Props) {
+export function OrderForm({ customers, vehicles, salespeople, financingEntities, banks }: Props) {
   const [state, action, pending] = useActionState(createSaleOrderAction, initialState);
   const [vehicleId, setVehicleId] = useState("");
   const [listPrice, setListPrice] = useState(0);
@@ -46,7 +49,15 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
   const [saleCurrency, setSaleCurrency] = useState("DOP");
   const [saleDate, setSaleDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [downPayment, setDownPayment] = useState(0);
-  const [financedManual, setFinancedManual] = useState<number | null>(null);
+  const [dealerFinanced, setDealerFinanced] = useState(0);
+  const [dealerTerm, setDealerTerm] = useState(0);
+  const [dealerRate, setDealerRate] = useState(0);
+  const [bankTerm, setBankTerm] = useState(0);
+  const [bankRate, setBankRate] = useState(0);
+  const [financingInstitutionId, setFinancingInstitutionId] = useState("none");
+  const [customInstitution, setCustomInstitution] = useState("");
+  const [originBankId, setOriginBankId] = useState("none");
+  const [customBank, setCustomBank] = useState("");
   const [saleType, setSaleType] = useState("financed");
   const [paymentMethod, setPaymentMethod] = useState("financiamiento");
   const [ncfType, setNcfType] = useState("");
@@ -89,7 +100,9 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
     setPaymentMethod(value === "cash" ? "efectivo" : "financiamiento");
     if (value === "cash") {
       setDownPayment(vehicle?.source === "dealer_purchase" ? listPrice + taxes.totalTasas : listPrice);
-      setFinancedManual(0);
+      setDealerFinanced(0);
+      setDealerTerm(0);
+      setDealerRate(0);
     }
   };
 
@@ -156,14 +169,21 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
   const baseImponible = Math.round((precioVentaLimpio / 1.18) * 100) / 100;
   const itbisVehiculo = Math.round((baseImponible * 0.18) * 100) / 100;
 
-  // Financiamiento
+  // Financiamiento: inicial + banco + dealer = total (la factura no cambia).
   const cur = saleCurrency as "DOP" | "USD";
-  const totalBeforeExtra = vehicle?.source === "dealer_purchase" ? listPrice + taxes.totalTasas : listPrice;
-  const autoFinanced = isFinanced ? Math.max(0, totalBeforeExtra - downPayment) : 0;
-  const financedInput = isFinanced ? (financedManual !== null ? financedManual : autoFinanced) : 0;
-  const extraFinanced = isFinanced ? Math.max(0, financedInput - autoFinanced) : 0;
-  const co2ConExtra = taxes.co2 + extraFinanced;
-  const totalFactura = totalBeforeExtra + extraFinanced;
+  const totalVenta = Math.round((vehicle?.source === "dealer_purchase" ? listPrice + taxes.totalTasas : listPrice) * 100) / 100;
+  const split = splitSaleFinancing({
+    total: totalVenta,
+    downPayment,
+    dealerAmount: dealerFinanced,
+    saleType: isFinanced ? "financed" : "cash"
+  });
+  const bankPortion = buildFinancingPortion(split.bankAmount, bankRate, bankTerm);
+  const dealerPortion = buildFinancingPortion(split.dealerAmount, dealerRate, dealerTerm);
+  const selectedInstitution = financingEntities.find((entity) => entity.id === financingInstitutionId);
+  const institutionName = financingInstitutionId === "custom" ? customInstitution.trim() : selectedInstitution?.name ?? "";
+  const selectedBank = banks.find((entity) => entity.id === originBankId);
+  const bankName = originBankId === "custom" ? customBank.trim() : selectedBank?.name ?? "";
 
   return (
     <form action={action} className="space-y-6">
@@ -171,7 +191,20 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
       <input type="hidden" name="sale_price" value={precioVentaLimpio} />
       <input type="hidden" name="placa_amount" value={taxes.placa} />
       <input type="hidden" name="marbete_amount" value={taxes.marbete} />
-      <input type="hidden" name="co2_amount" value={co2ConExtra} />
+      <input type="hidden" name="co2_amount" value={taxes.co2} />
+      <input type="hidden" name="financed_amount" value={split.financedAmount} />
+      <input type="hidden" name="financing_institution" value={institutionName} />
+      <input type="hidden" name="bank_origin_destination" value={bankName} />
+      <input
+        type="hidden"
+        name="financing_institution_id"
+        value={financingInstitutionId === "custom" || financingInstitutionId === "none" ? "" : financingInstitutionId}
+      />
+      <input
+        type="hidden"
+        name="origin_bank_id"
+        value={originBankId === "custom" || originBankId === "none" ? "" : originBankId}
+      />
 
       <div className="grid gap-4 md:grid-cols-2">
         {/* 1. Cliente y Documentos Fiscales */}
@@ -313,40 +346,106 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
 
         {isFinanced ? (
           <>
-            <div className="grid gap-2">
-               <HelpLabel htmlFor="financed_amount" help="Monto que financiará la institución. El valor sugerido es el precio total menos la cuota inicial; cualquier excedente se registra como CO2 adicional según la regla del negocio.">Monto a financiar *</HelpLabel>
-              <Input
-                id="financed_amount"
-                name="financed_amount"
-                type="number"
-                min={0}
-                step="0.01"
-                value={financedManual !== null ? financedManual : (autoFinanced > 0 ? autoFinanced : "")}
-                onChange={(e) => setFinancedManual(Number(e.target.value) || 0)}
-              />
+            <div className="grid gap-2 md:col-span-2 border-t pt-4">
+              <h3 className="text-sm font-semibold">Financiamiento bancario</h3>
               <p className="text-xs text-muted-foreground">
-                Sugerido: {fmtMoney(autoFinanced, cur)} (Precio Lista − Inicial). {extraFinanced > 0 ? `Excedente financiado: +${fmtMoney(extraFinanced, cur)} sumado a CO2.` : ""}
+                La institución otorga el crédito al cliente. El monto del banco es el resto después de la inicial y del financiamiento directo.
               </p>
             </div>
             <div className="grid gap-2">
-               <HelpLabel htmlFor="financing_institution" help="Banco o financiera que otorga el crédito al cliente.">Institución financiera</HelpLabel>
-              <Input id="financing_institution" name="financing_institution" type="text" placeholder="Banco, financiera…" />
+               <HelpLabel help="Banco o financiera del catálogo que otorga el crédito al cliente.">Institución financiera</HelpLabel>
+              <Select value={financingInstitutionId} onValueChange={setFinancingInstitutionId}>
+                <SelectTrigger><SelectValue placeholder="Selecciona institución" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Sin institución</SelectItem>
+                  {financingEntities.map((entity) => (
+                    <SelectItem key={entity.id} value={entity.id}>{entity.name}</SelectItem>
+                  ))}
+                  <SelectItem value="custom">Otra (escribir)</SelectItem>
+                </SelectContent>
+              </Select>
+              {financingInstitutionId === "custom" ? (
+                <Input value={customInstitution} onChange={(e) => setCustomInstitution(e.target.value)} placeholder="Nombre de la institución" maxLength={80} />
+              ) : null}
             </div>
             <div className="grid gap-2">
-               <HelpLabel htmlFor="term_months" help="Cantidad de meses pactados para pagar el financiamiento.">Plazo (meses)</HelpLabel>
-              <Input id="term_months" name="term_months" type="number" min={0} defaultValue={0} />
+               <HelpLabel help="Monto que financia el banco. Se calcula como el total menos la inicial y el financiamiento directo.">Monto del banco</HelpLabel>
+              <Input value={fmtMoney(split.bankAmount, cur)} readOnly disabled />
+              <p className="text-xs text-muted-foreground">
+                {fmtMoney(downPayment, cur)} inicial + {fmtMoney(split.bankAmount, cur)} banco + {fmtMoney(split.dealerAmount, cur)} dealer = {fmtMoney(totalVenta, cur)}
+              </p>
             </div>
             <div className="grid gap-2">
-               <HelpLabel htmlFor="interest_rate" help="Tasa de interés anual indicada por la institución financiera.">Tasa anual (%)</HelpLabel>
-              <Input id="interest_rate" name="interest_rate" type="number" min={0} step="0.01" defaultValue={0} />
+               <HelpLabel htmlFor="term_months" help="Meses pactados para pagar la porción del banco.">Plazo banco (meses)</HelpLabel>
+              <Input id="term_months" name="term_months" type="number" min={0} value={bankTerm || ""} onChange={(e) => setBankTerm(Number(e.target.value) || 0)} />
+            </div>
+            <div className="grid gap-2">
+               <HelpLabel htmlFor="interest_rate" help="Tasa de interés anual indicada por la institución financiera.">Tasa anual banco (%)</HelpLabel>
+              <Input id="interest_rate" name="interest_rate" type="number" min={0} step="0.01" value={bankRate || ""} onChange={(e) => setBankRate(Number(e.target.value) || 0)} />
+              {split.bankAmount > 0 && bankTerm > 0 ? (
+                <p className="text-xs text-muted-foreground">Cuota estimada banco: {fmtMoney(bankPortion.payment, cur)}</p>
+              ) : null}
+            </div>
+
+            <div className="grid gap-2 md:col-span-2 border-t pt-4">
+              <h3 className="text-sm font-semibold">Financiamiento directo del dealer (opcional)</h3>
+              <p className="text-xs text-muted-foreground">
+                Porción que asume el dealer. No se agrega a la factura: genera una cuenta por cobrar separada del cliente.
+              </p>
+            </div>
+            <div className="grid gap-2">
+               <HelpLabel htmlFor="dealer_financed_amount" help="Monto que financia directamente el dealer, además de lo que financia el banco.">Monto dealer</HelpLabel>
+              <Input
+                id="dealer_financed_amount"
+                name="dealer_financed_amount"
+                type="number"
+                min={0}
+                step="0.01"
+                value={dealerFinanced || ""}
+                onChange={(e) => setDealerFinanced(Number(e.target.value) || 0)}
+              />
+            </div>
+            <div className="grid gap-2">
+               <HelpLabel htmlFor="dealer_term_months" help="Meses pactados para pagar la porción del dealer.">Plazo dealer (meses)</HelpLabel>
+              <Input
+                id="dealer_term_months"
+                name="dealer_term_months"
+                type="number"
+                min={0}
+                value={dealerTerm || ""}
+                onChange={(e) => setDealerTerm(Number(e.target.value) || 0)}
+                required={dealerFinanced > 0}
+              />
+            </div>
+            <div className="grid gap-2">
+               <HelpLabel htmlFor="dealer_interest_rate" help="Tasa anual para la porción del dealer; usa 0 si no cobra interés.">Tasa anual dealer (%)</HelpLabel>
+              <Input
+                id="dealer_interest_rate"
+                name="dealer_interest_rate"
+                type="number"
+                min={0}
+                step="0.01"
+                value={dealerRate || ""}
+                onChange={(e) => setDealerRate(Number(e.target.value) || 0)}
+              />
+              {split.dealerAmount > 0 && dealerTerm > 0 ? (
+                <p className="text-xs text-muted-foreground">Cuota estimada dealer: {fmtMoney(dealerPortion.payment, cur)}</p>
+              ) : null}
             </div>
             <div className="grid gap-2">
                <HelpLabel htmlFor="due_date" help="Fecha límite para el pago asociado a la orden financiada.">Fecha límite de pago *</HelpLabel>
               <Input id="due_date" name="due_date" type="date" required={isFinanced} />
             </div>
+            {split.error ? <p className="text-sm font-medium text-destructive md:col-span-2">{split.error}</p> : null}
           </>
         ) : (
-          <input type="hidden" name="financed_amount" value="0" />
+          <>
+            <input type="hidden" name="dealer_financed_amount" value="0" />
+            <input type="hidden" name="dealer_term_months" value="0" />
+            <input type="hidden" name="dealer_interest_rate" value="0" />
+            <input type="hidden" name="term_months" value="0" />
+            <input type="hidden" name="interest_rate" value="0" />
+          </>
         )}
 
         <div className="grid gap-2">
@@ -376,8 +475,20 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         </div>
 
         <div className="grid gap-2">
-           <HelpLabel htmlFor="bank_origin_destination" help="Nombre del banco desde donde sale o hacia donde llega el dinero. Es necesario para transferencias y cheques.">Banco origen/destino</HelpLabel>
-          <Input id="bank_origin_destination" name="bank_origin_destination" placeholder="Requerido para transferencia o cheque" />
+           <HelpLabel help="Banco del cliente desde donde sale el dinero (o hacia donde llega). Se configura en Catálogos de venta.">Banco origen/destino</HelpLabel>
+          <Select value={originBankId} onValueChange={setOriginBankId}>
+            <SelectTrigger><SelectValue placeholder="Selecciona banco" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Ninguno</SelectItem>
+              {banks.map((bank) => (
+                <SelectItem key={bank.id} value={bank.id}>{bank.name}</SelectItem>
+              ))}
+              <SelectItem value="custom">Otro (escribir)</SelectItem>
+            </SelectContent>
+          </Select>
+          {originBankId === "custom" ? (
+            <Input value={customBank} onChange={(e) => setCustomBank(e.target.value)} placeholder="Nombre del banco" maxLength={80} />
+          ) : null}
         </div>
 
         <div className="grid gap-2 md:col-span-2">
@@ -400,13 +511,7 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
           </p>
           <p className="flex justify-between border-b pb-1 sm:border-0 sm:pb-0">
             <span className="text-muted-foreground">Emisiones CO2</span>
-            <b>
-              {extraFinanced > 0 ? (
-                <span>{fmtMoneyDecimal(co2ConExtra, cur)} <span className="text-xs text-amber-600">(+{fmtMoneyDecimal(extraFinanced, cur)})</span></span>
-              ) : (
-                fmtMoneyDecimal(taxes.co2, cur)
-              )}
-            </b>
+            <b>{fmtMoneyDecimal(taxes.co2, cur)}</b>
           </p>
           <p className="flex justify-between border-b pb-1 sm:border-0 sm:pb-0">
             <span className="text-muted-foreground">Vehículo (con ITBIS)</span>
@@ -418,13 +523,17 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
         </div>
 
         <div className="border-t pt-2 flex flex-wrap items-center justify-between font-medium">
-          <span className="text-muted-foreground">
-            Total Factura (= Vehículo + tasas{extraFinanced > 0 ? " + extra financiado" : ""}):
-          </span>
+          <span className="text-muted-foreground">Total Factura (= Vehículo + tasas):</span>
           <span className="text-base font-bold text-primary">
-            {fmtMoney(totalFactura, cur)}
+            {fmtMoney(totalVenta, cur)}
           </span>
         </div>
+        {isFinanced ? (
+          <p className="text-xs text-muted-foreground">
+            Forma de pago: {fmtMoney(downPayment, cur)} inicial · {fmtMoney(split.bankAmount, cur)} banco
+            {split.dealerAmount > 0 ? ` · ${fmtMoney(split.dealerAmount, cur)} dealer` : ""}
+          </p>
+        ) : null}
 
         {cur === "USD" && typeof tasaCambio === "number" && tasaCambio > 0 ? (
           <div className="rounded-md bg-muted/60 border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-1">
@@ -432,14 +541,14 @@ export function OrderForm({ customers, vehicles, salespeople }: Props) {
               Equivalente fiscal oficial DGII (Tasa Banco Central: RD$ {tasaCambio.toFixed(4)}):
             </span>
             <b className="text-foreground font-semibold">
-              RD$ {fmtMoney(totalFactura * tasaCambio, "DOP")}
+              RD$ {fmtMoney(totalVenta * tasaCambio, "DOP")}
             </b>
           </div>
         ) : null}
       </div>
 
       {state.error ? <p className="text-sm font-medium text-destructive">{state.error}</p> : null}
-      <Button type="submit" disabled={pending}>{pending ? "Creando…" : "Crear orden (borrador)"}</Button>
+      <Button type="submit" disabled={pending || Boolean(split.error)}>{pending ? "Creando…" : "Crear orden (borrador)"}</Button>
     </form>
   );
 }
