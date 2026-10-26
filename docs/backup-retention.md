@@ -36,7 +36,8 @@ Script: `scripts/backup-fiscal.sh`
 - **Documentos:** `aws s3 sync` desde el endpoint S3 de Supabase Storage para `tax-documents` y `documents`.
 - **Cifrado:** `age` con la clave pública en `BACKUP_AGE_PUBLIC_KEY`. La clave privada **no** está en GitHub; se guarda offline.
 - **Integridad:** SHA-256 del archivo cifrado, verificación de tamaño remoto y manifest de conteos por tabla.
-- **Destino:** bucket privado `fiscal-backups` en el mismo proyecto Supabase Storage, bajo `fiscal/YYYY/MM/DD/autiva-<timestamp>.tar.gz.age`.
+- **Destino por defecto:** bucket privado `fiscal-backups` en el mismo proyecto Supabase Storage, bajo `fiscal/YYYY/MM/DD/autiva-<timestamp>.tar.gz.age`.
+- **Destino externo opcional:** si se configuran `BACKUP_S3_*` y la variable `BACKUP_BUCKET`, la exportación se sube a Cloudflare R2, Backblaze B2 o cualquier S3 compatible. Con `BACKUP_REQUIRE_OBJECT_LOCK=true` el script exige que el bucket tenga Object Lock y que el objeto haya quedado retenido; si no, falla. `BACKUP_CREATE_BUCKET=false` evita crear un bucket nuevo sin Object Lock.
 - **Fallo:** abre o comenta un issue `Backup fiscal falló` en GitHub.
 
 ### Secrets necesarios
@@ -50,10 +51,61 @@ Script: `scripts/backup-fiscal.sh`
 | `SUPABASE_S3_ENDPOINT` | `https://<ref>.storage.supabase.co/storage/v1/s3` |
 | `SUPABASE_S3_REGION` | Región del proyecto (p. ej. `us-west-2`) |
 | `BACKUP_AGE_PUBLIC_KEY` | Clave pública `age1...` para cifrar |
+| `BACKUP_S3_ENDPOINT` | Opcional; endpoint S3 del destino externo |
+| `BACKUP_S3_REGION` | Opcional; región del destino externo |
+| `BACKUP_S3_ACCESS_KEY_ID` | Opcional; credenciales del destino externo |
+| `BACKUP_S3_SECRET_ACCESS_KEY` | Opcional; credenciales del destino externo |
+
+Variables de repositorio (Settings → Variables):
+
+| Variable | Default | Uso |
+|---|---|---|
+| `BACKUP_BUCKET` | `fiscal-backups` | Bucket destino |
+| `BACKUP_CREATE_BUCKET` | `true` | `false` para exigir que el bucket ya exista |
+| `BACKUP_REQUIRE_OBJECT_LOCK` | `false` | `true` para exigir WORM/Object Lock |
 
 No se usa `SUPABASE_SERVICE_ROLE_KEY` en el workflow.
 
+### Destino externo con Object Lock (R2/B2)
+
+1. Crear el bucket con Object Lock habilitado y retención por defecto de 10 años. Ejemplo R2:
+   ```bash
+   aws s3api create-bucket \
+     --bucket autiva-fiscal-backups \
+     --object-lock-enabled-for-bucket \
+     --endpoint-url "$BACKUP_S3_ENDPOINT" \
+     --region auto
+   aws s3api put-object-lock-configuration \
+     --bucket autiva-fiscal-backups \
+     --object-lock-configuration '{"ObjectLockEnabled":"Enabled","Rule":{"DefaultRetention":{"Mode":"COMPLIANCE","Days":3650}}}' \
+     --endpoint-url "$BACKUP_S3_ENDPOINT" \
+     --region auto
+   ```
+2. Cargar los secrets `BACKUP_S3_*` y definir `BACKUP_BUCKET`, `BACKUP_CREATE_BUCKET=false` y `BACKUP_REQUIRE_OBJECT_LOCK=true`.
+3. Ejecutar `workflow_dispatch` y comprobar que el objeto tenga `ObjectLockMode=COMPLIANCE`.
+4. Descargar el objeto y restaurarlo con `scripts/restore-fiscal-backup.sh` en un proyecto aislado (ver §5).
+
 ## 5. Restauración
+
+### Automatizada
+
+`scripts/restore-fiscal-backup.sh` descarga el objeto desde S3, verifica el SHA-256, descifra con `age`, restaura con `pg_restore` y, si se configura, sincroniza los objetos de Storage. Se niega a apuntar al proyecto de producción (`jlpghcdtlxqfdkmwygki`) salvo `RESTORE_ALLOW_PRODUCTION=YES`.
+
+```bash
+RESTORE_TARGET_URL="postgresql://..." \
+RESTORE_CONFIRM=YES \
+AGE_IDENTITY_FILE=/ruta/segura/age-key.txt \
+BACKUP_BUCKET=autiva-fiscal-backups \
+RESTORE_S3_ENDPOINT="$BACKUP_S3_ENDPOINT" \
+RESTORE_S3_REGION=auto \
+RESTORE_S3_ACCESS_KEY_ID="$BACKUP_S3_ACCESS_KEY_ID" \
+RESTORE_S3_SECRET_ACCESS_KEY="$BACKUP_S3_SECRET_ACCESS_KEY" \
+bash scripts/restore-fiscal-backup.sh fiscal/2026/10/27/autiva-<timestamp>.tar.gz.age
+```
+
+Si el archivo está en disco, se pasa la ruta directa en lugar de la key S3. Después de restaurar, ejecutar el checklist de esta sección (conteos, hashes, secuencias y relación factura/orden/CxC).
+
+### Manual
 
 1. Elegir el punto de restauración (PITR para incidentes recientes; exportación lógica para ventanas fuera del plan).
 2. Descargar el objeto `.tar.gz.age` y su `.sha256` desde `fiscal-backups`.
@@ -86,7 +138,7 @@ La aplicación requiere `PII_KEY` (AES-256-GCM, 64 hex) y `SUPABASE_SERVICE_ROLE
 
 ## 8. Riesgos y pendientes
 
-- **Supabase Storage no tiene Object Lock ni versionado S3.** El bucket es privado y el workflow solo escribe, pero un actor con las claves S3 o acceso al proyecto puede borrar los backups. Esto **no cumple** la separación de proveedor ni la inmutabilidad WORM.
-- **Pendiente:** mover la copia a Cloudflare R2 (bucket lock) o Backblaze B2 (Object Lock) y aplicar retención de 10 años. El script está parametrizado por endpoint/bucket para facilitar el cambio.
-- **Pendiente:** ejecutar la restauración en un proyecto de prueba separado y registrar la evidencia (el simulacro local de 2026-10-20 no incluyó objetos binarios de `tax-documents`).
+- **Supabase Storage no tiene Object Lock ni versionado S3.** Mientras el destino siga siendo el bucket `fiscal-backups` de Supabase, un actor con las claves S3 o acceso al proyecto puede borrar los backups. Esto **no cumple** la separación de proveedor ni la inmutabilidad WORM.
+- **Pendiente de configuración:** crear el bucket externo en Cloudflare R2 (bucket lock) o Backblaze B2 (Object Lock), cargar `BACKUP_S3_*` y activar `BACKUP_REQUIRE_OBJECT_LOCK=true`. El workflow y el script ya soportan el destino externo y fallan si el bucket no tiene Object Lock.
+- **Pendiente:** ejecutar `scripts/restore-fiscal-backup.sh` contra un proyecto de prueba separado (incluyendo los objetos binarios de `tax-documents`) y registrar la evidencia; el simulacro local de 2026-10-20 no incluyó esos objetos.
 - **Pendiente:** alerta si un backup falla o si un objeto fiscal se acerca a `retain_until` sin copia verificada. Hoy el fallo abre un issue de GitHub.
