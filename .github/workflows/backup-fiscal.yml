@@ -1,6 +1,8 @@
 name: Backup fiscal
 
 on:
+  push:
+    branches: [feature/hardening-seguridad-infra]
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
