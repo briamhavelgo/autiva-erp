@@ -101,8 +101,8 @@ importers:
         specifier: 2.49.5
         version: 2.49.5
       dgii-ecf:
-        specifier: ^1.9.1
-        version: 1.9.1(debug@4.4.3(supports-color@8.1.1))(supports-color@7.2.0)
+        specifier: ^1.9.2
+        version: 1.9.2(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       dgii-ts:
         specifier: ^0.3.0
         version: 0.3.0
@@ -113,8 +113,8 @@ importers:
         specifier: ^15.5.28
         version: 15.5.28(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       nodemailer:
-        specifier: ^10.1.7
-        version: 10.1.7
+        specifier: ^10.2.1
+        version: 10.2.1
       qrcode:
         specifier: ^1.5.4
         version: 1.5.4
@@ -281,8 +281,8 @@ importers:
   packages/database:
     dependencies:
       '@supabase/ssr':
-        specifier: ^0.6.1
-        version: 0.6.1(@supabase/supabase-js@2.49.5)
+        specifier: ^0.12.7
+        version: 0.12.7(@supabase/supabase-js@2.49.5)
       '@supabase/supabase-js':
         specifier: 2.49.5
         version: 2.49.5
@@ -1955,10 +1955,10 @@ packages:
   '@supabase/realtime-js@2.11.2':
     resolution: {integrity: sha512-u/XeuL2Y0QEhXSoIPZZwR6wMXgB+RQbJzG9VErA3VghVt7uRfSVsjeqd7m5GhX3JR6dM/WRmLbVR8URpDWG4+w==}
 
-  '@supabase/ssr@0.6.1':
-    resolution: {integrity: sha512-QtQgEMvaDzr77Mk3vZ3jWg2/y+D8tExYF7vcJT+wQ8ysuvOeGGjYbZlvj5bHYsj/SpC0bihcisnwPrM4Gp5G4g==}
+  '@supabase/ssr@0.12.7':
+    resolution: {integrity: sha512-wiBtEie1KkRJi9RrZWY3R2imRhX1JY7qMyUCH2z9AUk15gQebNEplM+urbCKamdxaTJLXUU6LlpkJsaxhojCEg==}
     peerDependencies:
-      '@supabase/supabase-js': ^2.43.4
+      '@supabase/supabase-js': ^2.114.0
 
   '@supabase/storage-js@2.7.1':
     resolution: {integrity: sha512-asYHcyDR1fKqrMpytAS1zjyEfvxuOIp1CIXX7ji4lHHcJKqyk+sLl/Vxgm4sN6u8zvuUtae9e4kDxQP2qrwWBA==}
@@ -2523,8 +2523,8 @@ packages:
   dfa@1.2.0:
     resolution: {integrity: sha512-ED3jP8saaweFTjeGX8HQPjeC1YYyZs98jGNZx6IiBvxW7JG5v492kamAQB3m2wop07CvU/RQmzcKr6bgcC5D/Q==}
 
-  dgii-ecf@1.9.1:
-    resolution: {integrity: sha512-9pp5Ry2uCr1DXGcN+3JPKJN29GTTexkh8Tfn50vKMBTQvyjGhcc/f9hqTLy4WJAtQlSw2O77exI/PKfunQCNag==}
+  dgii-ecf@1.9.2:
+    resolution: {integrity: sha512-TISRY21Dk19neUOoukXU7oHet327UlJx/nMRd0FDK5muWYbC+xopQbvCfSE7CgO/gz8k2Z+t/ckkAZxC1j+FKA==}
     engines: {node: '>=20.0.0'}
 
   dgii-ts@0.3.0:
@@ -3164,8 +3164,8 @@ packages:
     resolution: {integrity: sha512-LarFH0+6VfriEhqMMcLX2F7SwSXeWwnEAJEsYm5QKWchiVYVvJyV9v7UDvUv+w5HO23ZpQTXDv/GxdDdMyOuoQ==}
     engines: {node: '>= 6.13.0'}
 
-  nodemailer@10.1.7:
-    resolution: {integrity: sha512-OQa6FDln5fLttmqSbjDiRYvFDOFNrBqfiOwHPlEbURil3b+vPB1v8xpi+Sp46drzNDlsTnNsS502vthmz56r4w==}
+  nodemailer@10.2.1:
+    resolution: {integrity: sha512-ZrDNsPFoDMwefNs7sJwrYiEJ/CG4ClJWDZv05iNJsEBWa8GRDry1QJHTJxsuTAY9eDDKjX4k+q3SxslXJOao7w==}
     engines: {node: '>=20.0.0'}
 
   normalize-svg-path@1.1.0:
@@ -3817,8 +3817,8 @@ packages:
       utf-8-validate:
         optional: true
 
-  xml-crypto@6.3.3:
-    resolution: {integrity: sha512-qJnp4Dv5tH8CPzXKitFcLiCxPcy3SnPVQ9eY4qKKsHahf7/Ri7zDwjWaBACarMkT0T6FP+LWzdibO+19b136rg==}
+  xml-crypto@6.4.0:
+    resolution: {integrity: sha512-d21ModhBO/+QWWAmOjyDeQJuHNmsR/HtOxyBchiTbKfGNKuHYwQNd+SlLhwyyrwoAGLp4Qc6BQ7nAtnM47dHSQ==}
     engines: {node: '>=16'}
 
   xml-js@1.6.11:
@@ -5110,7 +5110,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@supabase/ssr@0.6.1(@supabase/supabase-js@2.49.5)':
+  '@supabase/ssr@0.12.7(@supabase/supabase-js@2.49.5)':
     dependencies:
       '@supabase/supabase-js': 2.49.5
       cookie: 1.1.1
@@ -5436,9 +5436,9 @@ snapshots:
 
   acorn@8.18.0: {}
 
-  agent-base@6.0.2(supports-color@7.2.0):
+  agent-base@6.0.2(supports-color@8.1.1):
     dependencies:
-      debug: 4.4.3(supports-color@7.2.0)
+      debug: 4.4.3(supports-color@8.1.1)
     transitivePeerDependencies:
       - supports-color
 
@@ -5465,11 +5465,11 @@ snapshots:
 
   asynckit@0.4.0: {}
 
-  axios@1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@7.2.0):
+  axios@1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1):
     dependencies:
       follow-redirects: 1.16.1(debug@4.4.3(supports-color@8.1.1))
       form-data: 4.0.6
-      https-proxy-agent: 5.0.1(supports-color@7.2.0)
+      https-proxy-agent: 5.0.1(supports-color@8.1.1)
       proxy-from-env: 2.1.0
     transitivePeerDependencies:
       - debug
@@ -5642,10 +5642,10 @@ snapshots:
 
   dfa@1.2.0: {}
 
-  dgii-ecf@1.9.1(debug@4.4.3(supports-color@8.1.1))(supports-color@7.2.0):
+  dgii-ecf@1.9.2(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1):
     dependencies:
       '@xmldom/xmldom': 0.8.15
-      axios: 1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@7.2.0)
+      axios: 1.20.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       busboy: 1.6.0
       dotenv: 16.6.1
       form-data: 4.0.6
@@ -5654,7 +5654,7 @@ snapshots:
       node-forge: 1.4.0
       stream-length: 1.0.2
       string-to-file-stream: 2.0.0
-      xml-crypto: 6.3.3
+      xml-crypto: 6.4.0
       xml-js: 1.6.11
       xpath: 0.0.32
     transitivePeerDependencies:
@@ -5965,10 +5965,10 @@ snapshots:
 
   hsl-to-rgb-for-reals@1.1.1: {}
 
-  https-proxy-agent@5.0.1(supports-color@7.2.0):
+  https-proxy-agent@5.0.1(supports-color@8.1.1):
     dependencies:
-      agent-base: 6.0.2(supports-color@7.2.0)
-      debug: 4.4.3(supports-color@7.2.0)
+      agent-base: 6.0.2(supports-color@8.1.1)
+      debug: 4.4.3(supports-color@8.1.1)
     transitivePeerDependencies:
       - supports-color
 
@@ -6261,7 +6261,7 @@ snapshots:
 
   node-forge@1.4.0: {}
 
-  nodemailer@10.1.7: {}
+  nodemailer@10.2.1: {}
 
   normalize-svg-path@1.1.0:
     dependencies:
@@ -6888,7 +6888,7 @@ snapshots:
 
   ws@8.21.3: {}
 
-  xml-crypto@6.3.3:
+  xml-crypto@6.4.0:
     dependencies:
       '@xmldom/is-dom-node': 1.0.1
       '@xmldom/xmldom': 0.8.15
