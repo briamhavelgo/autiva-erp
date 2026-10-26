@@ -80,6 +80,9 @@ tar -C "$WORKDIR" -czf "$WORKDIR/backup.tar.gz" db.dump manifest.txt storage
 age -r "$BACKUP_AGE_PUBLIC_KEY" -o "$WORKDIR/backup.tar.gz.age" "$WORKDIR/backup.tar.gz"
 SHA="$(sha256sum "$WORKDIR/backup.tar.gz.age" | awk '{print $1}')"
 printf '%s  %s\n' "$SHA" "backup.tar.gz.age" > "$WORKDIR/backup.tar.gz.age.sha256"
+echo "SHA-256: $SHA"
+echo "Manifest:"
+cat "$WORKDIR/manifest.txt"
 
 echo "Verificando bucket destino..."
 if ! aws s3api head-bucket --bucket "$BACKUP_BUCKET" --endpoint-url "$SUPABASE_S3_ENDPOINT" --region "$SUPABASE_S3_REGION" >/dev/null 2>&1; then
