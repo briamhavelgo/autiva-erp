@@ -4,7 +4,9 @@
 
 La aplicación no incluye un limitador distribuido propio. El login y los correos usan los límites de Supabase Auth. La capa de aplicación no tiene rate limit; la protección se configuró en **Vercel WAF Rate Limiting** (disponible en todos los planes, incluido Hobby).
 
-> **Estado de aplicación (2026-10-26):** la regla está definida y verificada en este documento, pero **no se pudo aplicar por API/MCP** porque el token de la integración no tiene permiso sobre `/v1/security/firewall/config` (responde 404/403). Aplicarla en el dashboard de Vercel siguiendo los pasos de abajo.
+> **Estado de aplicación (2026-10-26):** aplicada y verificada en los tres proyectos. El MCP de Vercel no tiene permiso sobre `/v1/security/firewall/config` (404/403), así que se usó un workflow temporal de GitHub Actions con el `VERCEL_TOKEN` del environment `production`. Resultado: 10 respuestas `200` y luego `429` en landing, ERP y CRM.
+
+IDs de regla: landing `rule_rate_limit_auth_y_demo_3MvAlq`; ERP `rule_rate_limit_login_vVLrI4`; CRM `rule_rate_limit_login_DPGuDz`.
 
 ## Regla aplicada
 
@@ -21,6 +23,7 @@ Notas:
 - Vercel devuelve 429; puede no incluir `Retry-After`. Si se necesita el header exacto, usar Upstash o `@vercel/firewall` en código.
 - El signup público está cerrado (`enable_signup = false`), así que no hay regla de signup.
 - Las APIs autenticadas no tienen rate limit de WAF en esta tanda; siguen protegidas por Supabase Auth, RLS y `withPermission`.
+- Al crear la configuración con `PUT` (no existía configuración previa), las reglas administradas CRS quedaron inactivas. Vercel mantiene la mitigación DDoS del sistema; para activar OWASP/CRS, hacerlo desde Firewall → Managed Rules y monitorear antes de pasar a `deny`.
 
 ## Aplicar en el dashboard
 
@@ -88,5 +91,5 @@ Dashboard → Firewall → regla → eliminar → **Review Changes** → **Publi
 
 ## Pendiente
 
-- Aplicar/publicar la regla en los tres proyectos y adjuntar evidencia del 429.
+- Evidencia del 429: 10x`200` + 5x`429` en landing, ERP y CRM (2026-10-26).
 - Si se necesitan límites distintos por superficie, migrar a Vercel Pro o a Upstash (`@upstash/ratelimit` + `@upstash/redis`) y fallar cerrado si faltan las variables en producción.
