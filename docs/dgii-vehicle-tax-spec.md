@@ -9,7 +9,7 @@ El cálculo de la venta de un vehículo importado involucra la determinación de
 
 ### Variables de Entrada Principales
 - **VALOR_CIF_USD**: Valor CIF del vehículo en Dólares Estadounidenses.
-- **TASA_CAMBIO**: Tasa de cambio oficial USD a DOP.
+- **TASA_CAMBIO**: Tasa de cambio oficial USD a DOP. Se toma la tasa de venta del Banco Central vigente a la **fecha de emisión del CIF** (`vehicles.cif_issued_at`); si todavía no existe, se usa la fecha de adquisición. El lookup (`apps/erp/src/lib/banco-central.ts`) aplica la tasa del día hábil anterior.
 - **PRECIO_BASE_DOP**: Valor neto de venta comercial del vehículo antes de ITBIS.
 - **CO2_G_KM**: Emisiones de CO2 en gramos por kilómetro (determina la escala de impuesto de emisión).
 - **ANIO_FABRICACION**: Año del modelo del vehículo.

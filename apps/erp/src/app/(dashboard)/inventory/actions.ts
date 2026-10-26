@@ -3,11 +3,12 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { createSupabaseServerClient, type Currency, type VehicleStatus } from "@autiva/database";
+import { createSupabaseServerClient, type Currency, type VehicleStatus, type VehicleTrackingStage } from "@autiva/database";
 import { currentDealerId, logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { calcularImpuestosVehiculo, calcularPrecioCompraDealer } from "@/lib/dgii-tax";
 import { syncVehicleBaseCosts } from "@/lib/vehicle-costs-sync";
+import { statusForStage, stagesForSource, VEHICLE_TRACKING_LABELS } from "@/lib/vehicle-tracking";
 
 export interface ActionResult {
   error?: string;
@@ -44,6 +45,8 @@ const vehicleSchema = z.object({
   list_price: optionalMoney,
   list_currency: z.enum(["DOP", "USD"]).default("DOP"),
   acquired_at: z.string().optional(),
+  cif_issued_at: z.string().optional(),
+  arrived_at: z.string().optional(),
   location: z.string().optional(),
   branch_id: z.string().optional(),
   description: z.string().optional()
@@ -59,6 +62,11 @@ const vehicleSchema = z.object({
 
 function toNullable<T>(v: T | undefined): T | null {
   return v === undefined || v === "" ? null : v;
+}
+
+/** Fecha del CIF; si el usuario no la indicó pero hay CIF, se usa la de adquisición. */
+function cifIssuedDate(d: z.infer<typeof vehicleSchema>) {
+  return toNullable(d.cif_issued_at ?? (d.cif_usd ? d.acquired_at : undefined));
 }
 
 async function hasInvoicedSale(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>, dealerId: string, vehicleId: string) {
@@ -429,6 +437,7 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
       dealer_invoice_no: d.source === "dealer_purchase" ? d.dealer_invoice_no!.trim() : null,
       cif_usd: d.source === "dealer_purchase" ? null : d.cif_usd ?? null,
       cif_exchange_rate: d.cif_exchange_rate ?? null,
+      cif_issued_at: d.source === "dealer_purchase" ? null : cifIssuedDate(d),
       co2_g_km: d.source === "dealer_purchase" ? null : d.co2_g_km ?? null,
       placa_amount: financials.placaAmount,
       placa_currency: financials.placaCurrency,
@@ -438,6 +447,7 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
       list_price: financials.listPrice,
       list_currency: financials.listCurrency,
       acquired_at: toNullable(d.acquired_at),
+      arrived_at: toNullable(d.arrived_at),
       location: toNullable(d.location),
       branch_id: toNullable(d.branch_id),
       description: toNullable(d.description),
@@ -447,6 +457,16 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
     .single();
 
   if (error) return { error: error.message };
+
+  if (d.acquired_at) {
+    await supabase.from("vehicle_tracking_events").insert({
+      dealer_id: dealerId,
+      vehicle_id: data.id,
+      stage: "acquisition",
+      occurred_at: d.acquired_at,
+      reference: toNullable(d.dealer_invoice_no)
+    });
+  }
 
   if ((d.purchase_price ?? 0) > 0) {
     const purchaseOrder = await syncVehiclePurchaseOrder(supabase, dealerId, data.id, {
@@ -527,6 +547,7 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
     dealer_invoice_no: d.source === "dealer_purchase" ? d.dealer_invoice_no!.trim() : null,
     cif_usd: d.source === "dealer_purchase" ? null : d.cif_usd ?? null,
     cif_exchange_rate: d.cif_exchange_rate ?? null,
+    cif_issued_at: d.source === "dealer_purchase" ? null : cifIssuedDate(d),
     co2_g_km: d.source === "dealer_purchase" ? null : d.co2_g_km ?? null,
     placa_amount: financials.placaAmount,
     placa_currency: financials.placaCurrency,
@@ -535,7 +556,8 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
     co2_currency: financials.co2Currency,
     list_price: financials.listPrice,
     list_currency: financials.listCurrency,
-    acquired_at: toNullable(d.acquired_at), location: toNullable(d.location), branch_id: toNullable(d.branch_id),
+    acquired_at: toNullable(d.acquired_at), arrived_at: toNullable(d.arrived_at),
+    location: toNullable(d.location), branch_id: toNullable(d.branch_id),
     description: toNullable(d.description), photos: uploadResult.photos
   }).eq("id", vehicleId).eq("dealer_id", dealerId);
 
@@ -792,6 +814,168 @@ export const updateVehicleStatusAction = withPermission("inventory", async (form
   return { success: `Estado actualizado a ${status}` };
 });
 
+const trackingActionSchema = z.object({
+  vehicle_id: z.string().min(1),
+  stage: z.enum(["acquisition", "shipping", "customs", "taxes_paid", "arrival", "inspection", "ready_for_sale"]),
+  occurred_at: z.string().min(1, "Fecha de la etapa requerida"),
+  reference: z.string().optional(),
+  notes: z.string().optional(),
+  cost_amount: optionalMoney,
+  cost_currency: z.enum(["DOP", "USD"]).default("DOP"),
+  cost_concept: z.string().optional(),
+  cif_usd: optionalMoney,
+  cif_exchange_rate: optionalMoney,
+  co2_g_km: z.preprocess((value) => value === "" ? undefined : value, z.coerce.number().int().min(0).optional()),
+  branch_id: z.string().optional(),
+  location: z.string().optional(),
+  list_price: optionalMoney,
+  list_currency: z.enum(["DOP", "USD"]).optional()
+});
+
+/**
+ * Registra (o corrige) una etapa del ciclo del vehículo. La etapa "customs"
+ * completa CIF/tasa y recalcula las tasas DGII; "arrival" fija la llegada;
+ * "ready_for_sale" deja el precio de lista. El costo opcional se guarda en
+ * vehicle_costs y el evento apunta a esa fila.
+ */
+export const recordVehicleTrackingStageAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+  const parsed = trackingActionSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+  const d = parsed.data;
+  const stage = d.stage as VehicleTrackingStage;
+  const occurredAt = d.occurred_at.slice(0, 10);
+
+  const supabase = await createSupabaseServerClient();
+  const { data: vehicle } = await supabase
+    .from("vehicles")
+    .select("id, status, source, year, purchase_price, purchase_currency, acquired_at")
+    .eq("id", d.vehicle_id)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (!vehicle) return { error: "Vehículo no encontrado" };
+
+  if (!stagesForSource(vehicle.source).includes(stage)) {
+    return { error: "Esa etapa no aplica al origen del vehículo." };
+  }
+  if (stage === "customs") {
+    if (!d.cif_usd || !d.cif_exchange_rate) {
+      return { error: "Indica el CIF en USD y la tasa del Banco Central para registrar la aduana." };
+    }
+  }
+  if (stage === "arrival" && await isForeignBranch(supabase, dealerId, d.branch_id)) {
+    return { error: "Sucursal no válida" };
+  }
+
+  const { data: event, error: eventError } = await supabase
+    .from("vehicle_tracking_events")
+    .upsert({
+      dealer_id: dealerId,
+      vehicle_id: vehicle.id,
+      stage,
+      occurred_at: occurredAt,
+      reference: toNullable(d.reference),
+      notes: toNullable(d.notes)
+    }, { onConflict: "vehicle_id,stage" })
+    .select("id")
+    .single();
+  if (eventError || !event) return { error: eventError?.message ?? "No se pudo registrar la etapa" };
+
+  if ((d.cost_amount ?? 0) > 0) {
+    const sourceType = `tracking_${stage}`;
+    const cost = {
+      type: d.cost_concept?.trim() || VEHICLE_TRACKING_LABELS[stage],
+      amount: d.cost_amount!,
+      currency: d.cost_currency as Currency,
+      date: occurredAt,
+      note: `Etapa: ${VEHICLE_TRACKING_LABELS[stage]}`
+    };
+    const { data: existingCost } = await supabase
+      .from("vehicle_costs")
+      .select("id")
+      .eq("dealer_id", dealerId)
+      .eq("vehicle_id", vehicle.id)
+      .eq("source_type", sourceType)
+      .eq("source_id", event.id)
+      .maybeSingle();
+
+    const { data: savedCost, error: costError } = existingCost
+      ? await supabase.from("vehicle_costs").update(cost).eq("id", existingCost.id).eq("dealer_id", dealerId).select("id").single()
+      : await supabase.from("vehicle_costs").insert({
+          ...cost,
+          dealer_id: dealerId,
+          vehicle_id: vehicle.id,
+          source_type: sourceType,
+          source_id: event.id
+        }).select("id").single();
+    if (costError) return { error: costError.message };
+    if (savedCost) {
+      await supabase.from("vehicle_tracking_events").update({ cost_id: savedCost.id }).eq("id", event.id);
+    }
+  }
+
+  const patch: Record<string, unknown> = {};
+  if (stage === "acquisition") patch.acquired_at = occurredAt;
+  if (stage === "customs") {
+    const impuestos = calcularImpuestosVehiculo({
+      cifUsd: d.cif_usd,
+      tasaCambio: d.cif_exchange_rate,
+      co2GPerKm: d.co2_g_km,
+      anioFabricacion: vehicle.year
+    });
+    patch.cif_issued_at = occurredAt;
+    patch.cif_usd = d.cif_usd;
+    patch.cif_exchange_rate = d.cif_exchange_rate;
+    patch.co2_g_km = d.co2_g_km ?? null;
+    patch.placa_amount = impuestos.placa;
+    patch.placa_currency = "DOP";
+    patch.marbete_amount = impuestos.marbete;
+    patch.co2_amount = impuestos.co2;
+    patch.co2_currency = "DOP";
+  }
+  if (stage === "arrival") {
+    patch.arrived_at = occurredAt;
+    if (d.branch_id) patch.branch_id = d.branch_id;
+    if (d.location?.trim()) patch.location = d.location.trim();
+  }
+  if (stage === "ready_for_sale" && (d.list_price ?? 0) > 0) {
+    patch.list_price = d.list_price;
+    patch.list_currency = d.list_currency ?? "DOP";
+  }
+
+  const hasSale = await hasInvoicedSale(supabase, dealerId, vehicle.id);
+  if (hasSale === null) return { error: "No se pudo verificar si el vehículo tiene una venta facturada." };
+  const nextStatus = statusForStage(vehicle.status, stage, vehicle.source);
+  if (nextStatus !== vehicle.status && !hasSale) patch.status = nextStatus;
+
+  if (Object.keys(patch).length > 0) {
+    const { error } = await supabase
+      .from("vehicles")
+      .update(patch as never)
+      .eq("id", vehicle.id)
+      .eq("dealer_id", dealerId);
+    if (error) return { error: error.message };
+  }
+
+  if (stage === "customs") {
+    await syncVehicleBaseCosts(supabase, dealerId, vehicle.id, {
+      purchasePrice: Number(vehicle.purchase_price) || 0,
+      purchaseCurrency: vehicle.purchase_currency as Currency,
+      placaAmount: Number(patch.placa_amount) || 0,
+      placaCurrency: "DOP",
+      marbeteAmount: Number(patch.marbete_amount) || 0,
+      co2Amount: Number(patch.co2_amount) || 0,
+      co2Currency: "DOP",
+      source: vehicle.source,
+      date: vehicle.acquired_at ?? occurredAt
+    });
+  }
+
+  await logAudit({ action: "update", entity: "vehicle", entityId: vehicle.id, meta: { tracking_stage: stage, occurred_at: occurredAt }, dealerId });
+  revalidatePath(`/inventory/${vehicle.id}`);
+  revalidatePath("/inventory");
+  return { success: `Etapa "${VEHICLE_TRACKING_LABELS[stage]}" registrada` };
+});
+
 export const importVehiclesAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
   const rawPayload = formData.get("payload");
   if (!rawPayload) return { error: "No se proporcionaron datos de importación." };
@@ -902,7 +1086,10 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
           list_price: row.list_price ?? null,
           list_currency: row.list_currency || "DOP",
           location: toNullable(row.location),
-          description: toNullable(row.description)
+          description: toNullable(row.description),
+          ...(row.acquired_at ? { acquired_at: row.acquired_at } : {}),
+          ...(row.cif_issued_at ? { cif_issued_at: row.cif_issued_at } : {}),
+          ...(row.arrived_at ? { arrived_at: row.arrived_at } : {})
         };
 
         const { error: updateError } = await supabase
@@ -1013,7 +1200,9 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
       list_currency: row.list_currency || "DOP",
       location: toNullable(row.location),
       description: toNullable(row.description),
-      acquired_at: toNullable(row.acquired_at)
+      acquired_at: toNullable(row.acquired_at),
+      cif_issued_at: toNullable(row.cif_issued_at ?? (row.cif_usd ? row.acquired_at : undefined)),
+      arrived_at: toNullable(row.arrived_at)
     };
 
     const { data: inserted, error: insertError } = await supabase

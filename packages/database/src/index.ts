@@ -5,6 +5,7 @@ export type {
   UserRole,
   Currency,
   VehicleStatus,
+  VehicleTrackingStage,
   LeadStage,
   OrderStatus,
   NcfType

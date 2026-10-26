@@ -72,7 +72,7 @@ async function collectDailyAlerts(
     .toISOString()
     .slice(0, 10);
 
-  const [{ count: available }, { count: aged }] = await Promise.all([
+  const [{ count: available }, { data: stockRows }] = await Promise.all([
     admin
       .from("vehicles")
       .select("id", { count: "exact", head: true })
@@ -80,11 +80,15 @@ async function collectDailyAlerts(
       .eq("status", "available"),
     admin
       .from("vehicles")
-      .select("id", { count: "exact", head: true })
+      .select("id, acquired_at, arrived_at")
       .eq("dealer_id", dealer.id)
       .eq("status", "available")
-      .lt("acquired_at", agedCutoff)
   ]);
+  // La antigüedad corre desde la llegada al dealer; en tránsito no cuenta como stock viejo.
+  const aged = (stockRows ?? []).filter((vehicle) => {
+    const base = vehicle.arrived_at ?? vehicle.acquired_at;
+    return base ? base < agedCutoff : false;
+  }).length;
 
   const reports: { label: string; exists: boolean }[] = [];
   const { count: purchaseDocuments } = await admin
