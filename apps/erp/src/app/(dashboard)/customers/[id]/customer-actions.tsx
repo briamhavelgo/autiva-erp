@@ -13,7 +13,7 @@ export function CustomerActions({ customerId }: { customerId: string }) {
       <Button asChild variant="outline" size="sm"><Link href={`/customers/${customerId}/edit`}>Editar cliente</Link></Button>
       <ConfirmDialog
         title="Eliminar cliente"
-        description="Solo se puede eliminar un cliente sin ventas asociadas. Esta acción no se puede deshacer."
+        description="Solo se puede eliminar un cliente sin ventas ni reclamaciones asociadas. Esta acción no se puede deshacer."
         confirmLabel="Eliminar"
         destructive
         action={remove.submit}

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { createSupabaseServerClient } from "@autiva/database";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
+import { resolveClaimVehicle, type ClaimOrderLink } from "@/lib/claims";
 import type { ActionResult } from "@/lib/use-toast-action";
 
 const claimCategorySchema = z.enum(["warranty", "service", "documentation", "other"]);
@@ -53,12 +54,51 @@ export const createClaimAction = withPermission("claims", async (formData, deale
   if (!validDate(parsed.data.claim_date)) return { error: "La fecha de la reclamación no es válida" };
 
   const supabase = await createSupabaseServerClient();
+
+  const { data: customer } = await supabase
+    .from("customers")
+    .select("id")
+    .eq("id", parsed.data.customer_id)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (!customer) return { error: "El cliente no existe en este concesionario" };
+
+  let order: ClaimOrderLink | null = null;
+  if (parsed.data.sale_order_id) {
+    const { data: orderRow } = await supabase
+      .from("sale_orders")
+      .select("customer_id, vehicle_id")
+      .eq("id", parsed.data.sale_order_id)
+      .eq("dealer_id", dealerId)
+      .maybeSingle();
+    if (!orderRow) return { error: "La orden de venta no existe en este concesionario" };
+    order = orderRow;
+  }
+
+  const { data: customerOrders, error: ordersError } = await supabase
+    .from("sale_orders")
+    .select("vehicle_id")
+    .eq("customer_id", parsed.data.customer_id)
+    .eq("dealer_id", dealerId)
+    .not("vehicle_id", "is", null);
+  if (ordersError) return { error: "No se pudieron validar los vehículos del cliente" };
+
+  const resolution = resolveClaimVehicle({
+    customerId: parsed.data.customer_id,
+    vehicleId: parsed.data.vehicle_id,
+    order,
+    customerVehicleIds: (customerOrders ?? [])
+      .map((row) => row.vehicle_id)
+      .filter((id): id is string => Boolean(id))
+  });
+  if ("error" in resolution) return { error: resolution.error };
+
   const { data, error } = await supabase
     .from("post_sale_claims")
     .insert({
       dealer_id: dealerId,
       customer_id: parsed.data.customer_id,
-      vehicle_id: parsed.data.vehicle_id,
+      vehicle_id: resolution.vehicleId,
       sale_order_id: parsed.data.sale_order_id,
       claim_date: parsed.data.claim_date,
       category: parsed.data.category,
@@ -73,7 +113,12 @@ export const createClaimAction = withPermission("claims", async (formData, deale
     action: "create",
     entity: "post_sale_claim",
     entityId: data.id,
-    meta: { customer_id: parsed.data.customer_id, category: parsed.data.category },
+    meta: {
+      customer_id: parsed.data.customer_id,
+      category: parsed.data.category,
+      sale_order_id: parsed.data.sale_order_id,
+      vehicle_id: resolution.vehicleId
+    },
     dealerId
   });
   revalidatePath("/claims");
