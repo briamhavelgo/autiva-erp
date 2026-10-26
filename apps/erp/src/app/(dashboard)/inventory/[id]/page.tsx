@@ -2,24 +2,39 @@ import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Badge, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
-import { fmtMoneyDecimal, fmtDate, VEHICLE_STATUS_LABELS } from "@/lib/format";
+import { fmtMoneyDecimal, fmtDate, VEHICLE_SOURCE_LABELS, VEHICLE_STATUS_LABELS } from "@/lib/format";
 import { VehicleActions, ExitsTable } from "./vehicle-actions";
 import { VehiclePhotosGallery } from "./vehicle-photos-gallery";
 import { VehicleProfitabilityCard } from "./vehicle-profitability-card";
+import { VehicleTrackingCard } from "./vehicle-tracking-card";
 
 export default async function VehicleDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await requireActiveDealer();
+  const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
 
   const { data: vehicle } = await supabase.from("vehicles").select("*").eq("id", id).maybeSingle();
   if (!vehicle) notFound();
 
-  const [{ data: costs }, { data: exits }, { data: supplier }] = await Promise.all([
+  const [{ data: costs }, { data: exits }, { data: supplier }, { data: tracking }, { data: branches }] = await Promise.all([
     supabase.from("vehicle_costs").select("*").eq("vehicle_id", id).order("date", { ascending: false }),
     supabase.from("vehicle_exits").select("id, reason, customer_name, out_at, returned_at").eq("vehicle_id", id).order("out_at", { ascending: false }),
-    vehicle.supplier_id ? supabase.from("suppliers").select("name").eq("id", vehicle.supplier_id).maybeSingle() : Promise.resolve({ data: null })
+    vehicle.supplier_id ? supabase.from("suppliers").select("name").eq("id", vehicle.supplier_id).maybeSingle() : Promise.resolve({ data: null }),
+    supabase.from("vehicle_tracking_events").select("stage, occurred_at, reference, notes, cost_id").eq("vehicle_id", id).order("occurred_at"),
+    supabase.from("branches").select("id, name, is_main").order("name")
   ]);
+
+  const costsById = new Map((costs ?? []).map((cost) => [cost.id, cost]));
+  const trackingEvents = (tracking ?? []).map((event) => {
+    const cost = event.cost_id ? costsById.get(event.cost_id) : null;
+    return {
+      stage: event.stage,
+      occurred_at: event.occurred_at,
+      reference: event.reference,
+      notes: event.notes,
+      cost: cost ? { amount: Number(cost.amount) || 0, currency: cost.currency, type: cost.type } : null
+    };
+  });
 
   const totals = (costs ?? []).reduce(
     (acc, c) => {
@@ -47,12 +62,14 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
     ["Motor", vehicle.engine],
     ["Transmisión", vehicle.transmission],
     ["Millaje", `${vehicle.mileage.toLocaleString("es-DO")} km (~${Math.round(vehicle.mileage / 1.60934).toLocaleString("es-DO")} mi)`],
-    ["Origen", vehicle.source === "dealer_purchase" ? "Compra a otro dealer" : vehicle.source],
+    ["Origen", VEHICLE_SOURCE_LABELS[vehicle.source] ?? vehicle.source],
     ["Dealer proveedor", supplier?.name ?? null],
     ["NCF factura dealer", vehicle.dealer_invoice_no],
     ["Lote", vehicle.lot_number],
     ["Ubicación", vehicle.location],
-    ["Adquirido", vehicle.acquired_at ? fmtDate(vehicle.acquired_at) : null]
+    ["Adquirido", vehicle.acquired_at ? fmtDate(vehicle.acquired_at) : null],
+    ["CIF emitido", vehicle.cif_issued_at ? fmtDate(vehicle.cif_issued_at) : null],
+    ["Llegada", vehicle.arrived_at ? fmtDate(vehicle.arrived_at) : null]
   ];
 
   return (
@@ -163,6 +180,22 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-6">
+          <VehicleTrackingCard
+            vehicleId={vehicle.id}
+            role={session.profile.role}
+            source={vehicle.source}
+            events={trackingEvents}
+            branches={branches ?? []}
+            defaults={{
+              cifUsd: vehicle.cif_usd ? Number(vehicle.cif_usd) : null,
+              rate: vehicle.cif_exchange_rate ? Number(vehicle.cif_exchange_rate) : null,
+              co2: vehicle.co2_g_km ?? null,
+              listPrice: vehicle.list_price ? Number(vehicle.list_price) : null,
+              listCurrency: vehicle.list_currency ?? "DOP",
+              branchId: vehicle.branch_id,
+              location: vehicle.location
+            }}
+          />
           <VehicleActions vehicle={{ id: vehicle.id, status: vehicle.status }} />
         </div>
 

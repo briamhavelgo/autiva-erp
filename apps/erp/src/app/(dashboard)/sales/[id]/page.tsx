@@ -117,10 +117,22 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               <p className="flex justify-between"><span className="text-muted-foreground">Institución financiera</span>
                 <span>{order.financing_institution}</span></p>
             ) : null}
-            <p className="flex justify-between"><span className="text-muted-foreground">Cuota inicial</span>
-              <span>{fmtMoney(order.down_payment, order.sale_currency)}</span></p>
-            <p className="flex justify-between"><span className="text-muted-foreground">Financiado</span>
-              <span>{fmtMoney(order.financed_amount, order.sale_currency)} · {order.term_months} meses @ {order.interest_rate}%</span></p>
+            {order.bank_origin_destination ? (
+              <p className="flex justify-between"><span className="text-muted-foreground">Banco origen/destino</span>
+                <span>{order.bank_origin_destination}</span></p>
+            ) : null}
+            {order.sale_type === "financed" ? (
+              <>
+                <p className="flex justify-between"><span className="text-muted-foreground">Cuota inicial</span>
+                  <span>{fmtMoney(order.down_payment, order.sale_currency)}</span></p>
+                <p className="flex justify-between"><span className="text-muted-foreground">Financiamiento bancario</span>
+                  <span>{fmtMoney(Math.max(0, Number(order.financed_amount) - Number(order.dealer_financed_amount ?? 0)), order.sale_currency)} · {order.term_months} meses @ {order.interest_rate}%</span></p>
+                {Number(order.dealer_financed_amount ?? 0) > 0 ? (
+                  <p className="flex justify-between"><span className="text-muted-foreground">Financiamiento directo dealer</span>
+                    <span>{fmtMoney(order.dealer_financed_amount, order.sale_currency)} · {order.dealer_term_months} meses @ {order.dealer_interest_rate}%</span></p>
+                ) : null}
+              </>
+            ) : null}
             <p className="flex justify-between"><span className="text-muted-foreground">Tipo de venta</span>
               <span>{order.sale_type === "cash" ? "Contado" : "Financiamiento"}{order.ncf_type ? ` · NCF ${order.ncf_type}` : ""}</span></p>
             <p className="flex justify-between"><span className="text-muted-foreground">Vendedor</span>

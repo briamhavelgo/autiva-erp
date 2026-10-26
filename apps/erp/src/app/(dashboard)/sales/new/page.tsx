@@ -7,14 +7,18 @@ export default async function NewOrderPage() {
   await requireModuleEdit("sales");
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: customers }, { data: vehicles }, { data: salespeople }] = await Promise.all([
+  const [{ data: customers }, { data: vehicles }, { data: salespeople }, { data: entities }] = await Promise.all([
     supabase.from("customers").select("id, full_name").order("full_name"),
     supabase
       .from("vehicles")
       .select("id, stock_no, make, model, year, source, cif_usd, cif_exchange_rate, co2_g_km, placa_amount, placa_currency, marbete_amount, co2_amount, co2_currency, list_price, list_currency")
       .in("status", ["available", "in_stock", "reserved"]),
-    supabase.from("profiles").select("id, full_name").in("role", ["owner", "admin", "manager", "sales"])
+    supabase.from("profiles").select("id, full_name").in("role", ["owner", "admin", "manager", "sales"]),
+    supabase.from("dealer_financial_entities").select("id, kind, name").eq("is_active", true).order("name")
   ]);
+
+  const financingEntities = (entities ?? []).filter((entity) => entity.kind === "financing").map(({ id, name }) => ({ id, name }));
+  const banks = (entities ?? []).filter((entity) => entity.kind === "bank").map(({ id, name }) => ({ id, name }));
 
   return (
     <div className="space-y-6">
@@ -38,6 +42,8 @@ export default async function NewOrderPage() {
           list_currency: v.list_currency
         }))}
         salespeople={salespeople ?? []}
+        financingEntities={financingEntities}
+        banks={banks}
       />
     </div>
   );

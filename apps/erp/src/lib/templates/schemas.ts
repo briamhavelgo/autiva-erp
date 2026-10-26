@@ -1,6 +1,29 @@
 import { z } from "zod";
 import { validateDocument } from "../document-validation";
 
+/** Fecha de celda: ISO, serial de Excel o DD/MM/AAAA. */
+const dateCell = z
+  .union([z.string(), z.number(), z.date()])
+  .optional()
+  .nullable()
+  .transform((v) => {
+    if (v === null || v === undefined || v === "") return null;
+    if (v instanceof Date) return isNaN(v.getTime()) ? null : v.toISOString().slice(0, 10);
+    if (typeof v === "number") {
+      const d = new Date(Date.UTC(1899, 11, 30) + v * 86400000);
+      return isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+    }
+    const s = String(v).trim();
+    const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+    if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+    const dmy = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s);
+    if (dmy) {
+      const [, d = "", m = "", y = ""] = dmy;
+      return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
+    }
+    return null;
+  });
+
 export const vehicleRowSchema = z.object({
   stock_no: z.string().optional().nullable(),
   vin: z
@@ -71,6 +94,9 @@ export const vehicleRowSchema = z.object({
     .optional()
     .nullable()
     .transform((v) => (v && v.trim() ? v.trim().toLowerCase() : "purchase")),
+  acquired_at: dateCell,
+  cif_issued_at: dateCell,
+  arrived_at: dateCell,
   lot_number: z
     .string()
     .optional()

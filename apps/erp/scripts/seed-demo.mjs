@@ -129,7 +129,6 @@ const RESET_ORDER = [
   "amortizations",
   "receivables",
   "commissions",
-  "anecf_cancellations",
   "ecf_adjustment_ledger",
   "ecf_adjustments",
   "ecf_transmissions",
@@ -141,6 +140,7 @@ const RESET_ORDER = [
   "sale_contracts",
   "leads",
   "sale_orders",
+  "dealer_financial_entities",
   "repair_order_mechanics",
   "repair_order_items",
   "repair_orders",
@@ -269,6 +269,14 @@ async function main() {
     { dealer_id: dealerId, name: "Taller", budget: 250000, currency: "DOP" },
     { dealer_id: dealerId, name: "Administración", budget: 180000, currency: "DOP" }
   ]);
+  await many("dealer_financial_entities", [
+    { dealer_id: dealerId, kind: "financing", name: "Banco Popular" },
+    { dealer_id: dealerId, kind: "financing", name: "Banreservas" },
+    { dealer_id: dealerId, kind: "financing", name: "BHD" },
+    { dealer_id: dealerId, kind: "bank", name: "Banco Popular" },
+    { dealer_id: dealerId, kind: "bank", name: "Banreservas" },
+    { dealer_id: dealerId, kind: "bank", name: "Scotiabank" }
+  ]);
 
   step("Creando usuarios de staff");
   const staff = {
@@ -279,9 +287,16 @@ async function main() {
     mechanic: await ensureStaff(dealerId, "mecanico@demo.do", "Miguel Mecánico", "mechanic"),
     viewer: await ensureStaff(dealerId, "viewer@demo.do", "Víctor Viewer", "viewer")
   };
-  const owner = await admin.from("profiles").select("id").eq("dealer_id", dealerId).eq("role", "owner").single();
+  const owner = await admin.from("profiles").select("id").eq("dealer_id", dealerId).eq("role", "owner").maybeSingle();
   if (owner.error) throw new Error(owner.error.message);
-  const ownerId = owner.data.id;
+  const ownerId = owner.data?.id ?? await rpc(superClient, "admin_create_user", {
+    p_email: "owner@autiva.io",
+    p_password: STAFF_PASSWORD,
+    p_full_name: "Olga Owner",
+    p_role: "owner",
+    p_dealer_id: dealerId,
+    p_is_superadmin: false
+  });
 
   step("Proveedores y clientes");
   const dealerSupplierRnc = nextValidDocument("rnc", 132000000);
@@ -360,6 +375,8 @@ async function main() {
   const vehicles = [];
   for (const seed of vehicleSeeds) {
     const isDealerPurchase = seed.source === "dealer_purchase";
+    const hasArrived = !["in_transit", "in_auction", "consigned"].includes(seed.status);
+    const acquiredOffset = 120 - vehicles.length * 3;
     const row = await one("vehicles", {
       dealer_id: dealerId,
       branch_id: mainBranch.id,
@@ -383,7 +400,9 @@ async function main() {
       co2_amount: isDealerPurchase ? 20000 : 0,
       supplier_id: isDealerPurchase ? dealerSupplier.id : null,
       dealer_invoice_no: isDealerPurchase ? "B0100000789" : null,
-      acquired_at: daysAgo(120 - vehicles.length * 3),
+      acquired_at: daysAgo(acquiredOffset),
+      cif_issued_at: isDealerPurchase ? null : daysAgo(acquiredOffset - 5),
+      arrived_at: hasArrived ? daysAgo(acquiredOffset - 12) : null,
       location: "Patio principal",
       description: `${seed.make} ${seed.model} ${seed.year} en excelente estado.`,
       photos: []
@@ -391,6 +410,34 @@ async function main() {
     vehicles.push(row);
   }
   const byStock = Object.fromEntries(vehicles.map((v) => [v.stock_no, v]));
+
+  // Etapas coherentes con el estado de cada vehículo demo.
+  const stagesByStatus = {
+    in_auction: ["acquisition"],
+    consigned: ["acquisition"],
+    in_transit: ["acquisition", "shipping", "customs"],
+    in_stock: ["acquisition", "customs", "taxes_paid", "arrival"],
+    in_repair: ["acquisition", "arrival", "inspection"],
+    reserved: ["acquisition", "shipping", "customs", "taxes_paid", "arrival", "inspection", "ready_for_sale"],
+    available: ["acquisition", "shipping", "customs", "taxes_paid", "arrival", "inspection", "ready_for_sale"]
+  };
+  const trackingEvents = [];
+  vehicleSeeds.forEach((seed, index) => {
+    const vehicle = byStock[seed.stock_no];
+    const importedStages = new Set(["shipping", "customs", "taxes_paid"]);
+    const stages = (stagesByStatus[seed.status] ?? ["acquisition"])
+      .filter((stage) => seed.source !== "dealer_purchase" || !importedStages.has(stage));
+    stages.forEach((stage, stageIndex) => {
+      trackingEvents.push({
+        dealer_id: dealerId,
+        vehicle_id: vehicle.id,
+        stage,
+        occurred_at: daysAgo(115 - index * 3 - stageIndex * 4),
+        reference: stage === "shipping" ? `BL-DEMO-${seed.stock_no}` : stage === "customs" ? `CIF-DEMO-${seed.stock_no}` : null
+      });
+    });
+  });
+  await many("vehicle_tracking_events", trackingEvents);
 
   await many("vehicle_costs", [
     { dealer_id: dealerId, vehicle_id: byStock["A-0001"].id, type: "auction_fee", amount: 450, currency: "USD", note: "Fee Copart", date: daysAgo(115) },
@@ -691,7 +738,7 @@ async function main() {
       moneda: "DOP"
     });
 
-  async function createOrder({ orderNo, customer, vehicle, price, saleDate, saleType, ncfType, down = 0, months = 0, rate = 0, status, paymentMethod, bank, notes, leadId = null }) {
+  async function createOrder({ orderNo, customer, vehicle, price, saleDate, saleType, ncfType, down = 0, months = 0, rate = 0, dealerFinanced = 0, dealerMonths = 0, dealerRate = 0, status, paymentMethod, bank, notes, leadId = null }) {
     const tax = buildQuote(vehicle, price);
     const total = tax.totalRedondo;
     const financed = saleType === "financed" ? round2(total - down) : 0;
@@ -707,6 +754,9 @@ async function main() {
       sale_currency: "DOP",
       down_payment: down,
       financed_amount: financed,
+      dealer_financed_amount: saleType === "financed" ? dealerFinanced : 0,
+      dealer_term_months: saleType === "financed" ? dealerMonths : 0,
+      dealer_interest_rate: saleType === "financed" ? dealerRate : 0,
       term_months: months,
       interest_rate: rate,
       salesperson_id: salespersonId,
@@ -726,7 +776,7 @@ async function main() {
       total,
       notes: notes ?? null
     });
-    return { order, tax, total, down, financed };
+    return { order, tax, total, down, financed, dealerFinanced };
   }
 
   async function emit({ order, customer, vehicle, tax, saleType, months, rate }) {
@@ -754,23 +804,46 @@ async function main() {
       commission: { rate: 2, amount: round2((order.sale_price * 2) / 100) }
     };
     if (saleType === "financed") {
-      const principal = Number(order.financed_amount);
-      const payment = annuityPayment(principal, rate, months);
-      const totalFinanced = round2(payment * months);
-      payload.has_financing = true;
-      payload.financing = {
-        description: `Financiamiento ${order.order_no}`,
-        principal,
-        interest: round2(totalFinanced - principal),
-        total: totalFinanced,
-        months,
-        start_date: order.sale_date,
-        next_due_date: addDays(order.sale_date, 30)
-      };
-      payload.amortizations = Array.from({ length: months }, (_, i) => ({
-        due_date: addDays(order.sale_date, 30 * (i + 1)),
-        amount: round2(payment)
-      }));
+      const dealerAmount = Number(order.dealer_financed_amount ?? 0);
+      const bankPrincipal = round2(Number(order.financed_amount) - dealerAmount);
+      if (bankPrincipal > 0) {
+        const payment = annuityPayment(bankPrincipal, rate, months);
+        const totalFinanced = round2(payment * months);
+        payload.has_financing = true;
+        payload.financing = {
+          description: `Financiamiento bancario ${order.order_no} — ${order.financing_institution ?? "Banco"}`,
+          principal: bankPrincipal,
+          interest: round2(totalFinanced - bankPrincipal),
+          total: totalFinanced,
+          months,
+          start_date: order.sale_date,
+          next_due_date: addDays(order.sale_date, 30)
+        };
+        payload.amortizations = Array.from({ length: months }, (_, i) => ({
+          due_date: addDays(order.sale_date, 30 * (i + 1)),
+          amount: round2(payment)
+        }));
+      }
+
+      if (dealerAmount > 0) {
+        const dealerMonths = Number(order.dealer_term_months);
+        const dealerPayment = annuityPayment(dealerAmount, Number(order.dealer_interest_rate), dealerMonths);
+        const dealerTotal = round2(dealerPayment * dealerMonths);
+        payload.has_dealer_financing = true;
+        payload.dealer_financing = {
+          description: `Financiamiento directo ${order.order_no}`,
+          principal: dealerAmount,
+          interest: round2(dealerTotal - dealerAmount),
+          total: dealerTotal,
+          months: dealerMonths,
+          start_date: order.sale_date,
+          next_due_date: addDays(order.sale_date, 30)
+        };
+        payload.dealer_amortizations = Array.from({ length: dealerMonths }, (_, i) => ({
+          due_date: addDays(order.sale_date, 30 * (i + 1)),
+          amount: round2(dealerPayment)
+        }));
+      }
     }
     const result = await rpc(admin, "emit_invoice_transaction", { p_order_id: order.id, p_dealer_id: dealerId, p_payload: payload });
     return result;
@@ -843,6 +916,9 @@ async function main() {
     down: 400000,
     months: 24,
     rate: 18,
+    dealerFinanced: 250000,
+    dealerMonths: 12,
+    dealerRate: 0,
     status: "confirmed",
     paymentMethod: "financiamiento",
     bank: "Banco Popular",
@@ -891,7 +967,12 @@ async function main() {
   await deliver(sale5.order.id);
 
   const receiveFor = async (orderId, count, retainedOnFirst) => {
-    const { data: receivable, error } = await admin.from("receivables").select("*").eq("sale_order_id", orderId).maybeSingle();
+    const { data: receivable, error } = await admin
+      .from("receivables")
+      .select("*")
+      .eq("sale_order_id", orderId)
+      .like("description", "Financiamiento bancario%")
+      .maybeSingle();
     if (error) throw new Error(error.message);
     if (!receivable) return;
     const { data: installments, error: amortError } = await admin

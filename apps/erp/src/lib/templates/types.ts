@@ -39,6 +39,8 @@ export interface VehicleImportData {
   list_price?: number | null;
   list_currency: "DOP" | "USD";
   acquired_at?: string | null;
+  cif_issued_at?: string | null;
+  arrived_at?: string | null;
   location?: string | null;
   description?: string | null;
 }

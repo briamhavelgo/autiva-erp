@@ -35,6 +35,7 @@ type VehicleFormData = {
   id?: string; stock_no: string; vin: string; make: string; model: string; year: number | null;
   color: string | null; mileage: number; engine: string | null; transmission: string | null;
   status: string; source: string; lot_number: string | null; acquired_at: string | null;
+  cif_issued_at?: string | null; arrived_at?: string | null;
   location: string | null; branch_id?: string | null; purchase_price: number | null; purchase_currency: string;
   cif_usd: number | null; cif_exchange_rate?: number | null; co2_g_km: number | null;
   supplier_id?: string | null; dealer_invoice_no?: string | null;
@@ -85,6 +86,8 @@ export function VehicleForm({
 
   const [acquisitionMode, setAcquisitionMode] = useState<AcquisitionMode>(initialMode);
   const [acquiredAt, setAcquiredAt] = useState(vehicle?.acquired_at ?? "");
+  const [cifIssuedAt, setCifIssuedAt] = useState(vehicle?.cif_issued_at ?? "");
+  const [arrivedAt, setArrivedAt] = useState(vehicle?.arrived_at ?? "");
   const [cifExchangeRate, setCifExchangeRate] = useState<number | undefined>(vehicle?.cif_exchange_rate ?? undefined);
   const [cifUsd, setCifUsd] = useState<number | undefined>(vehicle?.cif_usd ?? undefined);
   const [co2GPerKm, setCo2GPerKm] = useState<number | undefined>(vehicle?.co2_g_km ?? undefined);
@@ -190,8 +193,10 @@ export function VehicleForm({
   const [rateLoading, startRateTransition] = useTransition();
   const [rateMessage, setRateMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
 
-  const handleAcquiredAtChange = (newDate: string) => {
-    setAcquiredAt(newDate);
+  // La tasa se toma de la fecha de emisión del CIF; si aún no existe, de la adquisición.
+  const rateDate = cifIssuedAt || acquiredAt;
+
+  const fetchRate = (newDate: string) => {
     if (!newDate || acquisitionMode !== "import") {
       setRateMessage(null);
       return;
@@ -212,12 +217,22 @@ export function VehicleForm({
     });
   };
 
+  const handleAcquiredAtChange = (newDate: string) => {
+    setAcquiredAt(newDate);
+    if (!cifIssuedAt) fetchRate(newDate);
+  };
+
+  const handleCifIssuedAtChange = (newDate: string) => {
+    setCifIssuedAt(newDate);
+    fetchRate(newDate);
+  };
+
   const handleRefreshRate = () => {
-    if (!acquiredAt) {
-      setRateMessage({ type: "info", text: "Ingresa primero la fecha de adquisición para consultar la tasa." });
+    if (!rateDate) {
+      setRateMessage({ type: "info", text: "Ingresa primero la fecha de emisión del CIF o la de adquisición para consultar la tasa." });
       return;
     }
-    handleAcquiredAtChange(acquiredAt);
+    fetchRate(rateDate);
   };
 
   const impuestos = useMemo(
@@ -417,7 +432,7 @@ export function VehicleForm({
                 <Input id="status" value="Vendido" readOnly disabled />
               </>
             ) : (
-              <Select name="status" defaultValue={vehicle?.status ?? "available"}>
+              <Select name="status" defaultValue={vehicle?.status ?? (initialMode === "import" && !vehicle?.arrived_at ? "in_transit" : "available")}>
                 <SelectTrigger><SelectValue placeholder="Estado" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="in_transit">En tránsito</SelectItem>
@@ -504,9 +519,9 @@ export function VehicleForm({
             </>
           ) : null}
 
-          {/* Fecha de Adquisición */}
+          {/* Fechas de adquisición y llegada */}
           <div className="grid gap-2">
-            <HelpLabel htmlFor="acquired_at" help="Fecha en que adquiriste el vehículo. En importaciones se usa para consultar la tasa del Banco Central.">Fecha de adquisición *</HelpLabel>
+            <HelpLabel htmlFor="acquired_at" help="Fecha en que adquiriste el vehículo. Si el vehículo aún no ha llegado, queda en tránsito hasta registrar la llegada.">Fecha de adquisición *</HelpLabel>
             <Input
               id="acquired_at"
               name="acquired_at"
@@ -515,17 +530,16 @@ export function VehicleForm({
               onChange={(e) => handleAcquiredAtChange(e.target.value)}
               required
             />
-            {acquisitionMode === "import" ? (
-              rateLoading ? (
-                <p className="text-xs text-muted-foreground animate-pulse">Consultando tasa del Banco Central…</p>
-              ) : rateMessage ? (
-                <p className={`text-xs ${rateMessage.type === "error" ? "text-destructive" : rateMessage.type === "success" ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}`}>
-                  {rateMessage.text}
-                </p>
-              ) : (
-                <p className="text-xs text-muted-foreground">La tasa de cambio del Banco Central se consulta automáticamente.</p>
-              )
-            ) : null}
+          </div>
+          <div className="grid gap-2">
+            <HelpLabel htmlFor="arrived_at" help="Fecha en que el vehículo llegó físicamente al dealer. Déjala vacía mientras esté en tránsito; la etapa Llegada la completa.">Fecha de llegada al dealer</HelpLabel>
+            <Input
+              id="arrived_at"
+              name="arrived_at"
+              type="date"
+              value={arrivedAt}
+              onChange={(e) => setArrivedAt(e.target.value)}
+            />
           </div>
 
           </div>
@@ -539,7 +553,28 @@ export function VehicleForm({
           {acquisitionMode === "import" ? (
             <div className="grid gap-4 md:grid-cols-2">
               <div className="grid gap-2">
-                <HelpLabel htmlFor="cif_exchange_rate" help="Tasa de pesos dominicanos por dólar usada para convertir el CIF y las tasas de importación. Se consulta automáticamente para la fecha de adquisición." href={REFERENCE_LINKS.bancoCentral} linkLabel="Consultar Banco Central">Tasa de cambio Banco Central (USD→DOP) *</HelpLabel>
+                <HelpLabel htmlFor="cif_issued_at" help="Fecha de emisión del CIF. La tasa del Banco Central se consulta para esta fecha (día hábil anterior). Si no la tienes todavía, guarda el vehículo en tránsito y complétala en la etapa Aduana/CIF." href={REFERENCE_LINKS.bancoCentral} linkLabel="Consultar Banco Central">Fecha de emisión del CIF</HelpLabel>
+                <Input
+                  id="cif_issued_at"
+                  name="cif_issued_at"
+                  type="date"
+                  value={cifIssuedAt}
+                  onChange={(e) => handleCifIssuedAtChange(e.target.value)}
+                />
+                {acquisitionMode === "import" ? (
+                  rateLoading ? (
+                    <p className="text-xs text-muted-foreground animate-pulse">Consultando tasa del Banco Central…</p>
+                  ) : rateMessage ? (
+                    <p className={`text-xs ${rateMessage.type === "error" ? "text-destructive" : rateMessage.type === "success" ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}`}>
+                      {rateMessage.text}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">Sin fecha de CIF se usa la fecha de adquisición para consultar la tasa.</p>
+                  )
+                ) : null}
+              </div>
+              <div className="grid gap-2">
+                <HelpLabel htmlFor="cif_exchange_rate" help="Tasa de pesos dominicanos por dólar usada para convertir el CIF y las tasas de importación. Se consulta automáticamente para la fecha de emisión del CIF." href={REFERENCE_LINKS.bancoCentral} linkLabel="Consultar Banco Central">Tasa de cambio Banco Central (USD→DOP)</HelpLabel>
                 <div className="flex gap-2">
                   <Input
                     id="cif_exchange_rate"
@@ -550,7 +585,6 @@ export function VehicleForm({
                     placeholder="Ej. 60.2500"
                     value={cifExchangeRate ?? ""}
                     onChange={(e) => setCifExchangeRate(e.target.value ? Number(e.target.value) : undefined)}
-                    required
                   />
                   <Button type="button" variant="outline" size="sm" onClick={handleRefreshRate} disabled={rateLoading}>
                     {rateLoading ? "…" : "Tasa BC"}
@@ -558,7 +592,7 @@ export function VehicleForm({
                 </div>
               </div>
               <div className="grid gap-2">
-                <HelpLabel htmlFor="cif_usd" help="Valor aduanal en dólares que suma costo, seguro y flete. Es la base para calcular la Primera Placa y el impuesto de CO2." href={REFERENCE_LINKS.cif} linkLabel="Consultar calculadora de Aduanas">CIF (USD) *</HelpLabel>
+                <HelpLabel htmlFor="cif_usd" help="Valor aduanal en dólares que suma costo, seguro y flete. Es la base para calcular la Primera Placa y el impuesto de CO2. Puedes dejarlo vacío y completarlo en la etapa Aduana/CIF." href={REFERENCE_LINKS.cif} linkLabel="Consultar calculadora de Aduanas">CIF (USD)</HelpLabel>
                 <Input
                   id="cif_usd"
                   name="cif_usd"
@@ -568,7 +602,6 @@ export function VehicleForm({
                   placeholder="Costo + seguro + flete (aduana)"
                   value={cifUsd ?? ""}
                   onChange={(e) => setCifUsd(e.target.value ? Number(e.target.value) : undefined)}
-                  required
                 />
               </div>
               <div className="grid gap-2">
@@ -670,7 +703,7 @@ export function VehicleForm({
           </div>
 
           <div className="grid gap-2">
-            <HelpLabel htmlFor="list_price" help="Precio público de venta del vehículo. Se registra con ITBIS incluido y es la referencia para la venta al cliente.">Precio de lista (Público final) *</HelpLabel>
+            <HelpLabel htmlFor="list_price" help="Precio público de venta del vehículo, con ITBIS incluido. Si aún no lo defines, déjalo vacío y regístralo en la etapa Listo para venta.">Precio de lista (Público final)</HelpLabel>
             <Input
               id="list_price"
               name="list_price"
@@ -680,7 +713,6 @@ export function VehicleForm({
               placeholder={isDealerPurchase && purchasePrice ? String(purchasePrice) : "Ej. 1250000"}
               value={listPrice ?? ""}
               onChange={(e) => setListPrice(e.target.value ? Number(e.target.value) : undefined)}
-              required
             />
           </div>
 
