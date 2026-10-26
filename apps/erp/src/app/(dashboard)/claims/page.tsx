@@ -28,7 +28,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     customerFilter ? baseClaimsQuery.eq("customer_id", customerFilter) : baseClaimsQuery,
     supabase.from("customers").select("id, full_name").order("full_name"),
     supabase.from("vehicles").select("id, stock_no, make, model, year").order("stock_no").limit(500),
-    supabase.from("sale_orders").select("id, order_no, customer_id").order("created_at", { ascending: false }).limit(200)
+    supabase.from("sale_orders").select("id, order_no, customer_id, vehicle_id").order("created_at", { ascending: false }).limit(200)
   ]);
 
   const claimRows = (claims ?? []).map((claim) => ({

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Button, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
@@ -24,7 +25,7 @@ interface Props {
   claims: ClaimRow[];
   customers: { id: string; full_name: string }[];
   vehicles: { id: string; label: string }[];
-  saleOrders: { id: string; order_no: string; customer_id: string | null }[];
+  saleOrders: { id: string; order_no: string; customer_id: string | null; vehicle_id: string | null }[];
   canEdit: boolean;
   initialCustomerId: string | null;
   openNew: boolean;
@@ -32,6 +33,20 @@ interface Props {
 }
 
 export function ClaimsClient({ claims, customers, vehicles, saleOrders, canEdit, initialCustomerId, openNew, today }: Props) {
+  const [customerId, setCustomerId] = useState(initialCustomerId ?? "");
+  const [orderId, setOrderId] = useState("none");
+  const [vehicleId, setVehicleId] = useState("none");
+
+  // shortcut: filtra las 200 órdenes más recientes ya cargadas; pasar a búsqueda server-side si un dealer crece.
+  const customerOrders = customerId ? saleOrders.filter((order) => order.customer_id === customerId) : [];
+  const customerVehicleIds = new Set(
+    customerOrders.map((order) => order.vehicle_id).filter((id): id is string => Boolean(id))
+  );
+  const customerVehicles = vehicles.filter((vehicle) => customerVehicleIds.has(vehicle.id));
+  const selectedOrder = customerOrders.find((order) => order.id === orderId) ?? null;
+  const lockedVehicleId = selectedOrder?.vehicle_id ?? null;
+  const lockedVehicle = lockedVehicleId ? vehicles.find((vehicle) => vehicle.id === lockedVehicleId) ?? null : null;
+
   const columns: Column<ClaimRow>[] = [
     { key: "claim_date", header: "Fecha", cell: (row) => fmtDate(row.claim_date), sortValue: (row) => row.claim_date },
     { key: "customer_name", header: "Cliente", cell: (row) => row.customer_name, sortValue: (row) => row.customer_name },
@@ -126,7 +141,16 @@ export function ClaimsClient({ claims, customers, vehicles, saleOrders, canEdit,
     >
       <div className="grid gap-2">
         <Label htmlFor="claim-customer">Cliente *</Label>
-        <Select name="customer_id" required defaultValue={initialCustomerId ?? undefined}>
+        <Select
+          name="customer_id"
+          required
+          value={customerId || undefined}
+          onValueChange={(value) => {
+            setCustomerId(value);
+            setOrderId("none");
+            setVehicleId("none");
+          }}
+        >
           <SelectTrigger id="claim-customer"><SelectValue placeholder="Selecciona cliente" /></SelectTrigger>
           <SelectContent>
             {customers.length ? customers.map((customer) => (
@@ -134,30 +158,60 @@ export function ClaimsClient({ claims, customers, vehicles, saleOrders, canEdit,
             )) : <SelectEmpty>No hay clientes registrados.</SelectEmpty>}
           </SelectContent>
         </Select>
-      </div>
-      <div className="grid gap-2">
-        <Label htmlFor="claim-vehicle">Vehículo (opcional)</Label>
-        <Select name="vehicle_id" defaultValue="none">
-          <SelectTrigger id="claim-vehicle"><SelectValue placeholder="Sin vehículo" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">Sin vehículo</SelectItem>
-            {vehicles.map((vehicle) => (
-              <SelectItem key={vehicle.id} value={vehicle.id}>{vehicle.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        {!customerId ? (
+          <p className="text-xs text-muted-foreground">Selecciona un cliente para ver sus órdenes y vehículos.</p>
+        ) : null}
       </div>
       <div className="grid gap-2">
         <Label htmlFor="claim-order">Orden de venta (opcional)</Label>
-        <Select name="sale_order_id" defaultValue="none">
+        <Select
+          name="sale_order_id"
+          value={orderId}
+          onValueChange={(value) => {
+            setOrderId(value);
+            const nextOrder = customerOrders.find((order) => order.id === value) ?? null;
+            setVehicleId(nextOrder?.vehicle_id ?? "none");
+          }}
+          disabled={!customerId}
+        >
           <SelectTrigger id="claim-order"><SelectValue placeholder="Sin orden" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="none">Sin orden</SelectItem>
-            {saleOrders.map((order) => (
+            {customerOrders.map((order) => (
               <SelectItem key={order.id} value={order.id}>{order.order_no}</SelectItem>
             ))}
+            {customerId && customerOrders.length === 0 ? (
+              <SelectEmpty>El cliente no tiene ventas registradas.</SelectEmpty>
+            ) : null}
           </SelectContent>
         </Select>
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor="claim-vehicle">Vehículo (opcional)</Label>
+        {lockedVehicleId ? (
+          <>
+            <Input id="claim-vehicle" value={lockedVehicle?.label ?? "Vehículo de la orden"} disabled readOnly />
+            <input type="hidden" name="vehicle_id" value={lockedVehicleId} />
+          </>
+        ) : (
+          <Select
+            name="vehicle_id"
+            value={vehicleId}
+            onValueChange={setVehicleId}
+            disabled={!customerId}
+          >
+            <SelectTrigger id="claim-vehicle"><SelectValue placeholder="Sin vehículo" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Sin vehículo</SelectItem>
+              {customerVehicles.map((vehicle) => (
+                <SelectItem key={vehicle.id} value={vehicle.id}>{vehicle.label}</SelectItem>
+              ))}
+              {customerId && customerVehicles.length === 0 ? (
+                <SelectEmpty>El cliente no tiene vehículos vendidos.</SelectEmpty>
+              ) : null}
+            </SelectContent>
+          </Select>
+        )}
       </div>
       <div className="grid gap-2">
         <Label htmlFor="claim-date">Fecha *</Label>

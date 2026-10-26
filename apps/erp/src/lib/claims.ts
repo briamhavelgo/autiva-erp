@@ -37,3 +37,40 @@ export function claimCategoryLabel(value: string): string {
 export function claimStatusLabel(value: string): string {
   return CLAIM_STATUS_LABELS[value] ?? value;
 }
+
+/** Vínculo mínimo de la orden de venta para validar una reclamación. */
+export interface ClaimOrderLink {
+  customer_id: string | null;
+  vehicle_id: string | null;
+}
+
+export type ClaimVehicleResolution = { vehicleId: string | null } | { error: string };
+
+/**
+ * Decide qué vehículo guardar y rechaza combinaciones cruzadas.
+ * La Server Action ya comprobó que la orden existe en el dealer.
+ */
+export function resolveClaimVehicle(input: {
+  customerId: string;
+  vehicleId: string | null;
+  order: ClaimOrderLink | null;
+  customerVehicleIds: string[];
+}): ClaimVehicleResolution {
+  const { customerId, vehicleId, order, customerVehicleIds } = input;
+
+  if (order) {
+    if (order.customer_id !== customerId) {
+      return { error: "La orden seleccionada no pertenece al cliente" };
+    }
+    if (order.vehicle_id && vehicleId && vehicleId !== order.vehicle_id) {
+      return { error: "El vehículo no corresponde a la orden seleccionada" };
+    }
+  }
+
+  const resolved = order?.vehicle_id ?? vehicleId;
+  if (resolved && !customerVehicleIds.includes(resolved)) {
+    return { error: "El vehículo no está asociado a una venta del cliente" };
+  }
+
+  return { vehicleId: resolved };
+}

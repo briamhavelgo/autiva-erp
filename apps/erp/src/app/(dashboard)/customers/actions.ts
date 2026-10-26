@@ -126,11 +126,21 @@ export const deleteCustomerAction = withPermission("customers", async (formData:
   const customerId = String(formData.get("customer_id") ?? "");
   if (!customerId) return { error: "Cliente requerido" };
   const supabase = await createSupabaseServerClient();
-  const { count, error: checkError } = await supabase.from("sale_orders").select("id", { count: "exact", head: true }).eq("customer_id", customerId).eq("dealer_id", dealerId);
+  const { count: orderCount, error: checkError } = await supabase.from("sale_orders").select("id", { count: "exact", head: true }).eq("customer_id", customerId).eq("dealer_id", dealerId);
   if (checkError) return { error: "No se pudo validar las referencias del cliente" };
-  if ((count ?? 0) > 0) return { error: "No se puede eliminar: el cliente tiene ventas asociadas" };
+  if ((orderCount ?? 0) > 0) return { error: "No se puede eliminar: el cliente tiene ventas asociadas" };
+  const { count: claimsCount, error: claimsError } = await supabase
+    .from("post_sale_claims")
+    .select("id", { count: "exact", head: true })
+    .eq("customer_id", customerId)
+    .eq("dealer_id", dealerId);
+  if (claimsError) return { error: "No se pudo validar las referencias del cliente" };
+  if ((claimsCount ?? 0) > 0) return { error: "No se puede eliminar: el cliente tiene reclamaciones post-venta registradas" };
   const { error } = await supabase.from("customers").delete().eq("id", customerId).eq("dealer_id", dealerId);
-  if (error) return { error: error.message };
+  if (error) {
+    if (error.code === "23503") return { error: "No se puede eliminar: el cliente tiene registros vinculados (facturas, cobros o reclamaciones)" };
+    return { error: error.message };
+  }
   await logAudit({ action: "delete", entity: "customer", entityId: customerId, dealerId });
   revalidatePath("/customers");
   redirect("/customers");
