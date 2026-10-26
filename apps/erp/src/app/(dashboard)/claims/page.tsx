@@ -1,0 +1,76 @@
+import Link from "next/link";
+import { requireActiveDealer } from "@autiva/auth";
+import { createSupabaseServerClient } from "@autiva/database";
+import { redirect } from "next/navigation";
+import { Button } from "@autiva/ui/components";
+import { PageHeader } from "@/components/page-header";
+import { canEditModule } from "@/lib/permissions";
+import { santoDomingoDate } from "@/lib/time-alerts";
+import { ClaimsClient } from "./claims-client";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export default async function ClaimsPage({ searchParams }: { searchParams: Promise<{ customer?: string; new?: string }> }) {
+  const session = await requireActiveDealer();
+  const dealerId = session.dealer?.id;
+  if (!dealerId) redirect("/setup");
+  const params = await searchParams;
+  const customerFilter = params.customer && UUID.test(params.customer) ? params.customer : null;
+  const supabase = await createSupabaseServerClient();
+
+  const baseClaimsQuery = supabase
+    .from("post_sale_claims")
+    .select("id, claim_date, category, status, description, resolution, customer_id, customers(full_name), vehicles(make, model, year, stock_no), sale_orders(order_no)")
+    .order("claim_date", { ascending: false })
+    .limit(200);
+
+  const [{ data: claims }, { data: customers }, { data: vehicles }, { data: saleOrders }] = await Promise.all([
+    customerFilter ? baseClaimsQuery.eq("customer_id", customerFilter) : baseClaimsQuery,
+    supabase.from("customers").select("id, full_name").order("full_name"),
+    supabase.from("vehicles").select("id, stock_no, make, model, year").order("stock_no").limit(500),
+    supabase.from("sale_orders").select("id, order_no, customer_id").order("created_at", { ascending: false }).limit(200)
+  ]);
+
+  const claimRows = (claims ?? []).map((claim) => ({
+    id: claim.id,
+    claim_date: claim.claim_date,
+    category: claim.category,
+    status: claim.status,
+    description: claim.description,
+    resolution: claim.resolution,
+    customer_name: claim.customers?.full_name ?? "-",
+    vehicle_label: claim.vehicles
+      ? `${claim.vehicles.stock_no} · ${[claim.vehicles.make, claim.vehicles.model, claim.vehicles.year].filter(Boolean).join(" ")}`
+      : null,
+    order_no: claim.sale_orders?.order_no ?? null
+  }));
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <PageHeader
+          title="Reclamaciones post-venta"
+          description="Casos de garantía, servicio y documentación vinculados a clientes y vehículos."
+        />
+        {customerFilter ? (
+          <Button asChild variant="outline" size="sm">
+            <Link href="/claims">Ver todas</Link>
+          </Button>
+        ) : null}
+      </div>
+      <ClaimsClient
+        claims={claimRows}
+        customers={customers ?? []}
+        vehicles={(vehicles ?? []).map((vehicle) => ({
+          id: vehicle.id,
+          label: `${vehicle.stock_no} · ${[vehicle.make, vehicle.model, vehicle.year].filter(Boolean).join(" ")}`
+        }))}
+        saleOrders={saleOrders ?? []}
+        canEdit={canEditModule(session.profile.role, "claims")}
+        initialCustomerId={customerFilter}
+        openNew={params.new === "1"}
+        today={santoDomingoDate()}
+      />
+    </div>
+  );
+}

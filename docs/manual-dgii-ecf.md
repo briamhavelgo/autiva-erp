@@ -262,4 +262,4 @@ vía OFV.
 | Registro 609 y proveedores extranjeros | `/ncf/609`, `/purchases` | `ncf` / `purchases` | País ISO numérico; tipo/detalle del catálogo oficial |
 | Constancia de retención PDF | `/api/ncf/606/retentions/[id]` | `owner`/`admin`/`manager`/`finance` (`ncf`) | Pago activo con ITBIS o ISR > 0; documento fiscal válido del emisor; tasa USD válida |
 | IT-1/IR-17 y saldo anterior | `/ncf/declaraciones` | `owner`/`admin`/`manager`/`finance` (`ncf`) | Tasa de cambio persistida para montos USD |
-| Notas E33/E34 | (UI pendiente) | `owner`/`admin`/`manager`/`finance` (RPC server-only) | Factura E31/E32 aceptada por DGII; rangos E33/E34 configurados |
+| Notas E33/E34 | UI en `/invoices/[id]` (panel de ajustes) | `owner`/`admin`/`manager`/`finance` (RPC server-only) | Factura E31/E32 aceptada por DGII; rangos E33/E34 configurados |

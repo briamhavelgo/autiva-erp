@@ -6,6 +6,7 @@ import { logEvent } from "@/lib/logger";
 import { sendMail } from "@/lib/mailer";
 import { renderNotificationDigest } from "@/lib/notification-email";
 import { buildDailyAlerts, previousPeriod, santoDomingoDate, type DailyAlert } from "@/lib/time-alerts";
+import { certificateValidTo, type EcfReadinessInput } from "@/lib/ecf-readiness";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,6 +20,9 @@ interface DealerRow {
   id: string;
   name: string;
   settings: unknown;
+  ecf_enabled: boolean;
+  ecf_cert_meta: unknown;
+  ecf_mandatory_at: string | null;
 }
 
 function numberSetting(settings: unknown, key: string, fallback: number): number {
@@ -163,13 +167,45 @@ async function collectDailyAlerts(
     reports.push({ label: "609", exists: (report609.count ?? 0) > 0 });
   }
 
+  const [{ data: ecfSequences }, { data: b17Sequence }] = await Promise.all([
+    admin
+      .from("ecf_sequences")
+      .select("ecf_type, range_end, current, expires_at, enabled")
+      .eq("dealer_id", dealer.id)
+      .eq("enabled", true),
+    admin
+      .from("b17_sequences")
+      .select("range_end, current, valid_until, enabled")
+      .eq("dealer_id", dealer.id)
+      .eq("enabled", true)
+      .maybeSingle()
+  ]);
+
+  const ecf: EcfReadinessInput = {
+    enabled: Boolean(dealer.ecf_enabled),
+    mandatoryAt: dealer.ecf_mandatory_at,
+    certificateValidTo: certificateValidTo(dealer.ecf_cert_meta),
+    sequences: (ecfSequences ?? []).map((row) => ({
+      type: row.ecf_type,
+      remaining: Math.max(0, Number(row.range_end) - Number(row.current)),
+      expiresAt: row.expires_at
+    })),
+    b17: b17Sequence
+      ? {
+          remaining: Math.max(0, Number(b17Sequence.range_end) - Number(b17Sequence.current)),
+          validUntil: b17Sequence.valid_until
+        }
+      : null
+  };
+
   return buildDailyAlerts({
     date,
     period,
     overdue: [...overdueByCurrency.entries()].map(([currency, value]) => ({ currency, ...value })),
     lowStock: { available: available ?? 0, threshold },
     aged: { count: aged ?? 0, days: agedDays },
-    missingFiscal: reports.filter((report) => !report.exists).map((report) => report.label)
+    missingFiscal: reports.filter((report) => !report.exists).map((report) => report.label),
+    ecf
   });
 }
 
@@ -185,7 +221,7 @@ export async function GET(request: NextRequest) {
 
   const { data: dealers, error } = await admin
     .from("dealers")
-    .select("id, name, settings")
+    .select("id, name, settings, ecf_enabled, ecf_cert_meta, ecf_mandatory_at")
     .neq("status", "suspended");
   if (error) {
     logEvent("error", "notification_cron_failed", { stage: "dealers", message: error.message });

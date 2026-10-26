@@ -10,7 +10,7 @@ Monorepo con **Turborepo + pnpm** (`pnpm@11.17.0`).
 | --- | --- | --- |
 | [`apps/landing`](apps/landing) | 3000 | Sitio de marketing, login y consola `/admin` SuperAdmin (dealers, demo requests, `provision_demo`). |
 | [`apps/crm`](apps/crm) | 3001 | Leads kanban (etapas `new…won\|lost`). |
-| [pps/erp](apps/erp) | 3002 | ERP transaccional: inventario con trazabilidad por etapas (adquisición → aduana/CIF → llegada → venta), compras, ventas con financiamiento banco/dealer, taller, finanzas, NCF. |
+| [pps/erp](apps/erp) | 3002 | ERP transaccional: inventario con trazabilidad por etapas (adquisición → aduana/CIF → llegada → venta), compras, ventas con financiamiento banco/dealer, taller, reclamaciones post-venta, finanzas, NCF. |
 
 ## Stack
 
@@ -72,7 +72,7 @@ packages/
   auth/              # Sesiones SSR, RBAC, middleware multi-tenant
   ui/                # Componentes compartidos (Radix + Tailwind v4)
   config/            # Presets de tsconfig, ESLint y Tailwind
-supabase/migrations/ # 66 migraciones; 01_schema.sql es el esquema base
+supabase/migrations/ # 67 migraciones; 01_schema.sql es el esquema base
 docs/                # Documento funcional-técnico, estado real, auditoría, e-CF y runbooks
 ```
 

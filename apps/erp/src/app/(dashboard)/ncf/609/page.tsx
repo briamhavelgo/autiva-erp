@@ -7,7 +7,9 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@autiva/ui/components";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { buildForeignPaymentPrefill, findPendingForeignPayments, type FinancePaymentRow } from "@/lib/foreign-payments-609";
+import { findUnmarkedForeignPayables, type ForeignPayableRow } from "@/lib/foreign-payables-609";
 import { Payments609Client } from "./609-client";
+import { MarkPayable609Button } from "./mark-payable-609-button";
 
 const FINANCE_PAYMENT_SELECT = "id, date, amount, currency, note, record_status, payables!payments_payable_id_fkey(description, is_609_reportable, suppliers(name, rnc, country_code, is_foreign))";
 
@@ -19,7 +21,7 @@ export default async function Ncf609Page({ searchParams }: { searchParams: Promi
   const { payment: prefillPaymentId } = await searchParams;
   const supabase = await createSupabaseServerClient();
 
-  const [reportsResult, paymentsResult, financePaymentsResult, linkedResult, b17DocumentsResult, b17SequenceResult] = await Promise.all([
+  const [reportsResult, paymentsResult, financePaymentsResult, linkedResult, b17DocumentsResult, b17SequenceResult, payablesResult] = await Promise.all([
     supabase.from("sales_tax_609_reports")
       .select("id, period, format_version, sha256, record_count, generated_at, prevalidation_status, prevalidation_notes, prevalidated_at, submission_status, ofv_reference, submission_notes, submitted_at, receipt_file_path")
       .eq("dealer_id", dealerId)
@@ -50,12 +52,20 @@ export default async function Ncf609Page({ searchParams }: { searchParams: Promi
     supabase.from("b17_sequences")
       .select("range_start, range_end, current, valid_until, approval_reference, evidence_file_path, enabled")
       .eq("dealer_id", dealerId)
-      .maybeSingle()
+      .maybeSingle(),
+    supabase.from("payables")
+      .select("id, description, amount, currency, status, due_date, is_609_reportable, suppliers!payables_supplier_id_fkey(name, rnc, country_code, is_foreign)")
+      .eq("dealer_id", dealerId)
+      .neq("status", "cancelled")
+      .eq("is_609_reportable", false)
+      .order("due_date", { ascending: true })
+      .limit(200)
   ]);
   if (reportsResult.error) throw new Error("No se pudo cargar el historial del 609.");
   if (paymentsResult.error) throw new Error("No se pudieron cargar los pagos al exterior.");
   if (financePaymentsResult.error || linkedResult.error) throw new Error("No se pudieron cargar los pagos de Finanzas.");
   if (b17DocumentsResult.error || b17SequenceResult.error) throw new Error("No se pudo cargar la configuración B17.");
+  if (payablesResult.error) throw new Error("No se pudieron cargar las CxP de proveedores extranjeros.");
 
   const financePayments = (financePaymentsResult.data ?? []) as unknown as FinancePaymentRow[];
   const pendingForeignPayments = findPendingForeignPayments(financePayments, linkedResult.data ?? []);
@@ -70,6 +80,9 @@ export default async function Ncf609Page({ searchParams }: { searchParams: Promi
         current: Number(b17SequenceResult.data.current)
       }
     : null;
+  const unmarkedForeignPayables = findUnmarkedForeignPayables(
+    (payablesResult.data ?? []).map((payable) => ({ ...payable, amount: Number(payable.amount) })) as unknown as ForeignPayableRow[]
+  );
 
   return (
     <div className="space-y-5">
@@ -77,6 +90,30 @@ export default async function Ncf609Page({ searchParams }: { searchParams: Promi
         title="Pagos al exterior DGII · 609"
         description="Registra los pagos por servicios a proveedores no residentes y prepara el TXT mensual con el ISR retenido."
       />
+      {unmarkedForeignPayables.length ? (
+        <section className="rounded-lg border border-warning/30 bg-warning/5 p-4">
+          <h2 className="text-sm font-semibold">CxP extranjeras sin marcar 609</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Cuentas por pagar de proveedores no residentes que todavía no están marcadas para el 609. Revisa las que correspondan a servicios reportables; al marcarlas, sus pagos aparecerán en la lista de pendientes.
+          </p>
+          <ul className="mt-3 space-y-2">
+            {unmarkedForeignPayables.slice(0, 12).map((payable) => (
+              <li key={payable.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-background p-2 text-sm">
+                <span className="min-w-0">
+                  {payable.supplierName} · {payable.description ?? "Sin descripción"} · {fmtMoney(payable.amount, payable.currency)}
+                  {payable.dueDate ? ` · vence ${fmtDate(payable.dueDate)}` : ""} · {payable.status === "paid" ? "Pagada" : "Abierta"}
+                </span>
+                <MarkPayable609Button payableId={payable.id} />
+              </li>
+            ))}
+          </ul>
+          {unmarkedForeignPayables.length > 12 ? (
+            <p className="mt-2 text-xs text-muted-foreground">
+              Mostrando 12 de {unmarkedForeignPayables.length}. Marca las visibles y recarga para ver el resto.
+            </p>
+          ) : null}
+        </section>
+      ) : null}
       {pendingForeignPayments.length ? (
         <section className="rounded-lg border border-warning/30 bg-warning/5 p-4">
           <h2 className="text-sm font-semibold">Pagos al exterior sin 609</h2>

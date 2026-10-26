@@ -1,6 +1,6 @@
 # Informe Ejecutivo y Auditoría de Avance — Autiva SaaS
 
-> **Actualización 2026-10-20:** este informe es una fotografía de agosto de 2026. El estado real debe leerse en el código y en `AGENTS.md`. Correcciones importantes: el ERP y la fiscalidad están maduros; post-venta ya guarda encuesta estructurada (rating/comentario) y un estado manual de garantía, pero **no es un módulo completo de reclamaciones**; el CRM sigue siendo un Kanban mínimo, sin WhatsApp/Gemini/agenda/cotizador/automatizaciones; **los créditos IA no existen** en base de datos ni se recargan; y landing/admin ya comparten una única fuente de precios (Starter RD$4,900 / Pro RD$9,900). No tomar las cifras de “100%” como certificación de producto.
+> **Actualización 2026-10-20:** este informe es una fotografía de agosto de 2026. El estado real debe leerse en el código y en `AGENTS.md`. Correcciones importantes: el ERP y la fiscalidad están maduros; post-venta ya guarda encuesta estructurada (rating/comentario), un estado manual de garantía y un **módulo mínimo de reclamaciones (`/claims`)**, aunque no es un sistema de casos con adjuntos; el CRM sigue siendo un Kanban mínimo, sin WhatsApp/Gemini/agenda/cotizador/automatizaciones; **los créditos IA no existen** en base de datos ni se recargan; y landing/admin ya comparten una única fuente de precios (Starter RD$4,900 / Pro RD$9,900). No tomar las cifras de “100%” como certificación de producto.
 
 - **Fecha de Evaluación:** Agosto 2026
 - **Proyecto:** Autiva (ERP + CRM Multi-Tenant para Concesionarios de Vehículos en la República Dominicana)
