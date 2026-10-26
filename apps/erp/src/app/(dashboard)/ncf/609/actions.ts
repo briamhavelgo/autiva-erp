@@ -334,3 +334,40 @@ export const deleteForeignServicePaymentAction = withPermission("ncf", async (fo
   revalidatePath("/ncf/609");
   return { success: "Pago al exterior eliminado" };
 });
+
+export const markPayable609ReportableAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
+  const payableId = formText(formData, "payable_id");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(payableId)) {
+    return { error: "CxP inválida" };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data: payable, error } = await supabase
+    .from("payables")
+    .select("id, status, is_609_reportable, suppliers!payables_supplier_id_fkey(is_foreign)")
+    .eq("id", payableId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (error) return { error: "No se pudo leer la CxP" };
+  if (!payable) return { error: "No se encontró la CxP" };
+  if (payable.status === "cancelled") return { error: "La CxP está anulada" };
+  if (!payable.suppliers?.is_foreign) return { error: "El proveedor no es extranjero" };
+  if (payable.is_609_reportable) return { success: "La CxP ya está marcada para 609" };
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { data: updated, error: updateError } = await adminSupabase
+    .from("payables")
+    .update({ is_609_reportable: true })
+    .eq("id", payableId)
+    .eq("dealer_id", dealerId)
+    .eq("is_609_reportable", false)
+    .select("id")
+    .maybeSingle();
+  if (updateError) return { error: updateError.message };
+  if (!updated) return { error: "No se pudo marcar la CxP; recarga e intenta de nuevo" };
+
+  await logAudit({ action: "update", entity: "payable", entityId: payableId, meta: { event: "mark_609_reportable", actor: userId }, dealerId });
+  revalidatePath("/ncf/609");
+  revalidatePath("/finance");
+  return { success: "CxP marcada para 609" };
+});
