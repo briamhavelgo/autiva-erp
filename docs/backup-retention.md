@@ -65,9 +65,10 @@ No se usa `SUPABASE_SERVICE_ROLE_KEY` en el workflow.
    ```
 4. Restaurar en un proyecto/entorno aislado, nunca sobre producción:
    ```bash
-   pg_restore --clean --if-exists --no-owner --no-privileges \
-     --dbname "$RESTORE_DB_URL" db.dump
+   pg_restore -U postgres --clean --if-exists --no-owner --no-privileges \
+     --dbname postgres db.dump
    ```
+   Usar `pg_restore` 17 (el dump viene de Postgres 17). En un Postgres vanilla hay que crear antes los roles `anon`, `authenticated`, `service_role`, `supabase_admin`, `supabase_auth_admin` y `supabase_storage_admin`; en un proyecto Supabase ya existen.
 5. Restaurar los objetos de Storage con `aws s3 sync` al proyecto de prueba.
 6. Validar integridad: conteos por tabla contra `manifest.txt`, hashes de `fiscal_artifacts`, continuidad de `ncf_sequences`/`ecf_sequences` y relación factura/orden/CxC.
 7. Documentar fecha, operador, origen, alcance y resultado; adjuntar evidencia al expediente fiscal.

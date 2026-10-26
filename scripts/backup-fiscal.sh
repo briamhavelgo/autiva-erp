@@ -55,6 +55,12 @@ union all select 'sale_orders', count(*)::text from public.sale_orders
 union all select 'payments', count(*)::text from public.payments
 union all select 'receivables', count(*)::text from public.receivables
 union all select 'amortizations', count(*)::text from public.amortizations
+union all select 'profiles', count(*)::text from public.profiles
+union all select 'dealers', count(*)::text from public.dealers
+union all select 'branches', count(*)::text from public.branches
+union all select 'ncf_sequences', count(*)::text from public.ncf_sequences
+union all select 'auth_users', count(*)::text from auth.users
+union all select 'storage_objects', count(*)::text from storage.objects
 order by 1;
 SQL
 
