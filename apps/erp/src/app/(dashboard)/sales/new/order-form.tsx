@@ -50,11 +50,13 @@ interface Props {
 
 export function OrderForm({ customers, vehicles, salespeople, financingEntities, banks, cashBoxes, bankAccounts, ecfWarnings, showSettingsLink, showNcfLink }: Props) {
   const [state, action, pending] = useActionState(createSaleOrderAction, initialState);
+  const [customerId, setCustomerId] = useState("");
   const [vehicleId, setVehicleId] = useState("");
   const [listPrice, setListPrice] = useState(0);
   const [tasaCambio, setTasaCambio] = useState<number | undefined>(undefined);
   const [saleCurrency, setSaleCurrency] = useState("DOP");
   const [saleDate, setSaleDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [dueDate, setDueDate] = useState("");
   const [downPayment, setDownPayment] = useState(0);
   const [dealerFinanced, setDealerFinanced] = useState(0);
   const [dealerTerm, setDealerTerm] = useState(0);
@@ -77,12 +79,14 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
 
   const vehicle = useMemo(() => vehicles.find((v) => v.id === vehicleId), [vehicles, vehicleId]);
 
-  const handleCustomerChange = (customerId: string) => {
+  const handleCustomerChange = (nextCustomerId: string) => {
+    if (!nextCustomerId) return;
+    setCustomerId(nextCustomerId);
     setCustomerDoc("");
     setNcfType("");
     setCustomerDocVerified(false);
     fetchDoc(async () => {
-      const doc = await getCustomerDocAction(customerId);
+      const doc = await getCustomerDocAction(nextCustomerId);
       if (doc) {
         setCustomerDoc(doc.is_company ? doc.doc : formatCedula(doc.doc));
         setCustomerDocVerified(doc.verified);
@@ -92,6 +96,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   };
 
   const handleVehicleChange = (id: string) => {
+    if (!id) return;
     setVehicleId(id);
     const selected = vehicles.find((v) => v.id === id);
     if (selected) {
@@ -170,6 +175,13 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
     const totalTasas = Math.round((placaDop + marbeteDop + co2Dop) * 100) / 100;
     return { placa: placaDop, marbete: marbeteDop, co2: co2Dop, totalTasas };
   }, [vehicle, saleCurrency, tasaCambio]);
+
+  const requiresExchangeRate = Boolean(vehicle && (
+    saleCurrency === "USD"
+    || vehicle.cif_usd
+    || (vehicle.source === "dealer_purchase"
+      && [vehicle.placa_currency || "DOP", "DOP", vehicle.co2_currency || "DOP"].some((currency) => currency !== saleCurrency))
+  ));
 
   // En importados se quitan las tasas del precio público; en compras a dealer ya se guardó limpio.
   const precioVentaLimpio = vehicle?.source === "dealer_purchase"
@@ -268,7 +280,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
         {/* 1. Cliente y Documentos Fiscales */}
         <div className="grid gap-2">
            <HelpLabel help="Cliente que realiza la compra y a cuyo nombre se registrará la orden.">Cliente *</HelpLabel>
-          <Select name="customer_id" required onValueChange={handleCustomerChange}>
+          <Select name="customer_id" required value={customerId} onValueChange={handleCustomerChange}>
             <SelectTrigger><SelectValue placeholder="Selecciona cliente" /></SelectTrigger>
             <SelectContent>
               {customers.length ? customers.map((c) => (
@@ -280,7 +292,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
 
         <div className="grid gap-2">
            <HelpLabel help="Vehículo disponible del inventario que se está vendiendo.">Vehículo *</HelpLabel>
-          <Select name="vehicle_id" required onValueChange={handleVehicleChange}>
+          <Select name="vehicle_id" required value={vehicleId} onValueChange={handleVehicleChange}>
             <SelectTrigger><SelectValue placeholder="Selecciona vehículo" /></SelectTrigger>
             <SelectContent>
               {vehicles.length ? vehicles.map((v) => (
@@ -352,18 +364,23 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
         </div>
 
         <div className="grid gap-2">
-           <HelpLabel htmlFor="tasa_cambio" help="Pesos dominicanos por cada dólar usados para expresar el equivalente fiscal y convertir las tasas cuando la venta es en USD." href={REFERENCE_LINKS.bancoCentral} linkLabel="Consultar Banco Central">Tasa de cambio USD→DOP</HelpLabel>
+           <HelpLabel htmlFor="tasa_cambio" help="Pesos dominicanos por cada dólar usados para expresar el equivalente fiscal y convertir las tasas cuando la venta es en USD." href={REFERENCE_LINKS.bancoCentral} linkLabel="Consultar Banco Central">Tasa de cambio USD→DOP{requiresExchangeRate ? " *" : ""}</HelpLabel>
           <Input
             id="tasa_cambio"
             name="tasa_cambio"
             type="number"
             min={0}
             step="0.0001"
+            required={requiresExchangeRate}
             value={tasaCambio ?? ""}
             onChange={(e) => setTasaCambio(e.target.value ? Number(e.target.value) : undefined)}
             placeholder="Ej. 60.2500"
           />
-          <p className="text-xs text-muted-foreground">Heredada del Banco Central en la importación del vehículo.</p>
+          <p className="text-xs text-muted-foreground">
+            {requiresExchangeRate && !tasaCambio
+              ? "Requerida: el vehículo tiene CIF o la venta es en USD."
+              : "Heredada del Banco Central en la importación del vehículo."}
+          </p>
         </div>
 
         <div className="grid gap-2">
@@ -417,6 +434,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
                 <Select
                   value={initialPaymentMethod}
                   onValueChange={(value) => {
+                    if (!value) return;
                     setInitialPaymentMethod(value);
                     setInitialPaymentSourceId("");
                   }}
@@ -435,7 +453,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
                   <HelpLabel help="La cuenta o caja debe estar activa y tener la misma moneda de la venta.">
                     {initialPaymentMethod === "cash" ? "Caja receptora *" : "Cuenta bancaria receptora *"}
                   </HelpLabel>
-                  <Select value={initialPaymentSourceId} onValueChange={setInitialPaymentSourceId}>
+                  <Select value={initialPaymentSourceId} onValueChange={(value) => { if (value) setInitialPaymentSourceId(value); }}>
                     <SelectTrigger>
                       <SelectValue placeholder={initialPaymentMethod === "cash" ? "Selecciona caja abierta" : "Selecciona cuenta activa"} />
                     </SelectTrigger>
@@ -551,7 +569,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
             </div>
             <div className="grid gap-2">
                <HelpLabel htmlFor="due_date" help="Fecha límite para el pago asociado a la orden financiada.">Fecha límite de pago *</HelpLabel>
-              <Input id="due_date" name="due_date" type="date" required={isFinanced} />
+              <Input id="due_date" name="due_date" type="date" required={isFinanced} value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
             </div>
             {split.error ? <p className="text-sm font-medium text-destructive md:col-span-2">{split.error}</p> : null}
           </>
