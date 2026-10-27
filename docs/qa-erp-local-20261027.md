@@ -131,3 +131,5 @@ Observación contable: `invoices.subtotal` incluye las tasas (RD$843,870.85) mie
 | QA-06 | P2 | Alertas | Revisar el correo del cron | Sin PII | Incluye nombres de clientes/leads | Registrado; decidir si se redactan nombres |
 
 Ninguno de estos defectos se corrigió en esta sesión: QA-03/QA-04 dependen de la decisión de alcance de repuestos y tipos de partida (Fase 6), y QA-01/QA-02/QA-05/QA-06 requieren una decisión de UX o de datos. No se modificó código en esta continuación.
+
+Verificación de la continuación: `supabase test db` PASS (25 archivos, 366 pruebas) sobre la base local con las migraciones aplicadas; Vitest focalizado PASS (23 pruebas de SMTP, correo, 607 y ANECF + 10 de financiamiento). No se ejecutó build porque no hubo cambios de código.
