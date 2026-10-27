@@ -39,7 +39,7 @@ select set_config(
 
 create temporary table qa_provision as
 select public.admin_provision_dealer(
-  'provision-owner@example.test',
+  'provision-new-owner@example.test',
   'Provision Tenant',
   'provision-tenant',
   'pro'
@@ -48,14 +48,14 @@ select public.admin_provision_dealer(
 select isnt((select res->>'token' from qa_provision), null, 'creates an owner invitation token');
 select is(
   (select res->>'email' from qa_provision),
-  'provision-owner@example.test',
+  'provision-new-owner@example.test',
   'returns the invited owner email'
 );
 select is(
   (
     select count(*)::int
     from public.dealer_invitations
-    where email = 'provision-owner@example.test'
+    where email = 'provision-new-owner@example.test'
       and role = 'owner'
       and status = 'pending'
   ),
@@ -92,7 +92,7 @@ select is(
     select p.role::text
     from public.profiles p
     join auth.users u on u.id = p.id
-    where u.email = 'provision-owner@example.test'
+    where u.email = 'provision-new-owner@example.test'
   ),
   'owner',
   'assigns the owner role on acceptance'
@@ -101,10 +101,10 @@ select is(
   (
     select u.email_confirmed_at is not null
     from auth.users u
-    where u.email = 'provision-owner@example.test'
+    where u.email = 'provision-new-owner@example.test'
   ),
   true,
-  'confirms the pre-created invited email'
+  'creates the invited email confirmed'
 );
 select is(
   (select setup_completed_at from public.dealers where slug = 'provision-tenant'),
