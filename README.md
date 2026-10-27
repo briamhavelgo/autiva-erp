@@ -10,7 +10,9 @@ Monorepo con **Turborepo + pnpm** (`pnpm@11.17.0`).
 | --- | --- | --- |
 | [`apps/landing`](apps/landing) | 3000 | Sitio de marketing, login y consola `/admin` SuperAdmin (dealers, demo requests, `provision_demo`). |
 | [`apps/crm`](apps/crm) | 3001 | Leads kanban (etapas `new…won\|lost`). |
-| [pps/erp](apps/erp) | 3002 | ERP transaccional: inventario con trazabilidad por etapas (adquisición → aduana/CIF → llegada → venta), compras, ventas con financiamiento banco/dealer, taller, reclamaciones post-venta, finanzas, NCF. |
+| [apps/erp](apps/erp) | 3002 | ERP transaccional: inventario con trazabilidad por etapas (adquisición → aduana/CIF → llegada → venta), compras, ventas con financiamiento banco/dealer y cobro de la inicial al crear la orden (caja o cuenta bancaria elegida), taller, reclamaciones post-venta, finanzas, NCF. La orden, el pago inicial, el movimiento y la reserva del vehículo se registran juntos; al cancelar, el cobro se anula y el vehículo se libera. El rol viewer ve los totales aplicados de CxP sin acceder a los eventos fiscales ni sus retenciones. |
+
+Las notas E34 aplican el indicador de credito fiscal de DGII segun los 30 dias calendario. El ERP permite solicitar ANECF desde una factura E31/E32 sin intento de envio, guarda solicitud y respuesta, y bloquea el reenvio ante un resultado incierto. El envio a TesteCF aun requiere validacion externa con certificado y rangos autorizados. Detalles: `docs/manual-dgii-ecf.md`.
 
 ## Stack
 
@@ -72,7 +74,7 @@ packages/
   auth/              # Sesiones SSR, RBAC, middleware multi-tenant
   ui/                # Componentes compartidos (Radix + Tailwind v4)
   config/            # Presets de tsconfig, ESLint y Tailwind
-supabase/migrations/ # 67 migraciones; 01_schema.sql es el esquema base
+supabase/migrations/ # 69 migraciones; 01_schema.sql es el esquema base
 docs/                # Documento funcional-técnico, estado real, auditoría, e-CF y runbooks
 ```
 
@@ -86,13 +88,16 @@ docs/                # Documento funcional-técnico, estado real, auditoría, e-
 - **`docs/backup-retention.md`** — respaldo, PITR, workflow diario cifrado y retención fiscal de 10 años.
 - **`docs/security-rate-limiting.md`** — reglas de Vercel WAF, límites y cómo aplicar 429.
 - **`docs/observability.md`** — Sentry server-only en ERP, eventos y alertas.
+- **`docs/diseno-contabilidad-general.md`** — alcance propuesto del libro mayor integrado, asientos, reportes, conciliación y decisiones pendientes del contador.
+- **`docs/qa-erp-local-20261027.md`** — QA manual en Supabase temporal aislado: cobros de inicial y CxC/CxP, retenciones, arqueo de caja, permisos de viewer, ciclo básico de taller y vistas fiscales; siguen pendientes recorridos integrales, conciliación de reportes, restauración y aceptación externa DGII/TesteCF.
 - **`docs/pii-key-rotation.md`** — inventario y runbook de rotación de `PII_KEY`.
 - **`docs/completar-plan-remediacion.md`** — paso a paso para cerrar DGII, backups, alertas y despliegue del plan de remediación.
 - **`docs/auditoria-tecnica-erp.md`** — auditoría de seguridad; contrastar con `AGENTS.md` porque parte del contenido es histórico.
 
 ## Notas
 
-- **Backup fiscal:** `.github/workflows/backup-fiscal.yml` exporta base + `tax-documents`/`documents` a diario, cifrado con `age`, a `fiscal-backups` (Supabase Storage). La retención de 10 años con Object Lock en un proveedor externo sigue pendiente; ver `docs/backup-retention.md`.
-- **Observabilidad:** el ERP envía excepciones y eventos `error`/`warn` a Sentry server-only (`SENTRY_DSN`); no hay SDK de browser/Replay por PII.
+- **Backup fiscal:** `.github/workflows/backup-fiscal.yml` exporta base + `tax-documents`/`documents` a diario y cifra con `age` en el bucket Supabase `fiscal-backups`. Un destino S3 externo con Object Lock COMPLIANCE por 10 años es opcional; ver `docs/backup-retention.md`.
+- **Observabilidad:** el ERP envía excepciones y eventos `error`/`warn` a Sentry server-only (`SENTRY_DSN`); la bandeja owner-only y el resumen SMTP diario alertan sobre preparación e-CF y fallos de e-CF, notas E33/E34, RFCE y ANECF. Las reglas de Sentry y la entrega externa siguen pendientes de configuración y prueba; ver `docs/observability.md`.
+- **Contabilidad general:** el ERP aún no genera libro mayor ni estados financieros. El alcance propuesto y los puntos que debe aprobar el contador están en `docs/diseno-contabilidad-general.md`.
 - Las sesiones de auth son por-app en localhost (sin `COOKIE_DOMAIN`); `COOKIE_DOMAIN=.autiva.io` las comparte cross-subdomain en prod.
 - `Caddyfile` + `docker-compose.yml` son opcionales (proxy a `erp/crm/landing.localhost`); los apps corren directo en puertos del host.
