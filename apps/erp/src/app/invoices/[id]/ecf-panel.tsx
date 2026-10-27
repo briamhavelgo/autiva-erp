@@ -14,6 +14,9 @@ const STATUS_LABELS: Record<string, { label: string; variant: "success" | "warni
   accepted_conditional: { label: "Aceptada condicional", variant: "success" },
   rejected: { label: "Rechazada por la DGII", variant: "destructive" },
   unknown: { label: "Resultado incierto", variant: "warning" },
+  annulment_pending: { label: "Solicitud ANECF en curso", variant: "warning" },
+  annulment_unknown: { label: "Estado ANECF incierto", variant: "warning" },
+  annulled: { label: "e-NCF anulado por ANECF", variant: "secondary" },
   error: { label: "Error de transmisión", variant: "destructive" }
 };
 
@@ -24,6 +27,9 @@ const RFCE_STATUS_LABELS: Record<string, { label: string; variant: "success" | "
   accepted: { label: "RFCE aceptado inmediatamente", variant: "success" },
   accepted_conditional: { label: "RFCE aceptado condicionalmente", variant: "success" },
   rejected: { label: "RFCE rechazado", variant: "destructive" },
+  annulment_pending: { label: "RFCE pendiente de ANECF", variant: "warning" },
+  annulment_unknown: { label: "Estado RFCE incierto por ANECF", variant: "warning" },
+  annulled: { label: "RFCE anulado por ANECF", variant: "secondary" },
   unknown: { label: "Resultado RFCE incierto", variant: "warning" },
   error: { label: "Error al guardar el RFCE", variant: "destructive" }
 };

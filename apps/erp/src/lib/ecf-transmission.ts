@@ -189,7 +189,7 @@ export async function archiveArtifact(input: {
   readonly admin: ReturnType<typeof createSupabaseAdminClient>;
   readonly dealerId: string;
   readonly invoiceId: string;
-  readonly sourceTable: "ecf_transmissions" | "ecf_rfce_transmissions" | "ecf_adjustments";
+  readonly sourceTable: "ecf_transmissions" | "ecf_rfce_transmissions" | "ecf_adjustments" | "ecf_annulments";
   readonly sourceId: string;
   readonly artifactType: string;
   readonly content: string;
@@ -285,7 +285,7 @@ export async function persistResponseArtifact(input: {
   readonly admin: ReturnType<typeof createSupabaseAdminClient>;
   readonly dealerId: string;
   readonly invoiceId: string;
-  readonly sourceTable: "ecf_transmissions" | "ecf_rfce_transmissions" | "ecf_adjustments";
+  readonly sourceTable: "ecf_transmissions" | "ecf_rfce_transmissions" | "ecf_adjustments" | "ecf_annulments";
   readonly sourceId: string;
   readonly rfceTransmissionId?: string;
   readonly retainUntil: string;

@@ -45,7 +45,7 @@ export type EcfInvoiceInput = {
     modifiedNcf: string;
     modifiedDate: string;
     modificationCode: "1" | "2" | "3";
-    creditNoteIndicator?: "1" | "2";
+    creditNoteIndicator?: "0" | "1";
   };
   signedAt?: string;
 };
@@ -110,6 +110,12 @@ export function buildEcfJson(input: EcfInvoiceInput): EcfBuildResult {
   if ((ecfType === "33" || ecfType === "34") && !input.reference) {
     throw new Error("Las notas E33/E34 requieren el e-CF modificado");
   }
+  if (ecfType === "34" && input.reference?.creditNoteIndicator === undefined) {
+    throw new Error("La nota E34 requiere IndicadorNotaCredito según el formato DGII.");
+  }
+  if (ecfType === "34" && input.reference?.creditNoteIndicator === "1" && input.lines.some((line) => line.itbis > 0)) {
+    throw new Error("Una nota de crédito sin derecho a rebajar ITBIS no puede incluir ITBIS.");
+  }
   if (input.currency !== "DOP" && input.currency !== "USD") throw new Error("Moneda e-CF no soportada");
   const rate = input.currency === "USD" ? Number(input.exchangeRate ?? 0) : 1;
   if (rate <= 0) throw new Error("ERROR_TASA_CAMBIO_FALTANTE");
@@ -148,7 +154,7 @@ export function buildEcfJson(input: EcfInvoiceInput): EcfBuildResult {
           eNCF: input.encf,
           ...(input.sequenceExpiresAt ? { FechaVencimientoSecuencia: ddMMyyyy(input.sequenceExpiresAt) } : {}),
           IndicadorMontoGravado: "0",
-          ...(ecfType === "34" && input.reference?.creditNoteIndicator
+          ...(ecfType === "34" && input.reference?.creditNoteIndicator !== undefined
             ? { IndicadorNotaCredito: input.reference.creditNoteIndicator }
             : {}),
           TipoIngresos: "01",
