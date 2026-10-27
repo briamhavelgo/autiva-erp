@@ -144,7 +144,7 @@ export function ClaimsClient({ claims, customers, vehicles, saleOrders, canEdit,
         <Select
           name="customer_id"
           required
-          value={customerId || undefined}
+          value={customerId}
           onValueChange={(value) => {
             setCustomerId(value);
             setOrderId("none");
