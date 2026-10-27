@@ -68,12 +68,17 @@ export function annuityPayment(principal: number, annualRatePct: number, months:
   return round2((principal * rate) / (1 - Math.pow(1 + rate, -months)));
 }
 
+export function financingInstitutionForPortion(bankAmount: number, dealerAmount: number, institution?: string | null): string | null {
+  if (bankAmount <= 0 && dealerAmount > 0) return "Financiamiento propio del concesionario";
+  return institution?.trim() || null;
+}
+
 export function buildFinancingPortion(principal: number, annualRatePct: number, months: number): FinancingPortion {
   if (months <= 0 || principal <= 0) {
     return { principal: 0, payment: 0, interest: 0, total: 0, months: 0 };
   }
   const payment = annuityPayment(principal, annualRatePct, months);
-  const total = round2(payment * months);
+  const total = annualRatePct === 0 ? round2(principal) : round2(payment * months);
   return {
     principal: round2(principal),
     payment,
@@ -81,4 +86,14 @@ export function buildFinancingPortion(principal: number, annualRatePct: number, 
     total,
     months
   };
+}
+
+/** Cuotas redondeadas a centavos; la última absorbe el residuo para cuadrar el total. */
+export function buildAmortizationSchedule(portion: FinancingPortion): number[] {
+  if (portion.months <= 0) return [];
+  const regularPayment = round2(portion.payment);
+  const payments = Array.from({ length: portion.months - 1 }, () => regularPayment);
+  const scheduledBeforeLastCents = payments.reduce((sum, amount) => sum + Math.round(amount * 100), 0);
+  const lastPaymentCents = Math.round(portion.total * 100) - scheduledBeforeLastCents;
+  return [...payments, lastPaymentCents / 100];
 }

@@ -57,7 +57,23 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     .maybeSingle();
   if (!order) notFound();
 
-  const { data: invoice } = await supabase.from("invoices").select("id, ncf, invoice_no, total, status").eq("order_id", id).maybeSingle();
+  const [{ data: invoice }, { data: initialPayment }, { data: movements }] = await Promise.all([
+    supabase.from("invoices").select("id, ncf, invoice_no, total, status").eq("order_id", id).maybeSingle(),
+    supabase.from("payments").select("id, amount, currency, method, date, record_status, void_reason").eq("sale_order_id", id).maybeSingle(),
+    supabase.from("transactions").select("cash_box_id, bank_account_id, cash_boxes(name), bank_accounts(name)").eq("sale_order_id", id).order("created_at", { ascending: false }).limit(1)
+  ]);
+  const initialMovement = movements?.[0];
+  const initialPaymentMethodLabels: Record<string, string> = {
+    cash: "Efectivo",
+    transfer: "Transferencia",
+    card: "Tarjeta",
+    check: "Cheque"
+  };
+  const initialPaymentDestination = initialMovement?.cash_boxes?.name
+    ? `Caja: ${initialMovement.cash_boxes.name}`
+    : initialMovement?.bank_accounts?.name
+      ? `Cuenta: ${initialMovement.bank_accounts.name}`
+      : null;
 
   return (
     <div className="space-y-6">
@@ -135,6 +151,27 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             ) : null}
             <p className="flex justify-between"><span className="text-muted-foreground">Tipo de venta</span>
               <span>{order.sale_type === "cash" ? "Contado" : "Financiamiento"}{order.ncf_type ? ` · NCF ${order.ncf_type}` : ""}</span></p>
+            {Number(order.down_payment) > 0 ? (
+              <div className="mt-3 rounded-lg border bg-muted/30 p-3">
+                <p className="font-medium">Cobro de la cuota inicial</p>
+                {initialPayment ? (
+                  <div className="mt-1 space-y-1 text-muted-foreground">
+                    <p className="flex justify-between gap-3">
+                      <span>{initialPayment.record_status === "active" ? "Registrado" : "Anulado"}</span>
+                      <span className={initialPayment.record_status === "active" ? "text-foreground" : "line-through"}>
+                        {fmtMoney(initialPayment.amount, initialPayment.currency)}
+                      </span>
+                    </p>
+                    <p className="flex justify-between gap-3">
+                      <span>{initialPaymentMethodLabels[initialPayment.method] ?? initialPayment.method}</span>
+                      <span>{fmtDate(initialPayment.date)}</span>
+                    </p>
+                    {initialPaymentDestination ? <p>{initialPaymentDestination}</p> : null}
+                    {initialPayment.void_reason ? <p>Motivo: {initialPayment.void_reason}</p> : null}
+                  </div>
+                ) : <p className="mt-1 text-muted-foreground">No consta un cobro inicial asociado a esta orden.</p>}
+              </div>
+            ) : null}
             <p className="flex justify-between"><span className="text-muted-foreground">Vendedor</span>
               <span>{order.profiles?.full_name ?? (order.leads?.name ? `Lead: ${order.leads.name}` : "-")}</span></p>
           </CardContent>
