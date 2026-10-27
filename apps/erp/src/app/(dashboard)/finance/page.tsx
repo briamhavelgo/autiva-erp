@@ -8,7 +8,7 @@ export default async function FinancePage() {
   const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }] = await Promise.all([
+  const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: payableSettlementTotals, error: payableSettlementTotalsError }] = await Promise.all([
     supabase.from("bank_accounts").select("*").order("name"),
     supabase.from("transactions").select("*, bank_accounts(name), cash_boxes(name)").order("created_at", { ascending: false }).limit(100),
     supabase.from("cash_boxes").select("*, branches(name)").order("name"),
@@ -19,30 +19,15 @@ export default async function FinancePage() {
     supabase.from("suppliers").select("id, name").order("name"),
     supabase.from("supplier_tax_documents").select("id, supplier_id, ncf, currency, exchange_rate").eq("record_status", "active").order("issue_date", { ascending: false }).limit(500),
     supabase.from("commissions").select("id, rate, amount, currency, status, created_at, sale_order_id, sale_orders(order_no), profiles!commissions_salesperson_id_fkey(full_name)").order("created_at", { ascending: false }).limit(500),
-    supabase.from("branches").select("id, name, is_main").order("is_main", { ascending: false })
+    supabase.from("branches").select("id, name, is_main").order("is_main", { ascending: false }),
+    supabase.rpc("get_payable_settlement_totals")
   ]);
 
-  const payableIds = (payables ?? []).map((payable) => payable.id);
-  const { data: payments, error: paymentsError } = payableIds.length
-    ? await supabase.from("payments").select("id, payable_id, amount, record_status").eq("dealer_id", session.dealer?.id ?? "").in("payable_id", payableIds)
-    : { data: [], error: null };
-  if (paymentsError) throw new Error("No se pudieron leer los pagos aplicados a las cuentas por pagar.");
-  const paymentIds = (payments ?? []).map((payment) => payment.id);
-  const { data: fiscalPayments, error: fiscalPaymentsError } = paymentIds.length
-    ? await supabase.from("supplier_tax_document_payments").select("payment_id, itbis_retained, isr_retained, record_status").eq("dealer_id", session.dealer?.id ?? "").in("payment_id", paymentIds)
-    : { data: [], error: null };
-  if (fiscalPaymentsError) throw new Error("No se pudieron leer las retenciones registradas para las cuentas por pagar.");
+  if (payableSettlementTotalsError) throw new Error("No se pudieron leer los totales aplicados a las cuentas por pagar.");
 
   const costCenterOptions = costCenters ?? [];
   const supplierOptions = (suppliers ?? []).map((s) => ({ id: s.id, name: s.name }));
-  const fiscalByPayment = new Map((fiscalPayments ?? []).map((event) => [event.payment_id, event]));
-  const paidByPayable = new Map<string, number>();
-  for (const payment of payments ?? []) {
-    if (payment.record_status === "voided" || !payment.payable_id) continue;
-    const fiscalPayment = fiscalByPayment.get(payment.id);
-    const amount = Number(payment.amount) + (fiscalPayment?.record_status === "active" ? Number(fiscalPayment.itbis_retained) + Number(fiscalPayment.isr_retained) : 0);
-    paidByPayable.set(payment.payable_id, (paidByPayable.get(payment.payable_id) ?? 0) + amount);
-  }
+  const paidByPayable = new Map((payableSettlementTotals ?? []).map((settlement) => [settlement.payable_id, Number(settlement.settled_amount)]));
   const today = new Date().toISOString().slice(0, 10);
   const openBoxes = (boxes ?? []).filter((b) => b.is_active && b.open_at && !b.closed_at);
   const transferOptions = [
