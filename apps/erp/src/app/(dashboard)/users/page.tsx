@@ -7,18 +7,22 @@ import { canManageUsers } from "@/lib/permissions";
 export default async function UsersPage() {
   const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
+  const canManage = canManageUsers(session.profile.role);
 
-  const [{ data: users }, { data: invitations }] = await Promise.all([
+  const [{ data: users }, invitationResult] = await Promise.all([
     supabase
       .from("profiles")
       .select("id, full_name, role, is_active, created_at")
       .order("created_at"),
-    supabase
-      .from("dealer_invitations")
-      .select("id, email, role, token, status, expires_at, created_at")
-      .eq("status", "pending")
-      .order("created_at", { ascending: false })
+    canManage
+      ? supabase
+          .from("dealer_invitations")
+          .select("id, email, role, token, status, expires_at, created_at")
+          .eq("status", "pending")
+          .order("created_at", { ascending: false })
+      : Promise.resolve({ data: [] })
   ]);
+  const invitations = invitationResult.data ?? [];
 
   const landingUrl = process.env.NEXT_PUBLIC_LANDING_URL ?? "http://localhost:3000";
 
@@ -28,7 +32,7 @@ export default async function UsersPage() {
       <UsersClient
         users={(users ?? []) as never}
         invitations={(invitations ?? []) as never}
-        canManage={canManageUsers(session.profile.role)}
+        canManage={canManage}
         landingUrl={landingUrl}
       />
     </div>
