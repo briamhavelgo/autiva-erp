@@ -6,7 +6,6 @@ import { DownloadPdfButton, PrintButton } from "@/components/print-button";
 import { fmtDate, formatCedula, formatCurrencyLabel, formatPhoneList, formatRnc } from "@/lib/format";
 import { CANCELLATION_TYPE_LABELS } from "@/lib/dgii-608-types";
 import { ecfInvoiceTotalInDop } from "@/lib/ecf";
-import { canCancelUnissuedEcf } from "@/lib/ecf-lifecycle";
 import { NCF_DESCRIPTORS, resolveCustomer, resolveIssuer } from "@/lib/fiscal-document";
 import { canEditModule } from "@/lib/permissions";
 import { AdjustmentsPanel } from "./adjustments-panel";
@@ -70,14 +69,21 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
 
   const { data: transmission } = await supabase
     .from("ecf_transmissions")
-    .select("id, encf, track_id, status, error, security_code, qr_url, signed_xml")
+    .select("id, encf, track_id, status, error, security_code, qr_url, signed_xml, attempts, sent_at, dgii_response, response_received_at, response_sha256")
     .eq("invoice_id", id)
     .maybeSingle();
 
   const { data: rfceTransmission } = await supabase
     .from("ecf_rfce_transmissions")
-    .select("encf, status, signed_xml, last_error")
+    .select("encf, status, signed_xml, last_error, attempts, sent_at, dgii_response, response_received_at, response_sha256")
     .eq("invoice_id", id)
+    .maybeSingle();
+
+  const { data: ecfAnnulment } = await supabase
+    .from("ecf_annulments")
+    .select("status, error")
+    .eq("invoice_id", id)
+    .eq("dealer_id", dealerId)
     .maybeSingle();
 
   const { data: adjustments } = await supabase
@@ -109,12 +115,22 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
     /^E3[12]\d{10}$/.test(invoice.ncf) &&
     acceptedByDgii &&
     canEditModule(session.profile.role, "ncf");
-  // Un e-CF solo se anula por web si nunca llegó a la DGII y no tiene notas asociadas.
+  // ANECF is allowed only before any DGII submission or while finishing an accepted local operation.
+  const hasUntouchedEcfTransmission = Boolean(transmission &&
+    ["pending", "signed", "not_sent", "error"].includes(transmission.status) &&
+    transmission.attempts === 0 && transmission.track_id === null && transmission.sent_at === null &&
+    transmission.dgii_response === null && transmission.response_received_at === null && transmission.response_sha256 === null);
+  const hasUntouchedRfceTransmission = !rfceTransmission || (
+    ["pending", "signed", "not_sent", "error"].includes(rfceTransmission.status) &&
+    rfceTransmission.attempts === 0 && rfceTransmission.sent_at === null &&
+    rfceTransmission.dgii_response === null && rfceTransmission.response_received_at === null && rfceTransmission.response_sha256 === null);
+  const anecfMayResume = ecfAnnulment?.status === "prepared" || ecfAnnulment?.status === "accepted";
   const canCancelEcfInvoice = isEcf && invoice.status !== "cancelled" &&
+    /^E(31|32)\d{10}$/.test(invoice.ncf) &&
     canEditModule(session.profile.role, "ncf") &&
     !adjustmentList.some((adjustment) => adjustment.status !== "cancelled") &&
-    (!transmission || canCancelUnissuedEcf({ status: transmission.status, trackId: transmission.track_id, signedXml: transmission.signed_xml })) &&
-    (!rfceTransmission || canCancelUnissuedEcf({ status: rfceTransmission.status, trackId: null, signedXml: rfceTransmission.signed_xml }));
+    (anecfMayResume || (!ecfAnnulment && hasUntouchedEcfTransmission)) &&
+    (anecfMayResume || hasUntouchedRfceTransmission);
 
   const transmissionView = transmission
     ? {
@@ -143,6 +159,12 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive print:hidden">
             Comprobante anulado {invoice.cancelled_at ? `el ${fmtDate(invoice.cancelled_at.slice(0, 10))}` : ""} · {invoice.cancellation_type ? CANCELLATION_TYPE_LABELS[invoice.cancellation_type] ?? `Motivo ${invoice.cancellation_type}` : "—"}
             {invoice.cancellation_notes ? ` · ${invoice.cancellation_notes}` : ""}
+          </div>
+        ) : null}
+        {ecfAnnulment && ["sending", "unknown"].includes(ecfAnnulment.status) ? (
+          <div className="mb-4 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning print:hidden">
+            La solicitud ANECF esta en curso o su resultado es incierto. No la reenvies; verifica el e-NCF en DGII/OFV antes de registrar otra accion.
+            {ecfAnnulment.error ? <p className="mt-1">{ecfAnnulment.error}</p> : null}
           </div>
         ) : null}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">

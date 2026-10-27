@@ -7,7 +7,8 @@ import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { refreshEcfStatus, transmitEcfInvoice } from "@/lib/ecf-transmission";
 import { refreshEcfAdjustmentStatus, transmitEcfAdjustment } from "@/lib/ecf-adjustment-transmission";
-import { buildAdjustmentIdempotencyKey, canCancelUnissuedEcf, validateEcfAdjustment } from "@/lib/ecf-lifecycle";
+import { buildAdjustmentIdempotencyKey, validateEcfAdjustment } from "@/lib/ecf-lifecycle";
+import { submitAnecfForUnsentInvoice } from "@/lib/ecf-annulment";
 import { type ActionResult } from "@/lib/use-toast-action";
 
 async function assertOwnInvoice(invoiceId: string, dealerId: string) {
@@ -198,35 +199,30 @@ export const cancelInvoiceAction = withPermission("ncf", async (formData, dealer
   const notes = typeof formData.get("notes") === "string" ? String(formData.get("notes")).trim() : "";
   if (!invoiceId) return { error: "Factura no encontrada" };
   if (!Number.isInteger(cancellationType) || cancellationType < 1 || cancellationType > 10) {
-    return { error: "Selecciona el motivo de la anulación" };
+    return { error: "Selecciona el motivo de la anulacion" };
   }
 
   const supabase = await createSupabaseServerClient();
   const { data: invoice } = await supabase.from("invoices").select("id, ncf, status").eq("id", invoiceId).eq("dealer_id", dealerId).maybeSingle();
   if (!invoice) return { error: "Factura no encontrada" };
-  if (invoice.status === "cancelled") return { error: "La factura ya está anulada" };
+  if (invoice.status === "cancelled") return { error: "La factura ya esta anulada" };
 
-  const adminSupabase = createSupabaseAdminClient();
-  if (invoice.ncf.startsWith("E")) {
-    // Un e-CF solo se anula aquí si nunca llegó a la DGII (sin trackId, sin XML firmado/RFCE) y no tiene notas E33/E34.
-    const [transmissionResult, rfceResult, adjustmentsResult] = await Promise.all([
-      supabase.from("ecf_transmissions").select("status, track_id, signed_xml").eq("invoice_id", invoiceId).maybeSingle(),
-      supabase.from("ecf_rfce_transmissions").select("status, signed_xml").eq("invoice_id", invoiceId).maybeSingle(),
-      supabase.from("ecf_adjustments").select("id, status").eq("original_invoice_id", invoiceId).neq("status", "cancelled")
-    ]);
-    if (transmissionResult.error || rfceResult.error || adjustmentsResult.error) {
-      return { error: "No se pudo verificar el estado e-CF de la factura" };
+  const isEcf = invoice.ncf.startsWith("E");
+  if (isEcf) {
+    if (formData.get("ecf_not_sent_confirmed") !== "on") {
+      return { error: "Confirma que el e-CF no se envio a DGII ni se entrego al receptor." };
     }
-    const transmission = transmissionResult.data;
-    const rfce = rfceResult.data;
-    const hasActiveNotes = (adjustmentsResult.data ?? []).length > 0;
-    const cancellable =
-      !hasActiveNotes &&
-      (!transmission || canCancelUnissuedEcf({ status: transmission.status, trackId: transmission.track_id, signedXml: transmission.signed_xml })) &&
-      (!rfce || canCancelUnissuedEcf({ status: rfce.status, trackId: null, signedXml: rfce.signed_xml }));
-    if (!cancellable) return { error: "Los e-CF no se anulan en el reporte 608. Espera el flujo de anulación electrónica DGII." };
+    const annulment = await submitAnecfForUnsentInvoice({
+      invoiceId,
+      dealerId,
+      actorId: userId,
+      reason: notes,
+      recipientNotSentConfirmed: true
+    });
+    if (annulment.status !== "accepted") return { error: annulment.error };
   }
 
+  const adminSupabase = createSupabaseAdminClient();
   const { error } = await adminSupabase.rpc("cancel_invoice_transaction", {
     p_dealer_id: dealerId,
     p_invoice_id: invoiceId,
@@ -236,9 +232,20 @@ export const cancelInvoiceAction = withPermission("ncf", async (formData, dealer
   });
   if (error) return { error: error.message.replace(/^.*?:\s*/, "") || "No se pudo anular la factura" };
 
-  await logAudit({ action: "custom", entity: "invoice", entityId: invoiceId, meta: { event: "cancelled", cancellation_type: cancellationType, ncf: invoice.ncf }, dealerId });
+  await logAudit({
+    action: "custom",
+    entity: "invoice",
+    entityId: invoiceId,
+    meta: { event: "cancelled", cancellation_type: cancellationType, ncf: invoice.ncf, method: isEcf ? "ANECF" : "608" },
+    dealerId,
+    actorId: userId
+  });
   revalidatePath(`/invoices/${invoiceId}`);
-  revalidatePath("/ncf/608");
+  if (!isEcf) revalidatePath("/ncf/608");
   revalidatePath("/sales");
-  return { success: `NCF ${invoice.ncf} anulado; aparece en el 608 del mes` };
+  return {
+    success: isEcf
+      ? `e-NCF ${invoice.ncf} anulado por ANECF; la solicitud y respuesta quedaron archivadas.`
+      : `NCF ${invoice.ncf} anulado; aparece en el 608 del mes`
+  };
 });

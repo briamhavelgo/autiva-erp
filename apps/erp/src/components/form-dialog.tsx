@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode } from "react";
+import { startTransition, useEffect, useState, type ReactNode } from "react";
 import {
   Button,
   Dialog,
@@ -35,16 +35,33 @@ export function FormDialog({
   defaultOpen?: boolean;
 }) {
   const { state, submit, pending } = useToastAction(action);
+  const [open, setOpen] = useState(defaultOpen);
+
+  useEffect(() => {
+    if (state.success) setOpen(false);
+  }, [state.success]);
+
+  useEffect(() => {
+    setOpen(defaultOpen);
+  }, [defaultOpen]);
 
   return (
-    <Dialog defaultOpen={defaultOpen}>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description ? <DialogDescription>{description}</DialogDescription> : null}
         </DialogHeader>
-        <form action={submit} className="space-y-4" encType={encType}>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const formData = new FormData(event.currentTarget);
+            startTransition(() => submit(formData));
+          }}
+          className="space-y-4"
+          encType={encType}
+        >
           {hiddenInputs.map((h) => (
             <input key={h.name} type="hidden" name={h.name} value={h.value} />
           ))}

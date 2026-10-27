@@ -1262,6 +1262,104 @@ export type Database = {
           },
         ]
       }
+      ecf_annulments: {
+        Row: {
+          attempts: number
+          created_at: string
+          created_by: string
+          dealer_id: string
+          ecf_type: string
+          encf: string
+          error: string | null
+          id: string
+          invoice_id: string
+          reason: string
+          recipient_not_sent_confirmed: boolean
+          request_sha256: string
+          request_xml: string
+          response: Json | null
+          response_received_at: string | null
+          response_sha256: string | null
+          retain_until: string
+          sent_at: string | null
+          status: string
+          transmission_id: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          created_by: string
+          dealer_id: string
+          ecf_type: string
+          encf: string
+          error?: string | null
+          id?: string
+          invoice_id: string
+          reason: string
+          recipient_not_sent_confirmed: boolean
+          request_sha256: string
+          request_xml: string
+          response?: Json | null
+          response_received_at?: string | null
+          response_sha256?: string | null
+          retain_until?: string
+          sent_at?: string | null
+          status?: string
+          transmission_id: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          created_by?: string
+          dealer_id?: string
+          ecf_type?: string
+          encf?: string
+          error?: string | null
+          id?: string
+          invoice_id?: string
+          reason?: string
+          recipient_not_sent_confirmed?: boolean
+          request_sha256?: string
+          request_xml?: string
+          response?: Json | null
+          response_received_at?: string | null
+          response_sha256?: string | null
+          retain_until?: string
+          sent_at?: string | null
+          status?: string
+          transmission_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ecf_annulments_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ecf_annulments_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ecf_annulments_invoice_id_dealer_id_fkey"
+            columns: ["invoice_id", "dealer_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id", "dealer_id"]
+          },
+          {
+            foreignKeyName: "ecf_annulments_transmission_id_dealer_id_fkey"
+            columns: ["transmission_id", "dealer_id"]
+            isOneToOne: false
+            referencedRelation: "ecf_transmissions"
+            referencedColumns: ["id", "dealer_id"]
+          },
+        ]
+      }
       ecf_rfce_transmissions: {
         Row: {
           attempts: number
@@ -2167,6 +2265,7 @@ export type Database = {
           note: string | null
           payable_id: string | null
           receivable_id: string | null
+          sale_order_id: string | null
           record_status: string
           void_reason: string | null
           voided_at: string | null
@@ -2186,6 +2285,7 @@ export type Database = {
           note?: string | null
           payable_id?: string | null
           receivable_id?: string | null
+          sale_order_id?: string | null
           record_status?: string
           void_reason?: string | null
           voided_at?: string | null
@@ -2205,6 +2305,7 @@ export type Database = {
           note?: string | null
           payable_id?: string | null
           receivable_id?: string | null
+          sale_order_id?: string | null
           record_status?: string
           void_reason?: string | null
           voided_at?: string | null
@@ -2238,6 +2339,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "receivables"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payments_sale_order_dealer_fkey"
+            columns: ["sale_order_id", "dealer_id"]
+            isOneToOne: true
+            referencedRelation: "sale_orders"
+            referencedColumns: ["id", "dealer_id"]
           },
           {
             foreignKeyName: "payments_created_by_fkey"
@@ -3790,6 +3898,7 @@ export type Database = {
           id: string
           note: string | null
           record_status: string
+          sale_order_id: string | null
           type: string
           void_reason: string | null
           voided_at: string | null
@@ -3810,6 +3919,7 @@ export type Database = {
           id?: string
           note?: string | null
           record_status?: string
+          sale_order_id?: string | null
           type?: string
           void_reason?: string | null
           voided_at?: string | null
@@ -3830,6 +3940,7 @@ export type Database = {
           id?: string
           note?: string | null
           record_status?: string
+          sale_order_id?: string | null
           type?: string
           void_reason?: string | null
           voided_at?: string | null
@@ -3856,6 +3967,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "cost_centers"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transactions_sale_order_dealer_fkey"
+            columns: ["sale_order_id", "dealer_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["id", "dealer_id"]
           },
           {
             foreignKeyName: "transactions_created_by_fkey"
@@ -4264,6 +4382,10 @@ export type Database = {
         Returns: Json
       }
       current_dealer_id: { Args: never; Returns: string }
+      get_payable_settlement_totals: {
+        Args: never
+        Returns: { payable_id: string; settled_amount: number }[]
+      }
       dealer_create_user: {
         Args: { p_email: string; p_full_name?: string; p_password: string; p_role?: string }
         Returns: string
@@ -4287,6 +4409,18 @@ export type Database = {
       cancel_invoice_transaction: {
         Args: { p_dealer_id: string; p_invoice_id: string; p_actor: string; p_cancellation_type: number; p_notes: string }
         Returns: string
+      }
+      prepare_ecf_annulment: {
+        Args: {
+          p_actor: string
+          p_dealer_id: string
+          p_invoice_id: string
+          p_reason: string
+          p_recipient_not_sent_confirmed: boolean
+          p_request_sha256: string
+          p_request_xml: string
+        }
+        Returns: Database["public"]["Tables"]["ecf_annulments"]["Row"]
       }
       emit_invoice_transaction: {
         Args: { p_order_id: string; p_dealer_id: string; p_payload: Json }
@@ -4360,6 +4494,22 @@ export type Database = {
           p_receivable_id: string
         }
         Returns: string
+      }
+      create_sale_order_with_initial_payment: {
+        Args: {
+          p_actor_id: string
+          p_bank_account_id: string | null
+          p_cash_box_id: string | null
+          p_dealer_id: string
+          p_order: Json
+          p_payment_id: string | null
+          p_payment_method: string | null
+        }
+        Returns: string
+      }
+      cancel_sale_order_with_initial_payment: {
+        Args: { p_actor_id: string; p_dealer_id: string; p_order_id: string }
+        Returns: undefined
       }
       record_supplier_payable_payment: {
         Args: {

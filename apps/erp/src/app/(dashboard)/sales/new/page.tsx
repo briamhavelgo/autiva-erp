@@ -17,7 +17,9 @@ export default async function NewOrderPage() {
     { data: entities },
     { data: dealer },
     { data: ecfSequences },
-    { data: b17Sequence }
+    { data: b17Sequence },
+    { data: cashBoxes },
+    { data: bankAccounts }
   ] = await Promise.all([
     supabase.from("customers").select("id, full_name").order("full_name"),
     supabase
@@ -28,11 +30,16 @@ export default async function NewOrderPage() {
     supabase.from("dealer_financial_entities").select("id, kind, name").eq("is_active", true).order("name"),
     supabase.from("dealers").select("ecf_enabled, ecf_mandatory_at, ecf_cert_meta").maybeSingle(),
     supabase.from("ecf_sequences").select("ecf_type, range_end, current, expires_at").eq("enabled", true),
-    supabase.from("b17_sequences").select("range_end, current, valid_until").eq("enabled", true).maybeSingle()
+    supabase.from("b17_sequences").select("range_end, current, valid_until").eq("enabled", true).maybeSingle(),
+    supabase.from("cash_boxes").select("id, name, currency, open_at, closed_at, is_active").eq("is_active", true),
+    supabase.from("bank_accounts").select("id, name, currency").eq("is_active", true)
   ]);
 
   const financingEntities = (entities ?? []).filter((entity) => entity.kind === "financing").map(({ id, name }) => ({ id, name }));
   const banks = (entities ?? []).filter((entity) => entity.kind === "bank").map(({ id, name }) => ({ id, name }));
+  const openCashBoxes = (cashBoxes ?? [])
+    .filter((box) => box.open_at && !box.closed_at)
+    .map(({ id, name, currency }) => ({ id, name, currency }));
 
   const ecfWarnings = dealer
     ? buildEcfReadinessWarnings(
@@ -80,6 +87,8 @@ export default async function NewOrderPage() {
         salespeople={salespeople ?? []}
         financingEntities={financingEntities}
         banks={banks}
+        cashBoxes={openCashBoxes}
+        bankAccounts={bankAccounts ?? []}
         ecfWarnings={ecfWarnings}
         showSettingsLink={canViewModule(session.profile.role, "settings")}
         showNcfLink={canViewModule(session.profile.role, "ncf")}

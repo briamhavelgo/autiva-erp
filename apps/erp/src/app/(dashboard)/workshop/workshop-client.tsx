@@ -7,6 +7,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { RoleGate } from "@/components/role-gate";
 import { HelpLabel } from "@/components/help-label";
 import { fmtMoney } from "@/lib/format";
+import { canEditModule, type Role } from "@/lib/permissions";
 import { AssignMechanicForm, RepairActions, RepairItemsForm } from "./workshop-forms";
 import { createRepairOrderAction } from "./actions";
 
@@ -61,6 +62,9 @@ export function WorkshopClient({
   vehicleOptions: { id: string; label: string }[];
   role: string;
 }) {
+  const canEdit = canEditModule(role as Role, "workshop");
+  const readonlyCell = <span className="text-xs text-muted-foreground">—</span>;
+
   const orderColumns: Column<OrderRow>[] = [
     { key: "ro_no", header: "RO", sortValue: (o) => o.ro_no, cell: (o) => <span className="font-medium">{o.ro_no}</span> },
     {
@@ -82,9 +86,9 @@ export function WorkshopClient({
       hideOnMobile: true,
       cell: (o) => <span className={statusBadge(o.status)}>{REPAIR_STATUS_LABELS[o.status] ?? o.status}</span>
     },
-    { key: "assign", header: "Mecánico", mobileFullWidth: true, cell: (o) => <AssignMechanicForm orderId={o.id} mechanics={mechanics} /> },
-    { key: "items", header: "Partida", mobileFullWidth: true, cell: (o) => <RepairItemsForm orderId={o.id} /> },
-    { key: "actions", header: "Estado", cell: (o) => <RepairActions orderId={o.id} status={o.status} /> }
+    { key: "assign", header: "Mecánico", mobileFullWidth: true, cell: (o) => canEdit ? <AssignMechanicForm orderId={o.id} mechanics={mechanics} /> : readonlyCell },
+    { key: "items", header: "Partida", mobileFullWidth: true, cell: (o) => canEdit ? <RepairItemsForm orderId={o.id} /> : readonlyCell },
+    { key: "actions", header: "Estado", cell: (o) => canEdit ? <RepairActions orderId={o.id} status={o.status} /> : readonlyCell }
   ];
 
   const itemColumns: Column<ItemRow>[] = [

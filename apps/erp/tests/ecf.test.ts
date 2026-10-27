@@ -131,13 +131,14 @@ describe("buildEcfJson", () => {
         modifiedNcf: "E320000000001",
         modifiedDate: "2026-10-14",
         modificationCode: "3",
-        creditNoteIndicator: "1"
+        creditNoteIndicator: "0"
       }
     });
     const xml = new Transformer().json2xml(built.json);
 
     expect(encabezado(built).IdDoc.TipoeCF).toBe("34");
-    expect(encabezado(built).IdDoc.IndicadorNotaCredito).toBe("1");
+    expect(encabezado(built).IdDoc.IndicadorNotaCredito).toBe("0");
+    expect(xml).toContain("<IndicadorNotaCredito>0</IndicadorNotaCredito>");
     expect(xml).toContain("<NCFModificado>E320000000001</NCFModificado>");
     expect(xml).toContain("<FechaNCFModificado>14-10-2026</FechaNCFModificado>");
     expect(xml).toContain("<CodigoModificacion>3</CodigoModificacion>");
