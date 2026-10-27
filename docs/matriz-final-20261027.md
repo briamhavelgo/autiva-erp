@@ -2,7 +2,9 @@
 
 **Fecha:** 2026-10-27
 **Rama:** `feature/brechas-y-preparacion-operativa-del-erp`
-**PR:** [#58](https://github.com/briamhavelgo/autiva-erp/pull/58) (base `develop`, sin merge). CI y Vercel Preview en verde; Preview `https://autiva-erp-git-feature-brechas-y-d7bdb2-briamhavelgos-projects.vercel.app` (protegido por SSO de Vercel).
+**PR de integración:** [#58](https://github.com/briamhavelgo/autiva-erp/pull/58) (mergeado a `develop`). CI y Vercel Preview en verde; Preview `https://autiva-erp-git-feature-brechas-y-d7bdb2-briamhavelgos-projects.vercel.app` (protegido por SSO de Vercel).
+
+**Release PR:** [#59](https://github.com/briamhavelgo/autiva-erp/pull/59) (base `main`, pendiente de merge).
 **Alcance:** cierre de las fases ejecutables del plan y registro de lo que depende de terceros.
 
 ## Estado por fase
