@@ -1,7 +1,7 @@
 # Checklist de salida — release operativa del ERP
 
 **Fecha:** 2026-10-27
-**Rama:** `feature/brechas-y-preparacion-operativa-del-erp`
+**Rama:** `release/2026-10-27-erp-operational-readiness` (PR #59; integración previa #58)
 **Alcance:** salida del trabajo del plan `20261027-52c1`. No incluye TesteCF/DGII, restauración de backups ni contabilidad.
 
 ## 1. Antes del PR
