@@ -87,7 +87,8 @@ docs/                # Documento funcional-técnico, estado real, auditoría, e-
 - **`docs/manual-dgii-ecf.md`** — operación e-CF, RFCE, E33/E34, B17 y recuperación.
 - **`docs/backup-retention.md`** — respaldo, PITR, workflow diario cifrado y retención fiscal de 10 años.
 - **`docs/security-rate-limiting.md`** — reglas de Vercel WAF, límites y cómo aplicar 429.
-- **`docs/observability.md`** — Sentry server-only en ERP, eventos y alertas.
+- **`docs/observability.md`** - Sentry server-only en ERP, reglas de alerta configuradas, canal de backup y procedimiento de respuesta.
+- **`docs/checklist-salida.md`** - checklist de pre-PR, Preview, migraciones, alertas, despliegue y rollback.
 - **`docs/diseno-contabilidad-general.md`** — alcance propuesto del libro mayor integrado, asientos, reportes, conciliación y decisiones pendientes del contador.
 - **`docs/qa-erp-local-20261027.md`** — QA manual: compra a dealer → costos → ventas → facturas/contratos → entrega, cobros, caja, taller, conciliación de TXT 606/607/608/609 e IT-1/IR-17, SMTP local y defectos QA-01…QA-10 (ocho corregidos); siguen pendientes restauración y aceptación externa DGII/TesteCF.
 - **`docs/pii-key-rotation.md`** — inventario y runbook de rotación de `PII_KEY`.
@@ -97,7 +98,7 @@ docs/                # Documento funcional-técnico, estado real, auditoría, e-
 ## Notas
 
 - **Backup fiscal:** `.github/workflows/backup-fiscal.yml` exporta base + `tax-documents`/`documents` a diario y cifra con `age` en el bucket Supabase `fiscal-backups`. Un destino S3 externo con Object Lock COMPLIANCE por 10 años es opcional; ver `docs/backup-retention.md`.
-- **Observabilidad:** el ERP envía excepciones y eventos `error`/`warn` a Sentry server-only (`SENTRY_DSN`); la bandeja owner-only y el resumen SMTP diario alertan sobre preparación e-CF y fallos de e-CF, notas E33/E34, RFCE y ANECF. Las reglas de Sentry y la entrega externa siguen pendientes de configuración y prueba; ver `docs/observability.md`.
+- **Observabilidad:** el ERP envía excepciones y eventos `error`/`warn` a Sentry server-only (`SENTRY_DSN`); la bandeja owner-only y el resumen SMTP diario alertan sobre preparación e-CF y fallos de e-CF, notas E33/E34, RFCE y ANECF. Las reglas de Sentry están configuradas y probadas con eventos sintéticos; el canal de backup usa un issue de GitHub y el SMTP tiene prueba de fallo y recuperación; ver `docs/observability.md`.
 - **Contabilidad general:** el ERP aún no genera libro mayor ni estados financieros. El alcance propuesto y los puntos que debe aprobar el contador están en `docs/diseno-contabilidad-general.md`.
 - Las sesiones de auth son por-app en localhost (sin `COOKIE_DOMAIN`); `COOKIE_DOMAIN=.autiva.io` las comparte cross-subdomain en prod.
 - `Caddyfile` + `docker-compose.yml` son opcionales (proxy a `erp/crm/landing.localhost`); los apps corren directo en puertos del host.
