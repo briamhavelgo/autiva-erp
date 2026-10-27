@@ -313,8 +313,9 @@ async function syncVehiclePurchaseOrder(
     total: purchasePrice,
     currency: cur,
     dealer_invoice_no: p.dealer_invoice_no ? p.dealer_invoice_no.trim() : null,
-    status: "placed" as const,
-    placed_at: p.date || new Date().toISOString()
+    status: p.source === "dealer_purchase" ? "received" as const : "placed" as const,
+    placed_at: p.date || new Date().toISOString(),
+    received_at: p.source === "dealer_purchase" ? (p.date || new Date().toISOString()) : null
   };
   const itemPayload = {
     amount: subtotalCompra,
