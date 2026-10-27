@@ -83,6 +83,7 @@ Comprobaciones:
 - Comisión de Violeta Ventas: 2% de RD$925,180 = RD$18,503.60, estado `pending`.
 - PDF de factura y contrato respondieron `200 application/pdf` (4,351 y 5,031 bytes).
 - `Registrar entrega` dejó la orden `delivered` con fecha 2026-10-27 y el vehículo `sold`; A-0006 ya no aparece en el selector de vehículos de una orden nueva.
+- Un intento de anular `INV-00008` después de registrar un cobro fue bloqueado con "La venta tiene cobros registrados; emite una nota de crédito en vez de anular"; la factura siguió `emitted` y sin fecha de anulación.
 
 ### Cobro de cuota
 
