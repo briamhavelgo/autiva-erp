@@ -16,6 +16,19 @@ set -euo pipefail
 : "${RESTORE_CONFIRM:?Define RESTORE_CONFIRM=YES para confirmar}"
 : "${AGE_IDENTITY_FILE:?Falta AGE_IDENTITY_FILE (clave privada age)}"
 : "${1:?Uso: restore-fiscal-backup.sh <key-s3-o-archivo-local>}"
+: "${RESTORE_SKIP_STORAGE:=NO}"
+
+if [ "$RESTORE_SKIP_STORAGE" != "YES" ] && [ "$RESTORE_SKIP_STORAGE" != "NO" ]; then
+  echo "RESTORE_SKIP_STORAGE debe ser YES o NO." >&2
+  exit 1
+fi
+if [ "$RESTORE_SKIP_STORAGE" != "YES" ]; then
+  : "${RESTORE_STORAGE_ENDPOINT:?Falta RESTORE_STORAGE_ENDPOINT; define RESTORE_SKIP_STORAGE=YES solo para una restauracion de base de datos sin objetos}"
+  : "${RESTORE_STORAGE_ACCESS_KEY_ID:?Falta RESTORE_STORAGE_ACCESS_KEY_ID}"
+  : "${RESTORE_STORAGE_SECRET_ACCESS_KEY:?Falta RESTORE_STORAGE_SECRET_ACCESS_KEY}"
+  : "${RESTORE_STORAGE_REGION:=us-east-1}"
+  : "${RESTORE_STORAGE_BUCKETS:=tax-documents documents}"
+fi
 
 if [ "$RESTORE_CONFIRM" != "YES" ]; then
   echo "Restauración cancelada: define RESTORE_CONFIRM=YES." >&2
@@ -24,6 +37,10 @@ fi
 
 if [[ "$RESTORE_TARGET_URL" == *"jlpghcdtlxqfdkmwygki"* && "${RESTORE_ALLOW_PRODUCTION:-}" != "YES" ]]; then
   echo "El destino apunta al proyecto de producción. Usa un proyecto aislado o define RESTORE_ALLOW_PRODUCTION=YES." >&2
+  exit 1
+fi
+if [ "$RESTORE_SKIP_STORAGE" != "YES" ] && [[ "$RESTORE_STORAGE_ENDPOINT" == *"jlpghcdtlxqfdkmwygki"* && "${RESTORE_ALLOW_PRODUCTION:-}" != "YES" ]]; then
+  echo "El destino Storage apunta al proyecto de produccion. Usa un proyecto aislado o define RESTORE_ALLOW_PRODUCTION=YES." >&2
   exit 1
 fi
 
@@ -96,6 +113,19 @@ echo "Descifrando y extrayendo..."
 age -d -i "$AGE_IDENTITY_FILE" -o "$WORKDIR/backup.tar.gz" "$WORKDIR/backup.tar.gz.age"
 tar -C "$WORKDIR" -xzf "$WORKDIR/backup.tar.gz"
 
+if [ ! -f "$WORKDIR/db.dump" ] || [ ! -f "$WORKDIR/manifest.txt" ]; then
+  echo "El archivo no contiene db.dump y manifest.txt; no se restaura." >&2
+  exit 1
+fi
+if [ "$RESTORE_SKIP_STORAGE" != "YES" ]; then
+  for bucket in $RESTORE_STORAGE_BUCKETS; do
+    if [ ! -d "$WORKDIR/storage/$bucket" ]; then
+      echo "Falta storage/$bucket en el backup; no se restaura la base parcialmente." >&2
+      exit 1
+    fi
+  done
+fi
+
 echo "Restaurando base de datos en $RESTORE_TARGET_URL..."
 pg_restore \
   --clean \
@@ -105,22 +135,24 @@ pg_restore \
   --dbname "$RESTORE_TARGET_URL" \
   "$WORKDIR/db.dump"
 
-if [ -n "${RESTORE_STORAGE_ENDPOINT:-}" ]; then
-  : "${RESTORE_STORAGE_ACCESS_KEY_ID:?Falta RESTORE_STORAGE_ACCESS_KEY_ID}"
-  : "${RESTORE_STORAGE_SECRET_ACCESS_KEY:?Falta RESTORE_STORAGE_SECRET_ACCESS_KEY}"
+if [ "$RESTORE_SKIP_STORAGE" != "YES" ]; then
   aws configure set default.s3.addressing_style path
-  for bucket in ${RESTORE_STORAGE_BUCKETS:-tax-documents documents}; do
-    if [ -d "$WORKDIR/storage/$bucket" ]; then
-      echo "Restaurando objetos de $bucket..."
-      AWS_ACCESS_KEY_ID="$RESTORE_STORAGE_ACCESS_KEY_ID" \
-        AWS_SECRET_ACCESS_KEY="$RESTORE_STORAGE_SECRET_ACCESS_KEY" \
-        aws s3 sync "$WORKDIR/storage/$bucket" "s3://$bucket" \
-        --endpoint-url "$RESTORE_STORAGE_ENDPOINT" \
-        --region "${RESTORE_STORAGE_REGION:-us-east-1}" \
-        --no-progress \
-        --only-show-errors
-    fi
+  for bucket in $RESTORE_STORAGE_BUCKETS; do
+    echo "Restaurando objetos de $bucket..."
+    AWS_ACCESS_KEY_ID="$RESTORE_STORAGE_ACCESS_KEY_ID" \
+      AWS_SECRET_ACCESS_KEY="$RESTORE_STORAGE_SECRET_ACCESS_KEY" \
+      aws s3 sync "$WORKDIR/storage/$bucket" "s3://$bucket" \
+      --endpoint-url "$RESTORE_STORAGE_ENDPOINT" \
+      --region "$RESTORE_STORAGE_REGION" \
+      --no-progress \
+      --only-show-errors
   done
+else
+  echo "Restauracion solicitada solo para la base de datos; los objetos de Storage se omitieron explícitamente." >&2
 fi
 
-echo "Restauración completada. Ejecuta el checklist de docs/backup-retention.md §5 (conteos, hashes, secuencias y relación factura/orden/CxC)."
+if [ "$RESTORE_SKIP_STORAGE" = "YES" ]; then
+  echo "Restauracion de base de datos completada; los objetos de Storage no se restauraron. Ejecuta el checklist de docs/backup-retention.md §5 solo para los componentes recuperados."
+else
+  echo "Restauracion completa de base de datos y objetos de Storage. Ejecuta el checklist de docs/backup-retention.md §5 (conteos, hashes, secuencias y relacion factura/orden/CxC)."
+fi
