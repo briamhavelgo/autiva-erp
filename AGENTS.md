@@ -29,7 +29,8 @@ This rule applies to every response, including ones that only produce a summary.
 - `docs/manual-dgii-ecf.md` — operación e-CF, RFCE, E33/E34, B17, ANECF por factura E31/E32, TesteCF pendiente y recuperación; el panel de factura permite crear notas E33/E34, pendientes de validación real en TesteCF.
 - `docs/backup-retention.md` — PITR, exportación lógica y retención fiscal de 10 años.
 - `docs/security-rate-limiting.md` — reglas de Vercel WAF, límites y verificación de 429.
-- `docs/observability.md` — Sentry server-only, eventos y alertas.
+- `docs/observability.md` - Sentry server-only, eventos, reglas configuradas (`6239953`…`6239958`), canal de backup y procedimiento de respuesta.
+- `docs/checklist-salida.md` - checklist de pre-PR, Preview, migraciones, alertas, despliegue y rollback.
 - `docs/diseno-contabilidad-general.md` — alcance propuesto para contabilidad integrada; requiere aprobación del contador antes de contabilizar operaciones.
 - `docs/qa-erp-local-20261027.md` — evidencia de QA manual: compra a dealer → costos → ventas `OV-00008`/`OV-00009` → facturas/contratos → entrega, cobros, caja, taller, conciliación de TXT 606/607/608/609 e IT-1/IR-17, SMTP local y diez defectos QA-01…QA-10 (ocho corregidos); no sustituye aceptación DGII/TesteCF ni restauración.
 - `docs/pii-key-rotation.md` — inventario y runbook de rotación de `PII_KEY`.
