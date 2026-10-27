@@ -95,6 +95,15 @@ function annuityPayment(principal, annualRatePct, months) {
   return (principal * r) / (1 - Math.pow(1 + r, -months));
 }
 
+function amortizationAmounts(total, payment, months) {
+  if (months <= 0) return [];
+  const regularPayment = round2(payment);
+  const amounts = Array.from({ length: months - 1 }, () => regularPayment);
+  const scheduledBeforeLastCents = amounts.reduce((sum, amount) => sum + Math.round(amount * 100), 0);
+  const lastPaymentCents = Math.round(total * 100) - scheduledBeforeLastCents;
+  return [...amounts, lastPaymentCents / 100];
+}
+
 /** PDF mínimo válido para adjuntos de demo. */
 function demoPdf(title) {
   const text = `BT /F1 12 Tf 72 720 Td (${title.replace(/[()\\]/g, "")}) Tj ET`;
@@ -234,6 +243,7 @@ async function main() {
         rnc: issuerRnc,
         issuer_document_type: "rnc",
         issuer_document: issuerRnc,
+        setup_completed_at: new Date().toISOString(),
         address: "Av. Winston Churchill #123, Santo Domingo",
         phone: "809-555-0100 / 809-555-0101",
         email: "facturacion@concesionariodemo.do"
@@ -819,9 +829,9 @@ async function main() {
           start_date: order.sale_date,
           next_due_date: addDays(order.sale_date, 30)
         };
-        payload.amortizations = Array.from({ length: months }, (_, i) => ({
+        payload.amortizations = amortizationAmounts(totalFinanced, payment, months).map((amount, i) => ({
           due_date: addDays(order.sale_date, 30 * (i + 1)),
-          amount: round2(payment)
+          amount
         }));
       }
 
@@ -839,9 +849,9 @@ async function main() {
           start_date: order.sale_date,
           next_due_date: addDays(order.sale_date, 30)
         };
-        payload.dealer_amortizations = Array.from({ length: dealerMonths }, (_, i) => ({
+        payload.dealer_amortizations = amortizationAmounts(dealerTotal, dealerPayment, dealerMonths).map((amount, i) => ({
           due_date: addDays(order.sale_date, 30 * (i + 1)),
-          amount: round2(dealerPayment)
+          amount
         }));
       }
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState, useTransition } from "react";
+import { useActionState, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { Button, Checkbox, HelpTooltip, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
 import type { EcfReadinessWarning } from "@/lib/ecf-readiness";
@@ -41,12 +41,14 @@ interface Props {
   salespeople: { id: string; full_name: string }[];
   financingEntities: { id: string; name: string }[];
   banks: { id: string; name: string }[];
+  cashBoxes: { id: string; name: string; currency: string }[];
+  bankAccounts: { id: string; name: string; currency: string }[];
   ecfWarnings: EcfReadinessWarning[];
   showSettingsLink: boolean;
   showNcfLink: boolean;
 }
 
-export function OrderForm({ customers, vehicles, salespeople, financingEntities, banks, ecfWarnings, showSettingsLink, showNcfLink }: Props) {
+export function OrderForm({ customers, vehicles, salespeople, financingEntities, banks, cashBoxes, bankAccounts, ecfWarnings, showSettingsLink, showNcfLink }: Props) {
   const [state, action, pending] = useActionState(createSaleOrderAction, initialState);
   const [vehicleId, setVehicleId] = useState("");
   const [listPrice, setListPrice] = useState(0);
@@ -65,6 +67,8 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   const [customBank, setCustomBank] = useState("");
   const [saleType, setSaleType] = useState("financed");
   const [paymentMethod, setPaymentMethod] = useState("financiamiento");
+  const [initialPaymentMethod, setInitialPaymentMethod] = useState("");
+  const [initialPaymentSourceId, setInitialPaymentSourceId] = useState("");
   const [ncfType, setNcfType] = useState("");
   const [customerDoc, setCustomerDoc] = useState("");
   const [customerDocVerified, setCustomerDocVerified] = useState(false);
@@ -177,6 +181,9 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   // Financiamiento: inicial + banco + dealer = total (la factura no cambia).
   const cur = saleCurrency as "DOP" | "USD";
   const totalVenta = Math.round((vehicle?.source === "dealer_purchase" ? listPrice + taxes.totalTasas : listPrice) * 100) / 100;
+  useEffect(() => {
+    if (saleType === "cash" && vehicle && downPayment !== totalVenta) setDownPayment(totalVenta);
+  }, [saleType, vehicle, totalVenta, downPayment]);
   const split = splitSaleFinancing({
     total: totalVenta,
     downPayment,
@@ -185,6 +192,10 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   });
   const bankPortion = buildFinancingPortion(split.bankAmount, bankRate, bankTerm);
   const dealerPortion = buildFinancingPortion(split.dealerAmount, dealerRate, dealerTerm);
+  const initialPaymentAmount = Math.round(downPayment * 100) / 100;
+  const collectionCurrency = cur;
+  const availableCashBoxes = cashBoxes.filter((box) => box.currency === collectionCurrency);
+  const availableBankAccounts = bankAccounts.filter((account) => account.currency === collectionCurrency);
   const selectedInstitution = financingEntities.find((entity) => entity.id === financingInstitutionId);
   const institutionName = financingInstitutionId === "custom" ? customInstitution.trim() : selectedInstitution?.name ?? "";
   const selectedBank = banks.find((entity) => entity.id === originBankId);
@@ -201,6 +212,8 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
       <input type="hidden" name="financed_amount" value={split.financedAmount} />
       <input type="hidden" name="financing_institution" value={institutionName} />
       <input type="hidden" name="bank_origin_destination" value={bankName} />
+      <input type="hidden" name="initial_payment_method" value={initialPaymentMethod} />
+      <input type="hidden" name="initial_payment_source_id" value={initialPaymentSourceId} />
       <input
         type="hidden"
         name="financing_institution_id"
@@ -385,9 +398,68 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
             min={0}
             step="0.01"
             value={downPayment || ""}
+            readOnly={saleType === "cash"}
             onChange={(e) => setDownPayment(Number(e.target.value))}
           />
         </div>
+
+        {initialPaymentAmount > 0 ? (
+          <div className="grid gap-3 rounded-lg border bg-muted/30 p-4 md:col-span-2">
+            <div>
+              <h3 className="text-sm font-semibold">Cobro de la cuota inicial</h3>
+              <p className="text-xs text-muted-foreground">
+                Se registrarán {fmtMoney(initialPaymentAmount, cur)} como cobro al crear la orden.
+              </p>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="grid gap-2">
+                <HelpLabel help="Selecciona el medio utilizado para cobrar la inicial.">Forma de cobro *</HelpLabel>
+                <Select
+                  value={initialPaymentMethod}
+                  onValueChange={(value) => {
+                    setInitialPaymentMethod(value);
+                    setInitialPaymentSourceId("");
+                  }}
+                >
+                  <SelectTrigger><SelectValue placeholder="Selecciona forma de cobro" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="cash">Efectivo</SelectItem>
+                    <SelectItem value="transfer">Transferencia</SelectItem>
+                    <SelectItem value="card">Tarjeta</SelectItem>
+                    <SelectItem value="check">Cheque</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {initialPaymentMethod ? (
+                <div className="grid gap-2">
+                  <HelpLabel help="La cuenta o caja debe estar activa y tener la misma moneda de la venta.">
+                    {initialPaymentMethod === "cash" ? "Caja receptora *" : "Cuenta bancaria receptora *"}
+                  </HelpLabel>
+                  <Select value={initialPaymentSourceId} onValueChange={setInitialPaymentSourceId}>
+                    <SelectTrigger>
+                      <SelectValue placeholder={initialPaymentMethod === "cash" ? "Selecciona caja abierta" : "Selecciona cuenta activa"} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {initialPaymentMethod === "cash"
+                        ? availableCashBoxes.map((box) => (
+                            <SelectItem key={box.id} value={box.id}>{box.name} ({box.currency})</SelectItem>
+                          ))
+                        : availableBankAccounts.map((account) => (
+                            <SelectItem key={account.id} value={account.id}>{account.name} ({account.currency})</SelectItem>
+                          ))}
+                      {initialPaymentMethod === "cash" && availableCashBoxes.length === 0 ? (
+                        <SelectEmpty>No hay cajas abiertas en {collectionCurrency}.</SelectEmpty>
+                      ) : null}
+                      {initialPaymentMethod !== "cash" && availableBankAccounts.length === 0 ? (
+                        <SelectEmpty>No hay cuentas activas en {collectionCurrency}.</SelectEmpty>
+                      ) : null}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
 
         {isFinanced ? (
           <>
