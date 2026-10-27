@@ -93,6 +93,8 @@ Run from repo root unless noted:
 
 18. **Sentry server-only (ERP):** `@sentry/nextjs` se inicializa solo en Node (`apps/erp/sentry.server.config.ts` + `src/instrumentation.ts`) y `logger.ts` envía `error`/`warn`. No hay SDK de browser ni Replay para no mandar PII. El DSN vive en `SENTRY_DSN` (Vercel `sensitive`); sin él queda deshabilitado. `@opentelemetry/api` está como devDependency en `@autiva/auth` y `@autiva/database` para que pnpm resuelva una sola copia de los tipos de Next; sin eso el build falla por `NextRequest` duplicado.
 
+19. **No ejecutar `next build` con `next dev` activo en el mismo worktree:** ambos comparten `apps/erp/.next`; el build reemplaza los chunks y el dev server falla con `Cannot find module './<chunk>.js'` (por ejemplo en `/icon.svg`). Detén el dev server o usa otro `distDir` antes de compilar; el fallo es del artefacto local, no de la app.
+
 ## Architecture notes
 
 - **RLS**: every tenant table has `dealer_id`; policies compare `dealer_id = current_dealer_id() OR is_superadmin()`. Transaccional mutations (insert/update/delete) block users with the `viewer` role (migración 09). `profiles_update` restricts users from elevating their own privileges (trigger `enforce_profile_update_privileges` blocks changes to `role`, `dealer_id`, or `is_active` unless the actor is `superadmin` or an `owner/admin` of the same dealer). `current_dealer_id()`/`is_superadmin()`/`has_role()` live in migrations 01, 02 and 09. Service role bypasses RLS.
