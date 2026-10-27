@@ -18,11 +18,11 @@
 
 ## 2. PR y Preview
 
-- [ ] PR a `develop` (sin merge) con resumen de cambios, riesgos y evidencia.
-- [ ] CI de GitHub verde: typecheck, lint, tests, build y pgTAP.
-- [ ] Vercel Preview disponible y con variables de entorno correctas.
-- [ ] No ejecutar migraciones destructivas ni `db reset` contra producción/Preview.
-- [ ] Smoke test en Preview: login, panel, inventario, compras, ventas, finanzas, taller, NCF 606/607/608/609 y declaraciones.
+- [x] PR a `develop` (sin merge) con resumen de cambios, riesgos y evidencia: #58.
+- [x] CI de GitHub verde: typecheck, lint, tests, build y pgTAP.
+- [x] Vercel Preview desplegado: `https://autiva-erp-git-feature-brechas-y-d7bdb2-briamhavelgos-projects.vercel.app` (protegido por SSO).
+- [x] No ejecutar migraciones destructivas ni `db reset` contra producción/Preview.
+- [ ] Smoke test en Preview: bloqueado por el SSO de Vercel; requiere sesión del owner o bypass. Repetir login, panel, inventario, compras, ventas, finanzas, taller, NCF 606/607/608/609 y declaraciones.
 - [ ] Verificar en Preview que los formularios conservan datos al fallar y que los modales cierran al guardar.
 - [ ] Verificar que el viewer no ve acciones de escritura en taller/finanzas/inventario.
 - [ ] Revisar logs de Preview: sin errores de hidratación, sin PII y sin fallos 500 nuevos.
