@@ -31,7 +31,7 @@ This rule applies to every response, including ones that only produce a summary.
 - `docs/security-rate-limiting.md` — reglas de Vercel WAF, límites y verificación de 429.
 - `docs/observability.md` — Sentry server-only, eventos y alertas.
 - `docs/diseno-contabilidad-general.md` — alcance propuesto para contabilidad integrada; requiere aprobación del contador antes de contabilizar operaciones.
-- `docs/qa-erp-local-20261027.md` — evidencia de QA manual: ciclo venta financiada → factura → contrato → entrega (`OV-00008`), cobros y sobrepago rechazado, conciliación exacta de TXT 606/607/608/609 e IT-1/IR-17, entrega SMTP local y seis defectos QA-01…QA-06; no sustituye aceptación DGII/TesteCF ni restauración.
+- `docs/qa-erp-local-20261027.md` — evidencia de QA manual: compra a dealer → costos → ventas `OV-00008`/`OV-00009` → facturas/contratos → entrega, cobros, caja, taller, conciliación de TXT 606/607/608/609 e IT-1/IR-17, SMTP local y diez defectos QA-01…QA-10 (ocho corregidos); no sustituye aceptación DGII/TesteCF ni restauración.
 - `docs/pii-key-rotation.md` — inventario y runbook de rotación de `PII_KEY`.
 - `docs/completar-plan-remediacion.md` — guía paso a paso para cerrar las tareas pendientes del plan 20261019-cb46.
 - `docs/superpowers/specs/` — approved design specifications for scoped changes.

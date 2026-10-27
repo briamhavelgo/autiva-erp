@@ -89,7 +89,7 @@ docs/                # Documento funcional-técnico, estado real, auditoría, e-
 - **`docs/security-rate-limiting.md`** — reglas de Vercel WAF, límites y cómo aplicar 429.
 - **`docs/observability.md`** — Sentry server-only en ERP, eventos y alertas.
 - **`docs/diseno-contabilidad-general.md`** — alcance propuesto del libro mayor integrado, asientos, reportes, conciliación y decisiones pendientes del contador.
-- **`docs/qa-erp-local-20261027.md`** — QA manual: ciclo venta financiada → factura → contrato → entrega, cobros y sobrepago, conciliación de TXT 606/607/608/609 e IT-1/IR-17, SMTP local y defectos QA-01…QA-06; siguen pendientes corrección de defectos, restauración y aceptación externa DGII/TesteCF.
+- **`docs/qa-erp-local-20261027.md`** — QA manual: compra a dealer → costos → ventas → facturas/contratos → entrega, cobros, caja, taller, conciliación de TXT 606/607/608/609 e IT-1/IR-17, SMTP local y defectos QA-01…QA-10 (ocho corregidos); siguen pendientes restauración y aceptación externa DGII/TesteCF.
 - **`docs/pii-key-rotation.md`** — inventario y runbook de rotación de `PII_KEY`.
 - **`docs/completar-plan-remediacion.md`** — paso a paso para cerrar DGII, backups, alertas y despliegue del plan de remediación.
 - **`docs/auditoria-tecnica-erp.md`** — auditoría de seguridad; contrastar con `AGENTS.md` porque parte del contenido es histórico.
