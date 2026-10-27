@@ -136,7 +136,7 @@ export function VehicleProfitabilityCard({
           </CardTitle>
 
           <div className="flex items-center gap-2">
-            {cardResult.ventaSinItbis > 0 ? (
+            {cardResult.ventaSinItbis > 0 && cardResult.totalCostosSinItbis > 0 ? (
               <Badge
                 variant={isProfitable ? "success" : "destructive"}
                 className="text-xs font-semibold px-2 py-0.5"
@@ -162,6 +162,11 @@ export function VehicleProfitabilityCard({
           </div>
         </CardHeader>
         <CardContent className="space-y-4 pt-1">
+          {cardResult.totalCostosSinItbis <= 0 ? (
+            <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+              No hay costos registrados o falta la tasa de cambio; el margen no es confiable.
+            </p>
+          ) : null}
           <div>
             <div
               className={`text-2xl lg:text-3xl font-bold tracking-tight ${
