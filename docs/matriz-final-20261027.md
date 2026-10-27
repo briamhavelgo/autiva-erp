@@ -2,7 +2,7 @@
 
 **Fecha:** 2026-10-27
 **Rama:** `feature/brechas-y-preparacion-operativa-del-erp`
-**PR:** [#58](https://github.com/briamhavelgo/autiva-erp/pull/58) (base `develop`, sin merge)
+**PR:** [#58](https://github.com/briamhavelgo/autiva-erp/pull/58) (base `develop`, sin merge). CI y Vercel Preview en verde; Preview `https://autiva-erp-git-feature-brechas-y-d7bdb2-briamhavelgos-projects.vercel.app` (protegido por SSO de Vercel).
 **Alcance:** cierre de las fases ejecutables del plan y registro de lo que depende de terceros.
 
 ## Estado por fase
@@ -16,7 +16,7 @@
 | 4 — Postventa y garantía | Pendiente | Módulo de reclamaciones básico y matriz de brechas | Cobertura/vigencia/documentos, expediente con adjuntos e historial; negocio |
 | 5 — Auditoría funcional | **Completa** | Ciclo compra→venta→factura→contrato→entrega, cobros, caja, taller, conciliación fiscal y QA-01…QA-10 | — |
 | 6 — Brechas y contabilidad | Pendiente | Diseño de contabilidad en `docs/diseno-contabilidad-general.md` | Aprobación del contador y decisión por brecha; contador + `briamhavelgo` |
-| 7 — Cierre | **En curso** | Esta matriz, `docs/checklist-salida.md`, PR #58 | CI/Preview verde y autorización de despliegue; `briamhavelgo` |
+| 7 — Cierre | **Completa la preparación** | Esta matriz, `docs/checklist-salida.md`, PR #58 con CI/Preview verdes | Smoke manual en Preview (SSO), merge y despliegue; `briamhavelgo` |
 
 ## Decisiones registradas
 
@@ -37,7 +37,7 @@
 | Restauración aislada con objetos | Pendiente | `briamhavelgo` | Ejecutar `scripts/restore-fiscal-backup.sh` contra un proyecto separado y registrar conteos/hashes |
 | Aprobación contable | Pendiente | Contador | Revisar marco, catálogo, capitalización, impuestos, cierres y saldos iniciales |
 | Reglas de garantía y reclamaciones | Pendiente | Negocio | Definir cobertura, vigencia, documentos, roles y seguimiento |
-| Validación en Preview y despliegue | En curso | `briamhavelgo` | CI/Preview del PR #58; merge y deploy solo con autorización explícita |
+| Validación en Preview y despliegue | Preview desplegado; smoke SSO pendiente | `briamhavelgo` | Abrir el Preview con sesión Vercel o un bypass y repetir el smoke; merge y deploy solo con autorización explícita |
 
 ## Evidencia principal
 
@@ -46,7 +46,7 @@
 - `docs/observability.md` — reglas Sentry, canal de backup y procedimiento de respuesta.
 - `docs/checklist-salida.md` — checklist de PR, Preview, migraciones, despliegue y rollback.
 - `docs/diseno-contabilidad-general.md` — alcance contable propuesto.
-- PR #58 — CI, Preview y revisión pendiente.
+- PR #58 — CI y Preview verdes; smoke manual (SSO) y revisión/merge pendientes.
 
 ## Límites
 
