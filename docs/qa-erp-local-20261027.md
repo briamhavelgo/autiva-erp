@@ -55,3 +55,78 @@ La prueba temporal demuestra el cobro y reverso de la inicial, un cobro de cuota
 - UI de Finanzas como `viewer@demo.do`: CxP refleja RD$10,750 aplicados; los botones de escritura no aparecen y la lectura directa de eventos fiscales sigue vacía por RLS.
 - `bash -n scripts/backup-fiscal.sh scripts/restore-fiscal-backup.sh` con Git Bash: PASS.
 - `pnpm --filter @autiva/erp build`: PASS; Next avisó porque hay lockfiles tanto en el repo principal como en el worktree, y porque el plugin ESLint no está detectado en su configuración.
+
+## Continuación del recorrido — 2026-10-27 (tarde)
+
+Entorno: Supabase local (`54321/54322`, sin `db reset`) con las migraciones del worktree aplicadas por `supabase migration up`, seed demo y ERP en `127.0.0.1:3003`. Los datos de esta sección son de la base local de desarrollo; no se envió nada a DGII.
+
+### Ciclo comercial completo
+
+`OV-00008` se creó desde la UI para Pedro Antonio Jiménez con el vehículo A-0006 (Nissan Sentra 2019), venta financiada:
+
+| Concepto | Valor |
+|---|---|
+| Precio público (con ITBIS) | RD$985,000.00 |
+| Precio del vehículo | RD$925,180.00 |
+| Primera placa / marbete / CO2 | RD$55,080.00 / RD$1,500.00 / RD$3,240.00 |
+| Subtotal / ITBIS de la orden | RD$843,870.85 / RD$141,129.15 |
+| Inicial | RD$100,000.00 en efectivo, Caja Principal |
+| Banco | RD$585,000.00 a 36 meses @ 12% |
+| Dealer | RD$300,000.00 a 24 meses @ 0% |
+| Vendedor | Violeta Ventas |
+
+Comprobaciones:
+
+- La creación dejó orden, reserva, `payments`, movimiento `income` y saldo de Caja Principal en RD$1,270,000 (antes RD$1,170,000), en una sola operación.
+- La factura `INV-00008` / `B0200000005` guarda líneas separadas: vehículo por RD$784,050.85 + ITBIS RD$141,129.15, placa, marbete y CO2 exentos. Total RD$985,000.
+- Se crearon dos CxC: banco RD$585,000 + interés RD$114,493.32 (36 cuotas) y dealer RD$300,000 (24 cuotas), 60 amortizaciones en total.
+- Comisión de Violeta Ventas: 2% de RD$925,180 = RD$18,503.60, estado `pending`.
+- PDF de factura y contrato respondieron `200 application/pdf` (4,351 y 5,031 bytes).
+- `Registrar entrega` dejó la orden `delivered` con fecha 2026-10-27 y el vehículo `sold`; A-0006 ya no aparece en el selector de vehículos de una orden nueva.
+
+### Cobro de cuota
+
+- Se cobró la primera cuota del CxC bancario por RD$19,430 en efectivo a Caja Principal. El historial muestra método, nota y actor; la cuota quedó pagada y el pendiente en RD$680,063.
+- Un intento de cobrar RD$20,000 sobre una cuota de RD$19,430 fue rechazado y no dejó fila en `payments`; la caja quedó en RD$1,289,430 (1,270,000 + 19,430).
+- El formulario de cobro se limpió tras el error, sin conservar el monto ni la caja (ver QA-01).
+
+### Conciliación fiscal 606/607/608/609 e IT-1/IR-17
+
+Se generaron vistas previas y se descargaron los cuatro TXT con `expected_sha256`, quedando archivados en `tax-documents` y en sus tablas de expediente. La descarga se registró en `audit_logs` como `export_606/607/608/609`.
+
+| Reporte | Registros | Cifras | Hash SHA-256 (inicio) |
+|---|---|---|---|
+| 606 | 1 | total RD$38,000.00 · ITBIS RD$6,840.00 | `75b57d3c…` |
+| 607 | 5 | facturado RD$6,025,576.27 · ITBIS RD$1,084,603.72 · otros impuestos RD$536,412.00 · total RD$7,646,591.99 | `e521278e…` |
+| 608 | 1 | anulada `B0200000004`, motivo 2 | `4e19ab37…` |
+| 609 | 1 | RD$45,375.00 · ISR RD$2,268.75 | `49c11684…` |
+
+Contraste contra SQL: la suma de líneas "Vehículo" de las 5 facturas emitidas coincide con el monto facturado del 607; la suma de líneas exentas coincide con otros impuestos; el total y el ITBIS coinciden al centavo. El 606 coincide con el único comprobante de octubre; el 608 con la factura anulada; el 609 con el pago extranjero. IT-1 muestra ITBIS ventas RD$1,084,604, compras RD$6,840, llevado al costo RD$6,840, retenido por terceros RD$500 y estimado a pagar RD$1,084,104; IR-17 muestra ISR retenido RD$2,269 (tipo 3, 1 pago). Los cuatro archivos existen en el bucket privado.
+
+Observación contable: `invoices.subtotal` incluye las tasas (RD$843,870.85) mientras la línea del vehículo guarda la base sin ITBIS (RD$784,050.85). El 607 usa las líneas, así que el TXT es correcto; conviene que el contador confirme si el campo `subtotal` debe excluir tasas.
+
+### Taller
+
+- Se agregó la partida "Pastillas de freno" por RD$4,500 a `RO-00005`. Quedó con `qty = 1`, `item_type = general` y `amount = 4,500`; no hay campo de cantidad ni de tipo en la UI.
+- `vehicle_costs` del vehículo A-0012 pasó a RD$15,800 (4,500 mano de obra + 6,800 repuestos + 4,500 partida nueva), pero `repair_orders.total` siguió en RD$11,300 y no incluye la partida nueva. Ver QA-03 y QA-04.
+- No existe checklist estructurado de inspección de entrada ni facturación de servicios externos en el módulo; la matriz ya lo registra como brecha P1.
+
+### Alertas por SMTP local
+
+- `GET /api/cron/notifications` con `CRON_SECRET` respondió `{ date: "2026-10-27", period: "202609", dealers: 1, alerts: 4, emails: 1, skipped: 0 }`.
+- Mailpit recibió un correo para `owner@autiva.io` con asunto `Concesionario Demo: 50 novedad(es) en Autiva`; 53 notificaciones en total, 50 marcadas con `email_sent_at` (límite del resumen).
+- El cuerpo no contiene cédulas, RNC, teléfonos, correos ni valores con forma de secreto. Sí incluye nombres de clientes y leads y enlaces internos con UUID (ver QA-06).
+- No se forzó el fallo SMTP: el camino deja las notificaciones pendientes si `sendMail` falla y está cubierto por pruebas unitarias, pero no se demostró con Mailpit detenido.
+
+### Defectos confirmados
+
+| ID | Prioridad | Área | Pasos | Esperado | Obtenido | Estado |
+|---|---|---|---|---|---|---|
+| QA-01 | P2 | Ventas/Finanzas | Enviar una orden con un vehículo con CIF y sin tasa; enviar un cobro mayor a la cuota | Conservar los valores del formulario y mostrar el error | Los selects y campos se limpian; el mensaje de la tasa queda visible hasta el siguiente envío | Registrado; corregir con manejo de estado del form |
+| QA-02 | P2 | Ventas | Crear venta de A-0006 sin tasa | El campo obligatorio debe estar señalizado o precargado | La tasa solo se exige al enviar; el seed no trae `cif_exchange_rate` | Registrado; decidir precarga Banco Central o marcar requerido |
+| QA-03 | P1 | Taller | Agregar "Pastillas de freno" 4,500 | Capturar cantidad y tipo; sumar al total | `qty=1`, tipo `general`, sin selector | Registrado; ligado a la brecha de repuestos de la matriz |
+| QA-04 | P1 | Taller | Comparar RO-00005 con sus partidas | `total` = suma de partidas | `total` RD$11,300 vs partidas RD$15,800 | Registrado; recalcular totales al agregar/anular partidas |
+| QA-05 | P2 | Inventario | Abrir A-0006 | Margen calculado con costo de compra/CIF | Costos RD$0 y margen +100% porque `vehicle_costs` está vacío en el seed | Registrado; corregir seed o usar fallback |
+| QA-06 | P2 | Alertas | Revisar el correo del cron | Sin PII | Incluye nombres de clientes/leads | Registrado; decidir si se redactan nombres |
+
+Ninguno de estos defectos se corrigió en esta sesión: QA-03/QA-04 dependen de la decisión de alcance de repuestos y tipos de partida (Fase 6), y QA-01/QA-02/QA-05/QA-06 requieren una decisión de UX o de datos. No se modificó código en esta continuación.
