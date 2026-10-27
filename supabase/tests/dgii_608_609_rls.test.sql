@@ -29,9 +29,22 @@ insert into public.invoices (id, dealer_id, invoice_no, ncf_type, ncf, customer_
 values ('ffffffff-ffff-4fff-8fff-000000000002', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'INV-608-2', 'B01', 'E310000000001', 'Cliente E');
 insert into public.ecf_transmissions (dealer_id, invoice_id, encf, status, track_id)
 values ('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000002', 'E310000000001', 'sent', 'TRACK-608-1');
--- Factura e-CF nunca transmitida (anulable localmente por el flujo web)
+-- Factura e-CF sin intento DGII, para acreditar una respuesta ANECF en el camino feliz.
 insert into public.invoices (id, dealer_id, invoice_no, ncf_type, ncf, customer_name)
 values ('ffffffff-ffff-4fff-8fff-000000000004', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'INV-608-4', 'B01', 'E310000000004', 'Cliente E2');
+insert into public.ecf_transmissions (id, dealer_id, invoice_id, encf, status)
+values ('ffffffff-ffff-4fff-8fff-000000000005', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000004', 'E310000000004', 'annulled');
+insert into public.ecf_annulments (
+  dealer_id, invoice_id, transmission_id, encf, ecf_type, reason,
+  recipient_not_sent_confirmed, status, attempts, request_xml, request_sha256,
+  response, response_received_at, response_sha256, sent_at, created_by
+) values (
+  'ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000004',
+  'ffffffff-ffff-4fff-8fff-000000000005', 'E310000000004', 'E31', 'ANECF de prueba',
+  true, 'accepted', 1, '<ANECF/>', repeat('a', 64),
+  '{"rnc":"101234567","codigo":"000","mensajes":["Las secuencias fueron anuladas correctamente."]}',
+  now(), repeat('b', 64), now(), 'ffffffff-ffff-4fff-8fff-fffffffffff2'
+);
 -- Factura con venta financiada y cobro registrado
 insert into public.sale_orders (id, dealer_id, order_no, status)
 values ('ffffffff-ffff-4fff-8fff-000000000010', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'SO-608-1', 'invoiced');
@@ -75,7 +88,7 @@ select throws_ok(
 select is(
   public.cancel_invoice_transaction('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000004', 'ffffffff-ffff-4fff-8fff-fffffffffff2', 4::smallint, 'e-CF nunca transmitido'),
   'E310000000004',
-  'an e-CF that never reached the DGII can be cancelled locally'
+  'an e-CF is cancelled only after the accepted ANECF response is recorded'
 );
 select is((select status from public.invoices where id = 'ffffffff-ffff-4fff-8fff-000000000004'), 'cancelled', 'unissued e-CF is marked cancelled');
 select throws_ok(

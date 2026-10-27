@@ -44,6 +44,24 @@ export type AdjustmentInvoiceSource = {
   readonly customer_name: string;
 };
 
+export function getCreditNoteItbisIndicator(
+  originalIssueDate: string,
+  creditNoteIssueDate: string
+): "0" | "1" {
+  const parseDate = (value: string): number => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error("Fecha de e-CF inválida para la nota de crédito.");
+    const timestamp = Date.parse(`${value}T00:00:00.000Z`);
+    if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== value) {
+      throw new Error("Fecha de e-CF inválida para la nota de crédito.");
+    }
+    return timestamp;
+  };
+
+  const elapsedDays = (parseDate(creditNoteIssueDate) - parseDate(originalIssueDate)) / 86_400_000;
+  if (elapsedDays < 0) throw new Error("La fecha de la nota de crédito no puede ser anterior al e-CF afectado.");
+  return elapsedDays > 30 ? "1" : "0";
+}
+
 /**
  * Nota E33/E34 como una única línea contra el e-CF original. Pura para que el
  * XML sea testeable sin tocar certificados ni DGII; la fecha de emisión es la
@@ -54,7 +72,8 @@ export function buildAdjustmentEcfInput(
   invoice: AdjustmentInvoiceSource,
   order: { readonly exchange_rate: number | null } | null,
   issuer: { readonly rnc: string; readonly name: string; readonly address: string },
-  customer: { readonly name: string; readonly rnc: string | null }
+  customer: { readonly name: string; readonly rnc: string | null },
+  now: Date = new Date()
 ): EcfInvoiceInput {
   if (adjustment.ecf_type !== "E33" && adjustment.ecf_type !== "E34") {
     throw new Error("Tipo de nota e-CF inválido; se espera E33 o E34.");
@@ -66,15 +85,19 @@ export function buildAdjustmentEcfInput(
   const amount = isMemo ? 0 : adjustment.amount;
   const itbis = isMemo ? 0 : adjustment.itbis;
   const label = adjustment.ecf_type === "E34" ? "crédito" : "débito";
-  // shortcut: el mapeo exacto de IndicadorNotaCredito (1=devolución total, 2=otro)
-  // debe confirmarse contra el XSD oficial de la DGII antes de producción.
-  const creditNoteIndicator = adjustment.ecf_type === "E34" ? (code === "1" ? "1" : "2") : null;
+  const issueDate = dateKeyInSantoDomingo(now);
+  const creditNoteIndicator = adjustment.ecf_type === "E34"
+    ? getCreditNoteItbisIndicator(invoice.issue_date, issueDate)
+    : null;
+  if (creditNoteIndicator === "1" && itbis > 0) {
+    throw new Error("Una nota de crédito emitida después de 30 días no puede rebajar ITBIS.");
+  }
 
   return {
     encf: adjustment.encf,
     ncfType: invoice.ncf_type === "B01" ? "B01" : "B02",
     ecfType: adjustment.ecf_type === "E34" ? "34" : "33",
-    issueDate: dateKeyInSantoDomingo(new Date()),
+    issueDate,
     dueDate: invoice.due_date,
     paymentCondition: invoice.payment_condition,
     currency: adjustment.currency,
@@ -98,7 +121,7 @@ export function buildAdjustmentEcfInput(
       modifiedNcf: invoice.ncf,
       modifiedDate: invoice.issue_date,
       modificationCode: code,
-      ...(creditNoteIndicator ? { creditNoteIndicator } : {})
+      ...(creditNoteIndicator !== null ? { creditNoteIndicator } : {})
     }
   };
 }

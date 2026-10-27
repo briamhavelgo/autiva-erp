@@ -90,34 +90,28 @@ Flujo al emitir una factura con `ecf_enabled` (`emitInvoiceAction` → RPC
 
 ### 3.1 Estados (panel e-CF en `/invoices/[id]`)
 
-| Estado | Significado | Acción disponible |
+| Estado | Significado | Accion disponible |
 |---|---|---|
-| `pending` | Transmisión pendiente (e-NCF reservado) | Transmitir e-CF |
+| `pending` | Transmision pendiente (e-NCF reservado) | Transmitir e-CF |
 | `signed` | e-CF firmado y archivado, sin enviar | Transmitir e-CF |
-| `not_sent` | No se envió (p. ej. autenticación DGII falló); sin envío confirmado | Transmitir e-CF (reintento seguro) |
-| `sent` | Enviado; DGII devolvió trackId, respuesta final pendiente | Consultar estado |
+| `not_sent` | No se envio; no hay intento confirmado | Transmitir e-CF |
+| `sent` | Enviado; DGII devolvio trackId, respuesta final pendiente | Consultar estado |
 | `accepted` / `accepted_conditional` | Aceptado (o aceptado condicional) por DGII | — (terminal) |
 | `rejected` | Rechazado por DGII | Leer mensajes; corregir el comprobante origen |
-| `unknown` | Resultado incierto (timeout, respuesta sin trackId, carrera) | **Consulta DGII/OFV por e-NCF antes de reintentar** |
-| `error` | Error de preparación/firma sin envío | Transmitir e-CF (si no hay XML firmado) |
+| `unknown` | Resultado incierto | Consultar DGII/OFV por e-NCF antes de actuar |
+| `error` | Error de preparacion o firma | Transmitir e-CF si es seguro |
+| `annulment_pending` | Se prepara o envia una solicitud ANECF | No transmitir el e-CF |
+| `annulment_unknown` | DGII no confirmo un resultado ANECF completo | No reenviar; conciliar con DGII/OFV |
+| `annulled` | La secuencia fue anulada por ANECF | Sin mas acciones |
 
-- **Reintento**: el botón "Transmitir e-CF" (o "Enviar o reintentar RFCE" en
-  E32) solo aparece cuando es seguro: `pending`, `signed`, `not_sent` o `error`
-  sin XML firmado. Si hay trackId, usa **"Consultar estado"** (`statusTrackId`,
-  sin cron, on-demand).
-- Un XML firmado **nunca se vuelve a firmar**: si el archivado no coincide con su
-  hash o certificado, se detiene y pide revisión.
-- Estados terminales (`accepted`, `accepted_conditional`, `rejected`) no se
-  reenvían jamás.
-- La anulación de NCF **serie E** está bloqueada en el flujo web ("Los e-CF no se anulan en el
-  reporte 608. Espera el flujo de anulación electrónica DGII"). **Procedimiento manual mientras
-  no exista el web service de anulación:** (1) si el e-CF nunca se transmitió, usa “Anular NCF”
-  en `/invoices/[id]`; (2) si está `sent`/`unknown`, consulta DGII/OFV por e-NCF y trackId antes
-  de cualquier acción; (3) si fue aceptado y corresponde devolución/corrección, emite una nota
-  E34 (crédito) o E33 (débito) según el caso; (4) si la DGII exige anulación formal, gestiónala
-  por el canal/OFV correspondiente, archiva la constancia y registra el evento en el expediente;
-  (5) no borres ni edites la factura original. La automatización de anulación por web service
-  sigue pendiente y no se promete en la UI.
+- El boton de transmision solo aparece en estados seguros (`pending`, `signed`, `not_sent` o ciertos `error`). Si existe trackId, usa **Consultar estado**.
+- Un XML firmado nunca se vuelve a firmar. Si el hash o el certificado no coincide, se detiene y requiere revision.
+- `accepted`, `accepted_conditional` y `rejected` son terminales para el envio original.
+- **ANECF desde la factura**: el ERP permite solicitar la anulacion de un solo e-NCF E31/E32 cuando no hay intento de transmision a DGII, respuesta, trackId, nota activa ni cobros. El usuario debe confirmar que el comprobante no fue enviado a DGII ni entregado al receptor e indicar un motivo. La solicitud XML se firma con el certificado del dealer y se guardan solicitud, respuesta y hashes con retencion de diez anos.
+- La operacion ANECF conserva su estado propio: `prepared` significa que puede reintentarse porque el envio no comenzo; `sending` o `unknown` bloquean el reenvio y requieren verificar el e-NCF en DGII/OFV. Si DGII acepto pero fallo la actualizacion local, repetir la accion completa solo la termina localmente; no vuelve a enviar la solicitud.
+- El alcance actual es una factura y una secuencia por solicitud. La cancelacion masiva de rangos no asignados a facturas aun no esta en el ERP. ANECF no genera un registro 608; no uses 608 para una secuencia E.
+- La DGII admite ANECF para secuencias no usadas o e-CF firmados que aun no se enviaron ni a DGII ni al receptor. Si una transmision esta `sent`, `unknown` o tiene cualquier intento, consulta el e-NCF antes de actuar. Un documento aceptado que requiere correccion se ajusta mediante E34 (credito) o E33 (debito), segun corresponda. Nunca borres ni edites la factura original.
+- Referencias: [Formato ANECF v1.0](https://dgii.gov.do/cicloContribuyente/facturacion/comprobantesFiscalesElectronicosE-CF/Documentacin%20sobre%20eCF/Formatos%20XML/Formato%20Anulaci%C3%B3n%20de%20e-NCF%20v1.0.pdf) y [servicios tecnicos DGII](https://dgii.gov.do/cicloContribuyente/facturacion/comprobantesFiscalesElectronicosE-CF/Documentacin%20sobre%20eCF/Informe%20y%20Descripci%C3%B3n%20T%C3%A9cnica/Descripcion%20Tecnica%20Servicios%20DGII.pdf).
 
 ### 3.2 Ruta RFCE para E32 de consumo < RD$250,000
 
@@ -135,8 +129,9 @@ Flujo al emitir una factura con `ecf_enabled` (`emitInvoiceAction` → RPC
 
 ## 4. Notas de débito (E33) y crédito (E34)
 
-**Estado: reglas implementadas en base de datos; la pantalla de creación es un
-pendiente del plan.** Lo que ya rige (`lib/ecf-lifecycle.ts`,
+**Estado:** el panel de ajustes en `/invoices/[id]` permite crear notas para
+facturas E31/E32 aceptadas, sujeto a los permisos y validaciones aplicables.
+La aceptación real en TesteCF queda pendiente de evidencia. Lo que ya rige (`lib/ecf-lifecycle.ts`,
 RPCs `reserve_ecf_adjustment` / `apply_accepted_ecf_adjustment`):
 
 - Solo se ajusta una factura **E31/E32 aceptada por DGII** (con respuesta
@@ -144,6 +139,12 @@ RPCs `reserve_ecf_adjustment` / `apply_accepted_ecf_adjustment`):
   RFCE cuenta la aceptación del RFCE.
 - Códigos de modificación: `1` = devolución total, `2` = corrección de texto,
   `3` = modificación de monto.
+- Para E34, `IndicadorNotaCredito` expresa el plazo tributario, no el motivo de
+  modificación: `0` hasta 30 días calendario y `1` después de 30 días cuando no
+  existe derecho a rebajar ITBIS. El sistema calcula el indicador desde la fecha
+  de la factura original y la nota; rechaza incluir ITBIS si transcurrieron más
+  de 30 días. E33 no lleva ese campo. Ver el formato e-CF oficial y su tabla de
+  campos para `<IndicadorNotaCredito>`.
 - Reglas de `validateEcfAdjustment`:
   - **E33 (débito) no puede usar el código 1** ("devolución") — `DEBIT_CANNOT_CANCEL`.
   - E33 con código 3 debe tener monto > 0.
@@ -196,7 +197,7 @@ retención ISR se reporta en el 609.
 |---|---|---|
 | 606 Compras | `/ncf/606`, `/ncf/606/new`, `/api/ncf/export606` | TXT oficial (23 campos, `DGII-606-2026-02`), máx. 10,000 registros; período = pagos con `paid_at` en el período; multi-fecha de pago permitida solo si **no** hay retenciones en el período (sino debe reportarse una fecha); consumo de retenciones por fecha; puente: compras de vehículos sin comprobante aparecen como pendientes y `/ncf/606/new?purchase_order=<id>` precarga; B17 usa el documento del emisor y su propio comprobante como soporte |
 | 607 Ventas | `/ncf/607`, `/api/ncf/export607` | 23 campos, máx. 65,000; tipo de ingreso 01; pagos = total con impuestos; **facturas de consumo B02/E32 solo desde RD$250,000** (NG 10-18; menores se omiten y la vista previa lo indica; consumo ≥ 250,000 sin identificación del comprador bloquea); **NCF `E*` excluidos** (`excluded_ecf`) |
-| 608 Anulados | `/ncf/608`, `/api/ncf/export608` | 3 campos, máx. 4,999; exige motivo 1–10; excluye `E*`; se llena al anular facturas B desde `/invoices/[id]` ("Anular NCF", oculto para `E*`) |
+| 608 Anulados | `/ncf/608`, `/api/ncf/export608` | 3 campos, max. 4,999; exige motivo 1-10; excluye E*; solo incluye facturas B anuladas; las solicitudes ANECF se conservan en el expediente e-CF y no se reportan en 608 |
 | 609 Pagos al exterior | `/ncf/609`, `/api/ncf/export609` | 13 campos, máx. 5,000; período = **fecha de retención ISR**, con fallback a fecha de documento; catálogos oficiales de tipo/detalle y 246 países; proveedores extranjeros se marcan en `/purchases` y sus pagos sin 609 aparecen como pendientes (`?payment=<id>` precarga) |
 | IT-1 / IR-17 | `/ncf/declaraciones` | IT-1 (ITBIS ventas/compras/adelantar/proporcionalidad/percepciones + ITBIS retenido por clientes) e IR-17 (retenciones ITBIS/ISR por tipo, incluye ISR de pagos al exterior **por fecha de retención**, sin duplicar); **saldo anterior configurable** ("Configurar saldo anterior", persistido por período); **USD→DOP con la tasa persistida** del documento — sin tasa válida se muestra error `It1ExchangeRateError` en vez de un monto inventado; export CSV (no es TXT oficial) |
 
@@ -238,6 +239,9 @@ vía OFV.
 |---|---|
 | Error de transmisión sin envío (`error` sin XML, `not_sent`) | En `/invoices/[id]`, botón **"Transmitir e-CF"** (o "Enviar o reintentar RFCE"). Es seguro: no hay envío confirmado |
 | Estado `unknown` / "Resultado incierto" | **No reenvíes.** Consulta el e-NCF en DGII/OFV; si hay trackId usa **"Consultar estado"**. El sistema marca `unknown` para evitar duplicados (cada envío se reclama con candado) |
+| ANECF en `prepared` | Corrige autenticacion o certificado y vuelve a ejecutar la accion; el envio DGII aun no comenzo |
+| ANECF en `sending` o `unknown` | No reenvies. Verifica el e-NCF en DGII/OFV y contacta soporte para conciliarlo; manten el bloqueo hasta entonces |
+| DGII acepto ANECF pero la factura sigue activa | Repite la accion de anulacion para completar el cambio local; no se genera otro envio DGII |
 | RFCE desconocido o "otro proceso inició el envío" | Consulta DGII/OFV por el e-NCF antes de reintentar; el RFCE archivado se reutiliza (mismo XML firmado y hash) |
 | Rechazo DGII (`rejected`) | Lee los mensajes de la respuesta archivada en el panel; corrige el dato origen (cliente, montos, secuencia) y emite el comprobante correcto. Un `rejected` es terminal, no se reenvía |
 | Error de firma o certificado (passphrase, cert vencido, XML no coincide) | Sube el `.p12` vigente con su passphrase en `/settings`; el XML firmado archivado nunca se re-firma: si su hash/certificado no coincide, escala a revisión |
@@ -255,6 +259,7 @@ vía OFV.
 | Certificado e-CF, política, rangos E31–E34, contingencias | `/settings` | `owner` / `admin` (`settings`) | `.p12` vigente (≤ 1 MB); PDF real para contingencias |
 | Emitir factura (B o e-CF) | `/sales`, factura | `owner`/`admin`/`manager`/`sales` (`sales`) | Emisor con documento fiscal válido; e-CF: `ecf_enabled` + rango habilitado y vigente; B tras corte: contingencia vigente |
 | Transmitir / reintentar / consultar estado e-CF o RFCE | `/invoices/[id]` | `owner`/`admin`/`manager`/`sales` (`sales`) | Transmisión existente; certificado configurado |
+| Anular e-NCF por ANECF | `/invoices/[id]` | `owner`/`admin`/`manager`/`finance` (`ncf`) | E31/E32 activo sin intentos de envio ni notas/cobros; certificado vigente; confirmar que no llego a DGII ni al receptor; motivo interno |
 | Anular NCF (608) | `/invoices/[id]` | `owner`/`admin`/`manager`/`finance` (`ncf`) | NCF `B*` sin cobros en la CxC; motivo 1–10 |
 | 606/607/608/609: vista previa, descarga, expediente | `/ncf/*`, `/api/ncf/export*` | `owner`/`admin`/`manager`/`finance` (`ncf`) | Soporte (`source_file_path`) salvo B17 |
 | Configurar rango B17 | `/ncf/609` | `owner` / `admin` (`settings`) | Referencia DGII/OFV + PDF de evidencia real en `tax-documents` |
