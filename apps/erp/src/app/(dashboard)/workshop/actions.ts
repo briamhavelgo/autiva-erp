@@ -35,8 +35,11 @@ export const createRepairOrderAction = withPermission("workshop", async (formDat
 export const addRepairItemAction = withPermission("workshop", async (formData: FormData, dealerId: string) => {
   const orderId = String(formData.get("order_id") ?? "");
   const description = String(formData.get("description") ?? "").trim();
-  const amount = Number(formData.get("cost") ?? 0);
-  const itemType = String(formData.get("item_type") ?? "general").trim() || "general";
+  const unitPrice = Math.max(0, Number(formData.get("cost") ?? 0));
+  const qty = Math.max(1, Math.floor(Number(formData.get("qty") ?? 1) || 1));
+  const amount = Math.round(unitPrice * qty * 100) / 100;
+  const rawItemType = String(formData.get("item_type") ?? "general").trim();
+  const itemType = ["labor", "part", "general"].includes(rawItemType) ? rawItemType : "general";
   const currency = String(formData.get("currency") ?? "DOP") as "DOP" | "USD";
   if (!orderId || !description) return { error: "Orden y descripción requeridos" };
 
@@ -46,12 +49,28 @@ export const addRepairItemAction = withPermission("workshop", async (formData: F
     repair_order_id: orderId,
     item_type: itemType,
     description,
-    qty: 1,
-    unit_price: amount,
+    qty,
+    unit_price: unitPrice,
     amount,
     currency
   });
   if (error) return { error: error.message };
+
+  const { data: items } = await supabase
+    .from("repair_order_items")
+    .select("item_type, amount")
+    .eq("repair_order_id", orderId)
+    .eq("dealer_id", dealerId);
+  if (items) {
+    const labor = items.filter((item) => item.item_type === "labor").reduce((sum, item) => sum + Number(item.amount), 0);
+    const totalItems = items.reduce((sum, item) => sum + Number(item.amount), 0);
+    await supabase.from("repair_orders").update({
+      labor_cost: Math.round(labor * 100) / 100,
+      parts_cost: Math.max(0, Math.round((totalItems - labor) * 100) / 100),
+      total: Math.round(totalItems * 100) / 100
+    }).eq("id", orderId).eq("dealer_id", dealerId);
+  }
+
   await syncRepairOrderCost(supabase, dealerId, orderId);
   revalidatePath("/workshop");
   revalidatePath("/inventory");

@@ -28,8 +28,18 @@ export function RepairItemsForm({ orderId }: { orderId: string }) {
       <input type="hidden" name="order_id" value={orderId} />
       <HelpTooltip text="Descripción de la pieza, servicio o mano de obra que se agrega a la orden." />
       <Input name="description" placeholder="Partida" className="h-8 w-40" />
-      <HelpTooltip text="Costo de la partida en la moneda seleccionada." />
+      <HelpTooltip text="Costo unitario de la partida en la moneda seleccionada." />
       <Input name="cost" type="number" min={0} step="0.01" placeholder="Costo" className="h-8 w-24" />
+      <HelpTooltip text="Cantidad de piezas o unidades de la partida." />
+      <Input name="qty" type="number" min={1} step="1" defaultValue={1} placeholder="Cant." className="h-8 w-16" />
+      <Select name="item_type" defaultValue="part">
+        <SelectTrigger className="h-8 w-28"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="labor">Mano de obra</SelectItem>
+          <SelectItem value="part">Repuesto</SelectItem>
+          <SelectItem value="general">General</SelectItem>
+        </SelectContent>
+      </Select>
       <HelpTooltip text="Moneda en la que está expresado el costo de la partida." />
       <Select name="currency" defaultValue="DOP">
         <SelectTrigger className="h-8 w-20"><SelectValue /></SelectTrigger>
