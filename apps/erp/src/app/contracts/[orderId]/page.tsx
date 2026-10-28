@@ -3,6 +3,7 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii, piiHash } from "@autiva/database";
 import { DownloadPdfButton, PrintButton } from "@/components/print-button";
 import { fmtMoney, fmtDate } from "@/lib/format";
+import { canViewModule } from "@/lib/permissions";
 
 export const metadata = { title: "Contrato de compraventa" };
 
@@ -94,6 +95,7 @@ function contractHtml(input: {
 export default async function ContractPage({ params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = await params;
   const session = await requireActiveDealer();
+  if (!canViewModule(session.profile.role, "sales")) notFound();
   const supabase = await createSupabaseServerClient();
 
   const { data: order } = await supabase

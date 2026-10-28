@@ -5,6 +5,7 @@ import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { InvoicePdf } from "@/lib/pdf-documents";
 import { documentFileName } from "@/lib/document-file-name";
 import { fmtDate, formatCedula, formatRnc } from "@/lib/format";
+import { canViewModule } from "@/lib/permissions";
 import { NCF_DESCRIPTORS, resolveCustomer, resolveIssuer } from "@/lib/fiscal-document";
 
 export const runtime = "nodejs";
@@ -12,12 +13,15 @@ export const runtime = "nodejs";
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireActiveDealer();
+  if (!canViewModule(session.profile.role, "ncf") && !canViewModule(session.profile.role, "sales")) {
+    return new Response("No autorizado", { status: 403, headers: { "Cache-Control": "private, no-store" } });
+  }
   const supabase = await createSupabaseServerClient();
   const dealerId = session.profile.dealer_id!;
   const [{ data: invoice }, { data: dealer }, { data: transmission }] = await Promise.all([
-    supabase.from("invoices").select("*, invoice_lines(*), sale_orders!invoices_order_id_fkey(*, customers(*))").eq("id", id).maybeSingle(),
+    supabase.from("invoices").select("*, invoice_lines(*), sale_orders!invoices_order_id_fkey(*, customers(*))").eq("id", id).eq("dealer_id", dealerId).maybeSingle(),
     supabase.from("dealers").select("name, legal_name, rnc, issuer_document_type, issuer_document, address, phone, email, logo_url").eq("id", dealerId).maybeSingle(),
-    supabase.from("ecf_transmissions").select("encf, track_id, security_code, qr_url").eq("invoice_id", id).maybeSingle()
+    supabase.from("ecf_transmissions").select("encf, track_id, security_code, qr_url").eq("invoice_id", id).eq("dealer_id", dealerId).maybeSingle()
   ]);
   if (!invoice || !dealer) return new Response("Factura no encontrada", { status: 404 });
   const order = invoice.sale_orders;
