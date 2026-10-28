@@ -60,6 +60,53 @@ export async function updatePersonalDataAction(
   return { success: "Datos personales actualizados correctamente." };
 }
 
+export async function uploadAvatarAction(
+  formData: FormData
+): Promise<ProfileActionState & { avatarUrl?: string }> {
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) {
+    return { error: "Selecciona una imagen válida." };
+  }
+  if (file.size > 3 * 1024 * 1024) {
+    return { error: "La imagen supera el límite máximo de 3 MB." };
+  }
+  if (!file.type.startsWith("image/")) {
+    return { error: "El archivo debe ser una imagen." };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user }
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { error: "No autenticado." };
+  }
+
+  const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const path = `${user.id}/avatar-${Date.now()}.${ext}`;
+  const { error: uploadError } = await supabase.storage
+    .from("avatars")
+    .upload(path, file, { upsert: true, contentType: file.type });
+
+  if (uploadError) {
+    return { error: `Error al subir imagen: ${uploadError.message}` };
+  }
+
+  const { data: publicData } = supabase.storage.from("avatars").getPublicUrl(path);
+  const { error } = await supabase
+    .from("profiles")
+    .update({ avatar_url: publicData.publicUrl })
+    .eq("id", user.id);
+
+  if (error) {
+    return { error: `Error al actualizar avatar: ${error.message}` };
+  }
+
+  revalidatePath("/profile");
+  return { success: "Foto de perfil actualizada correctamente.", avatarUrl: publicData.publicUrl };
+}
+
 export async function updateAvatarAction(avatarUrl: string | null): Promise<ProfileActionState> {
   const supabase = await createSupabaseServerClient();
   const {

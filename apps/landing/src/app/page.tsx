@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import {
   Car, ShoppingCart, BadgeDollarSign, Wrench, Wallet, Target,
   ArrowRight, Check, ShieldCheck, Building2, Landmark
@@ -59,6 +60,7 @@ const JSON_LD = {
 
 export default async function LandingPage() {
   const session = await getLandingUserSession();
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   const erpUrl = process.env.NEXT_PUBLIC_ERP_URL ?? "http://localhost:3002";
   const destinationHref = session?.isSuperadmin ? "/admin" : erpUrl;
   const destinationLabel = session?.isSuperadmin ? "Panel Admin" : "Ir al ERP";
@@ -67,6 +69,7 @@ export default async function LandingPage() {
     <div className="min-h-screen bg-[#070b12] text-white">
       <script
         type="application/ld+json"
+        nonce={nonce}
         dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }}
       />
 

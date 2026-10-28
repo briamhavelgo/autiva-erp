@@ -41,11 +41,11 @@ import {
   Separator
 } from "@autiva/ui/components";
 import { toast } from "sonner";
-import { createSupabaseBrowserClient } from "@autiva/database/supabase-browser";
 import { useTheme } from "@/components/theme-provider";
 import {
   updatePersonalDataAction,
   updateAvatarAction,
+  uploadAvatarAction,
   signOutOthersAction
 } from "./actions";
 import { PasswordChangeCard } from "./password-change-card";
@@ -185,27 +185,14 @@ export function ProfileTabsClient({
 
     try {
       setIsUploadingAvatar(true);
-      const supabase = createSupabaseBrowserClient();
-      const fileExt = file.name.split(".").pop();
-      const fileName = `${user.id}/avatar-${Date.now()}.${fileExt}`;
+      const formData = new FormData();
+      formData.set("file", file);
 
-      const { error: uploadError } = await supabase.storage
-        .from("avatars")
-        .upload(fileName, file, { upsert: true });
-
-      if (uploadError) {
-        toast.error(`Error al subir imagen: ${uploadError.message}`);
-        return;
-      }
-
-      const { data: publicData } = supabase.storage.from("avatars").getPublicUrl(fileName);
-      const newUrl = publicData.publicUrl;
-
-      const res = await updateAvatarAction(newUrl);
+      const res = await uploadAvatarAction(formData);
       if (res.error) {
         toast.error(res.error);
-      } else {
-        setAvatarUrl(newUrl);
+      } else if (res.avatarUrl) {
+        setAvatarUrl(res.avatarUrl);
         toast.success(res.success || "Foto de perfil actualizada.");
       }
     } catch (err: unknown) {

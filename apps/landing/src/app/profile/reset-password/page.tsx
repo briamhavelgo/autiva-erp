@@ -26,7 +26,6 @@ import {
   Label
 } from "@autiva/ui/components";
 import { toast } from "sonner";
-import { createSupabaseBrowserClient } from "@autiva/database/supabase-browser";
 import { PasswordChecklist } from "@/components/password-checklist";
 import { passwordChecks } from "@/lib/password-rules";
 import { resetPasswordAction } from "./actions";
@@ -67,26 +66,11 @@ function ResetPasswordForm() {
       formData.set("password", password);
       formData.set("confirmPassword", confirmPassword);
 
-      // Intentar primero con la Server Action
       const res = await resetPasswordAction({}, formData);
       if (res.success) {
         setIsSuccess(true);
         toast.success(res.success);
-        return;
-      }
-
-      // Si la cookie no sincronizó, intentar con el cliente de navegador
-      try {
-        const supabase = createSupabaseBrowserClient();
-        const { error } = await supabase.auth.updateUser({ password });
-        if (error) {
-          toast.error(error.message);
-        } else {
-          await supabase.auth.signOut({ scope: "others" });
-          setIsSuccess(true);
-          toast.success("Contraseña actualizada exitosamente.");
-        }
-      } catch {
+      } else {
         toast.error(res.error || "No se pudo actualizar la contraseña.");
       }
     });
