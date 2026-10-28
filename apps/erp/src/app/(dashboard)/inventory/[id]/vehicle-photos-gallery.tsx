@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle, Button, Input } from "@autiva/ui/components";
 import { Trash2, Plus, Image as ImageIcon, X } from "lucide-react";
@@ -68,10 +69,12 @@ export function VehiclePhotosGallery({ vehicleId, photos = [] }: { vehicleId: st
             {/* Main photo preview */}
             {currentMain ? (
               <div className="group relative aspect-video w-full overflow-hidden rounded-lg border bg-muted">
-                <img
+                <Image
                   src={currentMain}
                   alt="Vista principal"
-                  className="h-full w-full object-cover cursor-pointer transition-transform duration-200 group-hover:scale-105"
+                  fill
+                  sizes="(max-width: 1024px) 100vw, 800px"
+                  className="cursor-pointer object-cover transition-transform duration-200 group-hover:scale-105"
                   onClick={() => setLightboxUrl(currentMain)}
                 />
                 <div className="absolute right-2 top-2 flex gap-1 opacity-90 transition-opacity">
@@ -110,7 +113,7 @@ export function VehiclePhotosGallery({ vehicleId, photos = [] }: { vehicleId: st
                     url === currentMain ? "border-brand ring-2 ring-brand/30" : "border-transparent opacity-75 hover:opacity-100"
                   }`}
                 >
-                  <img src={url} alt={`Miniatura ${idx + 1}`} className="h-full w-full object-cover" />
+                  <Image src={url} alt={`Miniatura ${idx + 1}`} fill sizes="(max-width: 768px) 20vw, 120px" className="object-cover" />
                   <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1 text-[10px] font-medium text-white">
                     #{idx + 1}
                   </span>
@@ -127,8 +130,8 @@ export function VehiclePhotosGallery({ vehicleId, photos = [] }: { vehicleId: st
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
           onClick={() => setLightboxUrl(null)}
         >
-          <div className="relative max-h-[90vh] max-w-[90vw] overflow-hidden rounded-lg">
-            <img src={lightboxUrl} alt="Vista ampliada" className="max-h-[85vh] w-auto object-contain" />
+          <div className="relative h-[85vh] w-[90vw] max-w-5xl overflow-hidden rounded-lg">
+            <Image src={lightboxUrl} alt="Vista ampliada" fill sizes="90vw" className="object-contain" />
             <button
               onClick={() => setLightboxUrl(null)}
               className="absolute right-3 top-3 rounded-full bg-black/70 p-2 text-white hover:bg-black"

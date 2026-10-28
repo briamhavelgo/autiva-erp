@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { notFound } from "next/navigation";
 import QRCode from "qrcode";
 import { requireActiveDealer } from "@autiva/auth";
@@ -191,7 +192,9 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               {issuer.email ? <p className="text-sm">{issuer.email}</p> : null}
             </div>
             {dealer?.logo_url ? (
-              <img src={dealer.logo_url} alt="Logo" className="h-16 w-auto object-contain" />
+              <div className="relative h-16 w-40 shrink-0">
+                <Image src={dealer.logo_url} alt="Logo" fill sizes="160px" className="object-contain object-right" />
+              </div>
             ) : null}
           </div>
 
@@ -277,7 +280,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
 
           {transmission?.qr_url && qrDataUrl ? (
             <div className="mt-5 flex items-start gap-4 border-t pt-4">
-              <img src={qrDataUrl} alt="Código QR e-CF" className="h-24 w-24" />
+              <Image src={qrDataUrl} alt="Código QR e-CF" width={96} height={96} className="h-24 w-24" />
               <div className="space-y-0.5 text-xs">
                 <p className="font-semibold">COMPROBANTE FISCAL ELECTRÓNICO (e-CF)</p>
                 <p>e-NCF: {transmission.encf}</p>

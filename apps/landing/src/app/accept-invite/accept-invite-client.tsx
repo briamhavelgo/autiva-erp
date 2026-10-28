@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState, useTransition, useMemo } from "react";
 import {
   Lock,
@@ -111,12 +112,15 @@ export function AcceptInviteClient({
         <CardHeader className="space-y-3 text-center pb-4">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-brand/10 text-brand ring-8 ring-brand/5">
             {dealerLogo ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={dealerLogo}
-                alt={dealerName}
-                className="h-10 w-10 object-contain rounded-xl"
-              />
+              <span className="relative block h-10 w-10">
+                <Image
+                  src={dealerLogo}
+                  alt={dealerName}
+                  fill
+                  sizes="40px"
+                  className="rounded-xl object-contain"
+                />
+              </span>
             ) : (
               <Building2 className="h-7 w-7 text-brand" />
             )}

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { Menu } from "lucide-react";
 import { Button } from "@autiva/ui/components";
 import { NotificationBell } from "@/components/notification-bell";
@@ -31,7 +32,9 @@ export function Header({
           <Menu className="h-4 w-4" />
         </Button>
         {logoUrl ? (
-          <img src={logoUrl} alt="Logo" className="h-7 max-w-[120px] object-contain md:hidden" />
+          <span className="relative block h-7 w-[120px] shrink-0 md:hidden">
+            <Image src={logoUrl} alt="Logo" fill sizes="120px" className="object-contain object-left" />
+          </span>
         ) : null}
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">{dealerName ?? "Sin concesionario"}</p>
