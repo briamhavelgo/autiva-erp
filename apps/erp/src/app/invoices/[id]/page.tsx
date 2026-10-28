@@ -192,8 +192,16 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               {issuer.email ? <p className="text-sm">{issuer.email}</p> : null}
             </div>
             {dealer?.logo_url ? (
-              <div className="relative h-16 w-40 shrink-0">
-                <Image src={dealer.logo_url} alt="Logo" fill sizes="160px" className="object-contain object-right" />
+              <div className="flex h-16 max-w-[160px] shrink-0 items-center justify-end">
+                <Image
+                  src={dealer.logo_url}
+                  alt="Logo"
+                  width={0}
+                  height={0}
+                  sizes="160px"
+                  style={{ height: "100%", width: "auto" }}
+                  className="max-h-full max-w-full object-contain object-right"
+                />
               </div>
             ) : null}
           </div>

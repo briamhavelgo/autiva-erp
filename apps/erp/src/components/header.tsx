@@ -32,8 +32,16 @@ export function Header({
           <Menu className="h-4 w-4" />
         </Button>
         {logoUrl ? (
-          <span className="relative block h-7 w-[120px] shrink-0 md:hidden">
-            <Image src={logoUrl} alt="Logo" fill sizes="120px" className="object-contain object-left" />
+          <span className="block h-7 max-w-[120px] shrink-0 md:hidden">
+            <Image
+              src={logoUrl}
+              alt="Logo"
+              width={0}
+              height={0}
+              sizes="120px"
+              style={{ height: "100%", width: "auto" }}
+              className="max-w-full object-contain object-left"
+            />
           </span>
         ) : null}
         <div className="min-w-0">
