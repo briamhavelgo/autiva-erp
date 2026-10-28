@@ -44,6 +44,10 @@ additional_redirect_urls = [
 jwt_expiry = 3600
 enable_signup = false
 
+[auth.rate_limit]
+# 30 intentos por 5 minutos por IP en /auth/v1/token (password y refresh).
+token_refresh = 30
+
 [auth.email]
 double_confirm_changes = false
 enable_confirmations = false

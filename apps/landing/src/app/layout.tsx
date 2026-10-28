@@ -5,6 +5,8 @@ import { Providers } from "@/components/providers";
 import { display, body } from "./fonts";
 import "./globals.css";
 
+export const dynamic = "force-dynamic";
+
 const landingUrl = process.env.NEXT_PUBLIC_LANDING_URL ?? "http://localhost:3000";
 
 export const metadata: Metadata = {

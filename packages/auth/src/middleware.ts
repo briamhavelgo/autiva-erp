@@ -11,9 +11,35 @@ export interface AuthMiddlewareOptions {
   requirePlan?: string[];
   /** URL absoluta a donde redirigir si el plan no califica (p. ej. ERP). */
   planRedirectUrl?: string;
+  /** Guard de rol por ruta. Se evalúa antes de renderizar; false -> accessDeniedPath. */
+  canAccess?: (role: string, pathname: string) => boolean;
+  accessDeniedPath?: string;
 }
 
 const STATIC_PREFIXES = ["/_next", "/_static", "/favicon.ico", "/images", "/icons", "/fonts"];
+
+function buildCsp(nonce: string) {
+  const isDev = process.env.NODE_ENV !== "production";
+  const connectSrc = isDev
+    ? "connect-src 'self' https://*.supabase.co wss://*.supabase.co http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*"
+    : "connect-src 'self' https://*.supabase.co wss://*.supabase.co";
+  const imgSrc = isDev
+    ? "img-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*"
+    : "img-src 'self' data: blob: https:";
+
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
+    "style-src 'self' 'unsafe-inline'",
+    imgSrc,
+    "font-src 'self' data:",
+    connectSrc,
+    "object-src 'none'",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'"
+  ].join("; ");
+}
 
 /**
  * Middleware de sesión SSR cross-subdomain + validación de dealer.active.
@@ -21,12 +47,14 @@ const STATIC_PREFIXES = ["/_next", "/_static", "/favicon.ico", "/images", "/icon
  * - Perfil sin dealer fuera de /setup -> /setup
  * - Dealer suspendido o perfil inactivo -> /suspended
  * - Rutas superadmin sin rol -> /unauthorized
- * Expone headers x-dealer-id / x-role para el servidor.
+ * - Guard de rol por ruta (canAccess) antes de renderizar
+ * Expone headers x-dealer-id / x-role para el servidor y nonce CSP.
  */
 export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
   const publicPaths = options.publicPaths ?? [];
   const dealerOptionalPaths = options.dealerOptionalPaths ?? [];
   const superadminPaths = options.superadminPaths ?? [];
+  const accessDeniedPath = options.accessDeniedPath ?? "/";
 
   return async function authMiddleware(req: NextRequest) {
     const { pathname } = req.nextUrl;
@@ -38,7 +66,14 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       return NextResponse.next();
     }
 
-    const res = NextResponse.next();
+    const nonce = btoa(crypto.randomUUID());
+    const csp = buildCsp(nonce);
+    const requestHeaders = new Headers(req.headers);
+    requestHeaders.set("x-nonce", nonce);
+    requestHeaders.set("Content-Security-Policy", csp);
+
+    const res = NextResponse.next({ request: { headers: requestHeaders } });
+    res.headers.set("Content-Security-Policy", csp);
     const supabase = createSupabaseMiddlewareClient(req, res);
 
     const {
@@ -97,6 +132,13 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       if (options.requirePlan?.length && !options.requirePlan.includes(dealer?.plan ?? "")) {
         return NextResponse.redirect(options.planRedirectUrl ?? "/");
       }
+    }
+
+    if (!isPublic && !isDealerOptional && profile?.role && options.canAccess && !options.canAccess(profile.role, pathname)) {
+      const url = req.nextUrl.clone();
+      url.pathname = accessDeniedPath;
+      url.search = "";
+      return NextResponse.redirect(url);
     }
 
     res.headers.set("x-dealer-id", profile?.dealer_id ?? "");
