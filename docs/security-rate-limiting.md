@@ -8,6 +8,22 @@ La aplicación no incluye un limitador distribuido propio. El login y los correo
 
 IDs de regla: landing `rule_rate_limit_auth_y_demo_3MvAlq`; ERP `rule_rate_limit_login_vVLrI4`; CRM `rule_rate_limit_login_DPGuDz`.
 
+## Supabase Auth
+
+`supabase/config.toml` fija `[auth.rate_limit] token_refresh = 30`: 30 intentos por 5 minutos por IP en `/auth/v1/token` (cubre password y refresh). El límite se aplica sobre la IP que envía el proxy de Supabase en `Sb-Forwarded-For`.
+
+En producción:
+
+1. Auth → Rate Limits → **Token refresh** = 30, o `PATCH /v1/projects/<ref>/config/auth` con `{"rate_limit_token_refresh":30,"security_sb_forwarded_for_enabled":true}`.
+2. En la misma página, sección **IP Address Forwarding**, activar el forwarding. Es obligatorio: sin esa cabecera de IP confiable GoTrue no aplica el límite (`performRateLimiting` termina en no-op).
+3. Verificar con 35+ intentos fallidos seguidos y esperar `429`; después de 5 minutos el login normal debe volver a funcionar.
+
+Ojo con las llamadas server-side: el ERP/CRM/landing autentican desde server actions y middleware (Vercel), así que la IP que ve Supabase es la de egreso de Vercel, no la del navegador. El límite de 30/5 min se comparte entre los usuarios que salgan por esa misma IP; si aparecen `429` legítimos, subir el límite o implementar forwarding del IP real con secret key (no recomendado para login de usuarios).
+
+**Estado (2026-10-28):** aplicado y verificado en producción. `GET /config/auth` devuelve `rate_limit_token_refresh=30` y `security_sb_forwarded_for_enabled=true`. Test con correo inexistente: 31×`400` + 9×`429`, primer `429` en el intento 32; a los 20 s volvió a `400`. Sin `Retry-After`.
+
+Limitación local: el stack del CLI no envía `Sb-Forwarded-For` ni define `GOTRUE_RATE_LIMIT_HEADER`, así que el `429` no se reproduce en localhost. Sí se puede comprobar que el contenedor recibe `GOTRUE_RATE_LIMIT_TOKEN_REFRESH=30`; la verificación efectiva queda para producción. El WAF de Vercel no cubre el endpoint directo `*.supabase.co`, por eso este límite es la protección real contra fuerza bruta distribuida/lenta.
+
 ## Regla aplicada
 
 | Proyecto | Método y paths | Límite | Ventana | Clave |
@@ -92,4 +108,5 @@ Dashboard → Firewall → regla → eliminar → **Review Changes** → **Publi
 ## Pendiente
 
 - Evidencia del 429: 10x`200` + 5x`429` en landing, ERP y CRM (2026-10-26).
+- Verificar el `429` del endpoint de Supabase en producción tras aplicar `rate_limit_token_refresh=30` y `security_sb_forwarded_for_enabled=true` (el stack local del CLI no reproduce el límite). **Hecho el 2026-10-28** (31×`400` + 9×`429`, primer `429` en el intento 32).
 - Si se necesitan límites distintos por superficie, migrar a Vercel Pro o a Upstash (`@upstash/ratelimit` + `@upstash/redis`) y fallar cerrado si faltan las variables en producción.
