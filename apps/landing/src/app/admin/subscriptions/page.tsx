@@ -1,5 +1,5 @@
 import { createSupabaseServerClient } from "@autiva/database";
-import { Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
+import { Badge, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { DealerRowActions } from "../dealers/dealer-row-actions";
 import { DEALER_STATUS_LABELS, PLAN_LABELS } from "@/lib/format";
 import { PLANS, formatPlanPrice } from "@/lib/pricing";
@@ -8,18 +8,22 @@ export const dynamic = "force-dynamic";
 
 export default async function SubscriptionsPage() {
   const supabase = await createSupabaseServerClient();
-  const { data: dealers } = await supabase.from("dealers").select("id, name, slug, plan, status, created_at").order("created_at", { ascending: false });
+  const { data: dealers } = await supabase.from("dealers").select("id, name, slug, plan, status, license_exempt, created_at").order("created_at", { ascending: false });
 
   const byPlan = { starter: 0, pro: 0 };
+  const billableByPlan = { starter: 0, pro: 0 };
   const byStatus = { trial: 0, active: 0, suspended: 0 };
+  let exemptCount = 0;
   for (const d of dealers ?? []) {
     const p = d.plan as keyof typeof byPlan;
     const s = d.status as keyof typeof byStatus;
     if (p in byPlan) byPlan[p]++;
+    if (!d.license_exempt && p in billableByPlan) billableByPlan[p]++;
     if (s in byStatus) byStatus[s]++;
+    if (d.license_exempt) exemptCount++;
   }
 
-  const mrrDop = byPlan.starter * PLANS.starter.price + byPlan.pro * PLANS.pro.price;
+  const mrrDop = billableByPlan.starter * PLANS.starter.price + billableByPlan.pro * PLANS.pro.price;
 
   return (
     <div className="space-y-6">
@@ -74,9 +78,14 @@ export default async function SubscriptionsPage() {
         <CardContent className="text-sm">
           <p className="text-2xl font-bold text-emerald-600">{formatPlanPrice(mrrDop)} / mes</p>
           <p className="text-xs text-muted-foreground pt-1">
-            {byPlan.starter} Starter × {formatPlanPrice(PLANS.starter.price)} + {byPlan.pro} Pro × {formatPlanPrice(PLANS.pro.price)}.
+            {billableByPlan.starter} Starter × {formatPlanPrice(PLANS.starter.price)} + {billableByPlan.pro} Pro × {formatPlanPrice(PLANS.pro.price)}.
             Los costos de infraestructura se revisan por separado; no se estiman aquí.
           </p>
+          {exemptCount > 0 ? (
+            <p className="pt-1 text-xs text-muted-foreground">
+              {exemptCount} concesionario(s) con licencia exenta no se incluyen en el MRR.
+            </p>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -104,7 +113,10 @@ export default async function SubscriptionsPage() {
                       <p className="font-medium">{d.name}</p>
                       <p className="text-xs font-mono text-muted-foreground">{d.slug}</p>
                     </TableCell>
-                    <TableCell>{PLAN_LABELS[d.plan] ?? d.plan}</TableCell>
+                    <TableCell>
+                      {PLAN_LABELS[d.plan] ?? d.plan}
+                      {d.license_exempt ? <Badge variant="info" className="ml-2">Licencia exenta</Badge> : null}
+                    </TableCell>
                     <TableCell className="capitalize">{DEALER_STATUS_LABELS[d.status] ?? d.status}</TableCell>
                     <TableCell className="text-right">
                       <DealerRowActions dealer={d} />
