@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
-import { Plus, Download, Trash2, FileText } from "lucide-react";
+import { Plus, Download, Trash2, FileText, Pencil } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
 import { HelpLabel } from "@/components/help-label";
@@ -9,7 +9,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RoleGate } from "@/components/role-gate";
 import { fmtDate } from "@/lib/format";
 import { useToastAction } from "@/lib/use-toast-action";
-import { createBranchAction, createDocumentAction, createSopAction, deleteDocumentAction } from "./actions";
+import { createBranchAction, createDocumentAction, createSopAction, deleteDocumentAction, updateBranchAction, updateSopAction } from "./actions";
 
 export interface BranchRow {
   id: string;
@@ -22,6 +22,7 @@ export interface SopRow {
   id: string;
   title: string;
   category: string | null;
+  body: string | null;
   created_at: string;
   updated_at: string | null;
 }
@@ -43,17 +44,104 @@ function fmtSize(bytes: number | null): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-const branchColumns: Column<BranchRow>[] = [
+function BranchFields({ branch }: { branch?: BranchRow }) {
+  const prefix = branch ? `branch-${branch.id}` : "branch-new";
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={`${prefix}-name`} help="Nombre con el que se identificará la oficina o sucursal.">Nombre *</HelpLabel>
+          <Input id={`${prefix}-name`} name="name" defaultValue={branch?.name ?? ""} required />
+        </div>
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={`${prefix}-phone`} help="Teléfono de contacto de la oficina o sucursal.">Teléfono</HelpLabel>
+          <Input id={`${prefix}-phone`} name="phone" defaultValue={branch?.phone ?? ""} />
+        </div>
+      </div>
+      <div className="grid gap-2">
+        <HelpLabel htmlFor={`${prefix}-address`} help="Dirección física donde opera la oficina o sucursal.">Dirección</HelpLabel>
+        <Input id={`${prefix}-address`} name="address" defaultValue={branch?.address ?? ""} />
+      </div>
+    </div>
+  );
+}
+
+function SopFields({ sop }: { sop?: SopRow }) {
+  const prefix = sop ? `sop-${sop.id}` : "sop-new";
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-2">
+        <HelpLabel htmlFor={`${prefix}-title`} help="Nombre breve y reconocible del procedimiento operativo estándar.">Título *</HelpLabel>
+        <Input id={`${prefix}-title`} name="title" defaultValue={sop?.title ?? ""} required />
+      </div>
+      <div className="grid gap-2">
+        <HelpLabel htmlFor={`${prefix}-category`} help="Área del concesionario a la que pertenece el procedimiento.">Categoría</HelpLabel>
+        <Select name="category" defaultValue={sop?.category ?? "operaciones"}>
+          <SelectTrigger id={`${prefix}-category`} aria-label="Categoría del SOP"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ventas">Ventas</SelectItem>
+            <SelectItem value="inventario">Inventario</SelectItem>
+            <SelectItem value="taller">Taller</SelectItem>
+            <SelectItem value="finanzas">Finanzas</SelectItem>
+            <SelectItem value="operaciones">Operaciones</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="grid gap-2">
+        <HelpLabel htmlFor={`${prefix}-content`} help="Pasos, responsables y reglas que componen el procedimiento.">Contenido</HelpLabel>
+        <Textarea id={`${prefix}-content`} name="content" defaultValue={sop?.body ?? ""} rows={5} />
+      </div>
+    </div>
+  );
+}
+
+const branchColumns = (role: string): Column<BranchRow>[] => [
   { key: "name", header: "Nombre", sortValue: (b) => b.name, cell: (b) => <span className="font-medium">{b.name}</span> },
   { key: "address", header: "Dirección", cell: (b) => <span className="text-muted-foreground">{b.address || "-"}</span> },
-  { key: "phone", header: "Contacto", cell: (b) => <span className="text-muted-foreground">{b.phone || "-"}</span> }
+  { key: "phone", header: "Contacto", cell: (b) => <span className="text-muted-foreground">{b.phone || "-"}</span> },
+  {
+    key: "actions",
+    header: "",
+    className: "text-right",
+    cell: (b) => (
+      <RoleGate role={role} module="branches">
+        <FormDialog
+          title="Editar oficina"
+          action={updateBranchAction}
+          submitLabel="Guardar oficina"
+          hiddenInputs={[{ name: "branch_id", value: b.id }]}
+          trigger={<Button size="sm" variant="outline"><Pencil className="mr-1.5 h-3.5 w-3.5" />Editar</Button>}
+        >
+          <BranchFields branch={b} />
+        </FormDialog>
+      </RoleGate>
+    )
+  }
 ];
 
-const sopColumns: Column<SopRow>[] = [
+const sopColumns = (role: string): Column<SopRow>[] => [
   { key: "title", header: "Título", sortValue: (s) => s.title, cell: (s) => <span className="font-medium">{s.title}</span> },
   { key: "category", header: "Categoría", sortValue: (s) => s.category ?? "", cell: (s) => <span className="capitalize">{s.category}</span> },
   { key: "created_at", header: "Creado", cell: (s) => <span className="text-xs">{fmtDate(s.created_at)}</span> },
-  { key: "updated_at", header: "Actualizado", cell: (s) => <span className="text-xs text-muted-foreground">{s.updated_at ? fmtDate(s.updated_at) : "-"}</span> }
+  { key: "updated_at", header: "Actualizado", cell: (s) => <span className="text-xs text-muted-foreground">{s.updated_at ? fmtDate(s.updated_at) : "-"}</span> },
+  {
+    key: "actions",
+    header: "",
+    className: "text-right",
+    cell: (s) => (
+      <RoleGate role={role} module="branches">
+        <FormDialog
+          title="Editar SOP"
+          action={updateSopAction}
+          submitLabel="Guardar SOP"
+          hiddenInputs={[{ name: "sop_id", value: s.id }]}
+          trigger={<Button size="sm" variant="outline"><Pencil className="mr-1.5 h-3.5 w-3.5" />Editar</Button>}
+        >
+          <SopFields sop={s} />
+        </FormDialog>
+      </RoleGate>
+    )
+  }
 ];
 
 function DocumentActions({ doc, role }: { doc: DocumentRow; role: string }) {
@@ -133,7 +221,7 @@ export function BranchesClient({
       <TabsContent value="branches" className="space-y-4">
         <DataTable
           data={branches}
-          columns={branchColumns}
+          columns={branchColumns(role)}
           searchKeys={["name", "address"]}
           emptyTitle="Sin oficinas"
           pageSize={10}
@@ -145,22 +233,7 @@ export function BranchesClient({
                 submitLabel="Crear oficina"
                 trigger={<Button><Plus /> Nueva oficina</Button>}
               >
-                <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="grid gap-2">
-                       <HelpLabel htmlFor="br-name" help="Nombre con el que se identificará la oficina o sucursal.">Nombre *</HelpLabel>
-                      <Input id="br-name" name="name" required />
-                    </div>
-                    <div className="grid gap-2">
-                       <HelpLabel htmlFor="br-phone" help="Teléfono de contacto de la oficina o sucursal.">Teléfono</HelpLabel>
-                      <Input id="br-phone" name="phone" />
-                    </div>
-                  </div>
-                  <div className="grid gap-2">
-                     <HelpLabel htmlFor="br-address" help="Dirección física donde opera la oficina o sucursal.">Dirección</HelpLabel>
-                    <Input id="br-address" name="address" />
-                  </div>
-                </div>
+                <BranchFields />
               </FormDialog>
             </RoleGate>
           }
@@ -170,7 +243,7 @@ export function BranchesClient({
       <TabsContent value="sops" className="space-y-4">
         <DataTable
           data={sops}
-          columns={sopColumns}
+          columns={sopColumns(role)}
           searchKeys={["title", "category"]}
           emptyTitle="Sin SOPs"
           pageSize={10}
@@ -183,29 +256,7 @@ export function BranchesClient({
                 submitLabel="Guardar SOP"
                 trigger={<Button><Plus /> Nuevo SOP</Button>}
               >
-                <div className="space-y-3">
-                  <div className="grid gap-2">
-                     <HelpLabel htmlFor="sop-title" help="Nombre breve y reconocible del procedimiento operativo estándar.">Título *</HelpLabel>
-                    <Input id="sop-title" name="title" required />
-                  </div>
-                  <div className="grid gap-2">
-                     <HelpLabel help="Área del concesionario a la que pertenece el procedimiento.">Categoría</HelpLabel>
-                    <Select name="category" defaultValue="operaciones">
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="ventas">Ventas</SelectItem>
-                        <SelectItem value="inventario">Inventario</SelectItem>
-                        <SelectItem value="taller">Taller</SelectItem>
-                        <SelectItem value="finanzas">Finanzas</SelectItem>
-                        <SelectItem value="operaciones">Operaciones</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="grid gap-2">
-                     <HelpLabel htmlFor="sop-content" help="Pasos, responsables y reglas que componen el procedimiento.">Contenido</HelpLabel>
-                    <Textarea id="sop-content" name="content" rows={4} />
-                  </div>
-                </div>
+                <SopFields />
               </FormDialog>
             </RoleGate>
           }

@@ -88,7 +88,7 @@ export function WorkshopClient({
     },
     { key: "assign", header: "Mecánico", mobileFullWidth: true, cell: (o) => canEdit ? <AssignMechanicForm orderId={o.id} mechanics={mechanics} /> : readonlyCell },
     { key: "items", header: "Partida", mobileFullWidth: true, cell: (o) => canEdit ? <RepairItemsForm orderId={o.id} /> : readonlyCell },
-    { key: "actions", header: "Estado", cell: (o) => canEdit ? <RepairActions orderId={o.id} status={o.status} /> : readonlyCell }
+    { key: "actions", header: "Cambiar estado", mobileFullWidth: true, cell: (o) => canEdit ? <RepairActions orderId={o.id} status={o.status} /> : readonlyCell }
   ];
 
   const itemColumns: Column<ItemRow>[] = [

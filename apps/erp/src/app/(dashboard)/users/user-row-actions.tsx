@@ -11,12 +11,14 @@ export function UserRowActions({
   user,
   role,
   isActive,
-  canManage
+  canManage,
+  currentUserId
 }: {
   user: { id: string; full_name: string };
   role: string;
   isActive: boolean;
   canManage: boolean;
+  currentUserId: string;
 }) {
   const roleState = useToastAction(updateUserRoleAction);
   const activeState = useToastAction(toggleUserActiveAction);
@@ -25,14 +27,16 @@ export function UserRowActions({
     return <span className="text-sm capitalize">{role}</span>;
   }
 
+  const isSelf = user.id === currentUserId;
+
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <form action={roleState.submit} className="flex flex-wrap items-center gap-2">
         <input type="hidden" name="user_id" value={user.id} />
         <div className="flex items-center gap-1">
           <HelpTooltip text="Rol que tendrá el usuario. Cada rol determina los módulos y acciones que puede utilizar." />
-          <Select name="role" defaultValue={role}>
-            <SelectTrigger className="h-8 w-40"><SelectValue /></SelectTrigger>
+          <Select name="role" defaultValue={role} disabled={isSelf}>
+            <SelectTrigger className="h-8 w-40" aria-label={`Rol de ${user.full_name}`} disabled={isSelf}><SelectValue /></SelectTrigger>
             <SelectContent>
               {ROLES.map((r) => (
                 <SelectItem key={r.value} value={r.value}>{r.label}</SelectItem>
@@ -40,14 +44,14 @@ export function UserRowActions({
             </SelectContent>
           </Select>
         </div>
-        <Button type="submit" size="sm" variant="outline" disabled={roleState.pending}>
+        <Button type="submit" size="sm" variant="outline" disabled={roleState.pending || isSelf} title={isSelf ? "No puedes cambiar tu propio rol" : undefined}>
           Guardar
         </Button>
       </form>
 
       <ConfirmDialog
         title={isActive ? "Desactivar usuario" : "Activar usuario"}
-        description={`¿Seguro que quieres ${isActive ? "desactivar" : "activar"} a ${user.full_name}?`}
+         description={isSelf ? "No puedes cambiar el estado de tu propia cuenta." : `¿Seguro que quieres ${isActive ? "desactivar" : "activar"} a ${user.full_name}?`}
         confirmLabel={isActive ? "Desactivar" : "Activar"}
         destructive={isActive}
         action={activeState.submit}
@@ -58,9 +62,10 @@ export function UserRowActions({
         trigger={
           <div className="flex items-center gap-1">
             <HelpTooltip text="Activa o desactiva el acceso del usuario al concesionario sin eliminar su historial." />
-            <Switch
-              checked={isActive}
-              className={cn(!isActive && "data-[state=checked]:bg-destructive")}
+             <Switch
+               checked={isActive}
+               disabled={isSelf}
+               className={cn(!isActive && "data-[state=checked]:bg-destructive")}
               aria-label={isActive ? "Desactivar usuario" : "Activar usuario"}
             />
           </div>

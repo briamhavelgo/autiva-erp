@@ -86,7 +86,7 @@ export const vehicleRowSchema = z.object({
     .transform((v) => {
       if (!v) return "available";
       const normalized = v.trim().toLowerCase().replace(/[\s-]/g, "_");
-      const valid = ["in_transit", "in_stock", "available", "reserved", "sold", "in_repair", "consigned", "in_auction", "lost"];
+      const valid = ["in_transit", "in_stock", "available", "reserved", "sold", "in_repair", "consigned", "in_auction", "returned", "lost"];
       return valid.includes(normalized) ? (normalized as "available") : "available";
     }),
   source: z

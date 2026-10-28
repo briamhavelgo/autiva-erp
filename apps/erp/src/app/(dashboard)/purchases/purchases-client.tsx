@@ -1,19 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
-import { Plus } from "lucide-react";
+import { Button, Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger, Textarea } from "@autiva/ui/components";
+import { Pencil, Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
 import { RoleGate } from "@/components/role-gate";
 import { HelpLabel } from "@/components/help-label";
 import { COUNTRIES, countryName } from "@/lib/dgii-609-catalog";
-import { fmtMoney, fmtDate } from "@/lib/format";
+import { AUCTION_STATUS_LABELS, CONSIGNMENT_STATUS_LABELS, fmtMoney, fmtDate, PURCHASE_STATUS_LABELS } from "@/lib/format";
 import { REFERENCE_LINKS } from "@/lib/reference-links";
-import { createAuctionAction, createConsignmentAction, createPurchaseOrderAction, createSupplierAction, updateSupplierAction } from "./actions";
+import { createAuctionAction, createConsignmentAction, createPurchaseOrderAction, createSupplierAction, updateAuctionStatusAction, updateConsignmentStatusAction, updatePurchaseOrderAction, updateSupplierAction } from "./actions";
 
 export interface OrderRow {
+  id: string;
   po_no: string;
+  supplier_id: string | null;
   supplier: string | null;
   placed_at: string | null;
   subtotal: number;
@@ -21,6 +23,7 @@ export interface OrderRow {
   total: number;
   currency: string;
   dealer_invoice_no: string | null;
+  notes: string | null;
   status: string;
 }
 
@@ -54,7 +57,102 @@ export interface SupplierRow {
   country_code: string | null;
 }
 
-const orderColumns: Column<OrderRow>[] = [
+const supplierType = (s: SupplierRow) => (s.is_dealer ? "Dealer o Concesionario" : s.is_auction ? "Subasta" : "Directo");
+
+function PurchaseOrderFields({ order, suppliers }: { order?: OrderRow; suppliers: SupplierRow[] }) {
+  const prefix = order ? `po-${order.id}` : "po-new";
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-2">
+        <HelpLabel htmlFor={`${prefix}-supplier`} help="Proveedor al que se le está solicitando o comprando mercancía o servicios.">Proveedor *</HelpLabel>
+        <Select name="supplier_id" defaultValue={order?.supplier_id ?? ""} required>
+          <SelectTrigger id={`${prefix}-supplier`} aria-label="Proveedor de la orden"><SelectValue placeholder="Selecciona" /></SelectTrigger>
+          <SelectContent>
+            {suppliers.length ? suppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>) : <SelectEmpty>Registra un proveedor antes de crear la orden.</SelectEmpty>}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={`${prefix}-total`} help="Monto total de la orden de compra en la moneda seleccionada.">Total *</HelpLabel>
+          <Input id={`${prefix}-total`} name="total" type="number" min={0.01} step="0.01" defaultValue={order?.total ?? ""} required />
+        </div>
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={`${prefix}-itbis`} help="Monto de ITBIS incluido en la factura.">ITBIS</HelpLabel>
+          <Input id={`${prefix}-itbis`} name="itbis" type="number" min={0} step="0.01" defaultValue={order?.itbis ?? 0} />
+        </div>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={`${prefix}-currency`} help="Moneda en la que está expresada la orden y su total.">Moneda</HelpLabel>
+          <Select name="currency" defaultValue={order?.currency ?? "USD"}>
+            <SelectTrigger id={`${prefix}-currency`} aria-label="Moneda de la orden"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="DOP">DOP</SelectItem><SelectItem value="USD">USD</SelectItem></SelectContent>
+          </Select>
+        </div>
+        <div className="grid gap-2">
+          {order ? (
+            <>
+              <HelpLabel htmlFor={`${prefix}-status`} help="Estado operativo de la orden de compra.">Estado</HelpLabel>
+              <Select name="status" defaultValue={order.status}>
+                <SelectTrigger id={`${prefix}-status`} aria-label="Estado de la orden"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="draft">Borrador</SelectItem>
+                  <SelectItem value="placed">Solicitada</SelectItem>
+                  <SelectItem value="received">Recibida</SelectItem>
+                  <SelectItem value="cancelled">Cancelada</SelectItem>
+                </SelectContent>
+              </Select>
+            </>
+          ) : null}
+        </div>
+      </div>
+      <div className="grid gap-2">
+        <HelpLabel htmlFor={`${prefix}-invoice`} help="Número de NCF o factura que respalda la compra al proveedor o dealer.">NCF o factura del dealer</HelpLabel>
+        <Input id={`${prefix}-invoice`} name="dealer_invoice_no" defaultValue={order?.dealer_invoice_no ?? ""} placeholder="B0100000001" />
+      </div>
+      <div className="grid gap-2">
+        <HelpLabel htmlFor={`${prefix}-notes`} help="Observaciones operativas de la orden de compra.">Notas</HelpLabel>
+        <Textarea id={`${prefix}-notes`} name="notes" defaultValue={order?.notes ?? ""} rows={3} />
+      </div>
+    </div>
+  );
+}
+
+function AuctionStatusFields({ auction }: { auction: AuctionRow }) {
+  return (
+    <div className="grid gap-2">
+      <HelpLabel htmlFor={`auction-${auction.id}-status`} help="Estado de la oferta o adjudicación en la plataforma.">Estado</HelpLabel>
+      <Select name="status" defaultValue={auction.status}>
+        <SelectTrigger id={`auction-${auction.id}-status`} aria-label="Estado de la subasta"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="pending">Pendiente</SelectItem>
+          <SelectItem value="bid">Ofertada</SelectItem>
+          <SelectItem value="won">Adjudicada</SelectItem>
+          <SelectItem value="lost">No adjudicada</SelectItem>
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+function ConsignmentStatusFields({ consignment }: { consignment: ConsignmentRow }) {
+  return (
+    <div className="grid gap-2">
+      <HelpLabel htmlFor={`consignment-${consignment.id}-status`} help="Estado operativo del vehículo recibido en consignación.">Estado</HelpLabel>
+      <Select name="status" defaultValue={consignment.status}>
+        <SelectTrigger id={`consignment-${consignment.id}-status`} aria-label="Estado de la consignación"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="in">En consignación</SelectItem>
+          <SelectItem value="sold">Vendida</SelectItem>
+          <SelectItem value="returned">Devuelta</SelectItem>
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+const orderColumns = (role: string, suppliers: SupplierRow[]): Column<OrderRow>[] => [
   { key: "po_no", header: "PO", sortValue: (o) => o.po_no, cell: (o) => <span className="font-medium">{o.po_no}</span> },
   { key: "supplier", header: "Proveedor", sortValue: (o) => o.supplier ?? "", cell: (o) => o.supplier ?? "-" },
   { key: "placed_at", header: "Fecha", sortValue: (o) => o.placed_at ?? "", cell: (o) => (o.placed_at ? fmtDate(o.placed_at) : "-") },
@@ -62,25 +160,78 @@ const orderColumns: Column<OrderRow>[] = [
   { key: "subtotal", header: "Subtotal", className: "text-right", sortValue: (o) => o.subtotal, hideOnMobile: true, cell: (o) => fmtMoney(o.subtotal, o.currency) },
   { key: "itbis", header: "ITBIS", className: "text-right", sortValue: (o) => o.itbis, hideOnMobile: true, cell: (o) => fmtMoney(o.itbis, o.currency) },
   { key: "total", header: "Total", className: "text-right", sortValue: (o) => o.total, cell: (o) => <span className="font-semibold">{fmtMoney(o.total, o.currency)}</span> },
-  { key: "status", header: "Estado", sortValue: (o) => o.status, cell: (o) => <span className="capitalize">{o.status}</span> }
+  { key: "status", header: "Estado", sortValue: (o) => o.status, cell: (o) => <span>{PURCHASE_STATUS_LABELS[o.status] ?? o.status}</span> },
+  {
+    key: "actions",
+    header: "",
+    className: "text-right",
+    cell: (o) => (
+      <RoleGate role={role} module="purchases">
+        <FormDialog
+          title={`Gestionar ${o.po_no}`}
+          description="Actualiza los datos y el estado operativo de la orden de compra."
+          action={updatePurchaseOrderAction}
+          submitLabel="Guardar orden"
+          hiddenInputs={[{ name: "purchase_order_id", value: o.id }]}
+          trigger={<Button size="sm" variant="outline"><Pencil className="mr-1.5 h-3.5 w-3.5" />Gestionar</Button>}
+        >
+          <PurchaseOrderFields order={o} suppliers={suppliers} />
+        </FormDialog>
+      </RoleGate>
+    )
+  }
 ];
 
-const auctionColumns: Column<AuctionRow>[] = [
+const auctionColumns = (role: string): Column<AuctionRow>[] => [
   { key: "venue", header: "Plataforma", cell: (a) => a.venue },
   { key: "lot_number", header: "Lote", cell: (a) => <span className="font-mono text-xs">{a.lot_number ?? "-"}</span> },
   { key: "auction_date", header: "Fecha", cell: (a) => (a.auction_date ? fmtDate(a.auction_date) : "-") },
   { key: "bid_amount", header: "Oferta", className: "text-right", sortValue: (a) => a.bid_amount ?? 0, cell: (a) => fmtMoney(a.bid_amount, a.currency) },
-  { key: "status", header: "Estado", cell: (a) => <span className="capitalize">{a.status}</span> }
+  { key: "status", header: "Estado", cell: (a) => <span>{AUCTION_STATUS_LABELS[a.status] ?? a.status}</span> },
+  {
+    key: "actions",
+    header: "",
+    className: "text-right",
+    cell: (a) => (
+      <RoleGate role={role} module="purchases">
+        <FormDialog
+          title="Gestionar estado de subasta"
+          action={updateAuctionStatusAction}
+          submitLabel="Guardar estado"
+          hiddenInputs={[{ name: "auction_id", value: a.id }]}
+          trigger={<Button size="sm" variant="outline">Gestionar</Button>}
+        >
+          <AuctionStatusFields auction={a} />
+        </FormDialog>
+      </RoleGate>
+    )
+  }
 ];
 
-const consignmentColumns: Column<ConsignmentRow>[] = [
+const consignmentColumns = (role: string): Column<ConsignmentRow>[] => [
   { key: "vehicle", header: "Vehículo", cell: (c) => c.vehicle },
   { key: "owner_name", header: "Propietario", cell: (c) => c.owner_name },
   { key: "commission_rate", header: "Comisión", className: "text-right", cell: (c) => `${c.commission_rate}%` },
-  { key: "status", header: "Estado", cell: (c) => <span className="capitalize">{c.status}</span> }
+  { key: "status", header: "Estado", cell: (c) => <span>{CONSIGNMENT_STATUS_LABELS[c.status] ?? c.status}</span> },
+  {
+    key: "actions",
+    header: "",
+    className: "text-right",
+    cell: (c) => (
+      <RoleGate role={role} module="purchases">
+        <FormDialog
+          title="Gestionar estado de consignación"
+          action={updateConsignmentStatusAction}
+          submitLabel="Guardar estado"
+          hiddenInputs={[{ name: "consignment_id", value: c.id }]}
+          trigger={<Button size="sm" variant="outline">Gestionar</Button>}
+        >
+          <ConsignmentStatusFields consignment={c} />
+        </FormDialog>
+      </RoleGate>
+    )
+  }
 ];
-
-const supplierType = (s: SupplierRow) => (s.is_dealer ? "Dealer o Concesionario" : s.is_auction ? "Subasta" : "Directo");
 
 export function PurchasesClient({
   orders,
@@ -137,7 +288,7 @@ export function PurchasesClient({
       <TabsContent value="orders" className="space-y-4">
         <DataTable
           data={orders}
-          columns={orderColumns}
+          columns={orderColumns(role, suppliers)}
           emptyTitle="Sin órdenes de compra"
           pageSize={10}
           toolbar={
@@ -149,39 +300,7 @@ export function PurchasesClient({
                 submitLabel="Crear orden"
                 trigger={<Button><Plus /> Nueva orden</Button>}
               >
-                <div className="space-y-3">
-                  <div className="grid gap-2">
-                    <HelpLabel help="Proveedor al que se le está solicitando o comprando mercancía o servicios.">Proveedor *</HelpLabel>
-                    <Select name="supplier_id" required>
-                      <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
-                      <SelectContent>
-                        {suppliers.length ? suppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>) : <SelectEmpty>Registra un proveedor antes de crear la orden.</SelectEmpty>}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="grid gap-2">
-                    <HelpLabel htmlFor="po-total" help="Monto total de la orden de compra en la moneda seleccionada.">Total *</HelpLabel>
-                    <Input id="po-total" name="total" type="number" min={1} step="0.01" required />
-                  </div>
-                  <div className="grid gap-2">
-                    <HelpLabel htmlFor="po-itbis" help="Monto de ITBIS incluido en la factura. Si no se registra, el sistema puede calcularlo cuando existan los datos fiscales necesarios." href={REFERENCE_LINKS.itbis} linkLabel="Consultar ITBIS en DGII">ITBIS (opcional, calculado si hay factura)</HelpLabel>
-                    <Input id="po-itbis" name="itbis" type="number" min={0} step="0.01" placeholder="Auto o manual" />
-                  </div>
-                  <div className="grid gap-2">
-                    <HelpLabel help="Moneda en la que está expresada la orden y su total.">Moneda</HelpLabel>
-                    <Select name="currency" defaultValue="USD">
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="DOP">DOP</SelectItem>
-                        <SelectItem value="USD">USD</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="grid gap-2">
-                    <HelpLabel htmlFor="po-dealer-invoice" help="Número de NCF o factura que respalda la compra al proveedor o dealer." href={REFERENCE_LINKS.ncf} linkLabel="Validar NCF en DGII">NCF o factura del dealer</HelpLabel>
-                    <Input id="po-dealer-invoice" name="dealer_invoice_no" placeholder="B0100000001" />
-                  </div>
-                </div>
+                <PurchaseOrderFields suppliers={suppliers} />
               </FormDialog>
             </RoleGate>
           }
@@ -191,7 +310,7 @@ export function PurchasesClient({
       <TabsContent value="auctions" className="space-y-4">
         <DataTable
           data={auctions}
-          columns={auctionColumns}
+          columns={auctionColumns(role)}
           emptyTitle="Sin subastas"
           pageSize={10}
           toolbar={
@@ -255,7 +374,7 @@ export function PurchasesClient({
       <TabsContent value="consignments" className="space-y-4">
         <DataTable
           data={consignments}
-          columns={consignmentColumns}
+          columns={consignmentColumns(role)}
           emptyTitle="Sin consignaciones"
           pageSize={10}
           toolbar={

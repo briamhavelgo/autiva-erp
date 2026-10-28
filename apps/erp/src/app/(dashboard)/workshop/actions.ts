@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
-import type { ActionResult } from "@/lib/use-toast-action";
 import { withPermission } from "@/lib/server-action";
 import { syncRepairOrderCost } from "@/lib/vehicle-costs-sync";
 

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Button, Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
+import { Button, Checkbox, Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
 import { Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
@@ -22,14 +22,16 @@ import {
   type SupplierTaxDocumentOption,
   type TransferOption
 } from "./finance-forms";
-import { createBankAccountAction, createCashBoxAction, createPayableAction, createTransactionAction } from "./actions";
+import { createBankAccountAction, createCashBoxAction, createPayableAction, createTransactionAction, updateBankAccountAction } from "./actions";
 
 export interface AccountRow {
   id: string;
   name: string;
+  holder_name: string | null;
   account_type: string | null;
   account_no: string | null;
   currency: string;
+  is_active: boolean;
 }
 
 export interface TxnRow {
@@ -100,12 +102,80 @@ export interface PayableRow {
   today: string;
 }
 
-const accountColumns: Column<AccountRow>[] = [
+const accountColumns = (role: string): Column<AccountRow>[] => [
   { key: "name", header: "Banco", sortValue: (a) => a.name, cell: (a) => <span className="font-medium">{a.name}</span> },
-  { key: "account_type", header: "Titular", cell: (a) => a.account_type || "-" },
+  { key: "holder_name", header: "Titular", cell: (a) => a.holder_name || "-" },
+  { key: "account_type", header: "Tipo de cuenta", cell: (a) => ACCOUNT_TYPE_LABELS[a.account_type ?? ""] ?? a.account_type ?? "-" },
   { key: "account_no", header: "Número", cell: (a) => <span className="font-mono text-xs">{a.account_no || "-"}</span> },
-  { key: "currency", header: "Moneda", cell: (a) => <StatusBadge value={a.currency} variants={{ DOP: "default", USD: "info" }} /> }
+  { key: "currency", header: "Moneda", cell: (a) => <StatusBadge value={a.currency} variants={{ DOP: "default", USD: "info" }} /> },
+  { key: "is_active", header: "Estado", cell: (a) => <StatusBadge value={a.is_active ? "active" : "inactive"} labels={{ active: "Activa", inactive: "Inactiva" }} variants={{ active: "success", inactive: "outline" }} /> },
+  {
+    key: "actions",
+    header: "",
+    className: "text-right",
+    cell: (a) => (
+      <RoleGate role={role} module="finance">
+        <FormDialog
+          title="Editar cuenta bancaria"
+          action={updateBankAccountAction}
+          submitLabel="Guardar cuenta"
+          hiddenInputs={[{ name: "account_id", value: a.id }]}
+          trigger={<Button size="sm" variant="outline">Editar</Button>}
+        >
+          <BankAccountFields account={a} />
+        </FormDialog>
+      </RoleGate>
+    )
+  }
 ];
+
+const ACCOUNT_TYPE_LABELS: Record<string, string> = { checking: "Corriente", savings: "Ahorros", other: "Otra" };
+
+function BankAccountFields({ account }: { account?: AccountRow }) {
+  const prefix = account ? `account-${account.id}` : "account-new";
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={`${prefix}-bank`} help="Nombre de la institución bancaria donde está la cuenta.">Banco *</HelpLabel>
+          <Input id={`${prefix}-bank`} name="bank_name" defaultValue={account?.name ?? ""} required />
+        </div>
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={`${prefix}-holder`} help="Persona o empresa titular de la cuenta bancaria.">Titular</HelpLabel>
+          <Input id={`${prefix}-holder`} name="holder_name" defaultValue={account?.holder_name ?? ""} />
+        </div>
+      </div>
+      <div className="grid gap-2">
+        <HelpLabel htmlFor={`${prefix}-number`} help="Número de cuenta que se utilizará para identificar y conciliar los movimientos.">Número de cuenta</HelpLabel>
+        <Input id={`${prefix}-number`} name="account_number" defaultValue={account?.account_no ?? ""} />
+      </div>
+      <div className="grid gap-2">
+        <HelpLabel htmlFor={`${prefix}-type`} help="Clasificación de la cuenta bancaria.">Tipo de cuenta</HelpLabel>
+        <Select name="account_type" defaultValue={account?.account_type ?? "checking"}>
+          <SelectTrigger id={`${prefix}-type`} aria-label="Tipo de cuenta"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="checking">Corriente</SelectItem>
+            <SelectItem value="savings">Ahorros</SelectItem>
+            <SelectItem value="other">Otra</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="grid gap-2">
+        <HelpLabel htmlFor={`${prefix}-currency`} help="Moneda en la que se mantiene el saldo de la cuenta bancaria.">Moneda</HelpLabel>
+        <Select name="currency" defaultValue={account?.currency ?? "DOP"}>
+          <SelectTrigger id={`${prefix}-currency`} aria-label="Moneda de la cuenta"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="DOP">DOP</SelectItem><SelectItem value="USD">USD</SelectItem></SelectContent>
+        </Select>
+      </div>
+      {account ? (
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox name="is_active" defaultChecked={account.is_active} />
+          Cuenta activa para nuevos movimientos
+        </label>
+      ) : null}
+    </div>
+  );
+}
 
 const txnColumns = (role: string): Column<TxnRow>[] => [
   { key: "date", header: "Fecha", sortValue: (t) => t.date, cell: (t) => <span className="whitespace-nowrap text-xs">{fmtDate(t.date)}</span> },
@@ -400,8 +470,8 @@ export function FinanceClient({
       <TabsContent value="accounts" className="space-y-4">
         <DataTable
           data={accounts}
-          columns={accountColumns}
-          searchKeys={["name", "account_no"]}
+          columns={accountColumns(role)}
+          searchKeys={["name", "holder_name", "account_no"]}
           searchPlaceholder="Buscar cuenta…"
           emptyTitle="Sin cuentas bancarias"
           pageSize={10}
@@ -413,32 +483,7 @@ export function FinanceClient({
                 submitLabel="Crear cuenta"
                 trigger={<Button><Plus /> Nueva cuenta</Button>}
               >
-                <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="grid gap-2">
-                     <HelpLabel htmlFor="ba-bank" help="Nombre de la institución bancaria donde está la cuenta.">Banco *</HelpLabel>
-                      <Input id="ba-bank" name="bank_name" required />
-                    </div>
-                    <div className="grid gap-2">
-                     <HelpLabel htmlFor="ba-name" help="Persona o empresa titular de la cuenta bancaria.">Titular</HelpLabel>
-                      <Input id="ba-name" name="account_name" />
-                    </div>
-                  </div>
-                  <div className="grid gap-2">
-                     <HelpLabel htmlFor="ba-number" help="Número de cuenta que se utilizará para identificar y conciliar los movimientos.">Número de cuenta</HelpLabel>
-                    <Input id="ba-number" name="account_number" />
-                  </div>
-                  <div className="grid gap-2">
-                     <HelpLabel help="Moneda en la que se mantiene el saldo de la cuenta bancaria.">Moneda</HelpLabel>
-                    <Select name="currency" defaultValue="DOP">
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="DOP">DOP</SelectItem>
-                        <SelectItem value="USD">USD</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
+                <BankAccountFields />
               </FormDialog>
             </RoleGate>
           }

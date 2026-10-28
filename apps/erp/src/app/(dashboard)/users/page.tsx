@@ -33,6 +33,7 @@ export default async function UsersPage() {
         users={(users ?? []) as never}
         invitations={(invitations ?? []) as never}
         canManage={canManage}
+        currentUserId={session.profile.id}
         landingUrl={landingUrl}
       />
     </div>

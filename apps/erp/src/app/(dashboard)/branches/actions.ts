@@ -27,6 +27,30 @@ export const createBranchAction = withPermission("branches", async (formData: Fo
   return { success: "Oficina creada" };
 });
 
+export const updateBranchAction = withPermission("branches", async (formData: FormData, dealerId: string) => {
+  const branchId = String(formData.get("branch_id") ?? "");
+  const name = String(formData.get("name") ?? "").trim();
+  if (!branchId) return { error: "Oficina no encontrada" };
+  if (name.length < 2) return { error: "Nombre requerido" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("branches")
+    .update({
+      name,
+      address: String(formData.get("address") ?? "").trim() || null,
+      phone: String(formData.get("phone") ?? "").trim() || null
+    })
+    .eq("id", branchId)
+    .eq("dealer_id", dealerId)
+    .select("id")
+    .maybeSingle();
+  if (error || !data) return { error: error?.message ?? "Oficina no encontrada" };
+  await logAudit({ action: "update", entity: "branch", entityId: branchId, dealerId });
+  revalidatePath("/branches");
+  return { success: "Oficina actualizada" };
+});
+
 export const createSopAction = withPermission("branches", async (formData: FormData, dealerId: string) => {
   const title = String(formData.get("title") ?? "").trim();
   if (title.length < 2) return { error: "Título requerido" };
@@ -47,6 +71,31 @@ export const createSopAction = withPermission("branches", async (formData: FormD
   await logAudit({ action: "create", entity: "sop", entityId: data.id, dealerId });
   revalidatePath("/branches");
   return { success: "SOP guardado" };
+});
+
+export const updateSopAction = withPermission("branches", async (formData: FormData, dealerId: string, userId: string) => {
+  const sopId = String(formData.get("sop_id") ?? "");
+  const title = String(formData.get("title") ?? "").trim();
+  if (!sopId) return { error: "SOP no encontrado" };
+  if (title.length < 2) return { error: "Título requerido" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("sops")
+    .update({
+      title,
+      category: String(formData.get("category") ?? "operaciones").trim() || "operaciones",
+      body: String(formData.get("content") ?? "").trim() || null,
+      updated_by: userId
+    })
+    .eq("id", sopId)
+    .eq("dealer_id", dealerId)
+    .select("id")
+    .maybeSingle();
+  if (error || !data) return { error: error?.message ?? "SOP no encontrado" };
+  await logAudit({ action: "update", entity: "sop", entityId: sopId, dealerId });
+  revalidatePath("/branches");
+  return { success: "SOP actualizado" };
 });
 
 export const createDocumentAction = withPermission("branches", async (formData: FormData, dealerId: string) => {

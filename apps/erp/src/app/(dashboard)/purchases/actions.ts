@@ -92,6 +92,8 @@ export const createPurchaseOrderAction = withPermission("purchases", async (form
   const subtotal = Math.round((total - itbis) * 100) / 100;
 
   const supabase = await createSupabaseServerClient();
+  const { data: supplier } = await supabase.from("suppliers").select("id").eq("id", supplierId).eq("dealer_id", dealerId).maybeSingle();
+  if (!supplier) return { error: "Proveedor no encontrado" };
   const { count } = await supabase.from("purchase_orders").select("*", { count: "exact", head: true }).eq("dealer_id", dealerId);
   const { data, error } = await supabase
     .from("purchase_orders")
@@ -105,6 +107,7 @@ export const createPurchaseOrderAction = withPermission("purchases", async (form
       total,
       currency,
       dealer_invoice_no: dealerInvoiceNo,
+      notes: toNull(String(formData.get("notes") ?? "")),
       placed_at: new Date().toISOString()
     })
     .select("id")
@@ -113,6 +116,57 @@ export const createPurchaseOrderAction = withPermission("purchases", async (form
   await logAudit({ action: "create", entity: "purchase_order", entityId: data.id, dealerId });
   revalidatePath("/purchases");
   return { success: "Orden de compra creada" };
+});
+
+export const updatePurchaseOrderAction = withPermission("purchases", async (formData, dealerId) => {
+  const purchaseOrderId = String(formData.get("purchase_order_id") ?? "");
+  const supplierId = String(formData.get("supplier_id") ?? "");
+  const total = Number(formData.get("total") ?? 0);
+  const itbis = Number(formData.get("itbis") ?? 0);
+  const currency = String(formData.get("currency") ?? "USD") as Currency;
+  const status = String(formData.get("status") ?? "");
+  if (!purchaseOrderId) return { error: "Orden de compra no encontrada" };
+  if (!supplierId) return { error: "Proveedor requerido" };
+  if (!Number.isFinite(total) || total <= 0) return { error: "Total inválido" };
+  if (!Number.isFinite(itbis) || itbis < 0 || itbis > total) return { error: "ITBIS inválido" };
+  if (!["draft", "placed", "received", "cancelled"].includes(status)) return { error: "Estado inválido" };
+  if (currency !== "DOP" && currency !== "USD") return { error: "Moneda inválida" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: supplier } = await supabase.from("suppliers").select("id").eq("id", supplierId).eq("dealer_id", dealerId).maybeSingle();
+  if (!supplier) return { error: "Proveedor no encontrado" };
+  const { data: current, error: currentError } = await supabase
+    .from("purchase_orders")
+    .select("id, placed_at, received_at")
+    .eq("id", purchaseOrderId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (currentError || !current) return { error: currentError?.message ?? "Orden de compra no encontrada" };
+
+  const now = new Date().toISOString();
+  const { data, error } = await supabase
+    .from("purchase_orders")
+    .update({
+      supplier_id: supplierId,
+      subtotal: Math.round((total - itbis) * 100) / 100,
+      itbis,
+      total,
+      currency,
+      dealer_invoice_no: toNull(String(formData.get("dealer_invoice_no") ?? "")),
+      notes: toNull(String(formData.get("notes") ?? "")),
+      status: status as "draft" | "placed" | "received" | "cancelled",
+      placed_at: status === "draft" ? current.placed_at : current.placed_at ?? now,
+      received_at: status === "received" ? current.received_at ?? now : current.received_at
+    })
+    .eq("id", purchaseOrderId)
+    .eq("dealer_id", dealerId)
+    .select("id")
+    .maybeSingle();
+  if (error || !data) return { error: error?.message ?? "No se pudo actualizar la orden de compra" };
+  await logAudit({ action: "update", entity: "purchase_order", entityId: purchaseOrderId, dealerId, meta: { status } });
+  revalidatePath("/purchases");
+  revalidatePath("/ncf/606");
+  return { success: "Orden de compra actualizada" };
 });
 
 export const createAuctionAction = withPermission("purchases", async (formData, dealerId) => {
@@ -137,12 +191,34 @@ export const createAuctionAction = withPermission("purchases", async (formData, 
   return { success: "Subasta registrada" };
 });
 
+export const updateAuctionStatusAction = withPermission("purchases", async (formData, dealerId) => {
+  const auctionId = String(formData.get("auction_id") ?? "");
+  const status = String(formData.get("status") ?? "");
+  if (!auctionId) return { error: "Subasta no encontrada" };
+  if (!["pending", "bid", "won", "lost"].includes(status)) return { error: "Estado de subasta inválido" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("auctions")
+    .update({ status: status as "pending" | "bid" | "won" | "lost" })
+    .eq("id", auctionId)
+    .eq("dealer_id", dealerId)
+    .select("id")
+    .maybeSingle();
+  if (error || !data) return { error: error?.message ?? "Subasta no encontrada" };
+  await logAudit({ action: "status_change", entity: "auction", entityId: auctionId, dealerId, meta: { status } });
+  revalidatePath("/purchases");
+  return { success: "Estado de subasta actualizado" };
+});
+
 export const createConsignmentAction = withPermission("purchases", async (formData, dealerId) => {
   const ownerName = String(formData.get("owner_name") ?? "");
   const vehicleId = String(formData.get("vehicle_id") ?? "");
   if (!ownerName || !vehicleId) return { error: "Datos incompletos" };
 
   const supabase = await createSupabaseServerClient();
+  const { data: vehicle } = await supabase.from("vehicles").select("id").eq("id", vehicleId).eq("dealer_id", dealerId).maybeSingle();
+  if (!vehicle) return { error: "Vehículo no encontrado" };
   const { data, error } = await supabase
     .from("consignments")
     .insert({
@@ -157,10 +233,31 @@ export const createConsignmentAction = withPermission("purchases", async (formDa
     .single();
   if (error) return { error: error.message };
   if (data) {
-    await supabase.from("vehicles").update({ status: "consigned" }).eq("id", vehicleId);
+    await supabase.from("vehicles").update({ status: "consigned" }).eq("id", vehicleId).eq("dealer_id", dealerId);
   }
   await logAudit({ action: "create", entity: "consignment", entityId: data?.id, dealerId });
   revalidatePath("/purchases");
   revalidatePath("/inventory");
   return { success: "Consignación registrada" };
+});
+
+export const updateConsignmentStatusAction = withPermission("purchases", async (formData, dealerId) => {
+  const consignmentId = String(formData.get("consignment_id") ?? "");
+  const status = String(formData.get("status") ?? "");
+  if (!consignmentId) return { error: "Consignación no encontrada" };
+  if (!["in", "sold", "returned"].includes(status)) return { error: "Estado de consignación inválido" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("consignments")
+    .update({ status: status as "in" | "sold" | "returned" })
+    .eq("id", consignmentId)
+    .eq("dealer_id", dealerId)
+    .select("id")
+    .maybeSingle();
+  if (error || !data) return { error: error?.message ?? "Consignación no encontrada" };
+  await logAudit({ action: "status_change", entity: "consignment", entityId: consignmentId, dealerId, meta: { status } });
+  revalidatePath("/purchases");
+  revalidatePath("/inventory");
+  return { success: "Estado de consignación actualizado" };
 });

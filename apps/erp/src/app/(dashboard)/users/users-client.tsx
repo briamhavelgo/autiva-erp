@@ -77,11 +77,13 @@ export function UsersClient({
   users,
   invitations,
   canManage,
+  currentUserId,
   landingUrl
 }: {
   users: UserRow[];
   invitations: InvitationRow[];
   canManage: boolean;
+  currentUserId: string;
   landingUrl: string;
 }) {
   const userColumns: Column<UserRow>[] = [
@@ -124,7 +126,7 @@ export function UsersClient({
     {
       key: "actions",
       header: "Acciones",
-      cell: (u) => <UserRowActions user={{ id: u.id, full_name: u.full_name }} role={u.role} isActive={u.is_active} canManage={canManage} />
+      cell: (u) => <UserRowActions user={{ id: u.id, full_name: u.full_name }} role={u.role} isActive={u.is_active} canManage={canManage} currentUserId={currentUserId} />
     }
   ];
 

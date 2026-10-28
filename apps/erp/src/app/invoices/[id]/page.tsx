@@ -155,7 +155,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   }
 
   return (
-    <div className="print-page min-h-screen bg-muted/40 p-6">
+    <main className="print-page min-h-screen bg-muted/40 p-6" aria-label="Factura imprimible">
       <div className="mx-auto max-w-3xl">
         {invoice.status === "cancelled" ? (
           <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive print:hidden">
@@ -183,7 +183,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           <AdjustmentsPanel invoiceId={id} adjustments={adjustmentList} canCreate={canCreateAdjustment} />
         ) : null}
 
-        <div className="paper-preview print-document rounded-lg border bg-white p-8 shadow-sm print:border-0 print:shadow-none text-black">
+        <article className="paper-preview print-document rounded-lg border bg-white p-8 text-black shadow-sm print:border-0 print:shadow-none" aria-label={`${descriptorTitle} ${invoice.ncf}`}>
           <div className="flex items-center justify-between border-b-2 border-slate-800 pb-4">
             <div className="text-left">
               <h1 className="text-xl font-bold uppercase">{issuer.name || "Autiva"}</h1>
@@ -299,8 +299,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               </div>
             </div>
           ) : null}
-        </div>
+        </article>
       </div>
-    </div>
+    </main>
   );
 }

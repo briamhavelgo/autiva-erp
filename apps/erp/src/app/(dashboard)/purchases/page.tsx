@@ -23,7 +23,9 @@ export default async function PurchasesPage() {
       <PurchasesClient
         role={session.profile.role}
         orders={(orders ?? []).map((o) => ({
+          id: o.id,
           po_no: o.po_no,
+          supplier_id: o.supplier_id,
           supplier: o.suppliers?.name ?? null,
           placed_at: o.placed_at,
           subtotal: o.subtotal,
@@ -31,6 +33,7 @@ export default async function PurchasesPage() {
           total: o.total,
           currency: o.currency,
           dealer_invoice_no: o.dealer_invoice_no,
+          notes: o.notes,
           status: o.status
         }))}
         auctions={(auctions ?? []).map((a) => ({

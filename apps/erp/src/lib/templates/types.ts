@@ -22,7 +22,7 @@ export interface VehicleImportData {
   mileage: number;
   engine?: string | null;
   transmission?: string | null;
-  status: "in_transit" | "in_stock" | "available" | "reserved" | "sold" | "in_repair" | "consigned" | "in_auction" | "lost";
+  status: "in_transit" | "in_stock" | "available" | "reserved" | "sold" | "in_repair" | "consigned" | "in_auction" | "returned" | "lost";
   source: string;
   lot_number?: string | null;
   purchase_price?: number | null;

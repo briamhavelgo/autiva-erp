@@ -183,14 +183,14 @@ export default async function ContractPage({ params }: { params: Promise<{ order
   }
 
   return (
-    <div className="print-page min-h-screen bg-muted/40 p-6">
+    <main className="print-page min-h-screen bg-muted/40 p-6" aria-label="Contrato imprimible">
       <div className="mx-auto max-w-4xl">
         <div className="mb-4 flex items-center justify-between">
           <p className="text-sm text-muted-foreground print:hidden">Contrato generado — la PII se descifra solo para esta visualización.</p>
           <div className="flex gap-2"><PrintButton /><DownloadPdfButton href={`/api/contracts/${orderId}/pdf`} /></div>
         </div>
-        <div dangerouslySetInnerHTML={{ __html: html }} className="paper-preview print-document contract-document rounded-lg border bg-white p-0 shadow-sm print:border-0 print:shadow-none" />
+        <article dangerouslySetInnerHTML={{ __html: html }} className="paper-preview print-document contract-document rounded-lg border bg-white p-0 shadow-sm print:border-0 print:shadow-none" aria-label={`Contrato de compraventa ${order.order_no}`} />
       </div>
-    </div>
+    </main>
   );
 }

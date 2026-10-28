@@ -209,13 +209,13 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
                       </TableCell>
                       <TableCell className="text-right space-x-2">
                         <Button asChild variant="outline" size="sm">
-                          <Link href={`/contracts/${o.id}`} target="_blank">
+                        <Link href={`/contracts/${o.id}`} target="_blank" rel="noopener noreferrer">
                             📄 Contrato Legal
                           </Link>
                         </Button>
                         {inv ? (
                           <Button asChild variant="brand" size="sm">
-                            <Link href={`/invoices/${inv.id}`} target="_blank">
+                        <Link href={`/invoices/${inv.id}`} target="_blank" rel="noopener noreferrer">
                               🧾 Factura NCF ({inv.ncf})
                             </Link>
                           </Button>
