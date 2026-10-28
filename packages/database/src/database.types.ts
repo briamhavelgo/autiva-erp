@@ -284,6 +284,7 @@ export type Database = {
           created_at: string
           currency: Database["public"]["Enums"]["currency"]
           dealer_id: string
+          holder_name: string | null
           id: string
           is_active: boolean
           name: string
@@ -295,6 +296,7 @@ export type Database = {
           created_at?: string
           currency?: Database["public"]["Enums"]["currency"]
           dealer_id: string
+          holder_name?: string | null
           id?: string
           is_active?: boolean
           name: string
@@ -306,6 +308,7 @@ export type Database = {
           created_at?: string
           currency?: Database["public"]["Enums"]["currency"]
           dealer_id?: string
+          holder_name?: string | null
           id?: string
           is_active?: boolean
           name?: string
@@ -4623,6 +4626,7 @@ export type Database = {
         | "in_repair"
         | "consigned"
         | "in_auction"
+        | "returned"
         | "lost"
       vehicle_tracking_stage:
         | "acquisition"
@@ -4812,6 +4816,7 @@ export const Constants = {
         "in_repair",
         "consigned",
         "in_auction",
+        "returned",
         "lost",
       ],
       vehicle_tracking_stage: [
