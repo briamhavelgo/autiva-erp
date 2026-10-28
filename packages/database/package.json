@@ -7,7 +7,6 @@
     "./pii": "./src/pii.ts",
     "./supabase-server": "./src/supabase-server.ts",
     "./supabase-admin": "./src/supabase-admin.ts",
-    "./supabase-browser": "./src/supabase-browser.ts",
     "./supabase-middleware": "./src/supabase-middleware.ts",
     "./types": "./src/database.types.ts"
   },

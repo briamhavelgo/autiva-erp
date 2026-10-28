@@ -3,6 +3,8 @@ import { Toaster } from "@autiva/ui/components";
 import { Providers } from "@/components/providers";
 import "./globals.css";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Autiva CRM | Autiva SaaS",
   description: "Pipeline de ventas y seguimiento de leads para concesionarios en RD"
