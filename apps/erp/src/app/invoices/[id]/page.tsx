@@ -7,7 +7,7 @@ import { fmtDate, formatCedula, formatCurrencyLabel, formatPhoneList, formatRnc 
 import { CANCELLATION_TYPE_LABELS } from "@/lib/dgii-608-types";
 import { ecfInvoiceTotalInDop } from "@/lib/ecf";
 import { NCF_DESCRIPTORS, resolveCustomer, resolveIssuer } from "@/lib/fiscal-document";
-import { canEditModule } from "@/lib/permissions";
+import { canEditModule, canViewModule } from "@/lib/permissions";
 import { AdjustmentsPanel } from "./adjustments-panel";
 import { CancelInvoiceDialog } from "./cancel-invoice";
 import { EcfActions } from "./ecf-panel";
@@ -27,6 +27,7 @@ export const metadata = { title: "Factura" };
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireActiveDealer();
+  if (!canViewModule(session.profile.role, "ncf") && !canViewModule(session.profile.role, "sales")) notFound();
   const supabase = await createSupabaseServerClient();
 
   const { data: invoice } = await supabase
