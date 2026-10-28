@@ -7,7 +7,7 @@ import { updateDealerAction, type AdminActionResult } from "./actions";
 
 const initial: AdminActionResult = {};
 
-export function DealerDetailForm({ dealer }: { dealer: { id: string; name: string; plan: string; status: string } }) {
+export function DealerDetailForm({ dealer }: { dealer: { id: string; name: string; plan: string; status: string; license_exempt: boolean } }) {
   const [state, action, pending] = useActionState(updateDealerAction, initial);
 
   useEffect(() => {
@@ -48,7 +48,22 @@ export function DealerDetailForm({ dealer }: { dealer: { id: string; name: strin
             </SelectContent>
           </Select>
         </div>
+        <div className="grid gap-2">
+          <Label>Licencia</Label>
+          <Select name="license_exempt" defaultValue={dealer.license_exempt ? "true" : "false"}>
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="false">Facturable</SelectItem>
+              <SelectItem value="true">Exenta de pago (cualquier plan)</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       </div>
+      <p className="text-xs text-muted-foreground">
+        La exención no cambia el plan ni el acceso; solo excluye la licencia del MRR.
+      </p>
       <Button type="submit" disabled={pending}>
         {pending ? "Guardando…" : "Guardar cambios"}
       </Button>

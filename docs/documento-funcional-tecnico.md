@@ -129,7 +129,7 @@ Para brindar un acceso fluido entre el CRM (`crm.domain.com`) y el ERP (`erp.dom
 
 En la fase inicial MVP, se prescinde de pasarelas de pago automatizadas (Stripe/Paddle). El ciclo de vida y cobro se gestiona operativamente:
 - El prospecto solicita acceso desde la Landing Page (`demo_requests`).
-- El SuperAdmin crea el concesionario en la consola del Módulo 20, le asigna el plan (`erp_free` o `crm_premium`) y define la fecha de vencimiento (`trial_ends_at`).
+- El SuperAdmin crea el concesionario en la consola del Módulo 20, le asigna el plan (`erp_free` o `crm_premium`) y define la fecha de vencimiento (`trial_ends_at`). Puede marcar `license_exempt` para dejar la licencia sin cobro sin cambiar el plan ni el acceso; el MRR de `/admin/subscriptions` excluye esos concesionarios.
 - El middleware de autenticación (`packages/auth`) valida en cada petición que `dealer.active == true`. En caso de suspensión por impago o vencimiento, la sesión es redirigida automáticamente a la pantalla de suspensión.
 - La recarga de créditos de IA (`ia_credits`) es roadmap; el panel SuperAdmin actual no la implementa.
 

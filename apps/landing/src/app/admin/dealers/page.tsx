@@ -12,7 +12,7 @@ export default async function DealersPage({ searchParams }: { searchParams: Prom
 
   const { data: dealers } = await supabase
     .from("dealers")
-    .select("id, name, slug, plan, status, created_at, setup_completed_at")
+    .select("id, name, slug, plan, status, license_exempt, created_at, setup_completed_at")
     .order("created_at", { ascending: false });
 
   const dealerIds = dealers?.map((d) => d.id) ?? [];
@@ -72,7 +72,10 @@ export default async function DealersPage({ searchParams }: { searchParams: Prom
                         <Badge variant="warning" className="mt-1">Setup pendiente</Badge>
                       ) : null}
                     </TableCell>
-                    <TableCell>{PLAN_LABELS[d.plan] ?? d.plan}</TableCell>
+                    <TableCell>
+                      {PLAN_LABELS[d.plan] ?? d.plan}
+                      {d.license_exempt ? <Badge variant="info" className="ml-2">Licencia exenta</Badge> : null}
+                    </TableCell>
                     <TableCell>
                       <Badge variant={d.status === "suspended" ? "outline" : "success"} className="capitalize">
                         {DEALER_STATUS_LABELS[d.status] ?? d.status}

@@ -18,7 +18,8 @@ const updateSchema = z.object({
   dealer_id: dealerIdSchema,
   plan: z.enum(["starter", "pro"]).optional(),
   status: z.enum(["trial", "active", "suspended"]).optional(),
-  name: z.string().min(3, "Nombre del concesionario requerido").optional()
+  name: z.string().min(3, "Nombre del concesionario requerido").optional(),
+  license_exempt: z.enum(["true", "false"]).optional()
 });
 
 export async function updateDealerAction(_prev: AdminActionResult, formData: FormData): Promise<AdminActionResult> {
@@ -26,7 +27,8 @@ export async function updateDealerAction(_prev: AdminActionResult, formData: For
     dealer_id: formData.get("dealer_id"),
     plan: formData.get("plan") || undefined,
     status: formData.get("status") || undefined,
-    name: formData.get("name") || undefined
+    name: formData.get("name") || undefined,
+    license_exempt: formData.get("license_exempt") || undefined
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
@@ -35,7 +37,10 @@ export async function updateDealerAction(_prev: AdminActionResult, formData: For
     p_dealer_id: parsed.data.dealer_id,
     p_plan: parsed.data.plan,
     p_status: parsed.data.status,
-    p_name: parsed.data.name
+    p_name: parsed.data.name,
+    p_license_exempt: parsed.data.license_exempt === undefined
+      ? undefined
+      : parsed.data.license_exempt === "true"
   });
   if (error) return { error: error.message };
 
