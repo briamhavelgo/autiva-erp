@@ -48,7 +48,7 @@ export function DealerDetailForm({ dealer }: { dealer: { id: string; name: strin
             </SelectContent>
           </Select>
         </div>
-        <div className="grid gap-2">
+        <div className="grid gap-2 sm:col-span-2">
           <Label>Licencia</Label>
           <Select name="license_exempt" defaultValue={dealer.license_exempt ? "true" : "false"}>
             <SelectTrigger>
