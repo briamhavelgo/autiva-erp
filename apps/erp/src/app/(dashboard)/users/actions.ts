@@ -146,6 +146,7 @@ export async function updateUserRoleAction(_prev: ActionResult, formData: FormDa
 
   const { data: me } = await supabase.auth.getUser();
   if (!me.user) return { error: "Sin sesión" };
+  if (userId === me.user.id) return { error: "No puedes cambiar tu propio rol" };
   const { data: myProfile } = await supabase.from("profiles").select("role").eq("id", me.user.id).maybeSingle();
   if (!canManageUsers(myProfile?.role)) return { error: "No tienes permisos para gestionar usuarios" };
 
@@ -168,6 +169,7 @@ export async function toggleUserActiveAction(_prev: ActionResult, formData: Form
 
   const { data: me } = await supabase.auth.getUser();
   if (!me.user) return { error: "Sin sesión" };
+  if (userId === me.user.id) return { error: "No puedes cambiar el estado de tu propia cuenta" };
   const { data: myProfile } = await supabase.from("profiles").select("role").eq("id", me.user.id).maybeSingle();
   if (!canManageUsers(myProfile?.role)) return { error: "No tienes permisos para gestionar usuarios" };
 

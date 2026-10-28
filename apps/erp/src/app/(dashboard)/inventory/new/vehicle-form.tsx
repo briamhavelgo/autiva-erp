@@ -439,10 +439,11 @@ export function VehicleForm({
                   <SelectItem value="in_stock">En stock</SelectItem>
                   <SelectItem value="available">Disponible</SelectItem>
                   <SelectItem value="reserved">Reservado</SelectItem>
-                  <SelectItem value="in_repair">En taller</SelectItem>
-                  <SelectItem value="consigned">Consignado</SelectItem>
-                  <SelectItem value="in_auction">En subasta</SelectItem>
-                </SelectContent>
+                   <SelectItem value="in_repair">En taller</SelectItem>
+                   <SelectItem value="consigned">Consignado</SelectItem>
+                   <SelectItem value="in_auction">En subasta</SelectItem>
+                   <SelectItem value="returned">Devuelto</SelectItem>
+                 </SelectContent>
               </Select>
             )}
           </div>

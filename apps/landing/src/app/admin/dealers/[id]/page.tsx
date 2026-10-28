@@ -13,7 +13,7 @@ export default async function DealerDetailPage({ params }: { params: Promise<{ i
   const supabase = await createSupabaseServerClient();
 
   const [{ data: dealer }, { data: branches }, { data: ncf }, { data: allUsers }] = await Promise.all([
-    supabase.from("dealers").select("id, name, slug, legal_name, rnc, address, phone, plan, status, created_at").eq("id", id).maybeSingle(),
+    supabase.from("dealers").select("id, name, slug, legal_name, rnc, address, phone, plan, status, license_exempt, created_at").eq("id", id).maybeSingle(),
     supabase.from("branches").select("id, name, address, phone, is_main").eq("dealer_id", id).order("is_main", { ascending: false }),
     supabase.from("ncf_sequences").select("ncf_type, prefix, current, enabled").eq("dealer_id", id),
     supabase.rpc("admin_list_users")
@@ -71,14 +71,15 @@ export default async function DealerDetailPage({ params }: { params: Promise<{ i
               <Badge variant={dealer.status === "suspended" ? "outline" : "success"}>
                 {DEALER_STATUS_LABELS[dealer.status] ?? dealer.status}
               </Badge>
+              {dealer.license_exempt ? <Badge variant="info">Licencia exenta</Badge> : null}
             </div>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle>Editar suscripción</CardTitle>
-            <CardDescription>Cambiar plan, estado o nombre (auditado).</CardDescription>
+            <CardTitle>Editar suscripción y licencia</CardTitle>
+            <CardDescription>Cambiar plan, estado, nombre o exención de licencia (auditado).</CardDescription>
           </CardHeader>
           <CardContent>
             <DealerDetailForm dealer={dealer} />

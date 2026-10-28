@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -130,7 +131,17 @@ function SidebarLogo({ logoUrl, dealerName, collapsed }: { logoUrl?: string | nu
   return (
     <div className={cn("flex h-14 shrink-0 items-center gap-2 border-b", collapsed ? "justify-center px-2" : "px-4")}>
       {logoUrl ? (
-        <img src={logoUrl} alt="Logo concesionario" className="h-8 shrink-0 object-contain" />
+        <span className={cn("block h-8 shrink-0", collapsed ? "max-w-[32px]" : "max-w-[128px]")}>
+          <Image
+            src={logoUrl}
+            alt="Logo concesionario"
+            width={0}
+            height={0}
+            sizes="128px"
+            style={{ height: "100%", width: "auto" }}
+            className="max-w-full object-contain object-left"
+          />
+        </span>
       ) : (
         <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-brand text-brand-foreground">
           <Car className="h-4 w-4" />

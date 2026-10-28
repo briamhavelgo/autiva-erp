@@ -284,6 +284,7 @@ export type Database = {
           created_at: string
           currency: Database["public"]["Enums"]["currency"]
           dealer_id: string
+          holder_name: string | null
           id: string
           is_active: boolean
           name: string
@@ -295,6 +296,7 @@ export type Database = {
           created_at?: string
           currency?: Database["public"]["Enums"]["currency"]
           dealer_id: string
+          holder_name?: string | null
           id?: string
           is_active?: boolean
           name: string
@@ -306,6 +308,7 @@ export type Database = {
           created_at?: string
           currency?: Database["public"]["Enums"]["currency"]
           dealer_id?: string
+          holder_name?: string | null
           id?: string
           is_active?: boolean
           name?: string
@@ -849,6 +852,7 @@ export type Database = {
           issuer_document: string | null
           issuer_document_type: string
           legal_name: string | null
+          license_exempt: boolean
           limits: Json
           logo_url: string | null
           name: string
@@ -874,6 +878,7 @@ export type Database = {
           issuer_document?: string | null
           issuer_document_type?: string
           legal_name?: string | null
+          license_exempt?: boolean
           limits?: Json
           logo_url?: string | null
           name: string
@@ -899,6 +904,7 @@ export type Database = {
           issuer_document?: string | null
           issuer_document_type?: string
           legal_name?: string | null
+          license_exempt?: boolean
           limits?: Json
           logo_url?: string | null
           name?: string
@@ -4345,7 +4351,7 @@ export type Database = {
       admin_toggle_superadmin: { Args: { p_active: boolean; p_uid: string }; Returns: undefined }
       admin_update_demo: { Args: { p_id: string; p_status: string }; Returns: undefined }
       admin_update_dealer: {
-        Args: { p_name?: string; p_plan?: string; p_status?: string; p_dealer_id: string }
+        Args: { p_name?: string; p_plan?: string; p_status?: string; p_dealer_id: string; p_license_exempt?: boolean }
         Returns: undefined
       }
       create_dealer: {
@@ -4620,6 +4626,7 @@ export type Database = {
         | "in_repair"
         | "consigned"
         | "in_auction"
+        | "returned"
         | "lost"
       vehicle_tracking_stage:
         | "acquisition"
@@ -4809,6 +4816,7 @@ export const Constants = {
         "in_repair",
         "consigned",
         "in_auction",
+        "returned",
         "lost",
       ],
       vehicle_tracking_stage: [

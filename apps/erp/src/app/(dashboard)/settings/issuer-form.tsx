@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState, ChangeEvent } from "react";
 import { Button, HelpTooltip, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea, Card, CardContent } from "@autiva/ui/components";
 import { Plus, Trash2, Upload, X, Building2 } from "lucide-react";
@@ -122,7 +123,7 @@ export function IssuerForm({ issuer }: { issuer: Issuer }) {
             />
             {logoPreview ? (
               <div className="relative h-20 w-28 overflow-hidden rounded-lg border bg-muted p-1">
-                <img src={logoPreview} alt="Logo concesionario" className="h-full w-full object-contain" />
+                <Image src={logoPreview} alt="Logo concesionario" fill sizes="112px" className="object-contain" />
                 <button
                   type="button"
                   onClick={removeLogo}
@@ -151,7 +152,7 @@ export function IssuerForm({ issuer }: { issuer: Issuer }) {
       </Card>
 
       <Button type="submit" size="lg" disabled={pending} className="w-full whitespace-normal sm:w-auto">
-        {pending ? "Guardando..." : "Guardar Cambios de Configuración"}
+        {pending ? "Guardando..." : "Guardar datos del emisor"}
       </Button>
     </form>
   );

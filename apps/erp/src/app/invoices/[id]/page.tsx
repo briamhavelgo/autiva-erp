@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { notFound } from "next/navigation";
 import QRCode from "qrcode";
 import { requireActiveDealer } from "@autiva/auth";
@@ -7,7 +8,7 @@ import { fmtDate, formatCedula, formatCurrencyLabel, formatPhoneList, formatRnc 
 import { CANCELLATION_TYPE_LABELS } from "@/lib/dgii-608-types";
 import { ecfInvoiceTotalInDop } from "@/lib/ecf";
 import { NCF_DESCRIPTORS, resolveCustomer, resolveIssuer } from "@/lib/fiscal-document";
-import { canEditModule } from "@/lib/permissions";
+import { canEditModule, canViewModule } from "@/lib/permissions";
 import { AdjustmentsPanel } from "./adjustments-panel";
 import { CancelInvoiceDialog } from "./cancel-invoice";
 import { EcfActions } from "./ecf-panel";
@@ -27,6 +28,7 @@ export const metadata = { title: "Factura" };
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireActiveDealer();
+  if (!canViewModule(session.profile.role, "ncf") && !canViewModule(session.profile.role, "sales")) notFound();
   const supabase = await createSupabaseServerClient();
 
   const { data: invoice } = await supabase
@@ -153,7 +155,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   }
 
   return (
-    <div className="print-page min-h-screen bg-muted/40 p-6">
+    <main className="print-page min-h-screen bg-muted/40 p-6" aria-label="Factura imprimible">
       <div className="mx-auto max-w-3xl">
         {invoice.status === "cancelled" ? (
           <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive print:hidden">
@@ -181,7 +183,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           <AdjustmentsPanel invoiceId={id} adjustments={adjustmentList} canCreate={canCreateAdjustment} />
         ) : null}
 
-        <div className="paper-preview print-document rounded-lg border bg-white p-8 shadow-sm print:border-0 print:shadow-none text-black">
+        <article className="paper-preview print-document rounded-lg border bg-white p-8 text-black shadow-sm print:border-0 print:shadow-none" aria-label={`${descriptorTitle} ${invoice.ncf}`}>
           <div className="flex items-center justify-between border-b-2 border-slate-800 pb-4">
             <div className="text-left">
               <h1 className="text-xl font-bold uppercase">{issuer.name || "Autiva"}</h1>
@@ -190,7 +192,17 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               {issuer.email ? <p className="text-sm">{issuer.email}</p> : null}
             </div>
             {dealer?.logo_url ? (
-              <img src={dealer.logo_url} alt="Logo" className="h-16 w-auto object-contain" />
+              <div className="flex h-16 max-w-[160px] shrink-0 items-center justify-end">
+                <Image
+                  src={dealer.logo_url}
+                  alt="Logo"
+                  width={0}
+                  height={0}
+                  sizes="160px"
+                  style={{ height: "100%", width: "auto" }}
+                  className="max-h-full max-w-full object-contain object-right"
+                />
+              </div>
             ) : null}
           </div>
 
@@ -276,7 +288,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
 
           {transmission?.qr_url && qrDataUrl ? (
             <div className="mt-5 flex items-start gap-4 border-t pt-4">
-              <img src={qrDataUrl} alt="Código QR e-CF" className="h-24 w-24" />
+              <Image src={qrDataUrl} alt="Código QR e-CF" width={96} height={96} className="h-24 w-24" />
               <div className="space-y-0.5 text-xs">
                 <p className="font-semibold">COMPROBANTE FISCAL ELECTRÓNICO (e-CF)</p>
                 <p>e-NCF: {transmission.encf}</p>
@@ -287,8 +299,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               </div>
             </div>
           ) : null}
-        </div>
+        </article>
       </div>
-    </div>
+    </main>
   );
 }

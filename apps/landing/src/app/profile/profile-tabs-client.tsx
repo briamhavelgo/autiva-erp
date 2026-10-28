@@ -447,7 +447,7 @@ export function ProfileTabsClient({
                   <MapPin className="mt-0.5 h-4 w-4 text-muted-foreground" />
                   <div className="space-y-0.5">
                     <p className="text-xs font-medium text-muted-foreground">Sucursal Asignada</p>
-                    <p className="text-sm font-semibold">{branch?.name ?? "Principal / General"}</p>
+                    <p className="text-sm font-semibold">{branch?.name ?? (isSuperAdmin ? "Sin sucursal asignada" : "Principal / General")}</p>
                   </div>
                 </div>
 

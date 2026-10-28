@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import Link from "next/link";
@@ -50,12 +51,12 @@ const columns: Column<VehicleRow>[] = [
     cell: (v) => {
       const firstPhoto = v.photos && v.photos.length > 0 ? v.photos[0] : null;
       return firstPhoto ? (
-        <div className="h-10 w-10 overflow-hidden rounded border bg-muted shrink-0">
-          <img src={firstPhoto} alt={`${v.make} ${v.model}`} className="h-full w-full object-cover" />
+        <div className="relative h-10 w-10 overflow-hidden rounded border bg-muted shrink-0">
+          <Image src={firstPhoto} alt={`${v.make} ${v.model}`} fill sizes="40px" className="object-cover" />
         </div>
       ) : (
-        <div className="flex h-10 w-10 items-center justify-center rounded border bg-muted/50 text-muted-foreground shrink-0">
-          <Car className="h-5 w-5" />
+        <div role="img" aria-label="Sin foto" className="flex h-10 w-10 items-center justify-center rounded border bg-muted/50 text-muted-foreground shrink-0">
+          <Car className="h-5 w-5" aria-hidden="true" />
         </div>
       );
     }

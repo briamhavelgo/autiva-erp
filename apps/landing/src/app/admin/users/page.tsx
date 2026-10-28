@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminUsersPage() {
   const supabase = await createSupabaseServerClient();
+  const { data: authData } = await supabase.auth.getUser();
   const [{ data: users }, { data: dealers }, { data: owners }] = await Promise.all([
     supabase.rpc("admin_list_users"),
     supabase.from("dealers").select("id, name"),
@@ -44,7 +45,7 @@ export default async function AdminUsersPage() {
           {!users?.length ? (
             <p className="text-sm text-muted-foreground">Sin usuarios.</p>
           ) : (
-            <Table>
+            <Table className="min-w-[1080px]" scrollRegionLabel="Tabla de usuarios de la plataforma">
               <TableHeader>
                 <TableRow>
                   <TableHead>Usuario</TableHead>
@@ -71,8 +72,8 @@ export default async function AdminUsersPage() {
                       <Badge variant={u.is_active ? "success" : "outline"}>{u.is_active ? "Activo" : "Inactivo"}</Badge>
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">{fmtDate(u.created_at)}</TableCell>
-                    <TableCell className="text-right">
-                      <UserRowActions user={u} dealers={dealerOptions} />
+                   <TableCell className="whitespace-nowrap text-right">
+                       <UserRowActions user={u} dealers={dealerOptions} currentUserId={authData.user?.id ?? ""} />
                     </TableCell>
                   </TableRow>
                 ))}

@@ -61,7 +61,7 @@ export function DataTable<T extends AnyRow>({
   pageSize = 10,
   serverPagination = false,
   totalServerCount = 0,
-  tableScrollLabel
+  tableScrollLabel = "Tabla de resultados"
 }: DataTableProps<T>) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -162,7 +162,8 @@ export function DataTable<T extends AnyRow>({
               setQuery(e.target.value); 
               setPage(0); 
             }} 
-            placeholder={searchPlaceholder} 
+            placeholder={searchPlaceholder}
+            aria-label={`Buscar: ${searchPlaceholder.replace(/…$/, "")}`}
             className="pl-8" 
           />
         </div>
@@ -222,6 +223,7 @@ export function DataTable<T extends AnyRow>({
                     <button
                       type="button"
                       onClick={() => toggleSort(col.key)}
+                      aria-label={`Ordenar por ${col.header}`}
                       className="inline-flex items-center gap-1 hover:text-foreground"
                     >
                       {col.header}
@@ -262,8 +264,8 @@ export function DataTable<T extends AnyRow>({
 
       <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
         <Select value={String(size)} onValueChange={(v) => { setSize(Number(v)); setPage(0); }}>
-          <SelectTrigger className="h-8 w-[110px]">
-            <SelectValue />
+          <SelectTrigger className="h-8 w-[110px]" aria-label="Filas por página">
+            <SelectValue placeholder={`${size} filas`} />
           </SelectTrigger>
           <SelectContent>
             {[10, 20, 50, 100].map((n) => (
@@ -277,13 +279,13 @@ export function DataTable<T extends AnyRow>({
           {totalLength} registro{totalLength === 1 ? "" : "s"}
         </p>
         <div className="flex items-center gap-1">
-          <Button variant="outline" size="sm" disabled={current <= 0} onClick={() => setPage(current - 1)}>
+          <Button aria-label="Página anterior" variant="outline" size="sm" disabled={current <= 0} onClick={() => setPage(current - 1)}>
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <span className={cn("px-2")}>
             {current + 1} / {totalPages}
           </span>
-          <Button variant="outline" size="sm" disabled={current >= totalPages - 1} onClick={() => setPage(current + 1)}>
+          <Button aria-label="Página siguiente" variant="outline" size="sm" disabled={current >= totalPages - 1} onClick={() => setPage(current + 1)}>
             <ChevronRight className="h-4 w-4" />
           </Button>
         </div>

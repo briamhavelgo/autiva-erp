@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState, ChangeEvent } from "react";
 import { Upload, X } from "lucide-react";
 import { HelpTooltip } from "@autiva/ui/components";
@@ -60,7 +61,7 @@ export function ImageUploader({
         {/* Existing photos */}
         {existingPhotos.map((url, i) => (
           <div key={`existing-${i}`} className="group relative aspect-square overflow-hidden rounded-md border bg-muted">
-            <img src={url} alt={`Foto ${i + 1}`} className="h-full w-full object-cover" />
+            <Image src={url} alt={`Foto ${i + 1}`} fill sizes="(max-width: 768px) 20vw, 220px" className="object-cover" />
             {onRemoveExisting ? (
               <button
                 type="button"
@@ -80,7 +81,7 @@ export function ImageUploader({
         {/* New selected photo previews */}
         {previews.map((previewUrl, i) => (
           <div key={`new-${i}`} className="group relative aspect-square overflow-hidden rounded-md border border-brand/50 bg-muted">
-            <img src={previewUrl} alt={`Nueva foto ${i + 1}`} className="h-full w-full object-cover" />
+            <Image src={previewUrl} alt={`Nueva foto ${i + 1}`} fill sizes="(max-width: 768px) 20vw, 220px" className="object-cover" />
             <button
               type="button"
               onClick={() => handleRemoveNew(i)}

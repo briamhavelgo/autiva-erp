@@ -17,6 +17,8 @@ function isValidDate(value: string) {
 export const createBankAccountAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
   const bankName = String(formData.get("bank_name") ?? "");
   if (bankName.trim().length < 2) return { error: "Banco requerido" };
+  const accountType = String(formData.get("account_type") ?? "checking");
+  if (!["checking", "savings", "other"].includes(accountType)) return { error: "Tipo de cuenta inválido" };
 
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase
@@ -24,7 +26,8 @@ export const createBankAccountAction = withPermission("finance", async (formData
     .insert({
       dealer_id: dealerId,
       name: bankName,
-      account_type: String(formData.get("account_name") ?? "").trim() || "checking",
+      holder_name: String(formData.get("holder_name") ?? "").trim() || null,
+      account_type: accountType,
       account_no: String(formData.get("account_number") ?? "").trim() || null,
       currency: String(formData.get("currency") ?? "DOP") as "DOP" | "USD",
       balance: Number(formData.get("balance") ?? 0) || 0
@@ -35,6 +38,35 @@ export const createBankAccountAction = withPermission("finance", async (formData
   await logAudit({ action: "create", entity: "bank_account", entityId: data.id, dealerId });
   revalidatePath("/finance");
   return { success: "Cuenta bancaria creada" };
+});
+
+export const updateBankAccountAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+  const accountId = String(formData.get("account_id") ?? "");
+  const bankName = String(formData.get("bank_name") ?? "").trim();
+  const accountType = String(formData.get("account_type") ?? "checking");
+  if (!accountId) return { error: "Cuenta bancaria no encontrada" };
+  if (bankName.length < 2) return { error: "Banco requerido" };
+  if (!["checking", "savings", "other"].includes(accountType)) return { error: "Tipo de cuenta inválido" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("bank_accounts")
+    .update({
+      name: bankName,
+      holder_name: String(formData.get("holder_name") ?? "").trim() || null,
+      account_type: accountType,
+      account_no: String(formData.get("account_number") ?? "").trim() || null,
+      currency: String(formData.get("currency") ?? "DOP") as "DOP" | "USD",
+      is_active: formData.get("is_active") === "on"
+    })
+    .eq("id", accountId)
+    .eq("dealer_id", dealerId)
+    .select("id")
+    .maybeSingle();
+  if (error || !data) return { error: error?.message ?? "No se pudo actualizar la cuenta bancaria" };
+  await logAudit({ action: "update", entity: "bank_account", entityId: accountId, dealerId });
+  revalidatePath("/finance");
+  return { success: "Cuenta bancaria actualizada" };
 });
 
 export const createTransactionAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {

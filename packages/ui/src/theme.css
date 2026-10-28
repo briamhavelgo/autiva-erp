@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --radius: 0.625rem;
 
   --background: oklch(1 0 0);
@@ -42,6 +43,7 @@
 
 /* Base Dark Mode - Soft, low contrast surfaces */
 .dark {
+  color-scheme: dark;
   --background: oklch(0.15 0.01 230);
   --foreground: oklch(0.96 0.01 230);
   --card: oklch(0.18 0.012 230);

@@ -1,8 +1,14 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 import { Car, AlertCircle, CheckCircle2, Clock, Ban, HelpCircle, ArrowLeft } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardDescription, CardFooter, Button } from "@autiva/ui/components";
 import { createSupabaseServerClient } from "@autiva/database";
 import { AcceptInviteClient } from "./accept-invite-client";
+
+export const metadata: Metadata = {
+  title: "Aceptar invitación",
+  description: "Completa tu perfil y crea tu contraseña para acceder al ERP del concesionario."
+};
 
 interface PageProps {
   searchParams: Promise<{ token?: string }>;

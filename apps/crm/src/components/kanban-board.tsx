@@ -69,7 +69,7 @@ export function KanbanBoard({ leads }: { leads: KanbanLead[] }) {
               {items.map((lead) => (
                 <div key={lead.id} className="rounded-md border bg-card p-3 shadow-sm">
                   <p className="text-sm font-medium">{lead.name}</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
+                  <p className="mt-0.5 break-words text-xs text-muted-foreground" title={lead.email ?? undefined}>
                     {[lead.phone, lead.email].filter(Boolean).join(" · ") || "Sin contacto"}
                   </p>
                   {lead.interest_make || lead.interest_model ? (
@@ -83,7 +83,7 @@ export function KanbanBoard({ leads }: { leads: KanbanLead[] }) {
                   {lead.amount ? <p className="text-xs font-semibold">Oferta: {fmtMoney(lead.amount)}</p> : null}
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <Select value={lead.stage} onValueChange={(v) => move(lead.id, v)} disabled={pending}>
-                      <SelectTrigger className="h-7 w-32 text-xs">
+                      <SelectTrigger className="h-7 w-32 text-xs" aria-label={`Etapa de ${lead.name}`}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>

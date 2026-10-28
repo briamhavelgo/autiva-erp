@@ -32,7 +32,8 @@ function useToast(state: AdminActionResult) {
 
 export function UserRowActions({
   user,
-  dealers
+  dealers,
+  currentUserId
 }: {
   user: {
     id: string;
@@ -44,6 +45,7 @@ export function UserRowActions({
     dealer_id: string | null;
   };
   dealers: { id: string; name: string }[];
+  currentUserId: string;
 }) {
   const [activeState, activeAction, activePending] = useActionState(setUserActiveAction, initial);
   const [superState, superAction, superPending] = useActionState(toggleSuperadminAction, initial);
@@ -60,14 +62,16 @@ export function UserRowActions({
     if (resetState.success) setOpen(false);
   }, [resetState]);
 
+  const isSelf = user.id === currentUserId;
+
   return (
     <div className="flex items-center justify-end gap-2">
       <form action={assignAction} className="flex items-center gap-1.5">
         <input type="hidden" name="user_id" value={user.id} />
-        <Select name="dealer_id" defaultValue={user.dealer_id ?? ""}>
-          <SelectTrigger className="h-8 w-36 text-xs"><SelectValue placeholder="Dealer" /></SelectTrigger>
+        <Select name="dealer_id" defaultValue={user.dealer_id ?? "__none"} disabled={isSelf}>
+          <SelectTrigger className="h-8 w-36 text-xs" aria-label={`Dealer de ${user.full_name || user.email || "usuario"}`} disabled={isSelf}><SelectValue placeholder="Dealer" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="">Sin dealer</SelectItem>
+            <SelectItem value="__none">Sin dealer</SelectItem>
             {dealers.map((d) => (
               <SelectItem key={d.id} value={d.id}>
                 {d.name}
@@ -75,8 +79,8 @@ export function UserRowActions({
             ))}
           </SelectContent>
         </Select>
-        <Select name="role" defaultValue={user.role}>
-          <SelectTrigger className="h-8 w-28 text-xs"><SelectValue /></SelectTrigger>
+        <Select name="role" defaultValue={user.role} disabled={isSelf}>
+          <SelectTrigger className="h-8 w-28 text-xs" aria-label={`Rol de ${user.full_name || user.email || "usuario"}`} disabled={isSelf}><SelectValue /></SelectTrigger>
           <SelectContent>
             {USER_ROLES.map((r) => (
               <SelectItem key={r} value={r}>
@@ -85,14 +89,14 @@ export function UserRowActions({
             ))}
           </SelectContent>
         </Select>
-        <Button type="submit" size="sm" variant="outline" disabled={assignPending}>
+        <Button type="submit" size="sm" variant="outline" disabled={assignPending || isSelf} title={isSelf ? "No puedes reasignar tu propia cuenta" : undefined}>
           Guardar
         </Button>
       </form>
       <form action={activeAction}>
         <input type="hidden" name="user_id" value={user.id} />
         <input type="hidden" name="active" value={user.is_active ? "off" : "on"} />
-        <Button type="submit" size="sm" variant={user.is_active ? "outline" : "default"} disabled={activePending}>
+        <Button type="submit" size="sm" variant={user.is_active ? "outline" : "default"} disabled={activePending || isSelf} title={isSelf ? "No puedes desactivar tu propia cuenta" : undefined}>
           {user.is_active ? "Desactivar" : "Activar"}
         </Button>
       </form>
@@ -100,7 +104,7 @@ export function UserRowActions({
       <form action={superAction}>
         <input type="hidden" name="user_id" value={user.id} />
         <input type="hidden" name="active" value={user.is_superadmin ? "off" : "on"} />
-        <Button type="submit" size="sm" variant={user.is_superadmin ? "destructive" : "outline"} disabled={superPending}>
+        <Button type="submit" size="sm" variant={user.is_superadmin ? "destructive" : "outline"} disabled={superPending || isSelf} title={isSelf ? "No puedes cambiar tu propio acceso" : undefined}>
           {user.is_superadmin ? "Quitar admin" : "Hacer admin"}
         </Button>
       </form>

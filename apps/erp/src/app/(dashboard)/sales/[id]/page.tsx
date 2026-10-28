@@ -5,7 +5,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { FileText } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
-import { fmtMoney, fmtDate, ORDER_STATUS_LABELS, ORDER_STATUS_VARIANTS } from "@/lib/format";
+import { COMMISSION_STATUS_LABELS, fmtMoney, fmtDate, ORDER_STATUS_LABELS, ORDER_STATUS_VARIANTS } from "@/lib/format";
 import { OrderActions } from "./order-actions";
 
 const FLOW = ["draft", "confirmed", "invoiced", "delivered"] as const;
@@ -206,7 +206,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             {order.commissions && order.commissions.length > 0 ? (
               <div className="border-t pt-3 text-sm">
                 <p className="font-medium">Comisión vendedor</p>
-                <p className="text-muted-foreground">{order.commissions[0]?.rate}% · {fmtMoney(order.commissions[0]?.amount ?? 0, order.sale_currency)} · {order.commissions[0]?.status}</p>              </div>
+                <p className="text-muted-foreground">{order.commissions[0]?.rate}% · {fmtMoney(order.commissions[0]?.amount ?? 0, order.sale_currency)} · {COMMISSION_STATUS_LABELS[order.commissions[0]?.status ?? ""] ?? order.commissions[0]?.status}</p>              </div>
             ) : null}
           </CardContent>
         </Card>

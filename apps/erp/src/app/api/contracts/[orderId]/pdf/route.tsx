@@ -4,16 +4,20 @@ import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { ContractPdf } from "@/lib/pdf-documents";
 import { documentFileName } from "@/lib/document-file-name";
 import { fmtDate, fmtMoney } from "@/lib/format";
+import { canViewModule } from "@/lib/permissions";
 
 export const runtime = "nodejs";
 
 export async function GET(_: Request, { params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = await params;
   const session = await requireActiveDealer();
+  if (!canViewModule(session.profile.role, "sales")) {
+    return new Response("No autorizado", { status: 403, headers: { "Cache-Control": "private, no-store" } });
+  }
   const supabase = await createSupabaseServerClient();
   const dealerId = session.profile.dealer_id!;
   const [{ data: order }, { data: dealer }] = await Promise.all([
-    supabase.from("sale_orders").select("*, customers(*), vehicles(*), profiles!sale_orders_salesperson_id_fkey(full_name)").eq("id", orderId).maybeSingle(),
+    supabase.from("sale_orders").select("*, customers(*), vehicles(*), profiles!sale_orders_salesperson_id_fkey(full_name)").eq("id", orderId).eq("dealer_id", dealerId).maybeSingle(),
     supabase.from("dealers").select("name, legal_name, rnc, address, phone, email, logo_url").eq("id", dealerId).maybeSingle()
   ]);
   if (!order || !dealer) return new Response("Contrato no encontrado", { status: 404 });

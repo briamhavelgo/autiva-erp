@@ -5,6 +5,7 @@ import { canAccessPath } from "@/lib/module-access-path";
 const authMiddleware = createAuthMiddleware({
   publicPaths: ["/login", "/suspended", "/unauthorized", "/auth"],
   canAccess: canAccessPath,
+  accessDeniedPath: "/unauthorized",
 });
 
 const DGII_606_DOWNLOAD_PATH = /^\/api\/ncf\/(?:606\/(?:source|reports|retentions)|607\/reports|608\/reports|609\/reports)\/[^/]+$/;

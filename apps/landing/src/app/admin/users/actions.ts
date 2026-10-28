@@ -136,11 +136,13 @@ export async function assignUserAction(_prev: AdminActionResult, formData: FormD
   const parsed = assignSchema.safeParse({
     user_id: formData.get("user_id"),
     role: formData.get("role"),
-    dealer_id: formData.get("dealer_id") || ""
+    dealer_id: formData.get("dealer_id") === "__none" ? "" : formData.get("dealer_id") || ""
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
   const supabase = await createSupabaseServerClient();
+  const { data: authData } = await supabase.auth.getUser();
+  if (authData.user?.id === parsed.data.user_id) return { error: "No puedes reasignar tu propia cuenta" };
   const { error } = await supabase.rpc("admin_assign_user", {
     p_uid: parsed.data.user_id,
     p_role: parsed.data.role,

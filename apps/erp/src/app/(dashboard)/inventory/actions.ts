@@ -27,7 +27,7 @@ const vehicleSchema = z.object({
   mileage: z.coerce.number().int().min(0).default(0),
   engine: z.string().optional(),
   transmission: z.string().optional(),
-  status: z.enum(["in_transit", "in_stock", "available", "reserved", "sold", "in_repair", "consigned", "in_auction", "lost"]).default("available"),
+  status: z.enum(["in_transit", "in_stock", "available", "reserved", "sold", "in_repair", "consigned", "in_auction", "returned", "lost"]).default("available"),
   source: z.string().default("purchase"),
   lot_number: z.string().optional(),
   purchase_price: optionalMoney,

@@ -46,7 +46,7 @@ export default async function FinancePage() {
       <PageHeader title="Finanzas" description="Bancos, cajas, movimientos, cuentas por cobrar y por pagar" />
       <FinanceClient
         role={session.profile.role}
-        accounts={(accounts ?? []).map((a) => ({ id: a.id, name: a.name, account_type: a.account_type, account_no: a.account_no, currency: a.currency }))}
+         accounts={(accounts ?? []).map((a) => ({ id: a.id, name: a.name, holder_name: a.holder_name, account_type: a.account_type, account_no: a.account_no, currency: a.currency, is_active: a.is_active }))}
         txns={(txns ?? []).map((t) => ({
           id: t.id,
           date: t.date,

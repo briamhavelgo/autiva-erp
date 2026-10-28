@@ -38,7 +38,7 @@ const STAGE_STATUS: Record<VehicleTrackingStage, VehicleStatus> = {
 };
 
 /** Estados que el tracking nunca pisa: los decide la operación (venta, reserva, taller). */
-const PROTECTED_STATUSES: VehicleStatus[] = ["sold", "reserved", "in_repair", "lost"];
+const PROTECTED_STATUSES: VehicleStatus[] = ["sold", "reserved", "in_repair", "returned", "lost"];
 
 /** Avance permitido del estado; el tracking nunca retrocede un vehículo. */
 const STATUS_RANK: Partial<Record<VehicleStatus, number>> = {

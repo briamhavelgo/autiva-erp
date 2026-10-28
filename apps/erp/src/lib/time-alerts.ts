@@ -65,8 +65,11 @@ export function periodLabel(period: string): string {
   return `${MONTHS[month - 1] ?? period} ${year}`;
 }
 
-function moneyAmount(amount: number): string {
-  return new Intl.NumberFormat("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
+function moneyAmount(amount: number, currency: string): string {
+  return `${currency} ${new Intl.NumberFormat("es-DO", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format(amount)}`;
 }
 
 export function buildDailyAlerts(data: DailyAlertData): DailyAlert[] {
@@ -76,8 +79,8 @@ export function buildDailyAlerts(data: DailyAlertData): DailyAlert[] {
   if (overdueCount > 0) {
     alerts.push({
       type: "cxc_overdue",
-      title: `CxC vencidas: ${overdueCount} cuota(s)`,
-      body: data.overdue.map((item) => `${item.currency} ${moneyAmount(item.amount)}`).join(" · "),
+      title: `CxC vencidas: ${overdueCount} ${overdueCount === 1 ? "cuota" : "cuotas"}`,
+      body: data.overdue.map((item) => moneyAmount(item.amount, item.currency)).join(" · "),
       link: "/finance",
       app: "erp",
       dedupe_key: `cxc-overdue:${data.date}`
@@ -87,7 +90,7 @@ export function buildDailyAlerts(data: DailyAlertData): DailyAlert[] {
   if (data.lowStock.available <= data.lowStock.threshold) {
     alerts.push({
       type: "low_stock",
-      title: `Stock bajo: ${data.lowStock.available} vehículo(s) disponibles`,
+      title: `Stock bajo: ${data.lowStock.available} ${data.lowStock.available === 1 ? "vehículo disponible" : "vehículos disponibles"}`,
       body: `El umbral configurado es ${data.lowStock.threshold}.`,
       link: "/inventory",
       app: "erp",
@@ -98,7 +101,7 @@ export function buildDailyAlerts(data: DailyAlertData): DailyAlert[] {
   if (data.aged.count > 0) {
     alerts.push({
       type: "aged_inventory",
-      title: `Inventario parado: ${data.aged.count} vehículo(s)`,
+      title: `Inventario parado: ${data.aged.count} ${data.aged.count === 1 ? "vehículo" : "vehículos"}`,
       body: `Llevan más de ${data.aged.days} días disponibles sin venderse.`,
       link: "/inventory",
       app: "erp",

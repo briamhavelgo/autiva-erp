@@ -82,6 +82,7 @@ export const VEHICLE_STATUS_LABELS: Record<string, string> = {
   in_repair: "En taller",
   consigned: "Consignado",
   in_auction: "En subasta",
+  returned: "Devuelto",
   lost: "Perdido"
 };
 
@@ -94,6 +95,7 @@ export const VEHICLE_STATUS_VARIANTS: Record<string, BadgeVariant> = {
   in_repair: "warning",
   consigned: "brand",
   in_auction: "brand",
+  returned: "secondary",
   lost: "destructive"
 };
 
@@ -123,6 +125,32 @@ export const ORDER_STATUS_VARIANTS: Record<string, BadgeVariant> = {
   invoiced: "warning",
   delivered: "success",
   cancelled: "destructive"
+};
+
+export const PURCHASE_STATUS_LABELS: Record<string, string> = {
+  draft: "Borrador",
+  placed: "Solicitada",
+  received: "Recibida",
+  cancelled: "Cancelada"
+};
+
+export const AUCTION_STATUS_LABELS: Record<string, string> = {
+  pending: "Pendiente",
+  bid: "Ofertada",
+  won: "Adjudicada",
+  lost: "No adjudicada"
+};
+
+export const CONSIGNMENT_STATUS_LABELS: Record<string, string> = {
+  in: "En consignación",
+  sold: "Vendida",
+  returned: "Devuelta"
+};
+
+export const COMMISSION_STATUS_LABELS: Record<string, string> = {
+  pending: "Pendiente",
+  paid: "Pagada",
+  cancelled: "Cancelada"
 };
 
 export const LEAD_STAGE_LABELS: Record<string, string> = {

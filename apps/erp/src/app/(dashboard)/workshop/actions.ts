@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
-import type { ActionResult } from "@/lib/use-toast-action";
 import { withPermission } from "@/lib/server-action";
 import { syncRepairOrderCost } from "@/lib/vehicle-costs-sync";
 
@@ -25,7 +25,15 @@ export const createRepairOrderAction = withPermission("workshop", async (formDat
     .select("id")
     .single();
   if (error) return { error: error.message };
-  if (data) await supabase.from("vehicles").update({ status: "in_repair" }).eq("id", vehicleId);
+  if (data) {
+    // Service/mechanic do not own inventory writes; the permission check above
+    // authorizes only the status change.
+    await createSupabaseAdminClient()
+      .from("vehicles")
+      .update({ status: "in_repair" })
+      .eq("id", vehicleId)
+      .eq("dealer_id", dealerId);
+  }
   await logAudit({ action: "create", entity: "repair_order", entityId: data?.id, dealerId });
   revalidatePath("/workshop");
   revalidatePath("/inventory");
@@ -71,7 +79,7 @@ export const addRepairItemAction = withPermission("workshop", async (formData: F
     }).eq("id", orderId).eq("dealer_id", dealerId);
   }
 
-  await syncRepairOrderCost(supabase, dealerId, orderId);
+  await syncRepairOrderCost(createSupabaseAdminClient(), dealerId, orderId);
   revalidatePath("/workshop");
   revalidatePath("/inventory");
   return { success: "Partida agregada" };
@@ -99,7 +107,7 @@ export const setRepairStatusAction = withPermission("workshop", async (formData:
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.from("repair_orders").update({ status }).eq("id", orderId).eq("dealer_id", dealerId);
   if (error) return { error: error.message };
-  await syncRepairOrderCost(supabase, dealerId, orderId);
+  await syncRepairOrderCost(createSupabaseAdminClient(), dealerId, orderId);
   await logAudit({ action: "status_change", entity: "repair_order", entityId: orderId, dealerId });
   revalidatePath("/workshop");
   revalidatePath("/inventory");

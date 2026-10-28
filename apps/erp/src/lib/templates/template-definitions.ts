@@ -86,10 +86,10 @@ export const INVENTORY_COLUMNS: TemplateColumnDefinition[] = [
     key: "status",
     header: "Estado",
     aliases: ["status", "estado", "estatus", "condicion"],
-    description: "Estado operativo: available, in_transit, in_stock, reserved, sold, in_repair, consigned.",
+    description: "Estado operativo: available, in_transit, in_stock, reserved, sold, in_repair, consigned, returned.",
     required: false,
     type: "enum",
-    allowedValues: ["available", "in_transit", "in_stock", "reserved", "sold", "in_repair", "consigned"],
+    allowedValues: ["available", "in_transit", "in_stock", "reserved", "sold", "in_repair", "consigned", "returned"],
     example: "available"
   },
   {

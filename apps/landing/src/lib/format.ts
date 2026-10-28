@@ -35,8 +35,8 @@ export const DEALER_STATUS_LABELS: Record<string, string> = {
 export const USER_ROLES = ["owner", "admin", "manager", "sales", "finance", "service", "mechanic", "viewer"] as const;
 
 export const USER_ROLE_LABELS: Record<string, string> = {
-  owner: "Owner",
-  admin: "Admin",
+  owner: "Dueño",
+  admin: "Administrador",
   manager: "Gerente",
   sales: "Ventas",
   finance: "Finanzas",
