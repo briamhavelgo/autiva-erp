@@ -16,18 +16,18 @@ const NAV = [
 ];
 
 const FEATURES = [
-  { icon: Car, title: "Inventario", text: "Patio, trÃƒÂ¡nsito, subastas y consignaciÃƒÂ³n. Costos, mÃƒÂ¡rgenes y estado por unidad." },
-  { icon: ShoppingCart, title: "Compras y subastas", text: "Ãƒâ€œrdenes de compra, costos de importaciÃƒÂ³n y registro de pujas." },
+  { icon: Car, title: "Inventario", text: "Patio, tránsito, subastas y consignación. Costos, márgenes y estado por unidad." },
+  { icon: ShoppingCart, title: "Compras y subastas", text: "Órdenes de compra, costos de importación y registro de pujas." },
   { icon: BadgeDollarSign, title: "Ventas y contratos", text: "Financiamiento, apartados y contratos con firmas y trazabilidad." },
-  { icon: Wrench, title: "Taller", text: "Ãƒâ€œrdenes de trabajo, diagnÃƒÂ³stico, mecÃƒÂ¡nicos y repuestos." },
-  { icon: Wallet, title: "Finanzas y NCF", text: "Caja, cuentas, cobros, pagos y emisiÃƒÂ³n de NCF conforme a DGII." },
+  { icon: Wrench, title: "Taller", text: "Órdenes de trabajo, diagnóstico, mecánicos y repuestos." },
+  { icon: Wallet, title: "Finanzas y NCF", text: "Caja, cuentas, cobros, pagos y emisión de NCF conforme a DGII." },
   { icon: Target, title: "CRM", text: "Pipeline de ventas con kanban: del lead ganado hasta el contrato." }
 ];
 
 const TRUST = [
-  { icon: Landmark, title: "NCF nativo", text: "Secuencias B01/B02/B14/B15 por concesionario, controladas segÃƒÂºn la normativa DGII." },
-  { icon: ShieldCheck, title: "Multi-tenant seguro", text: "Cada concesionario aÃƒÂ­sla su data con seguridad a nivel de fila. CÃƒÂ©dulas y RNC cifrados." },
-  { icon: Building2, title: "Multi-oficina", text: "Sucursales, roles por usuario y pistas de auditorÃƒÂ­a de cada movimiento." }
+  { icon: Landmark, title: "NCF nativo", text: "Secuencias B01/B02/B14/B15 por concesionario, controladas según la normativa DGII." },
+  { icon: ShieldCheck, title: "Multi-tenant seguro", text: "Cada concesionario aísla su data con seguridad a nivel de fila. Cédulas y RNC cifrados." },
+  { icon: Building2, title: "Multi-oficina", text: "Sucursales, roles por usuario y pistas de auditoría de cada movimiento." }
 ];
 
 const PRICING = [PLANS.starter, PLANS.pro];
@@ -51,7 +51,7 @@ const JSON_LD = {
   applicationCategory: "BusinessApplication",
   operatingSystem: "Web",
   inLanguage: "es-DO",
-  description: "ERP y CRM para concesionarios de vehÃƒÂ­culos en RepÃƒÂºblica Dominicana: inventario, ventas con financiamiento, taller, finanzas y emisiÃƒÂ³n de NCF conforme a DGII.",
+  description: "ERP y CRM para concesionarios de vehículos en República Dominicana: inventario, ventas con financiamiento, taller, finanzas y emisión de NCF conforme a DGII.",
   offers: [
     { "@type": "Offer", name: "Starter", price: String(PLANS.starter.price), priceCurrency: "DOP" },
     { "@type": "Offer", name: "Pro", price: String(PLANS.pro.price), priceCurrency: "DOP" }
@@ -70,12 +70,13 @@ export default async function LandingPage() {
       <script
         type="application/ld+json"
         nonce={nonce}
+        suppressHydrationWarning
         dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }}
       />
 
       <header className="sticky top-0 z-40 border-b border-white/10 bg-[#070b12]/60 backdrop-blur-xl">
         <div className="mx-auto flex h-20 max-w-6xl items-center justify-between px-4">
-          <Link href="/" className="flex items-center gap-2" aria-label="Autiva Ã¢â‚¬â€ inicio">
+          <Link href="/" className="flex items-center gap-2" aria-label="Autiva — inicio">
             <div className="flex h-8 w-8 items-center justify-center rounded bg-brand text-brand-foreground">
               <Car className="h-5 w-5" aria-hidden />
             </div>
@@ -122,20 +123,20 @@ export default async function LandingPage() {
       </header>
 
       <main>
-        <section className="relative overflow-hidden" aria-label="PresentaciÃƒÂ³n">
+        <section className="relative overflow-hidden" aria-label="Presentación">
           <div className="grid-lines absolute inset-0" aria-hidden />
           <div className="glow absolute -top-40 left-1/2 h-[420px] w-[720px] -translate-x-1/2" aria-hidden />
           <div className="relative mx-auto grid max-w-6xl gap-16 px-4 pb-24 pt-20 lg:grid-cols-2 lg:items-center lg:pt-28">
             <div>
               <p className="mb-8 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1">
                 <span className="h-2 w-2 animate-pulse rounded-full bg-brand" aria-hidden />
-                <span className="text-xs font-bold uppercase tracking-widest text-white/60">Autiva SaaS Ã‚Â· RepÃƒÂºblica Dominicana</span>
+                <span className="text-xs font-bold uppercase tracking-widest text-white/60">Autiva SaaS · República Dominicana</span>
               </p>
               <h1 className="font-display text-5xl uppercase leading-[0.95] sm:text-6xl lg:text-7xl">
                 El <span className="text-gradient">patio</span>, el taller y la caja en un solo sistema
               </h1>
               <p className="mt-6 max-w-xl text-lg leading-relaxed text-white/60">
-                Plataforma integral diseÃƒÂ±ada para concesionarios dominicanos. Conecta tu inventario, ventas con financiamiento, taller, CRM y facturaciÃƒÂ³n con NCF en tiempo real.
+                Plataforma integral diseñada para concesionarios dominicanos. Conecta tu inventario, ventas con financiamiento, taller, CRM y facturación con NCF en tiempo real.
               </p>
               <div className="mt-10 flex flex-wrap gap-4">
                 <Button asChild size="lg" className="bg-brand text-brand-foreground shadow-[0_0_20px_oklch(0.61_0.19_225/0.35)] hover:bg-brand/90">
@@ -148,8 +149,8 @@ export default async function LandingPage() {
               <dl className="mt-12 grid max-w-md grid-cols-3 gap-6 border-t border-white/10 pt-8">
                 {[
                   ["1", "Pila de datos, cero papel"],
-                  ["24/7", "NCF al dÃƒÂ­a con DGII"],
-                  ["x2", "RotaciÃƒÂ³n de patio"]
+                  ["24/7", "NCF al día con DGII"],
+                  ["x2", "Rotación de patio"]
                 ].map(([n, l]) => (
                   <div key={n}>
                     <dd className="font-display text-2xl text-brand-muted">{n}</dd>
@@ -211,10 +212,10 @@ export default async function LandingPage() {
           <div className="mx-auto mb-16 max-w-2xl text-center">
             <p className="text-xs font-bold uppercase tracking-[0.25em] text-brand-muted">Producto</p>
             <h2 className="mt-3 font-display text-4xl uppercase sm:text-5xl">
-              Una plataforma. <span className="text-white/40">Cada ÃƒÂ¡rea conectada.</span>
+              Una plataforma. <span className="text-white/40">Cada área conectada.</span>
             </h2>
             <p className="mt-4 text-white/60">
-              MÃƒÂ³dulos integrados para una gestiÃƒÂ³n fluida desde la recepciÃƒÂ³n del vehÃƒÂ­culo hasta la facturaciÃƒÂ³n final.
+              Módulos integrados para una gestión fluida desde la recepción del vehículo hasta la facturación final.
             </p>
           </div>
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -296,9 +297,9 @@ export default async function LandingPage() {
         <section id="equipo" className="relative overflow-hidden border-t border-white/10" aria-label="Agendar demo">
           <div className="glow absolute inset-0" aria-hidden />
           <div className="relative mx-auto max-w-4xl px-4 py-24 text-center">
-            <h2 className="font-display text-4xl uppercase sm:text-5xl">Tu prÃƒÂ³ximo auto vendido empieza aquÃƒÂ­</h2>
+            <h2 className="font-display text-4xl uppercase sm:text-5xl">Tu próximo auto vendido empieza aquí</h2>
             <p className="mx-auto mt-4 max-w-xl text-white/60">
-              CuÃƒÂ©ntanos de tu concesionario y agenda una demo guiada con nuestro equipo.
+              Cuéntanos de tu concesionario y agenda una demo guiada con nuestro equipo.
             </p>
             <Button asChild size="lg" className="mt-10 bg-brand text-brand-foreground shadow-[0_0_20px_oklch(0.61_0.19_225/0.35)] hover:bg-brand/90">
               <Link href="/contacto">Agendar demo <ArrowRight aria-hidden /></Link>
@@ -313,14 +314,14 @@ export default async function LandingPage() {
             <Car className="h-4 w-4 text-brand-muted" aria-hidden />
             <span className="font-display uppercase tracking-wider text-white/70">Autiva</span>
           </p>
-          <nav className="flex flex-wrap justify-center gap-6 text-xs font-bold uppercase tracking-widest" aria-label="Pie de pÃƒÂ¡gina">
+           <nav className="flex flex-wrap justify-center gap-6 text-xs font-bold uppercase tracking-widest" aria-label="Pie de página">
             <a href="#producto" className="transition-colors hover:text-white">Producto</a>
             <a href="#precios" className="transition-colors hover:text-white">Precios</a>
             <Link href="/contacto" className="transition-colors hover:text-white">Contacto</Link>
             <Link href="/login" className="transition-colors hover:text-white">Acceso</Link>
           </nav>
           <p className="text-center text-xs md:text-right">
-            Ã‚Â© {new Date().getFullYear()} Autiva Ã‚Â· Hecho para concesionarios en RepÃƒÂºblica Dominicana
+             © {new Date().getFullYear()} Autiva · Hecho para concesionarios en República Dominicana
           </p>
         </div>
       </footer>

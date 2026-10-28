@@ -78,8 +78,8 @@ export default async function DealerDetailPage({ params }: { params: Promise<{ i
 
         <Card>
           <CardHeader>
-            <CardTitle>Editar suscripción</CardTitle>
-            <CardDescription>Cambiar plan, estado o nombre (auditado).</CardDescription>
+            <CardTitle>Editar suscripción y licencia</CardTitle>
+            <CardDescription>Cambiar plan, estado, nombre o exención de licencia (auditado).</CardDescription>
           </CardHeader>
           <CardContent>
             <DealerDetailForm dealer={dealer} />

@@ -39,7 +39,7 @@ export default async function SubscriptionsPage() {
           </CardHeader>
           <CardContent>
             <p className="text-2xl font-bold">{byPlan.starter}</p>
-            <p className="text-xs text-muted-foreground pt-1">ERP base</p>
+             <p className="text-xs text-muted-foreground pt-1">ERP base · total por plan</p>
           </CardContent>
         </Card>
         <Card>
@@ -48,7 +48,7 @@ export default async function SubscriptionsPage() {
           </CardHeader>
           <CardContent>
             <p className="text-2xl font-bold">{byPlan.pro}</p>
-            <p className="text-xs text-muted-foreground pt-1">ERP + CRM</p>
+             <p className="text-xs text-muted-foreground pt-1">ERP + CRM · total por plan</p>
           </CardContent>
         </Card>
         <Card>
@@ -73,7 +73,7 @@ export default async function SubscriptionsPage() {
 
       <Card className="border-brand/20 bg-brand/5">
         <CardHeader>
-          <CardTitle className="text-base font-semibold">MRR estimado</CardTitle>
+           <CardTitle className="text-base font-semibold">MRR facturable estimado</CardTitle>
         </CardHeader>
         <CardContent className="text-sm">
           <p className="text-2xl font-bold text-emerald-600">{formatPlanPrice(mrrDop)} / mes</p>
@@ -82,8 +82,8 @@ export default async function SubscriptionsPage() {
             Los costos de infraestructura se revisan por separado; no se estiman aquí.
           </p>
           {exemptCount > 0 ? (
-            <p className="pt-1 text-xs text-muted-foreground">
-              {exemptCount} concesionario(s) con licencia exenta no se incluyen en el MRR.
+             <p className="pt-1 text-xs text-muted-foreground">
+               {exemptCount} concesionario{exemptCount === 1 ? "" : "s"} con licencia exenta no se incluye{exemptCount === 1 ? "" : "n"} en el MRR.
             </p>
           ) : null}
         </CardContent>
@@ -97,7 +97,7 @@ export default async function SubscriptionsPage() {
           {!dealers?.length ? (
             <p className="text-sm text-muted-foreground">Sin concesionarios registrados.</p>
           ) : (
-            <Table>
+            <Table scrollRegionLabel="Tabla de suscripciones">
               <TableHeader>
                 <TableRow>
                   <TableHead>Concesionario</TableHead>
