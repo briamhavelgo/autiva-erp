@@ -15,7 +15,7 @@ export function LeadForm() {
         <Label htmlFor="name">Nombre completo *</Label>
         <Input id="name" name="name" placeholder="Juan Pérez" required />
       </div>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="grid gap-2">
           <Label htmlFor="phone">Teléfono</Label>
           <Input id="phone" name="phone" placeholder="809-555-0142" />
@@ -25,7 +25,7 @@ export function LeadForm() {
           <Input id="email" name="email" type="email" placeholder="juan@example.com" />
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="grid gap-2">
           <Label htmlFor="interest_make">Marca de interés</Label>
           <Input id="interest_make" name="interest_make" placeholder="Honda" />
@@ -35,7 +35,7 @@ export function LeadForm() {
           <Input id="interest_model" name="interest_model" placeholder="Civic" />
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="grid gap-2">
           <Label htmlFor="budget">Presupuesto (DOP)</Label>
           <Input id="budget" name="budget" type="number" inputMode="numeric" placeholder="1200000" />
@@ -48,7 +48,7 @@ export function LeadForm() {
       <div className="grid gap-2">
         <Label htmlFor="source">Fuente</Label>
         <Select name="source" defaultValue="walkin">
-          <SelectTrigger><SelectValue /></SelectTrigger>
+          <SelectTrigger aria-label="Fuente del lead"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="walkin">Paseo / Visita</SelectItem>
             <SelectItem value="web">Sitio web</SelectItem>

@@ -103,7 +103,7 @@ export async function moveLeadStageAction(leadId: string, stage: LeadStage): Pro
   if (stage === "won") patch.won_at = new Date().toISOString();
   if (stage !== "won") patch.won_at = null;
 
-  const { error } = await supabase.from("leads").update(patch).eq("id", leadId);
+  const { error } = await supabase.from("leads").update(patch).eq("id", leadId).eq("dealer_id", dealerId);
   if (error) return { error: error.message };
   revalidatePath("/leads");
   return {};
@@ -115,7 +115,7 @@ export async function deleteLeadAction(leadId: string): Promise<{ error?: string
   const dealerId = context.dealerId;
 
   const supabase = await createSupabaseServerClient();
-  const { error } = await supabase.from("leads").delete().eq("id", leadId);
+  const { error } = await supabase.from("leads").delete().eq("id", leadId).eq("dealer_id", dealerId);
   if (error) return { error: error.message };
   await logAudit({ action: "delete", entity: "lead", entityId: leadId, dealerId });
   revalidatePath("/leads");
