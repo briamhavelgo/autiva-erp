@@ -15,7 +15,7 @@ export default async function AdminDashboardPage() {
       supabase.from("dealers").select("*", { count: "exact", head: true }),
       supabase.from("dealers").select("*", { count: "exact", head: true }).eq("status", "active"),
       supabase.from("profiles").select("*", { count: "exact", head: true }),
-      supabase.from("vehicles").select("*", { count: "exact", head: true }),
+      supabase.from("vehicles").select("id", { count: "exact", head: true }),
       supabase.from("sale_orders").select("*", { count: "exact", head: true }).eq("status", "confirmed").gte("created_at", monthAgo),
       supabase.from("demo_requests").select("*", { count: "exact", head: true }).eq("status", "new")
     ]);

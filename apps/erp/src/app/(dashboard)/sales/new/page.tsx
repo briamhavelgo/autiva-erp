@@ -1,14 +1,23 @@
 import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { PageHeader } from "@/components/page-header";
 import { requireModuleEdit } from "@/lib/module-access";
 import { canViewModule } from "@/lib/permissions";
 import { buildEcfReadinessWarnings, certificateValidTo } from "@/lib/ecf-readiness";
+import { validateLeadQuoteHandoff } from "@/lib/lead-quote-handoff";
 import { santoDomingoDate } from "@/lib/time-alerts";
+import { z } from "zod";
 import { OrderForm } from "./order-form";
 
-export default async function NewOrderPage() {
+export default async function NewOrderPage({
+  searchParams
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
   const session = await requireModuleEdit("sales");
   const supabase = await createSupabaseServerClient();
+  const admin = createSupabaseAdminClient();
+  const params = await searchParams;
 
   const [
     { data: customers },
@@ -22,9 +31,10 @@ export default async function NewOrderPage() {
     { data: bankAccounts }
   ] = await Promise.all([
     supabase.from("customers").select("id, full_name").order("full_name"),
-    supabase
+    admin
       .from("vehicles")
-      .select("id, stock_no, make, model, year, source, cif_usd, cif_exchange_rate, co2_g_km, placa_amount, placa_currency, marbete_amount, co2_amount, co2_currency, list_price, list_currency")
+      .select("id, dealer_id, status, stock_no, make, model, year, source, cif_usd, cif_exchange_rate, co2_g_km, placa_amount, placa_currency, marbete_amount, co2_amount, co2_currency, list_price, list_currency")
+      .eq("dealer_id", session.profile.dealer_id!)
       .in("status", ["available", "in_stock", "reserved"]),
     supabase.from("profiles").select("id, full_name").in("role", ["owner", "admin", "manager", "sales"]),
     supabase.from("dealer_financial_entities").select("id, kind, name").eq("is_active", true).order("name"),
@@ -34,6 +44,67 @@ export default async function NewOrderPage() {
     supabase.from("cash_boxes").select("id, name, currency, open_at, closed_at, is_active").eq("is_active", true),
     supabase.from("bank_accounts").select("id, name, currency").eq("is_active", true)
   ]);
+
+  let leadHandoff: {
+    leadId: string;
+    quoteId: string;
+    leadName: string;
+    leadPhone: string | null;
+    leadEmail: string | null;
+    vehicleId: string;
+    listPrice: number;
+    currency: "DOP" | "USD";
+  } | null = null;
+  let leadHandoffError: string | undefined;
+  const rawLeadId = params.lead_id;
+  const rawQuoteId = params.quote_id;
+
+  if (rawLeadId !== undefined || rawQuoteId !== undefined) {
+    const leadId = typeof rawLeadId === "string" ? rawLeadId : "";
+    const quoteId = typeof rawQuoteId === "string" ? rawQuoteId : "";
+    if (!z.uuid().safeParse(leadId).success || !z.uuid().safeParse(quoteId).success) {
+      leadHandoffError = "El enlace del prospecto o de la cotización no es válido.";
+    } else {
+      const [{ data: lead, error: leadError }, { data: quote, error: quoteError }] = await Promise.all([
+        supabase.from("leads").select("id, dealer_id, name, phone, email, archived_at").eq("id", leadId).maybeSingle(),
+        supabase.from("lead_vehicle_quotes").select("id, dealer_id, lead_id, vehicle_id, price, currency, valid_until, status").eq("id", quoteId).eq("lead_id", leadId).maybeSingle()
+      ]);
+      if (leadError || quoteError) {
+        leadHandoffError = "No se pudo verificar el prospecto y su cotización.";
+      } else {
+        const vehicle = (vehicles ?? []).find((row) => row.id === quote?.vehicle_id);
+        const validation = validateLeadQuoteHandoff({
+          dealerId: session.profile.dealer_id!,
+          leadId,
+          quoteId,
+          today: santoDomingoDate(),
+          lead,
+          quote,
+          vehicle: vehicle ? {
+            id: vehicle.id,
+            dealer_id: vehicle.dealer_id,
+            status: vehicle.status,
+            list_price: vehicle.list_price,
+            list_currency: vehicle.list_currency
+          } : null
+        });
+        if (!validation.ok) {
+          leadHandoffError = validation.error;
+        } else {
+          leadHandoff = {
+            leadId,
+            quoteId,
+            leadName: lead!.name,
+            leadPhone: lead!.phone,
+            leadEmail: lead!.email,
+            vehicleId: validation.vehicleId,
+            listPrice: validation.listPrice,
+            currency: validation.currency
+          };
+        }
+      }
+    }
+  }
 
   const financingEntities = (entities ?? []).filter((entity) => entity.kind === "financing").map(({ id, name }) => ({ id, name }));
   const banks = (entities ?? []).filter((entity) => entity.kind === "bank").map(({ id, name }) => ({ id, name }));
@@ -68,7 +139,7 @@ export default async function NewOrderPage() {
       <PageHeader title="Nueva orden de venta" description="Se crea en borrador; el vehículo queda reservado" />
       <OrderForm
         customers={customers ?? []}
-        vehicles={(vehicles ?? []).map((v) => ({
+         vehicles={(vehicles ?? []).map((v) => ({
            id: v.id,
            label: `${v.stock_no} · ${v.make} ${v.model} ${v.year ?? ""}`,
            source: v.source,
@@ -83,7 +154,7 @@ export default async function NewOrderPage() {
           year: v.year,
           list_price: v.list_price,
           list_currency: v.list_currency
-        }))}
+         }))}
         salespeople={salespeople ?? []}
         financingEntities={financingEntities}
         banks={banks}
@@ -92,6 +163,8 @@ export default async function NewOrderPage() {
         ecfWarnings={ecfWarnings}
         showSettingsLink={canViewModule(session.profile.role, "settings")}
         showNcfLink={canViewModule(session.profile.role, "ncf")}
+        leadHandoff={leadHandoff}
+        leadHandoffError={leadHandoffError}
       />
     </div>
   );

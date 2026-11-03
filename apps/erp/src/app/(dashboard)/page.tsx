@@ -33,14 +33,14 @@ export default async function DashboardPage() {
 
   const [
     { count: available },
-    { count: leadsOpen },
+    { data: openLeadStages, error: leadStagesError },
     { count: monthSales },
     { data: recentOrders },
     { data: vehicles },
     { data: repairs }
   ] = await Promise.all([
-    supabase.from("vehicles").select("*", { count: "exact", head: true }).eq("status", "available"),
-    supabase.from("leads").select("*", { count: "exact", head: true }).in("stage", ["new", "contacted", "qualified", "proposal", "negotiation"]),
+    supabase.from("vehicles").select("id", { count: "exact", head: true }).eq("status", "available"),
+    supabase.from("dealer_lead_stages").select("stage_key").eq("category", "open"),
     supabase
       .from("sale_orders")
       .select("*", { count: "exact", head: true })
@@ -57,6 +57,12 @@ export default async function DashboardPage() {
       .in("status", ["in_stock", "available", "reserved", "in_repair", "in_transit"]),
     supabase.from("repair_orders").select("status")
   ]);
+
+  if (leadStagesError) throw leadStagesError;
+  const { count: leadsOpen, error: leadsOpenError } = openLeadStages?.length
+    ? await supabase.from("leads").select("*", { count: "exact", head: true }).in("stage", openLeadStages.map(({ stage_key }) => stage_key))
+    : { count: 0, error: null };
+  if (leadsOpenError) throw leadsOpenError;
 
   const salesByMonth = months.map((m) => {
     const orders = (recentOrders ?? []).filter((o) => (o.sale_date ?? "").slice(0, 7) === m.key);

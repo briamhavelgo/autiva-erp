@@ -1,12 +1,12 @@
 # Informe Ejecutivo y Auditoría de Avance — Autiva SaaS
 
-> **Actualización 2026-10-20:** este informe es una fotografía de agosto de 2026. El estado real debe leerse en el código y en `AGENTS.md`. Correcciones importantes: el ERP y la fiscalidad están maduros; post-venta ya guarda encuesta estructurada (rating/comentario), un estado manual de garantía y un **módulo mínimo de reclamaciones (`/claims`)**, aunque no es un sistema de casos con adjuntos; el CRM sigue siendo un Kanban mínimo, sin WhatsApp/Gemini/agenda/cotizador/automatizaciones; **los créditos IA no existen** en base de datos ni se recargan; y landing/admin ya comparten una única fuente de precios (Starter RD$4,900 / Pro RD$9,900). No tomar las cifras de “100%” como certificación de producto.
+> **Actualización 2026-11-03:** la auditoría y los porcentajes de abajo son una fotografía histórica de agosto de 2026, no una certificación actual. El CRM ahora ofrece pipeline compartido/configurable, ficha e historial, seguimientos/agenda manual, inventario comercial, cotizaciones PDF no fiscales, traspaso explícito de cotización aceptada al ERP y dashboard básico. Abrir/aceptar una cotización o marcar ganado no crea una orden, cobro ni reserva; el ERP vuelve a validar el traspaso y solo crea la orden al confirmar el formulario. WhatsApp, Gemini, campañas, automatizaciones y analítica avanzada siguen pendientes; no existen créditos IA.
 
 - **Fecha de Evaluación:** Agosto 2026
 - **Proyecto:** Autiva (ERP + CRM Multi-Tenant para Concesionarios de Vehículos en la República Dominicana)
 - **Alcance del Informe:** Evaluación comparativa del desarrollo actual frente al [Documento Funcional y Técnico de Arquitectura](file:///C:/Users/Usuario/projects/autiva-erp/docs/documento-funcional-tecnico.md) (v1.0).
 - **Destinatarios:** Dirección de Proyecto, Inversionistas, Gerencia Operativa y Equipo Directivo.
-- **Estado Global:** **Fase 1 (MVP Transaccional, ERP Base Completo, Landing Page y Consola SuperAdmin) COMPLETADA AL 100%**. La base operativa, contable, post-venta, fiscal (DGII) y de seguridad se encuentra totalmente lista para operación comercial. **Fase 2 (Omnicanalidad y Agente de IA Gemini) programada para ejecución inmediata**.
+- **Estado Global (fotografía histórica de agosto de 2026):** el informe original declaraba la Fase 1 completa y la Fase 2 planificada; ese porcentaje no se recalculó. Para el estado funcional vigente, consultar la actualización del 2026-11-03 y `AGENTS.md`.
 
 ---
 
@@ -24,24 +24,24 @@ Al cierre de esta evaluación, el proyecto ha completado exitosamente su hito m�
 ┌─────────────────────────────────────────────────────────────────────────────────────────┐
 │                           ESTADO GLOBAL DE DESARROLLO AUTIVA                            │
 ├───────────────────────────────┬───────────────────────────────┬─────────────────────────┤
-│    ERP Base (Módulos 1-10)    │  Landing & SuperAdmin (M20)   │ CRM Premium (M11-M19)   │
-│         [ 100% COMPLETADO ]   │         [ 100% COMPLETADO ]   │    [ 15% EN PROCESO ]   │
+│    ERP Base (Módulos 1-10)    │  Landing & SuperAdmin (M20)   │ CRM Comercial (M11-M19) │
+│       [ BASE OPERATIVA ]      │      [ CONSOLA ACTIVA ]       │ [ BASE ENTREGADA ]      │
 └───────────────────────────────┴───────────────────────────────┴─────────────────────────┘
 ```
 
 - **Avance del Motor Operativo (ERP Base):** **100%** de los 10 módulos operativos completados y operativos.
 - **Avance de Plataforma & SuperAdmin:** **100%** de la Landing Page corporativa y la Consola de Administración SaaS funcional con Unit Economics.
 - **Avance de Seguridad & Fiscalidad:** **100%** de cumplimiento en aislamiento Multi-Tenant (RLS), cifrado PII de cédula/RNC, validación offline DGII y tasas impositivas vehiculares dominicanas (Placa 17%, Marbete y CO₂).
-- **Avance Comercial (CRM Premium):** **15%** (Módulo 11 Kanban operativo; Módulos 12 a 19 pendientes para la Fase 2 y 3).
+- **Avance Comercial:** la base operativa del CRM está entregada (pipeline, colaboración, agenda manual, cotizaciones y traspaso); los módulos de mensajería, IA, marketing, automatización y analítica avanzada siguen pendientes.
 - **Avance Global Integrado del Proyecto:** **~ 60% del ecosistema completo**, habiendo consolidado el 100% de la infraestructura crítica de negocio, post-venta, fiscalidad y seguridad.
 
 ---
 
 ## 2. Matriz Comparativa General: Especificado vs. Implementado
 
-La siguiente tabla resume el grado de cumplimiento de los **20 Módulos Funcionales** estipulados en la especificación de arquitectura frente al estado real de la base de código del proyecto:
+La siguiente tabla resume los **20 Módulos Funcionales**. Los porcentajes reflejan la revisión original y no se han recalculado; `—` indica que el alcance CRM cambió desde esa revisión.
 
-| Módulo / Dominio | Descripción del Alcance en Especificación | Estado Actual | % Avance | Evaluado en Código / Componentes | Impacto de Negocio |
+| Módulo / Dominio | Descripción del Alcance en Especificación | Estado Actual | % Avance histórico | Evaluado en Código / Componentes | Impacto de Negocio |
 | :--- | :--- | :---: | :---: | :--- | :--- |
 | **M01: Inventario y Conduces** | Ficha técnica (VIN, marca, millaje), estados, costos directos y conduces de prueba. | **Completado** | **100%** | Ficha de vehículo, galería de fotos, registro de gastos acumulados y conduces de salida. | Control total del margen bruto real por vehículo. |
 | **M02: Compras y Subastas** | Registro de importaciones, subastas (Copart/Manheim), consignaciones y suplidores. | **Completado** | **100%** | Módulo de compras, costeo de flete/aduana, vehículos consignados y directorio de proveedores. | Trazabilidad del origen y costo de adquisición. |
@@ -53,16 +53,16 @@ La siguiente tabla resume el grado de cumplimiento de los **20 Módulos Funciona
 | **M08: NCF y Facturación** | Secuencias B01, B02, B14, B15, transacción atómica en DB e impresiones/PDF. | **Completado** | **100%** | Emisión por RPC `emit_invoice_transaction`, snapshots de emisor/cliente y validador fiscal. | Cero multas DGII y emisión fiscal inalterable. |
 | **M09: Sucursales y Docs** | Gestión multi-sucursal, asignación de inventario y resguardo documental. | **Completado** | **100%** | Multi-sucursal por dealer y almacenamiento seguro en Supabase Storage (matrículas/títulos). | Expansión operativa a múltiples puntos de venta. |
 | **M10: RBAC y Seguridad** | Matriz de 8 roles de usuario, permisos por módulo, 1 único Owner y auditoría. | **Completado** | **100%** | Protecciones por rol en servidor (`withPermission`), UI (`RoleGate`) y registro `audit_logs`. | Gobierno de accesos y prevención de fraude interno. |
-| **M11: Leads / Kanban** | Tablero Kanban comercial por etapas, asignación inteligente y vista 360°. | **Parcial** | **40%** | Interfaz Kanban con etapas activas; falta asignación automática por turno y ficha 360°. | Organización preliminar del equipo de ventas. |
+| **M11: Leads / Kanban** | Pipeline por etapas, colaboración de dealer, ficha e historial. | **Parcial** | **—** | Kanban accesible, etapas configurables, asignación manual, historial append-only, archivado/restauración y aviso de duplicados; sin asignación automática. | Seguimiento comercial compartido por el equipo. |
 | **M12: WhatsApp Meta API** | Inbox multi-agente en tiempo real conectado a Meta Cloud API con validación HMAC. | **Pendiente** | **0%** | Programado para Fase 2 (Omnicanalidad). | Atención centralizada de mensajes de clientes. |
 | **M13: Agente IA Gemini** | Asistente virtual 24/7 en WhatsApp con memoria, tool calling de autos y créditos. | **Pendiente** | **0%** | Programado para Fase 2 (Inteligencia Artificial). | Respuesta inmediata y prospección automática 24/7. |
-| **M14: Agenda y Citas** | Calendario comercial para pruebas de manejo, entregas y alertas automáticas. | **Pendiente** | **0%** | Programado para Fase 2. | Asistencia puntual a citas y pruebas de manejo. |
-| **M15: Cotizaciones PDF** | Generador de propuestas comerciales en PDF y simulador de cuotas bancarias. | **Pendiente** | **0%** | Programado para Fase 2. | Profesionalismo comercial y agilidad en cotizar. |
+| **M14: Agenda y Citas** | Agenda diaria/semanal de seguimientos, visitas y pruebas. | **Parcial** | **—** | Llamadas, visitas, pruebas, entregas y tareas con fechas `America/Santo_Domingo`; recordatorios automáticos pendientes. | Próxima acción y tareas visibles para vendedores. |
+| **M15: Cotizaciones PDF** | Cotización comercial con snapshot, vigencia y estado. | **Parcial** | **—** | PDF no fiscal; no incluye cuotas/evaluación crediticia ni reserva unidad. Traspaso manual al ERP solo desde cotización aceptada y vigente. | Propuesta comercial y continuidad explícita en ERP. |
 | **M16: Marketing Masivo** | Envíos masivos por WhatsApp y sincronización con portales clasificados. | **Pendiente** | **0%** | Programado para Fase 3 (Escala). | Generación masiva de demanda e inventario expuesto. |
 | **M17: Automatizaciones** | Triggers y reglas de reasignación automática de prospectos desatendidos. | **Pendiente** | **0%** | Programado para Fase 2. | Cero pérdida de prospectos por descuido. |
 | **M18: Base Conocimiento**| Repositorio de políticas, acuerdos bancarios y entrenamiento para IA. | **Pendiente** | **0%** | Programado para Fase 2. | Capacitación continua del personal e IA. |
-| **M19: Analítica CRM** | Tableros de rotación de autos, días en inventario y rendimiento de vendedores. | **Pendiente** | **0%** | Programado para Fase 3. | Decisiones estratégicas basadas en datos comerciales. |
-| **M20: Consola SuperAdmin**| Administración SaaS de concesionarios, Unit Economics, recarga IA y auditoría. | **Completado** | **100%** | Panel `/admin`, RPCs `admin_*`, Calculadora de Unit Economics, recarga IA y logs. | Control operativo y financiero de la empresa SaaS. |
+| **M19: Analítica CRM** | Analítica comercial de resultados y desempeño. | **Parcial** | **—** | Dashboard básico de pipeline, seguimientos y transiciones mensuales a Ganado/Perdido. Los conteos no son importes, facturas ni cobros; rotación y métricas avanzadas pendientes. | Visibilidad operativa sin confundir prospectos con ventas. |
+| **M20: Consola SuperAdmin**| Administración SaaS de concesionarios, Unit Economics y auditoría. | **Completado** | **100% histórico** | Panel `/admin`, RPCs `admin_*`, calculadora de Unit Economics y logs. Los créditos/recargas IA no existen y siguen fuera de alcance. | Control operativo y financiero de la empresa SaaS. |
 
 ---
 
@@ -135,14 +135,12 @@ La siguiente tabla resume el grado de cumplimiento de los **20 Módulos Funciona
 
 ## 5. Brechas Funcionales (Lo Que Falta por Construir)
 
-Con el 100% del motor ERP y SuperAdmin finalizados, el trabajo pendiente se concentra exclusivamente en la **Capa Inteligente Comercial (CRM Premium)**, correspondiente a la Fase 2 y Fase 3 de la Hoja de Ruta:
+El flujo comercial básico ya cubre desde el prospecto hasta el traspaso explícito al ERP. Las brechas restantes son funciones avanzadas de CRM, monetización y analítica:
 
-### 5.1 Pendientes de la Fase 2 (Omnicanalidad e Inteligencia Artificial)
+### 5.1 Pendientes de la Fase 2 (Omnicanalidad, IA y automatización)
 1. **Bandeja de Entrada WhatsApp Meta Cloud API (Módulo 12):** Conexión oficial para recibir y responder chats de prospectos desde la plataforma con firma HMAC de seguridad.
 2. **Agente de IA Comercial con Google Gemini (Módulo 13):** Asistente virtual 24/7 capacitado para consultar el inventario disponible (`available`) y responder preguntas de clientes en WhatsApp, descontando saldos de la tabla de créditos (`ia_credits`).
-3. **Agenda y Calendario de Citas (Módulo 14):** Programación de pruebas de manejo y alertas de seguimiento.
-4. **Cotizador y Simulador Financiero en PDF (Módulo 15):** Generación de presupuestos formales para compradores y cálculo estimado de cuotas bancarias.
-5. **Motor de Automatización Comercial (Módulo 17):** Reglas para reasignar automáticamente prospectos si un vendedor no los atiende en un lapso determinado.
+3. **Motor de Automatización Comercial (Módulo 17):** Reglas para reasignar automáticamente prospectos y enviar recordatorios; hoy los seguimientos son manuales y solo generan avisos en UI.
 
 ### 5.2 Pendientes de la Fase 3 (Escala y Monetización)
 1. **Pasarela de Pagos Automatizada SaaS:** Cobro recurrente de suscripciones con tarjeta de crédito (Stripe/Paddle). Actualmente la activación se gestiona de forma asistida desde la consola SuperAdmin.
@@ -157,14 +155,14 @@ Con el 100% del motor ERP y SuperAdmin finalizados, el trabajo pendiente se conc
 ┌─────────────────────────────────────────────────────────────────────────────────────────┐
 │                             CRONOGRAMA Y FASES RESULTANTES                              │
 ├──────────────────────────────────────┬──────────────────────────────────────────────────┤
-│ FASE 1: ERP Base, SuperAdmin & Core  │  COMPLETADO AL 100% (Listo para producción)     │
-│ FASE 2: CRM, WhatsApp & Gemini IA    │  EN PROCESO (Estimado: Próximas 4 a 6 semanas)   │
-│ FASE 3: Pasarela SaaS & Analítica    │  PROGRAMADO (Estimado: Post-Fase 2)              │
+│ FASE 1: ERP Base + CRM Comercial Core │ ERP y base CRM operativos                   │
+│ FASE 2: WhatsApp, Gemini, automatiz.  │ Pendiente / en planificación                 │
+│ FASE 3: Pasarela SaaS + analítica     │ Pendiente                                     │
 └──────────────────────────────────────┴──────────────────────────────────────────────────┘
 ```
 
 ### Recomendaciones Estratégicas para la Dirección:
-1. **Lanzamiento Comercial Piloto (ERP Base):** Dado que el ERP Base y el SuperAdmin están **100% operativos y probados**, la empresa se encuentra en condiciones de iniciar pruebas piloto comerciales con concesionarios reales para la gestión de inventario, taller, post-venta y facturación fiscal NCF.
+1. **Piloto comercial:** validar con usuarios la colaboración CRM, agenda manual, cotizaciones y traspaso explícito junto con la operación ERP; esto no sustituye aceptación externa DGII/TesteCF ni QA de producción.
 2. **Priorización de la Fase 2 (WhatsApp + IA):** Iniciar inmediatamente la integración de Meta WhatsApp Cloud API y el Agente Gemini para completar el atractivo comercial del plan `pro`.
 3. **Mantenimiento Documental y Auditoría:** Mantener la bitácora de arquitectura ([AGENTS.md](file:///C:/Users/Usuario/projects/autiva-erp/AGENTS.md)) actualizada conforme se incorporen los servicios de mensajería asíncrona.
 

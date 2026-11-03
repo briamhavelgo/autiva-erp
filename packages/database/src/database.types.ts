@@ -13,7 +13,7 @@ export type DealerStatus = Database["public"]["Enums"]["dealer_status"]
 export type Currency = Database["public"]["Enums"]["currency"]
 export type VehicleStatus = Database["public"]["Enums"]["vehicle_status"]
 export type VehicleTrackingStage = Database["public"]["Enums"]["vehicle_tracking_stage"]
-export type LeadStage = Database["public"]["Enums"]["lead_stage"]
+export type LeadStage = string
 export type OrderStatus = Database["public"]["Enums"]["order_status"]
 export type NcfType = Database["public"]["Enums"]["ncf_type"]
 
@@ -836,6 +836,194 @@ export type Database = {
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           }
+        ]
+      }
+      dealer_lead_stages: {
+        Row: {
+          category: "open" | "won" | "lost"
+          created_at: string
+          dealer_id: string
+          is_default: boolean
+          label: string
+          sort_order: number
+          stage_key: string
+          updated_at: string
+        }
+        Insert: {
+          category: "open" | "won" | "lost"
+          created_at?: string
+          dealer_id: string
+          is_default?: boolean
+          label: string
+          sort_order: number
+          stage_key: string
+          updated_at?: string
+        }
+        Update: {
+          category?: "open" | "won" | "lost"
+          created_at?: string
+          dealer_id?: string
+          is_default?: boolean
+          label?: string
+          sort_order?: number
+          stage_key?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dealer_lead_stages_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      lead_followups: {
+        Row: {
+          assigned_to: string | null
+          cancelled_at: string | null
+          completed_at: string | null
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          followup_type: "call" | "visit" | "test_drive" | "delivery" | "task"
+          id: string
+          lead_id: string
+          note: string | null
+          scheduled_at: string
+          status: "pending" | "completed" | "cancelled"
+          updated_at: string
+        }
+        Insert: {
+          assigned_to?: string | null
+          cancelled_at?: string | null
+          completed_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          followup_type: "call" | "visit" | "test_drive" | "delivery" | "task"
+          id?: string
+          lead_id: string
+          note?: string | null
+          scheduled_at: string
+          status?: "pending" | "completed" | "cancelled"
+          updated_at?: string
+        }
+        Update: {
+          assigned_to?: string | null
+          cancelled_at?: string | null
+          completed_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          followup_type?: "call" | "visit" | "test_drive" | "delivery" | "task"
+          id?: string
+          lead_id?: string
+          note?: string | null
+          scheduled_at?: string
+          status?: "pending" | "completed" | "cancelled"
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_followups_assigned_to_fkey"
+            columns: ["assigned_to"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_followups_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_followups_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_followups_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      lead_vehicle_quotes: {
+        Row: {
+          conditions: string | null
+          created_at: string
+          created_by: string | null
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          id: string
+          lead_id: string
+          price: number
+          status: string
+          updated_at: string
+          valid_until: string
+          vehicle_id: string
+          vehicle_snapshot: Json
+        }
+        Insert: {
+          conditions?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          id?: string
+          lead_id: string
+          price: number
+          status?: string
+          updated_at?: string
+          valid_until: string
+          vehicle_id: string
+          vehicle_snapshot: Json
+        }
+        Update: {
+          conditions?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          id?: string
+          lead_id?: string
+          price?: number
+          status?: string
+          updated_at?: string
+          valid_until?: string
+          vehicle_id?: string
+          vehicle_snapshot?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_vehicle_quotes_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_vehicle_quotes_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_vehicle_quotes_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
         ]
       }
       dealers: {
@@ -1966,10 +2154,72 @@ export type Database = {
           },
         ]
       }
+      lead_activities: {
+        Row: {
+          activity_type: string
+          actor_id: string
+          created_at: string
+          dealer_id: string
+          id: string
+          lead_id: string
+          new_assigned_to: string | null
+          new_stage: string | null
+          note: string | null
+          old_assigned_to: string | null
+          old_stage: string | null
+          reason: string | null
+        }
+        Insert: {
+          activity_type: string
+          actor_id?: string
+          created_at?: string
+          dealer_id: string
+          id?: string
+          lead_id: string
+          new_assigned_to?: string | null
+          new_stage?: string | null
+          note?: string | null
+          old_assigned_to?: string | null
+          old_stage?: string | null
+          reason?: string | null
+        }
+        Update: {
+          activity_type?: string
+          actor_id?: string
+          created_at?: string
+          dealer_id?: string
+          id?: string
+          lead_id?: string
+          new_assigned_to?: string | null
+          new_stage?: string | null
+          note?: string | null
+          old_assigned_to?: string | null
+          old_stage?: string | null
+          reason?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_activities_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_activities_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       leads: {
         Row: {
           amount: number | null
           amount_currency: Database["public"]["Enums"]["currency"]
+          archived_at: string | null
+          archived_by: string | null
           assigned_to: string | null
           branch_id: string | null
           budget: number | null
@@ -1977,21 +2227,25 @@ export type Database = {
           created_at: string
           dealer_id: string
           email: string | null
+          email_normalized: string | null
           id: string
           interest_make: string | null
           interest_model: string | null
           lost_reason: string | null
           name: string
           phone: string | null
+          phone_normalized: string | null
           sale_order_id: string | null
           source: string
-          stage: Database["public"]["Enums"]["lead_stage"]
+          stage: string
           updated_at: string
           won_at: string | null
         }
         Insert: {
           amount?: number | null
           amount_currency?: Database["public"]["Enums"]["currency"]
+          archived_at?: string | null
+          archived_by?: string | null
           assigned_to?: string | null
           branch_id?: string | null
           budget?: number | null
@@ -2007,13 +2261,15 @@ export type Database = {
           phone?: string | null
           sale_order_id?: string | null
           source?: string
-          stage?: Database["public"]["Enums"]["lead_stage"]
+          stage?: string
           updated_at?: string
           won_at?: string | null
         }
         Update: {
           amount?: number | null
           amount_currency?: Database["public"]["Enums"]["currency"]
+          archived_at?: string | null
+          archived_by?: string | null
           assigned_to?: string | null
           branch_id?: string | null
           budget?: number | null
@@ -2029,32 +2285,46 @@ export type Database = {
           phone?: string | null
           sale_order_id?: string | null
           source?: string
-          stage?: Database["public"]["Enums"]["lead_stage"]
+          stage?: string
           updated_at?: string
           won_at?: string | null
         }
-        Relationships: [
-          {
-            foreignKeyName: "leads_assigned_to_fkey"
-            columns: ["assigned_to"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "leads_branch_id_fkey"
-            columns: ["branch_id"]
-            isOneToOne: false
-            referencedRelation: "branches"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "leads_dealer_id_fkey"
-            columns: ["dealer_id"]
-            isOneToOne: false
-            referencedRelation: "dealers"
-            referencedColumns: ["id"]
-          },
+          Relationships: [
+            {
+              foreignKeyName: "leads_assigned_to_fkey"
+              columns: ["assigned_to"]
+              isOneToOne: false
+              referencedRelation: "profiles"
+              referencedColumns: ["id"]
+            },
+            {
+              foreignKeyName: "leads_archived_by_fkey"
+              columns: ["archived_by"]
+              isOneToOne: false
+              referencedRelation: "profiles"
+              referencedColumns: ["id"]
+            },
+            {
+              foreignKeyName: "leads_branch_id_fkey"
+              columns: ["branch_id"]
+              isOneToOne: false
+              referencedRelation: "branches"
+              referencedColumns: ["id"]
+            },
+            {
+              foreignKeyName: "leads_dealer_id_fkey"
+              columns: ["dealer_id"]
+              isOneToOne: false
+              referencedRelation: "dealers"
+              referencedColumns: ["id"]
+            },
+            {
+              foreignKeyName: "leads_dealer_stage_fkey"
+              columns: ["dealer_id", "stage"]
+              isOneToOne: false
+              referencedRelation: "dealer_lead_stages"
+              referencedColumns: ["dealer_id", "stage_key"]
+            },
         ]
       }
       mseller_tenant_configs: {
@@ -4316,8 +4586,28 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
-    }
+      crm_available_vehicles: {
+        Row: {
+          color: string | null
+          dealer_id: string
+          description: string | null
+          engine: string | null
+          id: string
+          list_currency: Database["public"]["Enums"]["currency"]
+          list_price: number | null
+          location: string | null
+          make: string
+          mileage: number
+          model: string
+          photos: string[]
+          stock_no: string
+          transmission: string | null
+          vin: string
+          year: number | null
+        }
+        Relationships: []
+      },
+    },
     Functions: {
       admin_assign_user: { Args: { p_dealer_id: string | null; p_role: string; p_uid: string }; Returns: undefined }
       admin_create_user: {
@@ -4501,6 +4791,19 @@ export type Database = {
         }
         Returns: string
       }
+      create_sale_order_with_initial_payment_from_lead: {
+        Args: {
+          p_actor_id: string
+          p_bank_account_id: string | null
+          p_cash_box_id: string | null
+          p_dealer_id: string
+          p_lead_id: string
+          p_order: Json
+          p_payment_id: string | null
+          p_payment_method: string | null
+        }
+        Returns: string
+      }
       create_sale_order_with_initial_payment: {
         Args: {
           p_actor_id: string
@@ -4584,14 +4887,6 @@ export type Database = {
       consignment_status: "in" | "sold" | "returned"
       currency: "DOP" | "USD"
       dealer_status: "trial" | "active" | "suspended"
-      lead_stage:
-        | "new"
-        | "contacted"
-        | "qualified"
-        | "proposal"
-        | "negotiation"
-        | "won"
-        | "lost"
       ncf_type: "B01" | "B02" | "B14" | "B15"
       order_status:
         | "draft"
@@ -4770,15 +5065,6 @@ export const Constants = {
       consignment_status: ["in", "sold", "returned"],
       currency: ["DOP", "USD"],
       dealer_status: ["trial", "active", "suspended"],
-      lead_stage: [
-        "new",
-        "contacted",
-        "qualified",
-        "proposal",
-        "negotiation",
-        "won",
-        "lost",
-      ],
       ncf_type: ["B01", "B02", "B14", "B15"],
       order_status: [
         "draft",
