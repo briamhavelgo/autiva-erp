@@ -1,5 +1,7 @@
+import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Currency, Database } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 
 export interface SyncVehicleBaseCostsParams {
   purchasePrice?: number | null;
@@ -26,12 +28,22 @@ interface CostDefinition {
  * (Costo de compra, 1ra Placa, Marbete, Emisiones CO2) en la tabla vehicle_costs.
  */
 export async function syncVehicleBaseCosts(
-  supabase: SupabaseClient<Database>,
   dealerId: string,
   vehicleId: string,
   params: SyncVehicleBaseCostsParams
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    const admin = createSupabaseAdminClient();
+    const { data: vehicle, error: vehicleError } = await admin
+      .from("vehicles")
+      .select("id")
+      .eq("id", vehicleId)
+      .eq("dealer_id", dealerId)
+      .maybeSingle();
+    if (vehicleError || !vehicle) {
+      return { success: false, error: vehicleError?.message ?? "Vehículo no encontrado" };
+    }
+
     const baseDate = params.date && params.date.trim()
       ? params.date.trim().slice(0, 10)
       : new Date().toISOString().slice(0, 10);
@@ -77,7 +89,7 @@ export async function syncVehicleBaseCosts(
     ];
 
     // Consultamos los costos existentes del vehículo vinculados a estas fuentes automáticas
-    const { data: existingCosts, error: fetchErr } = await supabase
+    const { data: existingCosts, error: fetchErr } = await admin
       .from("vehicle_costs")
       .select("id, source_type, amount, currency")
       .eq("dealer_id", dealerId)
@@ -96,7 +108,7 @@ export async function syncVehicleBaseCosts(
 
       if (cost.amount > 0) {
         if (existing) {
-          const { error: updateErr } = await supabase
+          const { error: updateErr } = await admin
             .from("vehicle_costs")
             .update({
               type: cost.type,
@@ -112,7 +124,7 @@ export async function syncVehicleBaseCosts(
             console.error(`[vehicle-costs-sync] Error updating ${cost.sourceType}:`, updateErr);
           }
         } else {
-          const { error: insertErr } = await supabase
+          const { error: insertErr } = await admin
             .from("vehicle_costs")
             .insert({
               dealer_id: dealerId,
@@ -132,7 +144,7 @@ export async function syncVehicleBaseCosts(
         }
       } else if (existing) {
         // Si el monto pasó a ser 0 o nulo, removemos el registro automático anterior
-        await supabase
+        await admin
           .from("vehicle_costs")
           .delete()
           .eq("id", existing.id)
@@ -156,6 +168,7 @@ export async function syncRepairOrderCost(
   repairOrderId: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    const admin = createSupabaseAdminClient();
     const { data: order, error: orderErr } = await supabase
       .from("repair_orders")
       .select("id, dealer_id, vehicle_id, ro_no, status, diagnosis, total, labor_cost, parts_cost, currency, entered_at")
@@ -169,7 +182,7 @@ export async function syncRepairOrderCost(
 
     // Si la orden fue cancelada, eliminamos el costo asociado
     if (order.status === "cancelled") {
-      await supabase
+      await admin
         .from("vehicle_costs")
         .delete()
         .eq("dealer_id", dealerId)
@@ -192,7 +205,7 @@ export async function syncRepairOrderCost(
       ? order.entered_at.slice(0, 10)
       : new Date().toISOString().slice(0, 10);
 
-    const { data: existing } = await supabase
+    const { data: existing } = await admin
       .from("vehicle_costs")
       .select("id")
       .eq("dealer_id", dealerId)
@@ -211,13 +224,13 @@ export async function syncRepairOrderCost(
       };
 
       if (existing) {
-        await supabase
+        await admin
           .from("vehicle_costs")
           .update(payload)
           .eq("id", existing.id)
           .eq("dealer_id", dealerId);
       } else {
-        await supabase
+        await admin
           .from("vehicle_costs")
           .insert({
             dealer_id: dealerId,
@@ -228,7 +241,7 @@ export async function syncRepairOrderCost(
           });
       }
     } else if (existing) {
-      await supabase
+      await admin
         .from("vehicle_costs")
         .delete()
         .eq("id", existing.id)

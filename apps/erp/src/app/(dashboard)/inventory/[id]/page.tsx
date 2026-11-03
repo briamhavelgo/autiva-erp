@@ -1,23 +1,28 @@
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { Badge, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { fmtMoneyDecimal, fmtDate, VEHICLE_SOURCE_LABELS, VEHICLE_STATUS_LABELS } from "@/lib/format";
 import { VehicleActions, ExitsTable } from "./vehicle-actions";
 import { VehiclePhotosGallery } from "./vehicle-photos-gallery";
 import { VehicleProfitabilityCard } from "./vehicle-profitability-card";
 import { VehicleTrackingCard } from "./vehicle-tracking-card";
+import { canViewModule } from "@/lib/permissions";
 
 export default async function VehicleDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireActiveDealer();
+  if (!canViewModule(session.profile.role, "inventory")) notFound();
   const supabase = await createSupabaseServerClient();
+  const admin = createSupabaseAdminClient();
+  const dealerId = session.profile.dealer_id!;
 
-  const { data: vehicle } = await supabase.from("vehicles").select("*").eq("id", id).maybeSingle();
+  const { data: vehicle } = await admin.from("vehicles").select("*").eq("id", id).eq("dealer_id", dealerId).maybeSingle();
   if (!vehicle) notFound();
 
   const [{ data: costs }, { data: exits }, { data: supplier }, { data: tracking }, { data: branches }] = await Promise.all([
-    supabase.from("vehicle_costs").select("*").eq("vehicle_id", id).order("date", { ascending: false }),
+    admin.from("vehicle_costs").select("*").eq("dealer_id", dealerId).eq("vehicle_id", id).order("date", { ascending: false }),
     supabase.from("vehicle_exits").select("id, reason, customer_name, out_at, returned_at").eq("vehicle_id", id).order("out_at", { ascending: false }),
     vehicle.supplier_id ? supabase.from("suppliers").select("name").eq("id", vehicle.supplier_id).maybeSingle() : Promise.resolve({ data: null }),
     supabase.from("vehicle_tracking_events").select("stage, occurred_at, reference, notes, cost_id").eq("vehicle_id", id).order("occurred_at"),

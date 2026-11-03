@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { PageHeader } from "@/components/page-header";
 import { requireModuleEdit } from "@/lib/module-access";
 import { VehicleForm } from "../../new/vehicle-form";
@@ -7,10 +8,11 @@ import { updateVehicleAction } from "../../actions";
 
 export default async function EditVehiclePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await requireModuleEdit("inventory");
+  const session = await requireModuleEdit("inventory");
   const supabase = await createSupabaseServerClient();
+  const admin = createSupabaseAdminClient();
   const [{ data: vehicle }, { data: suppliers }, { data: branches }] = await Promise.all([
-    supabase.from("vehicles").select("*").eq("id", id).maybeSingle(),
+    admin.from("vehicles").select("*").eq("id", id).eq("dealer_id", session.profile.dealer_id!).maybeSingle(),
     supabase.from("suppliers").select("id, name").eq("is_dealer", true).order("name"),
     supabase.from("branches").select("id, name, is_main").order("is_main", { ascending: false })
   ]);

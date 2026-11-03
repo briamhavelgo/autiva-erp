@@ -5,7 +5,7 @@
 - **Estado:** Especificación Técnica Definitiva de Arquitectura y Producto
 - **Proyecto:** Autiva (crm y erp para dealers)
 
-> **Actualización 2026-10-19:** el stack real es Next.js 15.x, React 19, Tailwind v4 y Supabase PostgreSQL 15. **No** están implementados Zustand, TanStack Query, React Hook Form en las apps, Upstash, Google Gemini, WhatsApp Cloud API ni ExcelJS; la importación usa `xlsx@0.18.5`. Los módulos CRM 12–19 y la pasarela de pagos son roadmap, no funcionalidad entregada. Para el estado real, ver `AGENTS.md` y `docs/estado-del-proyecto-autiva.md`.
+> **Actualización 2026-11-03:** el stack real es Next.js 15.x, React 19, Tailwind v4 y Supabase PostgreSQL 15. **No** están implementados Zustand, TanStack Query, React Hook Form en las apps, Upstash, Google Gemini, WhatsApp Cloud API ni ExcelJS; la importación usa el alias seguro `@e965/xlsx`. El CRM ya incluye pipeline configurable y colaborativo, historial/archivo, agenda simple, inventario comercial, cotizaciones PDF no fiscales, traspaso manual al formulario ERP y dashboard de actividad. WhatsApp, Gemini, campañas, automatizaciones y analítica comercial avanzada siguen pendientes. Para el estado real, ver `AGENTS.md` y `docs/estado-del-proyecto-autiva.md`.
 
 ## 1. Visión General del Proyecto y Declaración del Problema
 
@@ -44,7 +44,7 @@ Para garantizar mantenibilidad, aislamiento de fallos y un rendimiento óptimo, 
 ### 2.1 Punto de Integración (Handshake entre CRM y ERP)
 
 - **Consulta de Inventario Disponible (ERP → CRM):** La aplicación CRM accede mediante una vista segura en modo lectura (Read-Only) al catálogo de vehículos en estado `available` gestionados por el ERP. Los vendedores y el Agente de IA pueden consultar precios de lista, fotos y características sin tener acceso a los costos reales de adquisición ni a los registros contables.
-- **Generación de Orden de Venta en Borrador (CRM → ERP):** Cuando un prospecto en el CRM alcanza la fase `Vendido` o aprueba una cotización, el CRM dispara un evento que crea una Orden de Venta en Borrador (`draft_sale_order`) en el Módulo 3 del ERP. A partir de este momento, el área contables/administrativa en el ERP completa el contrato legal, aplica el cifrado PII de la Cédula/RNC y emite el Comprobante Fiscal NCF ante la DGII.
+- **Traspaso manual de cotización aceptada (CRM → ERP):** solo una acción explícita desde una cotización aceptada y vigente abre el formulario de ventas ERP con IDs opacos. El servidor del ERP vuelve a validar sesión, dealer, prospecto no archivado, cotización, disponibilidad, precio y moneda live; el enlace no incluye PII ni precios confiables. El vendedor elige o registra explícitamente el cliente. Abrir el enlace, aceptar una cotización o marcar un prospecto ganado no crea clientes, órdenes, cobros ni reservas. La orden y la reserva se crean únicamente al enviar el formulario ERP, que registra `sale_orders.lead_id` dentro del RPC transaccional existente; el resto de pasos fiscales/operativos continúa en ERP.
 
 ## 3. Arquitectura Tecnológica y Estructura Monorepo
 
@@ -98,15 +98,15 @@ autiva-monorepo/
 
 ### Módulos del CRM Premium (Suscripción Comercial & IA)
 
-- **Módulo 11: Leads y Embudo Comercial (Pipeline):** Tablero Kanban drag-and-drop con fases configurables. Asignación inteligente por turno a vendedores y panel de vista 360° del prospecto.
+- **Módulo 11: Leads y Embudo Comercial (Pipeline):** Leads compartidos por dealer, etapas configurables con categorías estables, Kanban accesible (arrastre más selector), ficha colaborativa, responsables, detección de duplicados, archivo/restauración e historial append-only. No hay asignación automática por turno.
 - **Módulo 12: Mensajería Omnicanal y WhatsApp Meta:** Bandeja de entrada multi-agente en tiempo real conectada a la API oficial de WhatsApp Cloud. Envío de imágenes, PDFs y plantillas aprobadas por Meta.
 - **Módulo 13: Agente de IA Comercial (Google Gemini):** Agente autónomo 24/7 para atención en WhatsApp. Maneja memoria contextual, consulta el inventario en tiempo real mediante Tool Calling y descuenta cuotas de la tabla de créditos (`ia_credits`).
-- **Módulo 14: Seguimientos y Citas (Agenda):** Calendario comercial para pruebas de manejo, entregas de autos y recordatorios automáticos de seguimiento a vendedores.
-- **Módulo 15: Cotizaciones y Evaluación Financiera:** Generador de presupuestos en PDF con cálculo de cuotas de financiamiento estimadas y simulador de capacidad crediticia del cliente.
+- **Módulo 14: Seguimientos y Citas (Agenda):** Agenda día/semana para llamadas, visitas, pruebas de manejo, entregas y tareas; fechas `timestamptz` mostradas en `America/Santo_Domingo`, con próximas acciones en la ficha y vencidos en CRM. Recordatorios automáticos no implementados.
+- **Módulo 15: Cotizaciones y Evaluación Financiera:** Cotización comercial sencilla en PDF con snapshot de vehículo/precio/moneda/condiciones/vigencia. No es fiscal, no reserva unidades y no incluye simulador de cuotas ni evaluación crediticia.
 - **Módulo 16: Marketing y Campañas:** Envíos masivos de mensajes por WhatsApp con plantillas aprobadas y sincronización de inventario en portales web de clasificados.
 - **Módulo 17: Reglas de Automatización:** Motor de disparadores (*triggers*) y acciones automáticas (ej. reasignar lead si no se atiende en 10 minutos, enviar mensaje de seguimiento a las 48h).
 - **Módulo 18: Base de Conocimiento Interna:** Artículos sobre políticas de garantía y bancos para uso de vendedores y entrenamiento del Agente de IA Gemini.
-- **Módulo 19: Analítica, Supervisión y Reportes Avanzados:** Dashboards de ventas, días promedio en inventario por vehículo, rotación por marca y métricas de desempeño individual de vendedores.
+- **Módulo 19: Analítica, Supervisión y Reportes Avanzados:** CRM ofrece un resumen básico de prospectos por etapa, seguimientos y transiciones a Ganado/Perdido por mes local. Estos conteos no son ventas facturadas, cobros ni importes; días en inventario, rotación por marca y métricas avanzadas siguen pendientes.
 
 ### Módulo Plataforma SaaS (SuperAdmin)
 
@@ -187,6 +187,6 @@ Las modificaciones a la estructura de la base de datos se gestionan con archivos
 
 | Fase | Alcance y Entregables Clave |
 | --- | --- |
-| **Fase 1: MVP Transaccional** | • Estructura Monorepo (Turborepo + pnpm) y paquetes compartidos.<br>• ERP Base Completo: Módulos 1 al 10 (Inventario, Compras, Taller, Ventas, PII, NCF DGII, Finanzas, Permisos).<br>• CRM Básico: Módulo 11 (Pipeline Kanban de Leads).<br>• Landing Page y Consola SuperAdmin Módulo 20 (Activación manual de concesionarios). |
-| **Fase 2: Omnicanalidad e IA** | • Integración con Meta WhatsApp Cloud API y bandeja multi-agente (Módulo 12).<br>• Agente de IA Gemini con memoria y Tool Calling para consultar inventario (Módulo 13).<br>• Motor de reglas de automatización (Módulo 17) y agenda de citas (Módulo 14). |
-| **Fase 3: Escala y Monetización** | • Integración de pasarela de pago para cobro automatizado de suscripciones SaaS.<br>• Módulo 19 (Analítica de rentabilidad y rotación de inventarios).<br>• Aplicación PWA Móvil para consulta rápida de inventario en sala de ventas. |
+| **Fase 1: MVP Transaccional** | • Estructura Monorepo (Turborepo + pnpm) y paquetes compartidos.<br>• ERP Base: módulos 1–10.<br>• CRM comercial base: pipeline colaborativo, historial, agenda manual, inventario comercial, cotización PDF y traspaso explícito al ERP.<br>• Landing y Consola SuperAdmin Módulo 20 (activación manual de concesionarios). |
+| **Fase 2: Omnicanalidad e IA** | • Integración con Meta WhatsApp Cloud API y bandeja multi-agente (Módulo 12).<br>• Agente de IA Gemini con memoria y Tool Calling para consultar inventario (Módulo 13).<br>• Motor de reglas de automatización (Módulo 17) y recordatorios automáticos; la agenda y los seguimientos manuales ya existen. |
+| **Fase 3: Escala y Monetización** | • Integración de pasarela de pago para cobro automatizado de suscripciones SaaS.<br>• Analítica avanzada Módulo 19 (rentabilidad, rotación y desempeño; el dashboard actual solo cuenta transiciones de prospectos).<br>• Aplicación PWA Móvil para consulta rápida de inventario en sala de ventas. |
