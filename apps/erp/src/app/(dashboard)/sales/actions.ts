@@ -241,7 +241,6 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     order_no: orderNo,
     customer_id: d.customer_id,
     vehicle_id: d.vehicle_id,
-    lead_quote_id: d.lead_id && d.quote_id ? d.quote_id : null,
     sale_price: salePrice,
     sale_currency: d.sale_currency as Currency,
     subtotal: orderSubtotal,
@@ -281,7 +280,7 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   };
   const admin = createSupabaseAdminClient();
   const { data: orderId, error } = d.lead_id && d.quote_id
-    ? await admin.rpc("create_sale_order_with_initial_payment_from_lead", { ...rpcArgs, p_lead_id: d.lead_id })
+    ? await admin.rpc("create_sale_order_with_initial_payment_from_lead_with_quote", { ...rpcArgs, p_lead_id: d.lead_id, p_quote_id: d.quote_id })
     : await admin.rpc("create_sale_order_with_initial_payment", rpcArgs);
   if (error || !orderId) return { error: error?.message ?? "No se pudo crear la orden." };
 

@@ -4804,6 +4804,20 @@ export type Database = {
         }
         Returns: string
       }
+      create_sale_order_with_initial_payment_from_lead_with_quote: {
+        Args: {
+          p_actor_id: string
+          p_bank_account_id: string | null
+          p_cash_box_id: string | null
+          p_dealer_id: string
+          p_lead_id: string
+          p_order: Json
+          p_payment_id: string | null
+          p_payment_method: string | null
+          p_quote_id: string
+        }
+        Returns: string
+      }
       create_sale_order_with_initial_payment: {
         Args: {
           p_actor_id: string
