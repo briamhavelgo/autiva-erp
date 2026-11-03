@@ -241,6 +241,7 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     order_no: orderNo,
     customer_id: d.customer_id,
     vehicle_id: d.vehicle_id,
+    lead_quote_id: d.lead_id && d.quote_id ? d.quote_id : null,
     sale_price: salePrice,
     sale_currency: d.sale_currency as Currency,
     subtotal: orderSubtotal,

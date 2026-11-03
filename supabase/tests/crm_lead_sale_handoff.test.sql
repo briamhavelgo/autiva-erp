@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(12);
+select plan(18);
 
 select ok(
   to_regprocedure('public.create_sale_order_with_initial_payment_from_lead(uuid,uuid,jsonb,uuid,text,uuid,uuid,uuid)') is not null,
@@ -46,17 +46,42 @@ insert into public.customers (id, dealer_id, full_name)
 values ('f6111111-1111-4111-8111-111111111201', 'f6111111-1111-4111-8111-111111111111', 'ERP Customer');
 
 insert into public.vehicles (id, dealer_id, stock_no, vin, make, model, status, source, list_price, list_currency)
-values ('f6111111-1111-4111-8111-111111111301', 'f6111111-1111-4111-8111-111111111111', 'HO-001', 'HANDOFFVIN00000001', 'Honda', 'Civic', 'available', 'purchase', 850000, 'DOP');
+values
+  ('f6111111-1111-4111-8111-111111111301', 'f6111111-1111-4111-8111-111111111111', 'HO-001', 'HANDOFFVIN00000001', 'Honda', 'Civic', 'available', 'purchase', 850000, 'DOP'),
+  ('f6111111-1111-4111-8111-111111111302', 'f6111111-1111-4111-8111-111111111111', 'HO-002', 'HANDOFFVIN00000002', 'Honda', 'Accord', 'available', 'purchase', 950000, 'DOP');
 
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select set_config('request.jwt.claim.sub', 'f6111111-1111-4111-8111-111111111110', true);
+
+insert into public.lead_vehicle_quotes (
+  id, dealer_id, lead_id, vehicle_id, vehicle_snapshot, price, currency, valid_until
+)
+select q.quote_id, v.dealer_id, 'f6111111-1111-4111-8111-111111111100', v.id,
+  jsonb_build_object(
+    'stock_no', v.stock_no, 'vin', v.vin, 'make', v.make, 'model', v.model,
+    'year', v.year, 'color', v.color, 'mileage', v.mileage, 'engine', v.engine,
+    'transmission', v.transmission, 'location', v.location, 'description', v.description,
+    'photos', to_jsonb(v.photos)
+  ),
+  v.list_price, v.list_currency, '2099-12-31'
+from (values
+  ('f6111111-1111-4111-8111-111111111401'::uuid, 'f6111111-1111-4111-8111-111111111301'::uuid),
+  ('f6111111-1111-4111-8111-111111111402'::uuid, 'f6111111-1111-4111-8111-111111111302'::uuid),
+  ('f6111111-1111-4111-8111-111111111403'::uuid, 'f6111111-1111-4111-8111-111111111302'::uuid)
+) as q(quote_id, vehicle_id)
+join public.vehicles v on v.id = q.vehicle_id;
+update public.lead_vehicle_quotes set status = 'sent'
+where id in ('f6111111-1111-4111-8111-111111111401', 'f6111111-1111-4111-8111-111111111402');
+update public.lead_vehicle_quotes set status = 'accepted'
+where id in ('f6111111-1111-4111-8111-111111111401', 'f6111111-1111-4111-8111-111111111402');
 
 select set_config(
   'test.handoff_order_id',
   public.create_sale_order_with_initial_payment_from_lead(
     'f6111111-1111-4111-8111-111111111111',
     'f6111111-1111-4111-8111-111111111110',
-    '{"order_no":"OV-HANDOFF-01","customer_id":"f6111111-1111-4111-8111-111111111201","vehicle_id":"f6111111-1111-4111-8111-111111111301","sale_price":850000,"sale_currency":"DOP","subtotal":720338.98,"itbis":129661.02,"total":850000,"down_payment":0,"financed_amount":850000,"dealer_financed_amount":0,"dealer_term_months":0,"dealer_interest_rate":0,"term_months":0,"interest_rate":0,"placa_amount":0,"marbete_amount":0,"co2_amount":0,"sale_date":"2026-11-03","sale_type":"financed","ncf_type":"B02"}'::jsonb,
+    '{"order_no":"OV-HANDOFF-01","customer_id":"f6111111-1111-4111-8111-111111111201","vehicle_id":"f6111111-1111-4111-8111-111111111301","lead_quote_id":"f6111111-1111-4111-8111-111111111401","sale_price":850000,"sale_currency":"DOP","subtotal":720338.98,"itbis":129661.02,"total":850000,"down_payment":0,"financed_amount":850000,"dealer_financed_amount":0,"dealer_term_months":0,"dealer_interest_rate":0,"term_months":0,"interest_rate":0,"placa_amount":0,"marbete_amount":0,"co2_amount":0,"sale_date":"2026-11-03","sale_type":"financed","ncf_type":"B02"}'::jsonb,
     null, null, null, null,
     'f6111111-1111-4111-8111-111111111100'
   )::text,
@@ -92,7 +117,60 @@ select throws_ok(
   $$select public.create_sale_order_with_initial_payment_from_lead(
     'f6111111-1111-4111-8111-111111111111',
     'f6111111-1111-4111-8111-111111111110',
-    '{"order_no":"OV-HANDOFF-ATTACK","customer_id":"f6111111-1111-4111-8111-111111111201","vehicle_id":"f6111111-1111-4111-8111-111111111301","sale_price":850000,"sale_currency":"DOP","total":850000,"down_payment":0,"financed_amount":850000,"sale_type":"financed"}'::jsonb,
+    '{"order_no":"OV-HANDOFF-RESERVED","customer_id":"f6111111-1111-4111-8111-111111111201","vehicle_id":"f6111111-1111-4111-8111-111111111301","lead_quote_id":"f6111111-1111-4111-8111-111111111401","sale_price":850000,"sale_currency":"DOP","total":850000,"down_payment":0,"financed_amount":850000,"sale_type":"financed"}'::jsonb,
+    null, null, null, null,
+    'f6111111-1111-4111-8111-111111111100'
+  )$$,
+  '23514', null,
+  'the handoff rejects a vehicle reserved by another order'
+);
+select is(
+  (select count(*) from public.sale_orders where order_no = 'OV-HANDOFF-RESERVED'),
+  0::bigint,
+  'a reserved-vehicle rejection leaves no second sale order behind'
+);
+
+select throws_ok(
+  $$select public.create_sale_order_with_initial_payment_from_lead(
+    'f6111111-1111-4111-8111-111111111111',
+    'f6111111-1111-4111-8111-111111111110',
+    '{"order_no":"OV-HANDOFF-UNACCEPTED","customer_id":"f6111111-1111-4111-8111-111111111201","vehicle_id":"f6111111-1111-4111-8111-111111111302","lead_quote_id":"f6111111-1111-4111-8111-111111111403","sale_price":950000,"sale_currency":"DOP","total":950000,"down_payment":0,"financed_amount":950000,"sale_type":"financed"}'::jsonb,
+    null, null, null, null,
+    'f6111111-1111-4111-8111-111111111100'
+  )$$,
+  '23514', null,
+  'the handoff rejects a quote that is not accepted'
+);
+select is(
+  (select count(*) from public.sale_orders where order_no = 'OV-HANDOFF-UNACCEPTED'),
+  0::bigint,
+  'an unaccepted-quote rejection leaves no sale order behind'
+);
+
+update public.vehicles set list_price = 990000
+where id = 'f6111111-1111-4111-8111-111111111302';
+select throws_ok(
+  $$select public.create_sale_order_with_initial_payment_from_lead(
+    'f6111111-1111-4111-8111-111111111111',
+    'f6111111-1111-4111-8111-111111111110',
+    '{"order_no":"OV-HANDOFF-STALE","customer_id":"f6111111-1111-4111-8111-111111111201","vehicle_id":"f6111111-1111-4111-8111-111111111302","lead_quote_id":"f6111111-1111-4111-8111-111111111402","sale_price":950000,"sale_currency":"DOP","total":950000,"down_payment":0,"financed_amount":950000,"sale_type":"financed"}'::jsonb,
+    null, null, null, null,
+    'f6111111-1111-4111-8111-111111111100'
+  )$$,
+  '23514', null,
+  'the handoff rejects a quote after the live vehicle price changes'
+);
+select is(
+  (select count(*) from public.sale_orders where order_no = 'OV-HANDOFF-STALE'),
+  0::bigint,
+  'a stale-quote rejection leaves no sale order behind'
+);
+
+select throws_ok(
+  $$select public.create_sale_order_with_initial_payment_from_lead(
+    'f6111111-1111-4111-8111-111111111111',
+    'f6111111-1111-4111-8111-111111111110',
+    '{"order_no":"OV-HANDOFF-ATTACK","customer_id":"f6111111-1111-4111-8111-111111111201","vehicle_id":"f6111111-1111-4111-8111-111111111301","lead_quote_id":"f6111111-1111-4111-8111-111111111401","sale_price":850000,"sale_currency":"DOP","total":850000,"down_payment":0,"financed_amount":850000,"sale_type":"financed"}'::jsonb,
     null, null, null, null,
     'f6222222-2222-4222-8222-222222222200'
   )$$,
