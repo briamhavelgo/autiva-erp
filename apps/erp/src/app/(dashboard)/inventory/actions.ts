@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createSupabaseServerClient, type Currency, type VehicleStatus, type VehicleTrackingStage } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { currentDealerId, logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { calcularImpuestosVehiculo, calcularPrecioCompraDealer } from "@/lib/dgii-tax";
@@ -493,7 +494,7 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
     }
   }
 
-  await syncVehicleBaseCosts(supabase, dealerId, data.id, {
+  await syncVehicleBaseCosts(dealerId, data.id, {
     purchasePrice: d.purchase_price,
     purchaseCurrency: d.purchase_currency,
     placaAmount: financials.placaAmount,
@@ -585,7 +586,7 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
     if (purchaseOrder.error && d.source === "dealer_purchase") return purchaseOrder;
   }
 
-  await syncVehicleBaseCosts(supabase, dealerId, vehicleId, {
+  await syncVehicleBaseCosts(dealerId, vehicleId, {
     purchasePrice: d.purchase_price,
     purchaseCurrency: d.purchase_currency,
     placaAmount: financials.placaAmount,
@@ -678,6 +679,7 @@ export const deleteVehicleAction = withPermission("inventory", async (formData: 
   const vehicleId = String(formData.get("vehicle_id") ?? "");
   if (!vehicleId) return { error: "Vehículo requerido" };
   const supabase = await createSupabaseServerClient();
+  const admin = createSupabaseAdminClient();
 
   const { data: v } = await supabase.from("vehicles").select("photos").eq("id", vehicleId).eq("dealer_id", dealerId).single();
   if (v?.photos && v.photos.length > 0) {
@@ -692,7 +694,7 @@ export const deleteVehicleAction = withPermission("inventory", async (formData: 
   const checks = await Promise.all([
     supabase.from("sale_orders").select("id", { count: "exact", head: true }).eq("vehicle_id", vehicleId).eq("dealer_id", dealerId),
     supabase.from("repair_orders").select("id", { count: "exact", head: true }).eq("vehicle_id", vehicleId).eq("dealer_id", dealerId),
-    supabase.from("vehicle_costs").select("id", { count: "exact", head: true }).eq("vehicle_id", vehicleId).eq("dealer_id", dealerId),
+    admin.from("vehicle_costs").select("id", { count: "exact", head: true }).eq("vehicle_id", vehicleId).eq("dealer_id", dealerId),
     supabase.from("vehicle_exits").select("id", { count: "exact", head: true }).eq("vehicle_id", vehicleId).eq("dealer_id", dealerId),
     supabase.from("consignments").select("id", { count: "exact", head: true }).eq("vehicle_id", vehicleId).eq("dealer_id", dealerId),
     supabase.from("auctions").select("id", { count: "exact", head: true }).eq("vehicle_id", vehicleId).eq("dealer_id", dealerId)
@@ -742,8 +744,8 @@ export const deleteVehicleCostAction = withPermission("inventory", async (formDa
   const vehicleId = String(formData.get("vehicle_id") ?? "");
   if (!costId || !vehicleId) return { error: "ID de costo y vehículo requeridos" };
 
-  const supabase = await createSupabaseServerClient();
-  const { error } = await supabase
+  const admin = createSupabaseAdminClient();
+  const { error } = await admin
     .from("vehicle_costs")
     .delete()
     .eq("id", costId)
@@ -847,7 +849,8 @@ export const recordVehicleTrackingStageAction = withPermission("inventory", asyn
   const occurredAt = d.occurred_at.slice(0, 10);
 
   const supabase = await createSupabaseServerClient();
-  const { data: vehicle } = await supabase
+  const admin = createSupabaseAdminClient();
+  const { data: vehicle } = await admin
     .from("vehicles")
     .select("id, status, source, year, purchase_price, purchase_currency, acquired_at")
     .eq("id", d.vehicle_id)
@@ -890,7 +893,7 @@ export const recordVehicleTrackingStageAction = withPermission("inventory", asyn
       date: occurredAt,
       note: `Etapa: ${VEHICLE_TRACKING_LABELS[stage]}`
     };
-    const { data: existingCost } = await supabase
+    const { data: existingCost } = await admin
       .from("vehicle_costs")
       .select("id")
       .eq("dealer_id", dealerId)
@@ -900,8 +903,8 @@ export const recordVehicleTrackingStageAction = withPermission("inventory", asyn
       .maybeSingle();
 
     const { data: savedCost, error: costError } = existingCost
-      ? await supabase.from("vehicle_costs").update(cost).eq("id", existingCost.id).eq("dealer_id", dealerId).select("id").single()
-      : await supabase.from("vehicle_costs").insert({
+      ? await admin.from("vehicle_costs").update(cost).eq("id", existingCost.id).eq("dealer_id", dealerId).select("id").single()
+      : await admin.from("vehicle_costs").insert({
           ...cost,
           dealer_id: dealerId,
           vehicle_id: vehicle.id,
@@ -958,7 +961,7 @@ export const recordVehicleTrackingStageAction = withPermission("inventory", asyn
   }
 
   if (stage === "customs") {
-    await syncVehicleBaseCosts(supabase, dealerId, vehicle.id, {
+    await syncVehicleBaseCosts(dealerId, vehicle.id, {
       purchasePrice: Number(vehicle.purchase_price) || 0,
       purchaseCurrency: vehicle.purchase_currency as Currency,
       placaAmount: Number(patch.placa_amount) || 0,
@@ -1124,7 +1127,7 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
             });
           }
 
-          await syncVehicleBaseCosts(supabase, dealerId, existing.id, {
+          await syncVehicleBaseCosts(dealerId, existing.id, {
             purchasePrice: updatePayload.purchase_price,
             purchaseCurrency: updatePayload.purchase_currency,
             placaAmount: updatePayload.placa_amount,
@@ -1239,7 +1242,7 @@ export const importVehiclesAction = withPermission("inventory", async (formData:
         });
       }
 
-      await syncVehicleBaseCosts(supabase, dealerId, inserted.id, {
+      await syncVehicleBaseCosts(dealerId, inserted.id, {
         purchasePrice: insertPayload.purchase_price,
         purchaseCurrency: insertPayload.purchase_currency,
         placaAmount: insertPayload.placa_amount,

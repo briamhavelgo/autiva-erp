@@ -24,7 +24,7 @@ export default async function DealerDetailPage({ params }: { params: Promise<{ i
   const users = (allUsers ?? []).filter((u) => u.dealer_id === id);
 
   const [vehicles, sales, repairs, invoices, auditLogs] = await Promise.all([
-    supabase.from("vehicles").select("*", { count: "exact", head: true }).eq("dealer_id", id),
+    supabase.from("vehicles").select("id", { count: "exact", head: true }).eq("dealer_id", id),
     supabase.from("sale_orders").select("*", { count: "exact", head: true }).eq("dealer_id", id),
     supabase.from("repair_orders").select("*", { count: "exact", head: true }).eq("dealer_id", id),
     supabase.from("invoices").select("*", { count: "exact", head: true }).eq("dealer_id", id),

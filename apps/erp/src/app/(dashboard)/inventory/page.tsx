@@ -1,12 +1,17 @@
+import { redirect } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, type VehicleTrackingStage } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { PageHeader } from "@/components/page-header";
 import { latestTrackingStage } from "@/lib/vehicle-tracking";
+import { canViewModule } from "@/lib/permissions";
 import { InventoryTable } from "./inventory-table";
 export default async function InventoryPage(props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const searchParams = await props.searchParams;
   const session = await requireActiveDealer();
+  if (!canViewModule(session.profile.role, "inventory")) redirect("/unauthorized");
   const supabase = await createSupabaseServerClient();
+  const admin = createSupabaseAdminClient();
 
   const page = Number(searchParams?.page) || 1;
   const size = Number(searchParams?.size) || 10;
@@ -15,12 +20,13 @@ export default async function InventoryPage(props: { searchParams: Promise<Recor
     ? String(searchParams.q).replace(/[^\p{L}\p{N} -]/gu, "").trim() || null
     : null;
 
-  let queryBuilder = supabase
+  let queryBuilder = admin
     .from("vehicles")
     .select(
       "id, stock_no, vin, make, model, year, color, mileage, engine, transmission, status, source, lot_number, purchase_price, purchase_currency, cif_usd, co2_g_km, list_price, list_currency, location, description, photos, acquired_at, cif_issued_at, arrived_at",
       { count: "exact" }
-    );
+    )
+    .eq("dealer_id", session.profile.dealer_id!);
 
   if (query) {
     queryBuilder = queryBuilder.or(`stock_no.ilike.%${query}%,vin.ilike.%${query}%,make.ilike.%${query}%,model.ilike.%${query}%`);

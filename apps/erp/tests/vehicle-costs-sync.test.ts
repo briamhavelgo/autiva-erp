@@ -3,6 +3,28 @@ import { syncVehicleBaseCosts, syncRepairOrderCost } from "@/lib/vehicle-costs-s
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@autiva/database";
 
+const { adminClient } = vi.hoisted(() => ({ adminClient: { from: vi.fn() } }));
+
+vi.mock("@autiva/database/supabase-admin", () => ({
+  createSupabaseAdminClient: () => adminClient
+}));
+
+function bindAdminClient(client: SupabaseClient<Database>) {
+  Object.assign(adminClient, { from: client.from });
+}
+
+function vehicleLookup() {
+  return {
+    select: vi.fn().mockReturnValue({
+      eq: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({
+          maybeSingle: vi.fn().mockResolvedValue({ data: { id: "vehicle" }, error: null })
+        })
+      })
+    })
+  };
+}
+
 describe("syncVehicleBaseCosts", () => {
   it("deduce las tasas DGII del costo de compra cuando source es dealer_purchase", async () => {
     const insertedRows: any[] = [];
@@ -37,11 +59,13 @@ describe("syncVehicleBaseCosts", () => {
             })
           };
         }
+        if (table === "vehicles") return vehicleLookup();
         return {};
       })
     } as unknown as SupabaseClient<Database>;
 
-    const res = await syncVehicleBaseCosts(mockSupabase, "dealer-123", "veh-456", {
+    bindAdminClient(mockSupabase);
+    const res = await syncVehicleBaseCosts("dealer-123", "veh-456", {
       purchasePrice: 20000,
       purchaseCurrency: "USD",
       placaAmount: 2000,
@@ -98,11 +122,13 @@ describe("syncVehicleBaseCosts", () => {
             })
           };
         }
+        if (table === "vehicles") return vehicleLookup();
         return {};
       })
     } as unknown as SupabaseClient<Database>;
 
-    const res = await syncVehicleBaseCosts(mockSupabase, "dealer-123", "veh-789", {
+    bindAdminClient(mockSupabase);
+    const res = await syncVehicleBaseCosts("dealer-123", "veh-789", {
       purchasePrice: 15000,
       purchaseCurrency: "USD",
       placaAmount: 153000,
@@ -163,11 +189,13 @@ describe("syncVehicleBaseCosts", () => {
             })
           };
         }
+        if (table === "vehicles") return vehicleLookup();
         return {};
       })
     } as unknown as SupabaseClient<Database>;
 
-    const res = await syncVehicleBaseCosts(mockSupabase, "dealer-123", "veh-456", {
+    bindAdminClient(mockSupabase);
+    const res = await syncVehicleBaseCosts("dealer-123", "veh-456", {
       purchasePrice: 14000,
       purchaseCurrency: "USD",
       placaAmount: 120000,
@@ -265,6 +293,7 @@ describe("syncRepairOrderCost", () => {
       })
     } as unknown as SupabaseClient<Database>;
 
+    bindAdminClient(mockSupabase);
     const res = await syncRepairOrderCost(mockSupabase, "dealer-123", "ro-1");
     expect(res.success).toBe(true);
     expect(insertedCost).toBeDefined();

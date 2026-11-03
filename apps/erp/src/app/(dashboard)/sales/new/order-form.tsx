@@ -8,10 +8,22 @@ import { createSaleOrderAction, getCustomerDocAction, type ActionResult } from "
 import { formatCedula, fmtMoney, fmtMoneyDecimal } from "@/lib/format";
 import { calcularFacturaDgii, calcularImpuestosVehiculo } from "@/lib/dgii-tax";
 import { buildFinancingPortion, splitSaleFinancing } from "@/lib/sale-financing";
+import { salePriceFromListPrice } from "@/lib/lead-quote-handoff";
 import { HelpLabel } from "@/components/help-label";
 import { REFERENCE_LINKS } from "@/lib/reference-links";
 
 const initialState: ActionResult = {};
+
+interface LeadHandoff {
+  leadId: string;
+  quoteId: string;
+  leadName: string;
+  leadPhone: string | null;
+  leadEmail: string | null;
+  vehicleId: string;
+  listPrice: number;
+  currency: "DOP" | "USD";
+}
 
 function formatCustomerDoc(value: string): string {
   const digits = value.replace(/\D/g, "");
@@ -46,15 +58,17 @@ interface Props {
   ecfWarnings: EcfReadinessWarning[];
   showSettingsLink: boolean;
   showNcfLink: boolean;
+  leadHandoff?: LeadHandoff | null;
+  leadHandoffError?: string;
 }
 
-export function OrderForm({ customers, vehicles, salespeople, financingEntities, banks, cashBoxes, bankAccounts, ecfWarnings, showSettingsLink, showNcfLink }: Props) {
+export function OrderForm({ customers, vehicles, salespeople, financingEntities, banks, cashBoxes, bankAccounts, ecfWarnings, showSettingsLink, showNcfLink, leadHandoff, leadHandoffError }: Props) {
   const [state, action, pending] = useActionState(createSaleOrderAction, initialState);
   const [customerId, setCustomerId] = useState("");
-  const [vehicleId, setVehicleId] = useState("");
-  const [listPrice, setListPrice] = useState(0);
+  const [vehicleId, setVehicleId] = useState(leadHandoff?.vehicleId ?? "");
+  const [listPrice, setListPrice] = useState(leadHandoff?.listPrice ?? 0);
   const [tasaCambio, setTasaCambio] = useState<number | undefined>(undefined);
-  const [saleCurrency, setSaleCurrency] = useState("DOP");
+  const [saleCurrency, setSaleCurrency] = useState<string>(leadHandoff?.currency ?? "DOP");
   const [saleDate, setSaleDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [dueDate, setDueDate] = useState("");
   const [downPayment, setDownPayment] = useState(0);
@@ -184,9 +198,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   ));
 
   // En importados se quitan las tasas del precio público; en compras a dealer ya se guardó limpio.
-  const precioVentaLimpio = vehicle?.source === "dealer_purchase"
-    ? listPrice
-    : Math.max(0, Math.round((listPrice - taxes.totalTasas) * 100) / 100);
+  const precioVentaLimpio = salePriceFromListPrice(listPrice, vehicle?.source ?? "", taxes.totalTasas);
   const baseImponible = Math.round((precioVentaLimpio / 1.18) * 100) / 100;
   const itbisVehiculo = Math.round((baseImponible * 0.18) * 100) / 100;
 
@@ -226,6 +238,13 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
       <input type="hidden" name="bank_origin_destination" value={bankName} />
       <input type="hidden" name="initial_payment_method" value={initialPaymentMethod} />
       <input type="hidden" name="initial_payment_source_id" value={initialPaymentSourceId} />
+      {leadHandoff ? (
+        <>
+          <input type="hidden" name="lead_id" value={leadHandoff.leadId} />
+          <input type="hidden" name="quote_id" value={leadHandoff.quoteId} />
+          <input type="hidden" name="vehicle_id" value={leadHandoff.vehicleId} />
+        </>
+      ) : null}
       <input
         type="hidden"
         name="financing_institution_id"
@@ -276,6 +295,24 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
         </div>
       ) : null}
 
+      {leadHandoffError ? (
+        <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          {leadHandoffError} Abre una cotización aceptada y vigente desde el CRM o continúa con una venta nueva sin el enlace.
+        </div>
+      ) : null}
+      {leadHandoff ? (
+        <div role="status" className="rounded-md border bg-muted/30 px-4 py-3 text-sm">
+          <p className="font-medium">Traspaso desde CRM · {leadHandoff.leadName}</p>
+          <p className="text-muted-foreground">
+            Teléfono: {leadHandoff.leadPhone || "—"} · Correo: {leadHandoff.leadEmail || "—"}
+          </p>
+          <p className="mt-1 text-muted-foreground">
+            Cotización aceptada: {fmtMoney(leadHandoff.listPrice, leadHandoff.currency)}. Selecciona o registra el cliente ERP que corresponda; el prospecto no se convertirá automáticamente.
+          </p>
+          <Link href="/customers/new" className="mt-1 inline-block underline underline-offset-2">Registrar cliente</Link>
+        </div>
+      ) : null}
+
       <div className="grid gap-4 md:grid-cols-2">
         {/* 1. Cliente y Documentos Fiscales */}
         <div className="grid gap-2">
@@ -292,14 +329,18 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
 
         <div className="grid gap-2">
            <HelpLabel help="Vehículo disponible del inventario que se está vendiendo.">Vehículo *</HelpLabel>
-          <Select name="vehicle_id" required value={vehicleId} onValueChange={handleVehicleChange}>
-            <SelectTrigger><SelectValue placeholder="Selecciona vehículo" /></SelectTrigger>
-            <SelectContent>
-              {vehicles.length ? vehicles.map((v) => (
-                <SelectItem key={v.id} value={v.id}>{v.label}</SelectItem>
-              )) : <SelectEmpty>No hay vehículos disponibles para vender.</SelectEmpty>}
-            </SelectContent>
-          </Select>
+          {leadHandoff ? (
+            <Input value={vehicle?.label ?? "Vehículo de la cotización"} readOnly aria-readonly="true" />
+          ) : (
+            <Select name="vehicle_id" required value={vehicleId} onValueChange={handleVehicleChange}>
+              <SelectTrigger><SelectValue placeholder="Selecciona vehículo" /></SelectTrigger>
+              <SelectContent>
+                {vehicles.length ? vehicles.map((v) => (
+                  <SelectItem key={v.id} value={v.id}>{v.label}</SelectItem>
+                )) : <SelectEmpty>No hay vehículos disponibles para vender.</SelectEmpty>}
+              </SelectContent>
+            </Select>
+          )}
         </div>
 
         <div className="grid gap-2">
@@ -345,6 +386,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
             step="0.01"
             required
             value={listPrice || ""}
+            readOnly={Boolean(leadHandoff)}
             onChange={(e) => setListPrice(Number(e.target.value))}
           />
           <p className="text-xs text-muted-foreground">
@@ -354,13 +396,20 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
 
         <div className="grid gap-2">
            <HelpLabel help="Moneda en la que se cotiza y factura la venta.">Moneda de la venta</HelpLabel>
-          <Select name="sale_currency" value={saleCurrency} onValueChange={setSaleCurrency}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="DOP">DOP</SelectItem>
-              <SelectItem value="USD">USD</SelectItem>
-            </SelectContent>
-          </Select>
+          {leadHandoff ? (
+            <>
+              <input type="hidden" name="sale_currency" value={saleCurrency} />
+              <Input value={saleCurrency} readOnly aria-readonly="true" />
+            </>
+          ) : (
+            <Select name="sale_currency" value={saleCurrency} onValueChange={setSaleCurrency}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="DOP">DOP</SelectItem>
+                <SelectItem value="USD">USD</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
         </div>
 
         <div className="grid gap-2">
@@ -683,7 +732,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
       </div>
 
       {state.error ? <p className="text-sm font-medium text-destructive">{state.error}</p> : null}
-      <Button type="submit" disabled={pending || Boolean(split.error)}>{pending ? "Creando…" : "Crear orden (borrador)"}</Button>
+      <Button type="submit" disabled={pending || Boolean(split.error) || Boolean(leadHandoffError)}>{pending ? "Creando…" : "Crear orden (borrador)"}</Button>
     </form>
   );
 }
