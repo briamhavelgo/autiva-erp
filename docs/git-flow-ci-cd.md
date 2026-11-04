@@ -36,8 +36,9 @@ No se debe hacer push directo a `main` ni a `develop`.
 
 - `main` despliega landing, CRM y ERP a producción.
 - Los PRs generan Preview deployments en Vercel para validación.
-- Los cambios en `supabase/migrations/**` ejecutan `deploy-supabase.yml` al mergear a `main`.
-- El environment `production` de GitHub debe requerir aprobación manual.
+- Las migraciones Supabase se ejecutan solo con `workflow_dispatch` desde `main`, y únicamente si `github.actor` y `github.triggering_actor` son `briamhavelgo`; esto también bloquea re-runs solicitados por otra persona. El dispatch explícito del owner es la aprobación manual disponible.
+- `deploy-supabase.yml` fija Supabase CLI 3.0.0 y ejecuta `db push --remote --yes`.
+- El environment `production` aporta los secrets, pero no tiene reglas de protección: el plan actual del repo privado no permite required reviewers. No tratar `environment: production` como un approval gate.
 
 Configurar estos secrets en el environment `production`:
 
@@ -63,6 +64,8 @@ Crear rulesets para `main` y `develop` con:
 - Conversaciones resueltas.
 - Sin force-push ni borrado.
 - CODEOWNERS obligatorio para cambios sensibles.
+
+El plan actual del repositorio privado no permite exigir reviews de PR (la API devuelve 403) ni reviewers de environment (422). Hasta cambiar el plan o la visibilidad, las aprobaciones anteriores son una política deseada, no una protección exigible por GitHub; el deploy de migraciones queda limitado al dispatch manual del owner descrito arriba.
 
 Recomendación:
 
