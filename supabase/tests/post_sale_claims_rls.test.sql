@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(13);
+select plan(24);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -34,6 +34,17 @@ values
   ('aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'Cliente reclamo A'),
   ('aaaaaaaa-aaaa-4aaa-8aaa-000000000021', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002', 'Cliente reclamo B');
 
+insert into public.vehicles (id, dealer_id, stock_no, vin, make, model)
+values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-000000000022', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'CLAIM-A', 'CLAIM-VIN-A', 'Test', 'A'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-000000000023', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002', 'CLAIM-B', 'CLAIM-VIN-B', 'Test', 'B');
+
+insert into public.sale_orders (id, dealer_id, order_no, customer_id, vehicle_id)
+values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-000000000024', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'CLAIM-A', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000022'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-000000000025', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002', 'CLAIM-B', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000021', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000023'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-000000000026', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'CLAIM-BAD-VEHICLE', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000023');
+
 insert into public.post_sale_claims (id, dealer_id, customer_id, category, status, description)
 values (
   'aaaaaaaa-aaaa-4aaa-8aaa-000000000030',
@@ -54,13 +65,66 @@ select ok(
   not has_table_privilege('anon', 'public.post_sale_claims', 'select'),
   'anonymous users cannot read claims'
 );
+select ok(
+  (select p.prosecdef and exists (
+    select 1 from unnest(p.proconfig) setting where setting like 'search_path=%'
+  ) from pg_proc p where p.oid = 'public.enforce_post_sale_claim_relationships()'::regprocedure),
+  'claim relationship trigger uses a fixed-path security definer'
+);
+select ok(
+  not has_function_privilege('anon', 'public.enforce_post_sale_claim_relationships()', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'public.enforce_post_sale_claim_relationships()', 'EXECUTE'),
+  'claim relationship trigger cannot be called directly through the API'
+);
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010', true);
 
+select throws_ok(
+  $$insert into public.post_sale_claims (dealer_id, customer_id, category, status, description)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000021', 'service', 'open', 'Cliente de otro dealer')$$,
+  '23514', null, 'direct insert rejects a customer from another dealer'
+);
+select throws_ok(
+  $$insert into public.post_sale_claims (dealer_id, customer_id, vehicle_id, category, status, description)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000023', 'service', 'open', 'Vehículo de otro dealer')$$,
+  '23514', null, 'direct insert rejects a vehicle from another dealer'
+);
+select throws_ok(
+  $$insert into public.post_sale_claims (dealer_id, customer_id, sale_order_id, category, status, description)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000025', 'service', 'open', 'Orden de otro dealer')$$,
+  '23514', null, 'direct insert rejects an order from another dealer'
+);
+select throws_ok(
+  $$insert into public.post_sale_claims (dealer_id, customer_id, sale_order_id, category, status, description)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000026', 'service', 'open', 'Orden con vehículo de otro dealer')$$,
+  '23514', null, 'direct insert rejects an order linked to another dealer vehicle'
+);
+select throws_ok(
+  $$update public.post_sale_claims set customer_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000021' where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000030'$$,
+  '23514', null, 'direct update rejects a customer from another dealer'
+);
+select throws_ok(
+  $$update public.post_sale_claims set vehicle_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000023' where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000030'$$,
+  '23514', null, 'direct update rejects a vehicle from another dealer'
+);
+select throws_ok(
+  $$update public.post_sale_claims set sale_order_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000025' where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000030'$$,
+  '23514', null, 'direct update rejects an order from another dealer'
+);
+select throws_ok(
+  $$update public.post_sale_claims set sale_order_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000026' where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000030'$$,
+  '23514', null, 'direct update rejects an order linked to another dealer vehicle'
+);
+select lives_ok(
+  $$insert into public.post_sale_claims (dealer_id, customer_id, vehicle_id, sale_order_id, category, status, description)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000022', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000024', 'service', 'open', 'Vínculos del mismo dealer')$$,
+  'direct insert accepts valid same-dealer relationships'
+);
+
 select is(
   (select count(*) from public.post_sale_claims),
-  1::bigint,
+  2::bigint,
   'owner A sees its dealer claims'
 );
 select throws_ok(
@@ -78,7 +142,7 @@ select is(
 select set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000011', true);
 select is(
   (select count(*) from public.post_sale_claims),
-  1::bigint,
+  2::bigint,
   'viewer A can read its dealer claims'
 );
 select throws_ok(
@@ -102,7 +166,7 @@ values (
 );
 select is(
   (select count(*) from public.post_sale_claims),
-  2::bigint,
+  3::bigint,
   'service can insert a claim'
 );
 update public.post_sale_claims set status = 'in_review'
