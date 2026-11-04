@@ -6,6 +6,7 @@ on:
     paths:
       - "supabase/migrations/**"
       - "supabase/config.toml"
+  workflow_dispatch:
 
 concurrency:
   group: supabase-${{ github.ref_name }}
@@ -17,6 +18,7 @@ permissions:
 jobs:
   migrate:
     name: Migrate production
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 15
@@ -29,7 +31,7 @@ jobs:
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@v3
         with:
-          version: latest
+          version: 3.0.0
       - name: Link project
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -39,4 +41,4 @@ jobs:
       - name: Apply migrations
         env:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-        run: supabase db push --password "$SUPABASE_DB_PASSWORD"
+        run: supabase db push --remote --yes --password "$SUPABASE_DB_PASSWORD"
