@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(24);
+select plan(28);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -66,15 +66,24 @@ select ok(
   'anonymous users cannot read claims'
 );
 select ok(
-  (select p.prosecdef and exists (
-    select 1 from unnest(p.proconfig) setting where setting like 'search_path=%'
-  ) from pg_proc p where p.oid = 'public.enforce_post_sale_claim_relationships()'::regprocedure),
-  'claim relationship trigger uses a fixed-path security definer'
+  (select count(*) = 2
+    from pg_proc p
+    where p.oid in (
+      'public.enforce_post_sale_claim_relationships()'::regprocedure,
+      'public.enforce_claimed_sale_order_relationships()'::regprocedure
+    )
+      and p.prosecdef
+      and exists (select 1 from unnest(p.proconfig) setting where setting like 'search_path=%')),
+  'claim relationship guards use fixed-path security definers'
 );
 select ok(
   not has_function_privilege('anon', 'public.enforce_post_sale_claim_relationships()', 'EXECUTE')
-  and not has_function_privilege('authenticated', 'public.enforce_post_sale_claim_relationships()', 'EXECUTE'),
-  'claim relationship trigger cannot be called directly through the API'
+  and not has_function_privilege('authenticated', 'public.enforce_post_sale_claim_relationships()', 'EXECUTE')
+  and not has_function_privilege('service_role', 'public.enforce_post_sale_claim_relationships()', 'EXECUTE')
+  and not has_function_privilege('anon', 'public.enforce_claimed_sale_order_relationships()', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'public.enforce_claimed_sale_order_relationships()', 'EXECUTE')
+  and not has_function_privilege('service_role', 'public.enforce_claimed_sale_order_relationships()', 'EXECUTE'),
+  'claim relationship guards cannot be called directly through the API'
 );
 
 set local role authenticated;
@@ -120,6 +129,23 @@ select lives_ok(
   $$insert into public.post_sale_claims (dealer_id, customer_id, vehicle_id, sale_order_id, category, status, description)
     values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000022', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000024', 'service', 'open', 'Vínculos del mismo dealer')$$,
   'direct insert accepts valid same-dealer relationships'
+);
+select throws_ok(
+  $$update public.sale_orders set customer_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000021' where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000024'$$,
+  '23514', null, 'order update cannot change the customer of a linked claim'
+);
+select throws_ok(
+  $$update public.sale_orders set vehicle_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000023' where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000024'$$,
+  '23514', null, 'order update cannot change a linked claim to another dealer vehicle'
+);
+select lives_ok(
+  $$delete from public.sale_orders where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000024'$$,
+  'deleting an order nulls the optional claim reference'
+);
+select is(
+  (select sale_order_id from public.post_sale_claims where customer_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020' and vehicle_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000022' limit 1),
+  null::uuid,
+  'claim preserves its same-dealer vehicle after order deletion'
 );
 
 select is(
