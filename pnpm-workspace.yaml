@@ -4,6 +4,11 @@ packages:
 overrides:
   postcss: ^8.5.31
   "@supabase/auth-js": 2.70.0
+  node-forge: 1.4.1
+  follow-redirects: 1.16.2
+  vite: 8.2.4
+  # Sentry's glob 13 is vulnerable; glob 14 fixes it and requires patched minimatch 11.
+  glob: 14.0.2
 allowBuilds:
   esbuild: true
   sharp: true
