@@ -48,7 +48,8 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
   const rawOrders: CustomerOrderRecord[] = [];
   const invoiceMap = new Map<string, InvoiceRecord>();
   if (session.profile.role === "service") {
-    const { data: history } = await supabase.rpc("get_service_customer_sales_history", { p_customer_id: id });
+    const { data: history, error } = await supabase.rpc("get_service_customer_sales_history", { p_customer_id: id });
+    if (error) throw new Error("No se pudo cargar el historial de ventas del cliente.");
     for (const row of history ?? []) {
       rawOrders.push({
         id: row.order_id,

@@ -30,12 +30,18 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     supabase.from("vehicles").select("id, stock_no, make, model, year").order("stock_no").limit(500)
   ]);
 
-  const saleOrders = session.profile.role === "service"
-    ? (await supabase.rpc("get_service_claim_orders", {
-        p_customer_id: null,
-        p_claim_order_ids: (claims ?? []).map((claim) => claim.sale_order_id).filter((id): id is string => Boolean(id))
-      })).data ?? []
-    : (await supabase.from("sale_orders").select("id, order_no, customer_id, vehicle_id").order("created_at", { ascending: false }).limit(200)).data ?? [];
+  let saleOrders: { id: string; order_no: string; customer_id: string | null; vehicle_id: string | null }[];
+  if (session.profile.role === "service") {
+    const { data, error } = await supabase.rpc("get_service_claim_orders", {
+      p_customer_id: null,
+      p_claim_order_ids: (claims ?? []).map((claim) => claim.sale_order_id).filter((id): id is string => Boolean(id))
+    });
+    if (error) throw new Error("No se pudieron cargar las órdenes para las reclamaciones.");
+    saleOrders = data ?? [];
+  } else {
+    const { data } = await supabase.from("sale_orders").select("id, order_no, customer_id, vehicle_id").order("created_at", { ascending: false }).limit(200);
+    saleOrders = data ?? [];
+  }
   const orderNoById = new Map(saleOrders.map((order) => [order.id, order.order_no]));
 
   const claimRows = (claims ?? []).map((claim) => ({
