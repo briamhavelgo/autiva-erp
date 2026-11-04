@@ -1,11 +1,6 @@
 name: Deploy Supabase Migrations
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "supabase/migrations/**"
-      - "supabase/config.toml"
   workflow_dispatch:
 
 concurrency:
@@ -18,7 +13,7 @@ permissions:
 jobs:
   migrate:
     name: Migrate production
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.actor == 'briamhavelgo' && github.triggering_actor == 'briamhavelgo'
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 15
