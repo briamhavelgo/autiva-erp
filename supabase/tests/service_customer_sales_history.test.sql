@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(20);
+select plan(22);
 
 insert into public.dealers (id, name, slug, status, plan)
 values
@@ -140,7 +140,20 @@ select is(
   'claim order IDs cannot bypass dealer isolation'
 );
 
+select set_config('request.jwt.claims', '{"sub":"a1100000-0000-4000-8000-000000000010","role":"authenticated","app_metadata":{"superadmin":true}}', true);
+select is(
+  (select count(*) from public.sale_orders where id in ('a1100000-0000-4000-8000-000000000030', 'a1100000-0000-4000-8000-000000000031')),
+  2::bigint,
+  'SuperAdmin retains cross-dealer sale order access'
+);
+select is(
+  (select count(*) from public.invoices where id in ('a1100000-0000-4000-8000-000000000040', 'a1100000-0000-4000-8000-000000000041')),
+  2::bigint,
+  'SuperAdmin retains cross-dealer invoice access'
+);
+
 select set_config('request.jwt.claim.sub', 'a1100000-0000-4000-8000-000000000011', true);
+select set_config('request.jwt.claims', '{"sub":"a1100000-0000-4000-8000-000000000011","role":"authenticated","app_metadata":{}}', true);
 select is(
   (select count(*) from public.sale_orders where id = 'a1100000-0000-4000-8000-000000000030'),
   1::bigint,
