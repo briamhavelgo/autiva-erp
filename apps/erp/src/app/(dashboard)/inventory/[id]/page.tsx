@@ -24,7 +24,7 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
   const [{ data: costs }, { data: exits }, { data: supplier }, { data: tracking }, { data: branches }] = await Promise.all([
     admin.from("vehicle_costs").select("*").eq("dealer_id", dealerId).eq("vehicle_id", id).order("date", { ascending: false }),
     supabase.from("vehicle_exits").select("id, reason, customer_name, out_at, returned_at").eq("vehicle_id", id).order("out_at", { ascending: false }),
-    vehicle.supplier_id ? supabase.from("suppliers").select("name").eq("id", vehicle.supplier_id).maybeSingle() : Promise.resolve({ data: null }),
+    vehicle.supplier_id ? admin.from("suppliers").select("name").eq("id", vehicle.supplier_id).eq("dealer_id", dealerId).maybeSingle() : Promise.resolve({ data: null }),
     supabase.from("vehicle_tracking_events").select("stage, occurred_at, reference, notes, cost_id").eq("vehicle_id", id).order("occurred_at"),
     supabase.from("branches").select("id, name, is_main").order("name")
   ]);

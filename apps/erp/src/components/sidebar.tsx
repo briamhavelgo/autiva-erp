@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
 import { Button, Sheet, SheetContent, SheetTitle } from "@autiva/ui/components";
-import { canViewModule, canAccessCRM, type Module } from "@/lib/permissions";
+import { canViewModule, canAccessCRMForPlan, type Module } from "@/lib/permissions";
 
 interface NavItem {
   href: string;
@@ -69,7 +69,7 @@ function SidebarNav({ plan, role, collapsed, onMobileClose }: { plan?: string; r
 
   return (
     <nav className="flex-1 space-y-4 overflow-y-auto p-3 scrollbar-none">
-      {plan === "pro" && canAccessCRM(role) ? (
+      {canAccessCRMForPlan(role, plan) ? (
         <div>
           {!collapsed && <p className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Apps</p>}
           <div className="space-y-0.5">

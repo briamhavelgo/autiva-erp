@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { FileText } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
@@ -47,7 +48,8 @@ function OrderStepper({ status }: { status: string }) {
 
 export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await requireActiveDealer();
+  const session = await requireActiveDealer();
+  const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 
   const { data: order } = await supabase
@@ -56,11 +58,12 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     .eq("id", id)
     .maybeSingle();
   if (!order) notFound();
+  const admin = createSupabaseAdminClient();
 
   const [{ data: invoice }, { data: initialPayment }, { data: movements }] = await Promise.all([
     supabase.from("invoices").select("id, ncf, invoice_no, total, status").eq("order_id", id).maybeSingle(),
-    supabase.from("payments").select("id, amount, currency, method, date, record_status, void_reason").eq("sale_order_id", id).maybeSingle(),
-    supabase.from("transactions").select("cash_box_id, bank_account_id, cash_boxes(name), bank_accounts(name)").eq("sale_order_id", id).order("created_at", { ascending: false }).limit(1)
+    admin.from("payments").select("id, amount, currency, method, date, record_status, void_reason").eq("dealer_id", dealerId).eq("sale_order_id", id).maybeSingle(),
+    admin.from("transactions").select("cash_box_id, bank_account_id, cash_boxes(name), bank_accounts(name)").eq("dealer_id", dealerId).eq("sale_order_id", id).order("created_at", { ascending: false }).limit(1)
   ]);
   const initialMovement = movements?.[0];
   const initialPaymentMethodLabels: Record<string, string> = {

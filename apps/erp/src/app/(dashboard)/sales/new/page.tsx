@@ -41,8 +41,8 @@ export default async function NewOrderPage({
     supabase.from("dealers").select("ecf_enabled, ecf_mandatory_at, ecf_cert_meta").maybeSingle(),
     supabase.from("ecf_sequences").select("ecf_type, range_end, current, expires_at").eq("enabled", true),
     supabase.from("b17_sequences").select("range_end, current, valid_until").eq("enabled", true).maybeSingle(),
-    supabase.from("cash_boxes").select("id, name, currency, open_at, closed_at, is_active").eq("is_active", true),
-    supabase.from("bank_accounts").select("id, name, currency").eq("is_active", true)
+    admin.from("cash_boxes").select("id, name, currency, open_at, closed_at, is_active").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true),
+    admin.from("bank_accounts").select("id, name, currency").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true)
   ]);
 
   let leadHandoff: {
