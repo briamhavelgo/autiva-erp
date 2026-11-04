@@ -4678,6 +4678,31 @@ export type Database = {
         Returns: Json
       }
       current_dealer_id: { Args: never; Returns: string }
+      get_service_customer_sales_history: {
+        Args: { p_customer_id: string }
+        Returns: {
+          invoice_id: string | null
+          invoice_ncf: string | null
+          order_id: string
+          order_no: string
+          order_status: Database["public"]["Enums"]["order_status"]
+          sale_currency: Database["public"]["Enums"]["currency"]
+          sale_price: number
+          vehicle_make: string | null
+          vehicle_model: string | null
+          vehicle_vin: string | null
+          vehicle_year: number | null
+        }[]
+      }
+      get_service_claim_orders: {
+        Args: { p_claim_order_ids?: string[] | null; p_customer_id?: string | null }
+        Returns: {
+          customer_id: string | null
+          id: string
+          order_no: string
+          vehicle_id: string | null
+        }[]
+      }
       get_payable_settlement_totals: {
         Args: never
         Returns: { payable_id: string; settled_amount: number }[]
