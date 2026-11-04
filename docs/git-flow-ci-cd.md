@@ -32,6 +32,8 @@ No se debe hacer push directo a `main` ni a `develop`.
 - `pnpm build`
 - `supabase test db` en un job con Supabase local
 
+Todas las acciones `uses:` bajo `.github/workflows/` se fijan a SHAs completos. Al actualizarlas, verificar el SHA en el repositorio oficial y añadir un comentario con la versión legible; Supabase CLI queda fijado a `3.0.0` (no usar `latest`).
+
 ## Despliegues
 
 - `main` despliega landing, CRM y ERP a producción.
