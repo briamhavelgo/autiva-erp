@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(18);
+select plan(20);
 
 insert into public.dealers (id, name, slug, status, plan)
 values
@@ -37,7 +37,9 @@ values
 insert into public.sale_orders (id, dealer_id, order_no, customer_id, vehicle_id, status, sale_price, financed_amount, interest_rate, sale_date)
 values
   ('a1100000-0000-4000-8000-000000000030', 'a1100000-0000-4000-8000-000000000001', 'SH-A-001', 'a1100000-0000-4000-8000-000000000020', 'a1100000-0000-4000-8000-000000000022', 'delivered', 1000000, 400000, 9.5, current_date - 30),
-  ('a1100000-0000-4000-8000-000000000031', 'a1100000-0000-4000-8000-000000000002', 'SH-B-001', 'a1100000-0000-4000-8000-000000000021', 'a1100000-0000-4000-8000-000000000023', 'delivered', 2000000, 900000, 11.5, current_date - 30);
+  ('a1100000-0000-4000-8000-000000000031', 'a1100000-0000-4000-8000-000000000002', 'SH-B-001', 'a1100000-0000-4000-8000-000000000021', 'a1100000-0000-4000-8000-000000000023', 'delivered', 2000000, 900000, 11.5, current_date - 30),
+  ('a1100000-0000-4000-8000-000000000032', 'a1100000-0000-4000-8000-000000000001', 'SH-A-CROSS-CUSTOMER', 'a1100000-0000-4000-8000-000000000021', 'a1100000-0000-4000-8000-000000000022', 'delivered', 1000000, 400000, 9.5, current_date - 20),
+  ('a1100000-0000-4000-8000-000000000033', 'a1100000-0000-4000-8000-000000000001', 'SH-A-CROSS-VEHICLE', 'a1100000-0000-4000-8000-000000000020', 'a1100000-0000-4000-8000-000000000023', 'delivered', 1000000, 400000, 9.5, current_date - 10);
 
 insert into public.invoices (id, dealer_id, invoice_no, order_id, ncf_type, ncf, customer_id, customer_name, total)
 values
@@ -93,7 +95,8 @@ select is(
 );
 select results_eq(
   $$select order_id, order_no, order_status, sale_price, sale_currency, vehicle_make, vehicle_model, vehicle_year, vehicle_vin, invoice_id, invoice_ncf
-    from public.get_service_customer_sales_history('a1100000-0000-4000-8000-000000000020')$$,
+    from public.get_service_customer_sales_history('a1100000-0000-4000-8000-000000000020')
+    where order_id = 'a1100000-0000-4000-8000-000000000030'$$,
   $$select
     'a1100000-0000-4000-8000-000000000030'::uuid, 'SH-A-001'::text, 'delivered'::public.order_status,
     1000000::numeric, 'DOP'::public.currency, 'Honda'::text, 'Civic'::text, 2022::integer, 'SERVICEHISTORY0001'::text,
@@ -117,6 +120,18 @@ select is(
   (select count(*) from public.get_service_claim_orders('a1100000-0000-4000-8000-000000000021', null)),
   0::bigint,
   'service cannot query claim orders for another dealer customer'
+);
+select is(
+  (select count(*) from public.get_service_claim_orders('a1100000-0000-4000-8000-000000000021', null)
+    where id = 'a1100000-0000-4000-8000-000000000032'),
+  0::bigint,
+  'claim options reject orders with another dealer customer references'
+);
+select is(
+  (select count(*) from public.get_service_claim_orders('a1100000-0000-4000-8000-000000000020', null)
+    where id = 'a1100000-0000-4000-8000-000000000033'),
+  0::bigint,
+  'claim options reject orders with another dealer vehicle references'
 );
 select is(
   (select count(*) from public.get_service_claim_orders(null, array['a1100000-0000-4000-8000-000000000031'::uuid])

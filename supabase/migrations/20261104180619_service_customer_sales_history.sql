@@ -93,6 +93,21 @@ as $$
   where (select auth.uid()) is not null
     and (select public.has_role(array['service']))
     and so.dealer_id = (select public.current_dealer_id())
+    and exists (
+      select 1
+      from public.customers c
+      where c.id = so.customer_id
+        and c.dealer_id = so.dealer_id
+    )
+    and (
+      so.vehicle_id is null
+      or exists (
+        select 1
+        from public.vehicles v
+        where v.id = so.vehicle_id
+          and v.dealer_id = so.dealer_id
+      )
+    )
     and (
       so.customer_id = p_customer_id
       or so.id = any(coalesce(p_claim_order_ids, array[]::uuid[]))
