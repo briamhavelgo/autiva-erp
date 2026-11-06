@@ -2,6 +2,8 @@
 
 Auditoría estática de la rama `feature/brechas-y-preparacion-operativa-del-erp` en `cefc64a`. Se revisaron rutas, acciones, esquema SQL y documentación. No es una certificación operativa: faltan pruebas con concesionario, pruebas de restauración y aceptación TesteCF.
 
+> Corte histórico del 2026-10-27. Esta matriz no es la cola vigente de trabajo; algunas brechas y dependencias cambiaron después. Contrasta con el código, `AGENTS.md` y el checklist actual antes de actuar.
+
 Actualización de QA local (2026-10-27): el cobro de la inicial al crear una orden quedó implementado y verificado en una instancia Supabase temporal. El usuario confirmó que el backup actual en Supabase funciona y descartó R2; el workflow conserva Supabase como destino predeterminado y no exige S3 externo. La restauración aislada y la aceptación DGII continúan pendientes.
 
 Continuación (2026-10-27, tarde): en la base local se completó el ciclo compra a dealer → costos → venta (financiada y de contado) → factura → contrato → entrega, cobros con rechazo de sobrepago, caja (anulación, transferencia, cierre con diferencia y reapertura), taller (partidas con cantidad/tipo y cierre), permisos de viewer, conciliación exacta de los TXT 606/607/608/609 con SQL, IT-1/IR-17 y entrega real de alertas por SMTP local. Se registraron diez defectos (QA-01…QA-10); los P1/P2 con cambio de código quedaron corregidos y verificados, QA-05 quedó mitigado y QA-06 es una decisión documentada. No se envió nada a DGII ni se restauró un backup.

@@ -1,12 +1,12 @@
 # Informe Ejecutivo y Auditoría de Avance — Autiva SaaS
 
-> **Actualización 2026-11-03:** la auditoría y los porcentajes de abajo son una fotografía histórica de agosto de 2026, no una certificación actual. El CRM ahora ofrece pipeline compartido/configurable, ficha e historial, seguimientos/agenda manual, inventario comercial, cotizaciones PDF no fiscales, traspaso explícito de cotización aceptada al ERP y dashboard básico. Abrir/aceptar una cotización o marcar ganado no crea una orden, cobro ni reserva; el ERP vuelve a validar el traspaso y solo crea la orden al confirmar el formulario. WhatsApp, Gemini, campañas, automatizaciones y analítica avanzada siguen pendientes; no existen créditos IA.
+> **Actualización 2026-11-06:** la auditoría y los porcentajes de abajo son una fotografía histórica de agosto de 2026, no una certificación actual. El CRM ofrece pipeline compartido/configurable, ficha e historial, seguimientos/agenda manual, inventario comercial, cotizaciones PDF no fiscales, traspaso explícito de cotización aceptada al ERP y dashboard básico. Abrir/aceptar una cotización o marcar ganado no crea una orden, cobro ni reserva; el ERP vuelve a validar el traspaso y solo crea la orden al confirmar el formulario. WhatsApp, Gemini, campañas, automatizaciones y analítica avanzada siguen pendientes; no existen créditos IA. `develop` también contiene cuatro migraciones de seguridad pendientes de producción; ver el estado exacto en `AGENTS.md`.
 
 - **Fecha de Evaluación:** Agosto 2026
 - **Proyecto:** Autiva (ERP + CRM Multi-Tenant para Concesionarios de Vehículos en la República Dominicana)
-- **Alcance del Informe:** Evaluación comparativa del desarrollo actual frente al [Documento Funcional y Técnico de Arquitectura](file:///C:/Users/Usuario/projects/autiva-erp/docs/documento-funcional-tecnico.md) (v1.0).
+- **Alcance del Informe:** Evaluación comparativa histórica frente al [Documento Funcional y Técnico de Arquitectura](documento-funcional-tecnico.md) (v1.0).
 - **Destinatarios:** Dirección de Proyecto, Inversionistas, Gerencia Operativa y Equipo Directivo.
-- **Estado Global (fotografía histórica de agosto de 2026):** el informe original declaraba la Fase 1 completa y la Fase 2 planificada; ese porcentaje no se recalculó. Para el estado funcional vigente, consultar la actualización del 2026-11-03 y `AGENTS.md`.
+- **Estado Global (fotografía histórica de agosto de 2026):** el informe original declaraba la Fase 1 completa y la Fase 2 planificada; ese porcentaje no se recalculó. Para el estado funcional vigente, consultar la actualización del 2026-11-06 y `AGENTS.md`.
 
 ---
 
@@ -18,7 +18,7 @@ En la República Dominicana y el Caribe, los concesionarios de vehículos (*deal
 **Autiva** fue concebido como el **Sistema Operativo Integral en la Nube** especializado para la industria de concesionarios. Su arquitectura desacoplada abarca desde la adquisición del auto en subastas locales o internacionales, el control de inventario y taller mecánico, la liquidación impositiva y emisión de facturas fiscales, hasta la prospección comercial en embudos de venta y la automatización con Inteligencia Artificial.
 
 ### 1.2 Balance General de Progreso
-Al cierre de esta evaluación, el proyecto ha completado exitosamente su hito más complejo y crítico: **el Núcleo Operativo, Financiero, Post-Venta y Fiscal (Fase 1 - ERP Base)**.
+La evaluación de agosto de 2026 concluyó que el proyecto había completado su hito principal: **el Núcleo Operativo, Financiero, Post-Venta y Fiscal (Fase 1 - ERP Base)**. Esa conclusión no equivale a una aceptación actual de producción.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────────────┐
@@ -29,11 +29,11 @@ Al cierre de esta evaluación, el proyecto ha completado exitosamente su hito m�
 └───────────────────────────────┴───────────────────────────────┴─────────────────────────┘
 ```
 
-- **Avance del Motor Operativo (ERP Base):** **100%** de los 10 módulos operativos completados y operativos.
-- **Avance de Plataforma & SuperAdmin:** **100%** de la Landing Page corporativa y la Consola de Administración SaaS funcional con Unit Economics.
-- **Avance de Seguridad & Fiscalidad:** **100%** de cumplimiento en aislamiento Multi-Tenant (RLS), cifrado PII de cédula/RNC, validación offline DGII y tasas impositivas vehiculares dominicanas (Placa 17%, Marbete y CO₂).
+- **Avance del Motor Operativo (ERP Base):** el informe original calificó como 100% los 10 módulos; esa cifra no se recalculó.
+- **Avance de Plataforma & SuperAdmin:** el informe original calificó como 100% la Landing y la consola SaaS; esa cifra no se recalculó.
+- **Seguridad y fiscalidad:** el informe original marcó como implementados el aislamiento RLS, el cifrado de cédula/RNC y la validación matemática local. Eso no acredita cumplimiento integral ni certificación DGII. Los tramos de CO₂ siguen pendientes de contraste oficial; ver [`dgii-vehicle-tax-spec.md`](dgii-vehicle-tax-spec.md).
 - **Avance Comercial:** la base operativa del CRM está entregada (pipeline, colaboración, agenda manual, cotizaciones y traspaso); los módulos de mensajería, IA, marketing, automatización y analítica avanzada siguen pendientes.
-- **Avance Global Integrado del Proyecto:** **~ 60% del ecosistema completo**, habiendo consolidado el 100% de la infraestructura crítica de negocio, post-venta, fiscalidad y seguridad.
+- **Avance Global Integrado del Proyecto:** estimación original de ~60%; no se ha recalculado ni debe usarse como indicador actual.
 
 ---
 
@@ -41,18 +41,18 @@ Al cierre de esta evaluación, el proyecto ha completado exitosamente su hito m�
 
 La siguiente tabla resume los **20 Módulos Funcionales**. Los porcentajes reflejan la revisión original y no se han recalculado; `—` indica que el alcance CRM cambió desde esa revisión.
 
-| Módulo / Dominio | Descripción del Alcance en Especificación | Estado Actual | % Avance histórico | Evaluado en Código / Componentes | Impacto de Negocio |
+| Módulo / Dominio | Descripción del Alcance en Especificación | Estado en el informe original (agosto 2026) | % Avance histórico | Evaluado en Código / Componentes | Impacto esperado |
 | :--- | :--- | :---: | :---: | :--- | :--- |
-| **M01: Inventario y Conduces** | Ficha técnica (VIN, marca, millaje), estados, costos directos y conduces de prueba. | **Completado** | **100%** | Ficha de vehículo, galería de fotos, registro de gastos acumulados y conduces de salida. | Control total del margen bruto real por vehículo. |
+| **M01: Inventario y Conduces** | Ficha técnica (VIN, marca, millaje), estados, costos directos y conduces de prueba. | **Completado** | **100%** | Ficha de vehículo, galería de fotos, registro de gastos acumulados y conduces de salida. | Visibilidad del inventario y de los costos capturados. |
 | **M02: Compras y Subastas** | Registro de importaciones, subastas (Copart/Manheim), consignaciones y suplidores. | **Completado** | **100%** | Módulo de compras, costeo de flete/aduana, vehículos consignados y directorio de proveedores. | Trazabilidad del origen y costo de adquisición. |
-| **M03: Ventas y Contratos** | Órdenes de venta, comisiones, contratos dinámicos e impuestos vehiculares DGII. | **Completado** | **100%** | Generación de órdenes, contratos legales imprimibles en PDF, auto-cálculo DGII (Placa/Marbete/CO₂), catálogos de instituciones financieras/bancos y financiamiento dividido banco + dealer con dos cuentas por cobrar. | Cierre legal rápido, financiamiento flexible y liquidación exacta de comisiones. |
-| **M04: Clientes y Post-Venta** | Expediente único del cliente comprador, historial de compras, contratos firmados, garantias y encuestas. | **Completado** | **100%** | Expediente unificado, cifrado PII, historial de compras, vínculos a contratos/facturas NCF, garantía y encuesta post-venta. | Blindaje de datos, retención post-venta y expedientes unificados. |
-| **M05: Taller Mecánico** | Inspección de entrada, órdenes de reparación (`repair_orders`), mecánicos y repuestos. | **Completado** | **100%** | Hojas de servicio, consumo de piezas, mano de obra e imputación de costos a vehículo o cliente. | Operación del taller propio y facturación de servicios. |
+| **M03: Ventas y Contratos** | Órdenes de venta, comisiones, contratos imprimibles e impuestos vehiculares. | **Completado** | **100%** | Generación de órdenes, formatos de contrato imprimibles, cálculos de placa/marbete/CO₂, catálogos financieros y financiamiento dividido banco + dealer con dos cuentas por cobrar. | Apoyo al cierre de ventas y al seguimiento del financiamiento. |
+| **M04: Clientes y Post-Venta** | Expediente del cliente, historial de compras, garantías y encuestas. | **Completado** | **100%** | Expediente, PII cifrada, historial, vínculos a contratos/facturas sujetos a permisos, garantía y encuesta post-venta. | Organización de la información del cliente y seguimiento post-venta. |
+| **M05: Taller Mecánico** | Inspección de entrada, órdenes de reparación (`repair_orders`), mecánicos y repuestos. | **Completado** | **100%** | Órdenes de trabajo, partidas, mano de obra y costos asociados. | Registro operativo y de costos del taller. |
 | **M06: Finanzas y Bancos** | Cuentas bancarias DOP/USD, arqueos de caja chica, tasa de cambio y centros de costo. | **Completado** | **100%** | Manejo bimoneda nativo, arqueos de caja sucursal, historial de divisas y centros de costo. | Salud financiera, liquidez y control de efectivo. |
 | **M07: CXC y CXP** | Tablas de amortización para financiamiento interno, cobranzas y pagos a suplidores. | **Completado** | **100%** | Amortización de préstamos, recepción de pagos/mora y programación de cuentas por pagar. | Retorno de capital por financiamiento propio. |
-| **M08: NCF y Facturación** | Secuencias B01, B02, B14, B15, transacción atómica en DB e impresiones/PDF. | **Completado** | **100%** | Emisión por RPC `emit_invoice_transaction`, snapshots de emisor/cliente y validador fiscal. | Cero multas DGII y emisión fiscal inalterable. |
+| **M08: NCF y Facturación** | Secuencias B01, B02, B14, B15, transacción atómica en DB e impresiones/PDF. | **Completado (estado histórico)** | **100% histórico** | Emisión por RPC `emit_invoice_transaction`, snapshots de emisor/cliente y validador fiscal. | Reduce errores de emisión; no garantiza ausencia de sanciones ni certificación fiscal. |
 | **M09: Sucursales y Docs** | Gestión multi-sucursal, asignación de inventario y resguardo documental. | **Completado** | **100%** | Multi-sucursal por dealer y almacenamiento seguro en Supabase Storage (matrículas/títulos). | Expansión operativa a múltiples puntos de venta. |
-| **M10: RBAC y Seguridad** | Matriz de 8 roles de usuario, permisos por módulo, 1 único Owner y auditoría. | **Completado** | **100%** | Protecciones por rol en servidor (`withPermission`), UI (`RoleGate`) y registro `audit_logs`. | Gobierno de accesos y prevención de fraude interno. |
+| **M10: RBAC y Seguridad** | Matriz de 8 roles de usuario, permisos por módulo, 1 único Owner y auditoría. | **Completado** | **100%** | Protecciones por rol en servidor (`withPermission`), UI (`RoleGate`) y registro `audit_logs`. | Gestión de accesos y trazabilidad de cambios. |
 | **M11: Leads / Kanban** | Pipeline por etapas, colaboración de dealer, ficha e historial. | **Parcial** | **—** | Kanban accesible, etapas configurables, asignación manual, historial append-only, archivado/restauración y aviso de duplicados; sin asignación automática. | Seguimiento comercial compartido por el equipo. |
 | **M12: WhatsApp Meta API** | Inbox multi-agente en tiempo real conectado a Meta Cloud API con validación HMAC. | **Pendiente** | **0%** | Programado para Fase 2 (Omnicanalidad). | Atención centralizada de mensajes de clientes. |
 | **M13: Agente IA Gemini** | Asistente virtual 24/7 en WhatsApp con memoria, tool calling de autos y créditos. | **Pendiente** | **0%** | Programado para Fase 2 (Inteligencia Artificial). | Respuesta inmediata y prospección automática 24/7. |
@@ -69,41 +69,41 @@ La siguiente tabla resume los **20 Módulos Funcionales**. Los porcentajes refle
 ## 3. Evaluación Detallada por Áreas Funcionales del Negocio
 
 ### 3.1 Gestión Operativa del Vehículo e Inventario (Módulos 1, 2 y 5)
-- **Logro Principal:** Se resolvió el problema histórico del *costo ciego* en los concesionarios.
+- **Alcance registrado en 2026:** la aplicación permite registrar etapas y costos asociados al inventario; la cobertura de costos depende de los datos que capture el dealer.
 - **Detalle Operativo:**
   - **Ficha Técnica Integral:** El sistema registra cada vehículo mediante su VIN (chasis), especificando marca, modelo, año, millaje, tipo de transmisión, combustible y galería de fotografías.
   - **Trazabilidad por Etapas:** Cada vehículo recorre un ciclo visible (adquisición, embarque, aduana/CIF, tasas, llegada, inspección y listo para venta) con fecha, referencia, notas y costo opcional por etapa. La fecha de emisión del CIF es la base para consultar la tasa del Banco Central y el vehículo puede registrarse desde la adquisición aunque falten el CIF o las tasas. El avance mueve el estado (`in_transit` → `in_stock` → `available`) sin pisar ventas, reservas ni taller.
-  - **Costeo Dinámico Acumulado (`vehicle_costs`):** Autiva no solo almacena el precio de compra del auto. A cada chasis se le imputan de forma acumulativa los gastos de subasta, fletes navieros, aranceles aduanales (consignados en compras), repuestos y horas de mano de obra generados en el taller mecánico. De este modo, el sistema conoce el **costo real exacto** del auto en todo momento.
-  - **Taller Mecánico Integrado:** Las órdenes de trabajo (`repair_orders`) permiten reparar vehículos del propio inventario (incrementando su costo contable) o prestar servicio a clientes externos (generando una cuenta por cobrar).
-  - **Conduces de Salida:** Emisión digital de conduces para autorizar pruebas de manejo (*test drives*) o traslados entre sucursales, reduciendo riesgos operativos.
+  - **Costeo Acumulado (`vehicle_costs`):** El sistema suma los costos ingresados para compra, tasas y reparaciones. La cifra depende de que el dealer capture todos los costos; no garantiza por sí sola el costo total real.
+  - **Taller Mecánico Integrado:** Las órdenes de trabajo registran partidas y costos del taller. Este informe no acredita un flujo completo de facturación y CxC para servicios externos.
+  - **Conduces de Salida:** La evaluación original describió conduces para pruebas de manejo o traslados entre sucursales; confirma la disponibilidad actual en el módulo antes de ofrecerlo como flujo vigente.
 
 ### 3.2 Transacción Comercial, Fiscalidad RD y Contratos (Módulos 3, 4 y 8)
-- **Logro Principal:** Cumplimiento legal, fiscal y post-venta 100% adaptado a la legislación de la República Dominicana (DGII).
+- **Alcance implementado:** módulos fiscales y post-venta con validaciones de aplicación. Este informe no certifica cumplimiento normativo ni aceptación externa de DGII/TesteCF.
 - **Detalle Operativo:**
-  - **Expediente Único del Cliente y Post-Venta (Módulo 4):** Ficha integral que agrupa los datos de contacto del cliente, su identificación cifrada (Cédula/RNC), el **historial de compras realizadas**, botones de acceso directo a sus **contratos legales** (`/contracts/[orderId]`) y **facturas NCF** (`/invoices/[id]`), la cobertura de **garantía activa** del auto vendido y la **encuesta de satisfacción post-venta**.
+  - **Expediente del Cliente y Post-Venta (Módulo 4):** La ficha reúne contacto, identificación cifrada, historial y datos de garantía/satisfacción. Los enlaces a contratos y facturas dependen de los permisos del rol; los formatos imprimibles no certifican revisión legal ni cumplimiento fiscal.
   - **Cálculo Automático de Impuestos Vehiculares DGII (`dgii-tax.ts`):** Al confeccionar una venta, el sistema determina automáticamente:
     1. Impuesto de Primera Placa: **17% sobre el valor CIF** del vehículo.
     2. Marbete Fiscal: Monto fijo ajustado por el año de fabricación (antigüedad).
     3. Impuesto a la Emisión de CO₂: Escala impositiva por gramos de CO₂ por kilómetro (g/km).
-  - **Emisión Atómica de Comprobantes Fiscales (NCF):** Autiva garantiza que no existan saltos de secuencia ni facturas duplicadas mediante la función de base de datos `emit_invoice_transaction`. Soporta Comprobantes B01 (Crédito Fiscal), B02 (Consumidor Final), B14 (Regímenes Especiales) y B15 (Gubernamental), almacenando una captura inalterable (*snapshot*) del emisor, comprador y desglose de ITBIS.
-  - **Impresión y Generación de Contratos PDF:** Generación nativa de documentos listos para firma (actos de venta, pagarés) y facturas fiscales oficiales, previsualizadas en pantalla e imprimibles en formato carta o descargables en PDF.
+  - **Emisión de NCF:** `emit_invoice_transaction` registra la emisión en una transacción de base de datos y protege la asignación frente a fallos parciales de esa operación. Esto no garantiza ausencia absoluta de brechas ni certificación DGII. Soporta B01, B02, B14 y B15, con snapshots de emisor, comprador e ITBIS.
+  - **Impresión y PDF:** El ERP genera previsualizaciones e impresiones de facturas y contratos. La adecuación legal de los textos de contrato requiere revisión profesional.
 
 ### 3.3 Salud Financiera, Tesorería y Cobranzas (Módulos 6 y 7)
-- **Logro Principal:** Control riguroso del flujo de caja bimoneda (DOP/USD) y gestión de préstamos internos.
+- **Alcance registrado en 2026:** registro de caja/banco, cuentas por cobrar/pagar y financiamiento; los datos ingresados no sustituyen una contabilidad de doble partida.
 - **Detalle Operativo:**
   - **Soporte Bimoneda Nativo:** Manejo fluido de cuentas en Pesos Dominicanos (DOP) y Dólares Estadounidenses (USD), aplicando la tasa de cambio vigente al momento de la venta o cobro.
   - **Cajas Chicas y Bancos:** Registro de movimientos bancarios, transferencias entre cuentas y arqueos de caja chica por sucursal.
   - **Financiamiento Interno y Amortizaciones:** Generación automática de tablas de amortización para concesionarios que otorgan financiamiento directo a sus clientes. Control de cuotas vencidas, cobro de intereses/mora y registro de abonos a capital.
 
 ### 3.4 Seguridad de la Información y Gobierno de Usuarios (Módulos 9 y 10)
-- **Logro Principal:** Nivel de seguridad de grado bancario y control estricto de roles.
+- **Alcance implementado:** controles de acceso por rol y protección de datos; no se ha certificado un nivel de seguridad bancario.
 - **Detalle Operativo:**
   - **Protección de Datos Sensibles (PII):** Las cédulas y RNC de los clientes se guardan cifradas en la base de datos con el algoritmo **AES-256-GCM**, descifrándose únicamente en el servidor cuando un usuario autorizado solicita ver la ficha.
-  - **Validación Documental Offline:** Incorporación del algoritmo oficial de la DGII (`dgii-ts`) para validar de manera instantánea si una cédula o RNC es matemáticamente correcta, sin requerir servicios externos de pago.
+  - **Validación Documental Offline:** Validación matemática local con `dgii-ts`; no consulta ni confirma el estado del documento ante la DGII.
   - **Matriz de Permisos RBAC de 8 Niveles:** Los usuarios operan bajo 8 roles predefinidos (`owner`, `admin`, `manager`, `sales`, `finance`, `service`, `mechanic`, `viewer`). Cada acción destructiva o de modificación es validada en el servidor y registrada en la bitácora inalterable de auditoría (`audit_logs`).
 
 ### 3.5 Consola SuperAdmin y Sitio Corporativo (Módulo 20 & Landing)
-- **Logro Principal:** Plataforma lista para la comercialización, monitoreo financiero de Unit Economics e incorporación (*onboarding*) de clientes SaaS.
+- **Alcance registrado:** Landing y consola SuperAdmin para gestión de dealers, planes, solicitudes e invitaciones; esta descripción no certifica preparación comercial ni rentabilidad.
 - **Detalle Operativo:**
   - **Landing Page de Alta Conversión:** Rediseñada con la identidad visual corporativa "Autiva Brand", optimizada para motores de búsqueda (SEO, JSON-LD, sitemap, robots) y con captura de solicitudes de demostración (`demo_requests`).
   - **Consola SuperAdmin (/admin):** Permite dar de alta concesionarios, cambiar plan (`starter`/`pro`), activar/suspender el servicio e inspeccionar auditorías globales mediante RPCs `admin_*`. **Los “créditos IA” no existen en la base ni se recargan; son roadmap.**
@@ -113,21 +113,15 @@ La siguiente tabla resume los **20 Módulos Funcionales**. Los porcentajes refle
 
 ## 4. Evaluación de Requisitos No Funcionales y Arquitectura
 
-```
-┌─────────────────────────────────────────────────────────────────────────────────────────┐
-│                          EVALUACIÓN DE ARQUITECTURA TÉCNICA                             │
-├──────────────────────────┬───────────────────────────┬──────────────────────────────────┤
-│ Criterio de Arquitectura │ Especificación Objetivo   │ Estado Real en Base de Código    │
-├──────────────────────────┼───────────────────────────┼──────────────────────────────────┤
-│ Estructura Monorepo      │ Turborepo + pnpm          │  100% Implementado y Aislado     │
-│ Aislamiento Multi-Tenant │ Supabase Row-Level (RLS)  │  100% Validado por dealer_id     │
-│ Cifrado PII              │ AES-256-GCM en reposo     │  100% Implementado en PostgreSQL │
-│ Rendimiento UI           │ Carga inicial < 1.5s      │  Cumplido (Next.js SSR & Server) │
-│ Integridad NCF Fiscal    │ Cero saltos de secuencia  │  Garantizado por RPC PostgreSQL  │
-└──────────────────────────┴───────────────────────────┴──────────────────────────────────┘
-```
+| Criterio | Objetivo o mecanismo | Estado según este informe |
+|---|---|---|
+| Estructura monorepo | Turborepo + pnpm | Implementado |
+| Aislamiento multi-tenant | Supabase RLS por `dealer_id` | Políticas y tests; no certificación total |
+| Cifrado PII | AES-256-GCM | Aplicado a campos cifrados |
+| Rendimiento UI | Carga inicial < 1.5 s | Objetivo no medido |
+| Integridad NCF | Secuencia transaccional | RPC atómico; sin garantía absoluta |
 
-1. **Aislamiento Multi-Tenant (RLS):** Cada consulta a la base de datos exige la comprobación automática del identificador del concesionario (`dealer_id`). Ningún concesionario puede visualizar ni modificar datos de otro.
+1. **Aislamiento Multi-Tenant (RLS):** Las políticas aplican filtros por concesionario (`dealer_id`) y las suites de seguridad cubren casos de aislamiento. Cada tabla y función nueva debe conservar esas políticas.
 2. **Restricción Unipersonal de Propietario (Owner):** La base de datos garantiza mediante índices únicos que un concesionario solo pueda tener un usuario Propietario (`owner`), evitando disputas de administración.
 3. **Calidad de Interfaz (UI/UX):** La interfaz adopta componentes modernos shadcn/ui, tabulaciones con ordenamiento y paginación desde el servidor (`DataTable`), diálogos modales para formularios (`FormDialog`) y confirmaciones de seguridad (`ConfirmDialog`).
 
@@ -161,10 +155,10 @@ El flujo comercial básico ya cubre desde el prospecto hasta el traspaso explíc
 └──────────────────────────────────────┴──────────────────────────────────────────────────┘
 ```
 
-### Recomendaciones Estratégicas para la Dirección:
+### Recomendaciones del informe original (agosto 2026):
 1. **Piloto comercial:** validar con usuarios la colaboración CRM, agenda manual, cotizaciones y traspaso explícito junto con la operación ERP; esto no sustituye aceptación externa DGII/TesteCF ni QA de producción.
-2. **Priorización de la Fase 2 (WhatsApp + IA):** Iniciar inmediatamente la integración de Meta WhatsApp Cloud API y el Agente Gemini para completar el atractivo comercial del plan `pro`.
-3. **Mantenimiento Documental y Auditoría:** Mantener la bitácora de arquitectura ([AGENTS.md](file:///C:/Users/Usuario/projects/autiva-erp/AGENTS.md)) actualizada conforme se incorporen los servicios de mensajería asíncrona.
+2. **Priorización de la Fase 2 (WhatsApp + IA):** la evaluación original recomendó iniciar esas integraciones; la prioridad actual requiere confirmación de producto y no implica que estén aprobadas.
+3. **Mantenimiento Documental y Auditoría:** Mantener [`AGENTS.md`](../AGENTS.md) y los documentos afectados alineados con el código y los servicios que se incorporen.
 
 ---
 *Este informe ha sido elaborado a partir del análisis directo y empírico del código fuente, las migraciones de base de datos y las especificaciones funcionales del proyecto Autiva SaaS.*

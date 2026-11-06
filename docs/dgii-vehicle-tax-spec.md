@@ -5,6 +5,8 @@ Technical specifications and reference documentation for calculating DGII Domini
 Esta documentación está diseñada para desarrolladores e ingenieros de software que necesiten implementar la lógica de cálculo de impuestos de registro vehicular (DGII/DGA) y desglose de facturación fiscal en la República Dominicana.
 
 ## 1. Conceptos Fundamentales
+
+> **Discrepancia fiscal por validar:** los rangos de CO₂ descritos en §2.2 no coinciden con la implementación actual en `apps/erp/src/lib/dgii-tax.ts`. El documento indica 2% entre 181–220 g/km y 3% por encima de 220; el código aplica 1% desde 120 hasta 220, 2% por encima de 220 hasta 380 y 3% por encima de 380. No tomes ninguno como criterio normativo confirmado ni cambies código o tasas por esta nota; valida la regla con una fuente oficial DGII/DGA y el asesor fiscal.
 El cálculo de la venta de un vehículo importado involucra la determinación del Valor CIF (Cost, Insurance, and Freight) en moneda local (DOP), sobre el cual se calculan los impuestos aduanales y los aranceles de registro de la Dirección General de Impuestos Internos (DGII).
 
 ### Variables de Entrada Principales

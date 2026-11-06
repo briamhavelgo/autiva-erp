@@ -83,7 +83,7 @@ Configura las siguientes variables en cada proyecto de Vercel (**Settings -> Env
 | :--- | :--- | :--- | :--- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Público | `https://xxxx.supabase.co` | URL del proyecto Supabase. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Público | `eyJhbGciOi...` | Clave anónima pública de Supabase. |
-| `SUPABASE_SERVICE_ROLE_KEY` | **Secreto** | `eyJhbGciOi...` | **Obligatorio.** Clave de servicio para emisión atómica de facturas e invitaciones. |
+| `SUPABASE_SERVICE_ROLE_KEY` | **Secreto** | `eyJhbGciOi...` | **Obligatorio.** Clave de servicio para operaciones server-only, incluida la emisión atómica de facturas. Nunca la expongas al cliente. |
 | `PII_KEY` | **Secreto** | `64 caracteres hex` | **Obligatorio.** Clave AES-256-GCM para cifrado de cédulas/RNCs. |
 | `NEXT_PUBLIC_LANDING_URL` | Público | `https://autiva-landing.vercel.app` | Reset de contraseña y enlaces al sitio. |
 | `NEXT_PUBLIC_ERP_URL` | Público | `https://autiva-erp.vercel.app` | URL pública propia del ERP. |
@@ -104,7 +104,7 @@ Configura las siguientes variables en cada proyecto de Vercel (**Settings -> Env
 > ```bash
 > node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 > ```
-> *Copia el valor resultante (64 caracteres) y guárdalo como `PII_KEY`. No lo cambies una vez guardes datos cifrados.*
+> *Copia el valor resultante (64 caracteres) y guárdalo como `PII_KEY`. No la reemplaces de forma ad hoc después de cifrar datos; sigue [`pii-key-rotation.md`](pii-key-rotation.md).*
 
 ---
 
@@ -158,9 +158,12 @@ Usa una cuenta de producción propia, no `admin@autiva.io` ni la contraseña de 
 
 El despliegue de las tres apps lo hace la **integración Git de Vercel** al hacer merge a `main` (cada PR genera su Preview). El workflow [`.github/workflows/deploy-vercel.yml`](../.github/workflows/deploy-vercel.yml) queda como ejecución manual de respaldo (`workflow_dispatch`). La rama `staging` fue eliminada y no se usa.
 
+El workflow [`.github/workflows/deploy-supabase.yml`](../.github/workflows/deploy-supabase.yml) aplica migraciones de forma manual desde `main` y solo el owner puede iniciarlo. Separa una migración aditiva compatible de la PR de código: fusiona primero la migración, ejecuta y verifica el workflow, y luego fusiona el código dependiente. Vercel puede desplegar automáticamente al fusionar cada PR; no asumas que coordina ese orden.
+
 ### A. Configurar Entornos en GitHub
 1. Ve a **GitHub -> Tu Repositorio -> Settings -> Environments**.
-2. Crea el entorno `production` (activa *Required reviewers* para requerir aprobación antes de desplegar).
+2. Usa el entorno `production` para guardar los secretos de despliegue. El plan actual de este repositorio privado no permite configurar *Required reviewers*; el environment no funciona como approval gate.
+3. El workflow de migraciones requiere `workflow_dispatch` desde `main` y solo permite al owner `briamhavelgo`. Este control no sustituye la revisión del PR ni aprueba automáticamente el despliegue de Vercel.
 
 ### B. Secretos Requeridos en GitHub
 Configura estos secretos en el entorno `production`:
@@ -173,7 +176,7 @@ Configura estos secretos en el entorno `production`:
 | `VERCEL_PROJECT_ID_ERP` | Vercel -> Proyecto ERP -> **Settings -> General -> Project ID**. |
 | `VERCEL_PROJECT_ID_CRM` | Vercel -> Proyecto CRM -> **Settings -> General -> Project ID**. |
 
-### C. Secretos para Migraciones Automáticas de Supabase ([`deploy-supabase.yml`](../.github/workflows/deploy-supabase.yml))
+### C. Secretos del workflow manual de migraciones Supabase ([`deploy-supabase.yml`](../.github/workflows/deploy-supabase.yml))
 | Secreto de GitHub | Dónde encontrarlo |
 | :--- | :--- |
 | `SUPABASE_ACCESS_TOKEN` | [Supabase Account Access Tokens](https://supabase.com/dashboard/account/tokens). |
@@ -220,9 +223,13 @@ Cuando adquieras tu propio dominio (ej. `autiva.do`), configúralo en Vercel de 
 - **Causa**: Falta la variable `PII_KEY` en el proyecto `autiva-erp` o tiene una longitud distinta de 64 caracteres hexadecimales.
 - **Solución**: Genera una clave con `crypto.randomBytes(32).toString('hex')` y colócala en `apps/erp`.
 
-### 🔴 Error al emitir factura o invitar usuarios en el ERP
+### 🔴 Error al emitir una factura
 - **Causa**: Falta `SUPABASE_SERVICE_ROLE_KEY` en `apps/erp`.
-- **Solución**: Copia la clave `service_role` desde *Supabase -> Project Settings -> API* y agrégala a las variables de entorno del ERP en Vercel.
+- **Solución**: Configura la clave de servicio como secreto server-side del ERP. No la publiques ni la añadas a variables `NEXT_PUBLIC_*`.
+
+### 🔴 Error al enviar una invitación desde SuperAdmin
+- **Causa**: Falta `SUPABASE_SERVICE_ROLE_KEY` en `apps/landing`.
+- **Solución**: Configura la clave de servicio como secreto server-side de Landing; no la expongas al cliente.
 
 ### 🔴 Error de Build: "Cannot find package @autiva/ui" en Vercel
 - **Causa**: La casilla *"Include files outside of the Root Directory"* no fue activada en la configuración del proyecto en Vercel.
