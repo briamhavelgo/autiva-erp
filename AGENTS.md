@@ -14,7 +14,7 @@ Guía de trabajo para este monorepo. Mantén aquí solo comandos, límites de ar
 - pgTAP local: `cd supabase`, `supabase start`, `supabase test db`. La CI detiene el stack con `supabase stop --no-backup`.
 - El stack local usa `project_id = "autiva"` y puertos predeterminados. Un `supabase start` inicial aplica migraciones y `seed.sql`; `supabase db reset` borra los datos locales. `pnpm --filter @autiva/erp db:seed-demo -- --reset` borra los datos operativos del dealer demo; el script solo acepta `localhost`.
 - Crea migraciones con `supabase migration new <nombre>`. Si CLI no aplica migraciones secuenciales antiguas antes de las timestamped, usa `supabase migration up --include-all`.
-- Producción: usa solo el workflow manual owner-only `.github/workflows/deploy-supabase.yml` desde `main`; no ejecutes SQL ni migraciones remotas directamente. CI fija Supabase CLI `3.0.0`.
+- Producción: el job `Migrate production` de `.github/workflows/ci.yml` aplica migraciones tras un push a `main` solo si `Verify` y `Database tests` pasan; no ejecutes SQL ni migraciones remotas directamente. CI fija Supabase CLI `3.0.0`.
 - Si te piden un commit, usa `/git-commit`. Los planes viven en `.agents/plans/` y se gestionan con `plan-manager`.
 
 ## Guardrails

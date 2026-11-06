@@ -1,6 +1,6 @@
 # Checklist de release — Autiva
 
-Usa esta lista para cada promoción a `main`. No hay rama `staging`: cada PR tiene su Preview de Vercel. Vercel despliega al fusionar a `main`; el workflow de Supabase es manual y owner-only.
+Usa esta lista para cada promoción a `main`. No hay rama `staging`: cada PR tiene su Preview de Vercel. Vercel despliega al fusionar a `main`; CI aplica las migraciones después de que pasen los checks y pgTAP.
 
 ## Antes de abrir o aprobar el PR
 
@@ -21,8 +21,8 @@ Usa esta lista para cada promoción a `main`. No hay rama `staging`: cada PR tie
 ## Producción
 
 - [ ] Se confirmó el estado de las migraciones remotas y se preparó un backup apropiado al riesgo del cambio.
-- [ ] Se acordó el orden entre migración y aplicación. Las migraciones requieren `workflow_dispatch` desde `main`, únicamente por `briamhavelgo`.
-- [ ] Si el código requiere un esquema nuevo, se separó en dos promociones: PR de migración aditiva a `main`, ejecución y verificación manual del workflow Supabase, y luego PR del código dependiente. No cuentes con una aprobación del environment `production`: el plan actual del repositorio no ofrece ese gate.
+- [ ] Se acordó el orden entre migración y aplicación. CI aplica migraciones solo en `main` después de `Verify` y `Database tests`.
+- [ ] Si el código requiere un esquema nuevo, se separó en dos promociones: PR de migración aditiva a `main`, verificación del job y del historial remoto, y luego PR del código dependiente. No cuentes con una aprobación del environment `production`: el plan actual del repositorio no ofrece ese gate.
 - [ ] Se confirmaron `ECF_ENV`, `PII_KEY`, `SUPABASE_SERVICE_ROLE_KEY` y las demás variables necesarias, sin mostrar valores secretos.
 - [ ] Se ejecutó un smoke test proporcional al cambio y se revisaron Sentry, logs, cron y backup.
 - [ ] Se registraron responsable, ventana, resultado y desviaciones.
