@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(17);
+select plan(18);
 
 select is(
   (
@@ -103,6 +103,11 @@ select ok(
 select ok(
   has_function_privilege('authenticated', 'public.has_role(text[])', 'EXECUTE'),
   'authenticated puede evaluar has_role()'
+);
+
+select ok(
+  has_function_privilege('authenticated', 'public.has_crm_access()', 'EXECUTE'),
+  'authenticated puede evaluar el acceso al plan CRM en RLS'
 );
 
 select ok(

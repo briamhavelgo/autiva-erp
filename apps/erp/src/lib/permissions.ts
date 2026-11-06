@@ -78,6 +78,10 @@ export function canAccessCRM(role: string | null | undefined): boolean {
   return CRM_ROLES.includes(role as Role);
 }
 
+export function canAccessCRMForPlan(role: string | null | undefined, plan: string | null | undefined): boolean {
+  return plan === "pro" && canAccessCRM(role);
+}
+
 export function canManageUsers(role: string | null | undefined): boolean {
   return role === "owner" || role === "admin";
 }

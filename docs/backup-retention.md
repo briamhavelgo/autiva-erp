@@ -2,21 +2,21 @@
 
 ## 1. Requisito
 
-La DGII exige conservar por **10 años** los comprobantes, XML firmados, respuestas, QR, notas E33/E34, constancias y evidencia de retención. La base ya marca `retain_until` y bloquea la alteración/borrado de esas tablas, pero **el PITR de Supabase solo cubre la ventana del plan**. El respaldo de infraestructura debe cubrir la ventana fiscal completa.
+Este runbook adopta **10 años** como objetivo conservador para conservar los expedientes fiscales. Confirma con el asesor fiscal qué documentos y plazos aplican a cada operación. La base marca `retain_until` en las tablas cubiertas, pero **el PITR de Supabase solo cubre la ventana del plan** y no sustituye una política de retención de las copias.
 
 ## 2. Estrategia
 
 | Capa | Frecuencia | Retención | Responsable |
 |---|---|---|---|
-| PITR de Supabase | continua | según plan (7 días típico) | Infraestructura |
-| Snapshot diario de base | diario | 30 días | Infraestructura |
-| Exportación lógica cifrada | diaria (06:00 UTC) | **10 años** | GitHub Actions + Infraestructura |
-| Artefactos fiscales (`fiscal_artifacts`, XML, QR, respuestas) | por evento | **10 años** | Aplicación + Storage |
-| `audit_logs` | append-only | **10 años** | Base de datos |
+| PITR de Supabase | continua | según plan | Infraestructura |
+| Snapshot de base | según configuración de infraestructura | según política del proveedor | Infraestructura |
+| Exportación lógica cifrada | diaria (06:00 UTC) | objetivo: **10 años**; el bucket predeterminado no aplica Object Lock ni garantiza ese plazo | GitHub Actions + Infraestructura |
+| Artefactos fiscales (`fiscal_artifacts`, XML, QR, respuestas) | por evento | `retain_until` en las tablas cubiertas; confirmar retención de objetos por separado | Aplicación + Storage |
+| `audit_logs` | append-only | según política de base de datos y copias | Base de datos |
 
 La exportación lógica incluye, como mínimo: `invoices`, `invoice_lines`, `ecf_transmissions`, `ecf_adjustments`, `ecf_rfce_transmissions`, `fiscal_artifacts`, `ecf_adjustment_ledger`, `supplier_tax_documents`, `supplier_tax_document_payments`, `supplier_tax_606_reports`, `sales_tax_607_reports`, `sales_tax_608_reports`, `sales_tax_609_reports`, `tax_period_balances`, `audit_logs` y los objetos de los buckets `tax-documents` y `documents`.
 
-## 3. Controles obligatorios
+## 3. Controles para cubrir el objetivo de retención
 
 - Cifrado en reposo y en tránsito; claves gestionadas fuera del repositorio.
 - Almacenamiento con **object lock / inmutabilidad** o versionado con retención mínima de 10 años.
@@ -25,7 +25,7 @@ La exportación lógica incluye, como mínimo: `invoices`, `invoice_lines`, `ecf
 - Separación de copia y producción (cuenta/proyecto/región distinta cuando sea posible).
 - Prohibido borrar una exportación antes de `retain_until`; la política se aplica en el proveedor, no solo en la app.
 
-## 4. Implementación actual (2026-10-26)
+## 4. Implementación verificada el 2026-10-26
 
 Workflow: `.github/workflows/backup-fiscal.yml`  
 Script: `scripts/backup-fiscal.sh`
@@ -37,6 +37,7 @@ Script: `scripts/backup-fiscal.sh`
 - **Cifrado:** `age` con la clave pública en `BACKUP_AGE_PUBLIC_KEY`. La clave privada **no** está en GitHub; se guarda offline.
 - **Integridad:** SHA-256 del archivo cifrado, verificación de tamaño remoto y manifest de conteos por tabla.
 - **Destino por defecto:** bucket privado `fiscal-backups` en Supabase Storage, bajo `fiscal/YYYY/MM/DD/autiva-<timestamp>.tar.gz.age`. El usuario confirmó que el flujo de backups en Supabase ya funciona; este plan no migra el destino ni configura Cloudflare R2.
+- El workflow sube copias diarias al bucket, pero no configura una retención de diez años ni impide que un operador las elimine. La retención del archivo requiere una política adicional aprobada y verificada.
 - **Destino externo opcional:** se puede configurar un bucket S3 compatible en otra cuenta/proveedor mediante `BACKUP_S3_*` y `BACKUP_BUCKET`. Solo al habilitar `BACKUP_REQUIRE_OBJECT_LOCK=true` el script exige Object Lock COMPLIANCE y retención mínima de diez años, aplica y verifica la retención por objeto al archivo, SHA-256 y manifest.
 - **Fallo:** abre o comenta un issue `Backup fiscal falló` en GitHub.
 
@@ -150,6 +151,6 @@ La aplicación requiere `PII_KEY` (AES-256-GCM, 64 hex) y `SUPABASE_SERVICE_ROLE
 
 ## 8. Riesgos y pendientes
 
-- **Retención inmutable externa:** Supabase Storage no ofrece Object Lock. El usuario confirmó que el flujo actual de Supabase funciona y descartó migrar a Cloudflare R2; por ahora se conserva el destino actual. Si se exige separación de proveedor e inmutabilidad WORM, debe aprobarse y configurarse un destino externo compatible.
+- **Retención inmutable:** Supabase Storage no ofrece Object Lock; el destino actual no garantiza retención por diez años. El usuario confirmó que el flujo de backup en Supabase funciona y descartó migrar a Cloudflare R2. Si se necesita impedir borrados durante el plazo, debe aprobarse y configurarse una política o destino compatible.
 - **Pendiente:** ejecutar `scripts/restore-fiscal-backup.sh` contra un proyecto de prueba separado (incluyendo objetos de `tax-documents` y `documents`) y registrar la evidencia; el simulacro local de 2026-10-20 no incluyó esos objetos.
 - **Pendiente:** alerta si un backup falla o si un objeto fiscal se acerca a `retain_until` sin copia verificada. Hoy el fallo abre un issue de GitHub.

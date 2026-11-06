@@ -3,7 +3,7 @@
 Guía operativa del módulo fiscal del ERP (`apps/erp`): comprobantes electrónicos
 (e-CF), notas E33/E34, comprobantes B17 de pagos al exterior, reportes DGII
 606/607/608/609, declaraciones IT-1/IR-17, constancias de retención y recuperación
-ante fallos. Cada afirmación corresponde a comportamiento implementado en el código.
+ante fallos. Las secciones de operación describen el comportamiento implementado; los criterios normativos deben contrastarse con la documentación vigente de DGII y el asesor fiscal del dealer.
 
 ## 1. Panorama: qué emite el ERP
 
@@ -227,11 +227,13 @@ vía OFV.
   archivados).
 - XML firmado, payload QR, respuestas DGII, RFCE y constancias se archivan con
   SHA-256 independiente y auditoría de descarga.
-- **Nota honesta**: el respaldo/PITR del proyecto está configurado a **7 días**
-  (`docs/documento-funcional-tecnico.md`). Los 10 años de retención fiscal se
-  cumplen a nivel de datos, pero **debe configurarse un respaldo con retención de
-  10 años en Supabase** (y definir política de retención sobre `audit_logs`) para
-  que la obligación sea completa.
+- **Retención de copias**: el workflow hace exportaciones cifradas diarias al
+  bucket `fiscal-backups`, pero el destino Supabase actual no aplica Object Lock
+  ni garantiza que cada copia se conserve diez años. `retain_until` y la
+  inmutabilidad de tablas no protegen por sí solos los objetos del backup. La
+  retención legal aplicable depende del documento; confirma el plazo con el asesor
+  fiscal. La restauración integral con objetos sigue pendiente de evidencia en un
+  proyecto aislado. Ver [`backup-retention.md`](backup-retention.md).
 
 ## 9. Pasos de recuperación ante fallos
 

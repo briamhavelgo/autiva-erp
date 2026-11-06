@@ -2697,13 +2697,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "post_sale_claims_customer_id_fkey"
-            columns: ["customer_id"]
-            isOneToOne: false
-            referencedRelation: "customers"
-            referencedColumns: ["id"]
-          },
-          {
             foreignKeyName: "post_sale_claims_dealer_id_fkey"
             columns: ["dealer_id"]
             isOneToOne: false
@@ -2711,18 +2704,25 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "post_sale_claims_sale_order_id_fkey"
-            columns: ["sale_order_id"]
+            foreignKeyName: "post_sale_claims_same_dealer_customer_fkey"
+            columns: ["dealer_id", "customer_id"]
             isOneToOne: false
-            referencedRelation: "sale_orders"
-            referencedColumns: ["id"]
+            referencedRelation: "customers"
+            referencedColumns: ["dealer_id", "id"]
           },
           {
-            foreignKeyName: "post_sale_claims_vehicle_id_fkey"
-            columns: ["vehicle_id"]
+            foreignKeyName: "post_sale_claims_same_dealer_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "post_sale_claims_same_dealer_vehicle_fkey"
+            columns: ["dealer_id", "vehicle_id"]
             isOneToOne: false
             referencedRelation: "vehicles"
-            referencedColumns: ["id"]
+            referencedColumns: ["dealer_id", "id"]
           },
         ]
       }
@@ -3331,13 +3331,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "sale_orders_customer_id_fkey"
-            columns: ["customer_id"]
-            isOneToOne: false
-            referencedRelation: "customers"
-            referencedColumns: ["id"]
-          },
-          {
             foreignKeyName: "sale_orders_dealer_id_fkey"
             columns: ["dealer_id"]
             isOneToOne: false
@@ -3373,11 +3366,18 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "sale_orders_vehicle_id_fkey"
-            columns: ["vehicle_id"]
+            foreignKeyName: "sale_orders_same_dealer_customer_fkey"
+            columns: ["dealer_id", "customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "sale_orders_same_dealer_vehicle_fkey"
+            columns: ["dealer_id", "vehicle_id"]
             isOneToOne: false
             referencedRelation: "vehicles"
-            referencedColumns: ["id"]
+            referencedColumns: ["dealer_id", "id"]
           },
         ]
       }
@@ -4678,6 +4678,31 @@ export type Database = {
         Returns: Json
       }
       current_dealer_id: { Args: never; Returns: string }
+      get_service_customer_sales_history: {
+        Args: { p_customer_id: string }
+        Returns: {
+          invoice_id: string | null
+          invoice_ncf: string | null
+          order_id: string
+          order_no: string
+          order_status: Database["public"]["Enums"]["order_status"]
+          sale_currency: Database["public"]["Enums"]["currency"]
+          sale_price: number
+          vehicle_make: string | null
+          vehicle_model: string | null
+          vehicle_vin: string | null
+          vehicle_year: number | null
+        }[]
+      }
+      get_service_claim_orders: {
+        Args: { p_claim_order_ids?: string[] | null; p_customer_id?: string | null }
+        Returns: {
+          customer_id: string | null
+          id: string
+          order_no: string
+          vehicle_id: string | null
+        }[]
+      }
       get_payable_settlement_totals: {
         Args: never
         Returns: { payable_id: string; settled_amount: number }[]

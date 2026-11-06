@@ -5,6 +5,8 @@
 > **Riesgo de dependencias (actualización 2026-10-26):** `next` quedó en `15.5.28` y `postcss`/`@supabase/auth-js` tienen overrides parchados. Queda **1 advisory alto**: `node-forge@1.4.0` vía `dgii-ecf` (el advisory pide >=1.4.1, que aún no está publicado). `xlsx` se resolvió con el alias `@e965/xlsx@0.20.3`. Ver §6.2.
 >
 > **Actualización 2026-10-28 (revisión OWASP):** SEC-01 y las brechas de RLS quedaron cerradas en la migración `20261028133839_security_hardening_rbac.sql`: `authenticated` ya no puede INSERT/DELETE `profiles`, las escrituras siguen la matriz de módulos y `current_dealer_id()`/`has_role()` fallan cerrado para perfiles inactivos o dealers suspendidos. Evidencia: `supabase/tests/security_hardening_rls.test.sql`. Los PDF de factura/contrato exigen `canViewModule` y la acción de OpenCode en CI está fijada por SHA.
+>
+> Los hallazgos, puntuaciones, fragmentos vulnerables y advisory de dependencias de este informe son una fotografía histórica. No uses sus fragmentos de código como implementación; verifica el código y `pnpm audit --prod` antes de tomar decisiones actuales.
 
 ## 1. Resumen Ejecutivo
 - **Score General:** 6.5/10

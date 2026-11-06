@@ -64,14 +64,15 @@ export const createClaimAction = withPermission("claims", async (formData, deale
   if (!customer) return { error: "El cliente no existe en este concesionario" };
 
   let order: ClaimOrderLink | null = null;
+  let customerOrderRows: { vehicle_id: string | null }[] = [];
   if (parsed.data.sale_order_id) {
-    const { data: orderRow } = await supabase
+    const { data: orderRow, error: orderError } = await supabase
       .from("sale_orders")
       .select("customer_id, vehicle_id")
       .eq("id", parsed.data.sale_order_id)
       .eq("dealer_id", dealerId)
       .maybeSingle();
-    if (!orderRow) return { error: "La orden de venta no existe en este concesionario" };
+    if (orderError) return { error: "No se pudo validar la orden de venta" };
     order = orderRow;
   }
 
@@ -82,12 +83,27 @@ export const createClaimAction = withPermission("claims", async (formData, deale
     .eq("dealer_id", dealerId)
     .not("vehicle_id", "is", null);
   if (ordersError) return { error: "No se pudieron validar los vehículos del cliente" };
+  customerOrderRows = customerOrders ?? [];
+
+  if (customerOrderRows.length === 0 || (parsed.data.sale_order_id && !order)) {
+    const { data: claimOrders, error: claimOrdersError } = await supabase.rpc("get_service_claim_orders", {
+      p_customer_id: parsed.data.customer_id,
+      p_claim_order_ids: null
+    });
+    if (claimOrdersError) return { error: "No se pudieron validar las órdenes del cliente" };
+    if (!order && parsed.data.sale_order_id) {
+      order = claimOrders?.find((row) => row.id === parsed.data.sale_order_id) ?? null;
+    }
+    if (customerOrderRows.length === 0) customerOrderRows = claimOrders ?? [];
+  }
+
+  if (parsed.data.sale_order_id && !order) return { error: "La orden de venta no existe en este concesionario" };
 
   const resolution = resolveClaimVehicle({
     customerId: parsed.data.customer_id,
     vehicleId: parsed.data.vehicle_id,
     order,
-    customerVehicleIds: (customerOrders ?? [])
+    customerVehicleIds: customerOrderRows
       .map((row) => row.vehicle_id)
       .filter((id): id is string => Boolean(id))
   });

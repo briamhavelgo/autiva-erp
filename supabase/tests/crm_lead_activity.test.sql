@@ -4,9 +4,9 @@ begin;
 select plan(18);
 select has_table('public', 'lead_activities', 'lead activity history exists');
 
-insert into public.dealers (id, name, slug, status) values
-  ('f1111111-1111-4111-8111-111111111111', 'CRM Activity A', 'crm-activity-a', 'active'),
-  ('f2222222-2222-4222-8222-222222222222', 'CRM Activity B', 'crm-activity-b', 'active');
+insert into public.dealers (id, name, slug, status, plan) values
+  ('f1111111-1111-4111-8111-111111111111', 'CRM Activity A', 'crm-activity-a', 'active', 'pro'),
+  ('f2222222-2222-4222-8222-222222222222', 'CRM Activity B', 'crm-activity-b', 'active', 'pro');
 
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,

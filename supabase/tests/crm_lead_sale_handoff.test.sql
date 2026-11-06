@@ -37,9 +37,9 @@ select ok(
   'authenticated users cannot bypass the versioned ERP handoff action'
 );
 
-insert into public.dealers (id, name, slug, status) values
-  ('f6111111-1111-4111-8111-111111111111', 'Handoff Dealer A', 'handoff-dealer-a', 'active'),
-  ('f6222222-2222-4222-8222-222222222222', 'Handoff Dealer B', 'handoff-dealer-b', 'active');
+insert into public.dealers (id, name, slug, status, plan) values
+  ('f6111111-1111-4111-8111-111111111111', 'Handoff Dealer A', 'handoff-dealer-a', 'active', 'pro'),
+  ('f6222222-2222-4222-8222-222222222222', 'Handoff Dealer B', 'handoff-dealer-b', 'active', 'pro');
 
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,

@@ -4,6 +4,8 @@
 **Rama:** `release/2026-10-27-erp-operational-readiness` (PR #59; integración previa #58)
 **Alcance:** salida del trabajo del plan `20261027-52c1`. No incluye TesteCF/DGII, restauración de backups ni contabilidad.
 
+> Registro histórico de esa release. Los checks sin marcar documentan tareas pendientes en ese momento; no son el checklist vigente. Para nuevas promociones usa [`release-checklist.md`](release-checklist.md) y confirma el estado actual en `AGENTS.md`.
+
 ## 1. Antes del PR
 
 - [x] Worktree limpio y branch actualizada contra `origin/develop`.

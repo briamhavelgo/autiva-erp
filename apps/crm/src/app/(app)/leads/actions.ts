@@ -96,7 +96,7 @@ async function currentCrmContext(): Promise<{ error: string } | { dealerId: stri
   if (session.dealer?.setup_completed_at === null) {
     return { error: "El concesionario está en configuración; el owner debe completarla." };
   }
-  if (session.dealer?.status === "suspended" || !canAccessCRM(session.profile.role)) {
+  if (session.dealer?.status === "suspended" || !canAccessCRM(session.profile.role, session.dealer?.plan)) {
     return { error: "Sin permisos para el CRM" };
   }
   if (!session.profile.dealer_id) return { error: "Sin concesionario" };

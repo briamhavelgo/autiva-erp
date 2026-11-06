@@ -64,8 +64,8 @@ Notas:
 - Guardar un historial `fecha → versión/clave` en el gestor de secretos (nunca en el bucket de backups).
 - Si se pierde la clave de un backup, ese backup es irrecuperable aunque el dump esté íntegro.
 
-## 5. Estado actual (2026-10-26)
+## 5. Evidencia de implementación (2026-10-26)
 
 - `PII_KEY_PREVIOUS` implementado en `packages/database/src/pii.ts` con tests en `apps/erp/tests/pii.test.ts`.
 - Script `apps/erp/scripts/reencrypt-pii.mjs` (`pnpm --filter @autiva/erp db:reencrypt-pii`), dry-run por defecto y `--apply` con confirmación.
-- Pendiente: ejecutar una rotación real en producción con backup verificado y ventana de observación.
+- La nota de 2026-10-26 registró pendiente una rotación real en producción. Confirma el estado actual antes de planificarla; requiere backup verificado y ventana de observación.
