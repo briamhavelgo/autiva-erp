@@ -2,7 +2,7 @@
 
 ## Estado actual
 
-La aplicación no incluye un limitador distribuido propio. El login y los correos usan los límites de Supabase Auth. La capa de aplicación no tiene rate limit; la protección se configuró en **Vercel WAF Rate Limiting** (disponible en todos los planes, incluido Hobby).
+La aplicación no incluye un limitador distribuido propio. El login y los correos usan los límites de Supabase Auth. La protección adicional se configuró en **Vercel WAF Rate Limiting**. Vercel publica límites por plan y puede cobrar el uso de rate limiting; revisa sus [límites](https://vercel.com/docs/vercel-firewall/vercel-waf) y [precios](https://vercel.com/docs/vercel-firewall/vercel-waf/usage-and-pricing) vigentes antes de modificar reglas o estimar costos.
 
 > **Estado de aplicación (2026-10-26):** aplicada y verificada en los tres proyectos. El MCP de Vercel no tiene permiso sobre `/v1/security/firewall/config` (404/403), así que se usó un workflow temporal de GitHub Actions con el `VERCEL_TOKEN` del environment `production`. Resultado: 10 respuestas `200` y luego `429` en landing, ERP y CRM.
 
@@ -34,7 +34,7 @@ Limitación local: el stack del CLI no envía `Sb-Forwarded-For` ni define `GOTR
 
 Notas:
 
-- Hobby permite **1 regla de rate limit por proyecto** y 3 reglas de firewall personalizadas. Por eso los paths de la landing comparten el mismo límite; los límites separados (3/10 min para forgot-password, 5/10 min para demo) requieren Pro o Upstash.
+- La configuración comprobada usa una regla por proyecto; los paths de la landing comparten el mismo límite. Vercel puede cambiar las cuotas y los cargos por uso; no asumas que crear límites adicionales es gratuito.
 - Los contadores son **por región**; tráfico distribuido entre regiones puede superar el límite global.
 - Vercel devuelve 429; puede no incluir `Retry-After`. Si se necesita el header exacto, usar Upstash o `@vercel/firewall` en código.
 - El signup público está cerrado (`enable_signup = false`), así que no hay regla de signup.
@@ -105,8 +105,9 @@ done
 
 Dashboard → Firewall → regla → eliminar → **Review Changes** → **Publish**. Por API: `PATCH` con `action: "rules.remove"` e `id` de la regla.
 
-## Pendiente
+## Vigencia de la evidencia
 
-- Evidencia del 429: 10x`200` + 5x`429` en landing, ERP y CRM (2026-10-26).
-- Verificar el `429` del endpoint de Supabase en producción tras aplicar `rate_limit_token_refresh=30` y `security_sb_forwarded_for_enabled=true` (el stack local del CLI no reproduce el límite). **Hecho el 2026-10-28** (31×`400` + 9×`429`, primer `429` en el intento 32).
-- Si se necesitan límites distintos por superficie, migrar a Vercel Pro o a Upstash (`@upstash/ratelimit` + `@upstash/redis`) y fallar cerrado si faltan las variables en producción.
+- Vercel WAF devolvió 10 respuestas de la aplicación y luego 429 en landing, ERP y CRM (2026-10-26).
+- Supabase Auth devolvió 31×`400` y 9×`429` en producción (2026-10-28); el stack local del CLI no reproduce ese límite.
+- Son pruebas fechadas, no una garantía continua. Repite la verificación después de cambiar reglas, plan o configuración de Supabase.
+- Para límites distintos por superficie, evalúa el costo y la disponibilidad vigentes de Vercel o una alternativa distribuida antes de implementarla.

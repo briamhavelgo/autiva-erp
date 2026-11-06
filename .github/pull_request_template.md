@@ -6,7 +6,9 @@
 
 - [ ] `pnpm typecheck`
 - [ ] `pnpm lint`
+- [ ] `pnpm test`
 - [ ] `pnpm build`
+- [ ] `supabase test db` (si cambia una migración, RLS o RPC)
 - [ ] Probé el flujo afectado manualmente
 
 ## Riesgo y despliegue
