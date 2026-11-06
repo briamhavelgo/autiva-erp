@@ -158,12 +158,12 @@ Usa una cuenta de producción propia, no `admin@autiva.io` ni la contraseña de 
 
 El despliegue de las tres apps lo hace la **integración Git de Vercel** al hacer merge a `main` (cada PR genera su Preview). El workflow [`.github/workflows/deploy-vercel.yml`](../.github/workflows/deploy-vercel.yml) queda como ejecución manual de respaldo (`workflow_dispatch`). La rama `staging` fue eliminada y no se usa.
 
-El workflow [`.github/workflows/deploy-supabase.yml`](../.github/workflows/deploy-supabase.yml) aplica migraciones de forma manual desde `main` y solo el owner puede iniciarlo. Separa una migración aditiva compatible de la PR de código: fusiona primero la migración, ejecuta y verifica el workflow, y luego fusiona el código dependiente. Vercel puede desplegar automáticamente al fusionar cada PR; no asumas que coordina ese orden.
+El job `Migrate production` de [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) aplica migraciones automáticamente tras un push a `main`, únicamente si `Verify` y `Database tests` pasan. Separa una migración aditiva compatible de la PR de código: fusiona primero la migración, espera y verifica el job y el historial remoto, y luego fusiona el código dependiente. Vercel puede desplegar automáticamente al fusionar cada PR; no asumas que coordina ese orden.
 
 ### A. Configurar Entornos en GitHub
 1. Ve a **GitHub -> Tu Repositorio -> Settings -> Environments**.
 2. Usa el entorno `production` para guardar los secretos de despliegue. El plan actual de este repositorio privado no permite configurar *Required reviewers*; el environment no funciona como approval gate.
-3. El workflow de migraciones requiere `workflow_dispatch` desde `main` y solo permite al owner `briamhavelgo`. Este control no sustituye la revisión del PR ni aprueba automáticamente el despliegue de Vercel.
+3. El job de migraciones corre solo en pushes a `main` después de que pasen todos los checks de CI. El environment `production` aporta secretos, pero no tiene required reviewers y no es una aprobación manual.
 
 ### B. Secretos Requeridos en GitHub
 Configura estos secretos en el entorno `production`:
@@ -176,7 +176,7 @@ Configura estos secretos en el entorno `production`:
 | `VERCEL_PROJECT_ID_ERP` | Vercel -> Proyecto ERP -> **Settings -> General -> Project ID**. |
 | `VERCEL_PROJECT_ID_CRM` | Vercel -> Proyecto CRM -> **Settings -> General -> Project ID**. |
 
-### C. Secretos del workflow manual de migraciones Supabase ([`deploy-supabase.yml`](../.github/workflows/deploy-supabase.yml))
+### C. Secretos del job de migraciones Supabase ([`ci.yml`](../.github/workflows/ci.yml))
 | Secreto de GitHub | Dónde encontrarlo |
 | :--- | :--- |
 | `SUPABASE_ACCESS_TOKEN` | [Supabase Account Access Tokens](https://supabase.com/dashboard/account/tokens). |
