@@ -7,6 +7,8 @@
 **Release PR:** [#59](https://github.com/briamhavelgo/autiva-erp/pull/59) (base `main`, pendiente de merge).
 **Alcance:** cierre de las fases ejecutables del plan y registro de lo que depende de terceros.
 
+> Fotografía del plan al 2026-10-27. Los estados de PR, Preview y pendientes pertenecen a esa fecha y no describen el estado actual. Consulta `AGENTS.md` y `docs/release-checklist.md` antes de una promoción nueva.
+
 ## Estado por fase
 
 | Fase | Estado | Evidencia | Pendiente / responsable |

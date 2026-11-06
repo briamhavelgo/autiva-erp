@@ -1,5 +1,7 @@
 # Revisión QA local del ERP — 2026-10-27
 
+> Evidencia de una instancia de QA aislada en octubre de 2026. No acredita el estado actual de producción, aceptación DGII/TesteCF ni restauración de backups.
+
 ## Entorno y límites
 
 - Rama: `feature/brechas-y-preparacion-operativa-del-erp`, worktree dedicado.

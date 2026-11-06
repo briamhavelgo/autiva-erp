@@ -1,5 +1,7 @@
 # Guía paso a paso para cerrar el plan `20261019-cb46`
 
+> **Documento histórico, no ejecutar como runbook vigente.** Las instrucciones de notas E33/E34 y anulación e-CF de este plan quedaron sustituidas por [`manual-dgii-ecf.md`](manual-dgii-ecf.md); el valor de `IndicadorNotaCredito` no es el enum que aparece en los pasos antiguos. Para releases usa [`release-checklist.md`](release-checklist.md). El estado 88/98 corresponde a la fecha de elaboración, no al estado actual.
+
 Estado de partida: **88/98 tareas**. Todo el código ejecutable está implementado, probado y commiteado en la rama `bugfix/remediacion-integral-de-hallazgos-de-plataforma-mu`. Las 10 tareas restantes dependen de DGII, infraestructura, una validación manual o aprobación de despliegue.
 
 ## Mapa de las 10 tareas
@@ -14,7 +16,7 @@ Estado de partida: **88/98 tareas**. Todo el código ejecutable está implementa
 | 6 | Validación e-CF real | TesteCF/cert + `.p12` + rangos | TrackId/estado DGII + evidencias |
 | 7 | Evidencia de restauración de backup | Tarea 3 | Informe firmado con hashes/conteos |
 | 8 | Merge + Preview + smoke | Aprobación + secrets | PR mergeado + CI + smoke |
-| 9 | Producción + monitoreo | Aprobación manual | Deploy + dashboard 24–48 h |
+| 9 | Producción + monitoreo | Coordinación con owner; sin approval gate de environment | Deploy + dashboard 24–48 h |
 | 10 | Cerrar el plan | Tareas 1–9 | `plan.mjs complete` + worktree limpio |
 
 ## Decisión previa: advisory `node-forge`
@@ -223,13 +225,12 @@ pnpm dev
 
 ## 8. Merge, Preview y smoke tests
 
-**Necesitas:** aprobación del PR y CI verde. La rama `staging` fue eliminada; la validación previa se hace en el **Preview de Vercel del PR**.
+**Necesitas:** revisión del PR según la política del equipo y CI verde. La rama `staging` fue eliminada; la validación previa se hace en el **Preview de Vercel del PR**.
 
 1. Verifica el worktree:
 
 ```bash
-cd C:\Users\Usuario\projects\autiva-erp
-git -C .worktrees/remediacion-integral-de-hallazgos-de-plataforma-mu status
+git status --short --branch
 ```
 
 2. Ejecuta la verificación final:
@@ -242,7 +243,7 @@ pnpm build
 cd supabase && supabase test db
 ```
 
-3. El PR **#14** ya está abierto contra `develop`; revisa el diff y espera CI (`Verify` + `Database tests`).
+3. El plan original se refería al PR **#14** de `develop`; el PR ya es un dato histórico. Para un cambio actual, revisa el PR correspondiente y espera CI.
 4. Abre el Preview de Vercel del PR y ejecuta el smoke:
    - login;
    - inventario/cliente/venta/factura;
@@ -258,28 +259,26 @@ cd supabase && supabase test db
 
 ## 9. Producción y monitoreo
 
-**Necesitas:** aprobación manual del environment `production`, ventana de despliegue y backups verificados.
+**Necesitas:** ventana de despliegue y backup verificado. El environment `production` no ofrece aprobación manual en el plan actual del repositorio privado.
 
 1. Crea el PR de `develop` o `release/*` → `main` (la rama `staging` fue eliminada).
 2. Confirma variables de producción:
    - `ECF_ENV=prod`
    - `PII_KEY`
    - `SUPABASE_SERVICE_ROLE_KEY` solo server-side
-   - `COOKIE_DOMAIN=.autiva.io`
+   - `COOKIE_DOMAIN` sin definir en `*.vercel.app`; en dominio propio, usa el dominio compartido configurado para las tres apps
    - `NEXT_PUBLIC_*` URLs correctas
-3. Verifica backup/exportación lógica reciente y retención de 10 años.
-4. Aprueba el environment `production` en GitHub.
-5. Aplica migraciones con `supabase db push` (nunca `db reset`).
-6. Despliega landing, CRM y ERP.
-7. Smoke de producción:
+3. Verifica que el backup/exportación lógica reciente sea legible. El destino Supabase actual no garantiza retención de diez años; consulta `docs/backup-retention.md`.
+4. Si el release contiene migraciones, sepáralas del código dependiente: fusiona primero la migración aditiva a `main`, inicia `deploy-supabase.yml` con `workflow_dispatch` como owner y verifica el resultado antes de fusionar el código.
+5. Fusiona el código a `main`; la integración Git de Vercel despliega landing, CRM y ERP.
+6. Smoke de producción:
    - login;
-   - una factura B;
-   - una e-CF;
+   - consultar facturas existentes, sin emitir documentos fiscales de prueba;
    - un documento privado;
    - un reporte 606/607;
    - revisar logs/alertas.
-8. Monitorea 24–48 h: errores e-CF, `unknown`, secuencias, 429, backups y latencia.
-9. Si algo falla, aplica `docs/release-checklist.md` (rollback).
+7. Monitorea 24–48 h: errores e-CF, `unknown`, secuencias, 429, backups y latencia.
+8. Si algo falla, aplica `docs/release-checklist.md` (rollback).
 
 **Done cuando:** producción estable, smoke documentado y alertas sin incidentes críticos.
 

@@ -2,10 +2,10 @@
 
 - **Versión:** 1.0
 - **Fecha:** Agosto 2026
-- **Estado:** Especificación Técnica Definitiva de Arquitectura y Producto
+- **Estado:** Propuesta de alcance y arquitectura v1.0; no es una descripción exhaustiva del producto implementado
 - **Proyecto:** Autiva (crm y erp para dealers)
 
-> **Actualización 2026-11-03:** el stack real es Next.js 15.x, React 19, Tailwind v4 y Supabase PostgreSQL 15. **No** están implementados Zustand, TanStack Query, React Hook Form en las apps, Upstash, Google Gemini, WhatsApp Cloud API ni ExcelJS; la importación usa el alias seguro `@e965/xlsx`. El CRM ya incluye pipeline configurable y colaborativo, historial/archivo, agenda simple, inventario comercial, cotizaciones PDF no fiscales, traspaso manual al formulario ERP y dashboard de actividad. WhatsApp, Gemini, campañas, automatizaciones y analítica comercial avanzada siguen pendientes. Para el estado real, ver `AGENTS.md` y `docs/estado-del-proyecto-autiva.md`.
+> **Actualización 2026-11-06:** el stack es Next.js 15.x, React 19, Tailwind v4 y Supabase/PostgreSQL (local 15, producción 17). **No** están implementados Zustand, TanStack Query, React Hook Form en las apps, Upstash, Google Gemini, WhatsApp Cloud API ni ExcelJS; la importación usa el alias `@e965/xlsx`. El CRM incluye pipeline configurable y colaborativo, historial/archivo, agenda, inventario comercial, cotizaciones PDF no fiscales, traspaso manual al formulario ERP y dashboard de actividad. WhatsApp, Gemini, campañas, automatizaciones y analítica comercial avanzada siguen pendientes. El resto de este documento describe requisitos o propuestas; consulta `AGENTS.md` y `docs/estado-del-proyecto-autiva.md` para el estado del código.
 
 ## 1. Visión General del Proyecto y Declaración del Problema
 
@@ -24,7 +24,7 @@
 
 El producto se estructura en una oferta dual de valor:
 
-1. **ERP Base (Operación Gratuita):** Cubre la gestión operativa interna del concesionario
+1. **ERP Base (plan Starter):** Propone cubrir la gestión operativa interna del concesionario
     (inventario, compras, subastas, taller mecánico, ventas, contratos, finanzas, cajas, bancos y facturación fiscal NCF).
 2. **CRM Premium (Módulos por Suscripción):** Añade la capa de prospección comercial, embudo Kanban, mensajería WhatsApp unificada, Agente de IA Gemini con memoria y herramientas, cotizaciones avanzadas, campañas de marketing y analítica avanzada.
 3. **Plataforma SaaS SuperAdmin:** Consola de control global para la gestión de concesionarios (tenants), activación de cuentas, monitoreo de límites y análisis de costos unitarios ( _Unit Economics_ ).
@@ -68,7 +68,9 @@ autiva-monorepo/
 └── package.json            # Workspace raíz
 ```
 
-### 3.2 Stack Tecnológico Definitivo
+### 3.2 Stack Tecnológico Propuesto en la versión 1.0
+
+La lista siguiente registra la arquitectura objetivo del documento original; no implica que cada dependencia esté instalada ni que cada integración esté implementada. Para el stack real, usa la actualización al inicio y los manifiestos del monorepo.
 
 - **Core Framework:** Next.js 16.1 (App Router, Server & Client Components).
 - **Lenguaje y Tipado:** TypeScript 5 estricto en todos los workspaces.
@@ -123,18 +125,20 @@ CREATE POLICY tenant_isolation_vehicles ON vehicles FOR ALL USING (dealer_id = (
 ```
 ### 5.2 Autenticación Cross-Subdomain
 
-Para brindar un acceso fluido entre el CRM (`crm.domain.com`) y el ERP (`erp.domain.com`), las cookies de sesión de Supabase Auth se configuran en el dominio wildcard `.domain.com`. De este modo, un usuario autenticado puede navegar entre ambas aplicaciones sin requerir un nuevo inicio de sesión.
+La propuesta original contempla compartir cookies entre apps bajo subdominios de un mismo dominio propio, configurando `COOKIE_DOMAIN`. Los proyectos `*.vercel.app` no comparten cookies y mantienen un login por aplicación; no configures `.vercel.app` como dominio de cookie.
 
-### 5.3 Gestión de Accesos en el MVP (Control Manual SuperAdmin)
+### 5.3 Gestión de Accesos (Control Manual SuperAdmin)
 
 En la fase inicial MVP, se prescinde de pasarelas de pago automatizadas (Stripe/Paddle). El ciclo de vida y cobro se gestiona operativamente:
 - El prospecto solicita acceso desde la Landing Page (`demo_requests`).
-- El SuperAdmin crea el concesionario en la consola del Módulo 20, le asigna el plan (`erp_free` o `crm_premium`) y define la fecha de vencimiento (`trial_ends_at`). Puede marcar `license_exempt` para dejar la licencia sin cobro sin cambiar el plan ni el acceso; el MRR de `/admin/subscriptions` excluye esos concesionarios.
+- El SuperAdmin crea el concesionario mediante la consola y RPCs administrativos, asigna el plan vigente (`starter` o `pro`) y envía una invitación al owner. Puede marcar `license_exempt` sin cambiar el plan ni el acceso; `/admin/subscriptions` excluye esas cuentas del MRR.
 - El middleware de autenticación (`packages/auth`) valida en cada petición que `dealer.active == true`. En caso de suspensión por impago o vencimiento, la sesión es redirigida automáticamente a la pantalla de suspensión.
 - La recarga de créditos de IA (`ia_credits`) es roadmap; el panel SuperAdmin actual no la implementa.
 
 
 ## 6. Requisitos No Funcionales (NFRs) y Límites de Rendimiento
+
+Los valores de esta sección son objetivos de la propuesta v1.0, no métricas actuales ni compromisos contractuales. Para la configuración implementada, consulta `AGENTS.md` y los runbooks enlazados.
 
 ### 6.1 Tiempos de Respuesta y Latencia Target
 
@@ -148,8 +152,8 @@ En la fase inicial MVP, se prescinde de pasarelas de pago automatizadas (Stripe/
 
 ### 6.3 Disponibilidad y Respaldos
 
-- **Acuerdo de Nivel de Servicio (SLA):** 99.9% de disponibilidad operativa mediante la infraestructura distribuida de Supabase Pro y Vercel Enterprise/Pro.
-- **Copias de Seguridad:** Respaldos automáticos diarios de base de datos con capacidad de restauración por punto en el tiempo (PITR) y retención de 7 días. **Requisito fiscal (módulo e-CF/DGII):** la retención de 10 años de XML firmado, respuestas DGII, QR, ajustes E33/E34 y constancias está garantizada **dentro de la base** por `retain_until` + triggers de inmutabilidad (`fiscal_artifacts`, `ecf_transmissions`, `ecf_adjustments`, `ecf_rfce_transmissions`, `ecf_adjustment_ledger`), pero el PITR de 7 días **no** cubre esa ventana: en despliegue hay que configurar retención de backups/exportaciones lógicas programadas (pg_dump a almacenamiento con política de retención) acorde a los 10 años. Ver `docs/manual-dgii-ecf.md` §8.
+- **SLA propuesto:** 99.9% como objetivo de diseño; no constituye un SLA contractual ni una medición actual.
+- **Copias de Seguridad:** la propuesta contempla copias diarias y PITR. El workflow actual exporta a diario a Supabase Storage, pero no garantiza retención de diez años ni acredita una restauración integral. `retain_until` y los triggers protegen las filas cubiertas, no las copias ni todos los objetos almacenados. Confirma los plazos fiscales con un asesor y consulta `docs/backup-retention.md` y `docs/manual-dgii-ecf.md` §8.
 
 ## 7. Estrategia de Despliegue, CI/CD y Ambientes
 

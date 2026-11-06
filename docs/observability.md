@@ -2,6 +2,8 @@
 
 ## 1. Estado actual
 
+> Las pruebas y fechas de configuración de este documento son evidencia histórica. Antes de una release, confirma en Vercel y Sentry que las reglas, el cron y el canal de backup siguen activos.
+
 El ERP emite logs JSON a stdout con `apps/erp/src/lib/logger.ts`:
 
 ```json

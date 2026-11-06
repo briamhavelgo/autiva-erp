@@ -42,6 +42,8 @@ Todas las acciones `uses:` bajo `.github/workflows/` se fijan a SHAs completos. 
 - `deploy-supabase.yml` fija Supabase CLI 3.0.0 y ejecuta `db push --remote --yes`.
 - El environment `production` aporta los secrets, pero no tiene reglas de protección: el plan actual del repo privado no permite required reviewers. No tratar `environment: production` como un approval gate.
 
+Vercel despliega al fusionar a `main`; las migraciones solo se aplican mediante `workflow_dispatch` desde `main` y el job owner-only. Para un cambio que depende de una migración nueva, separa la promoción en dos fases: fusiona primero una PR solo con la migración aditiva compatible, ejecuta y verifica el workflow de Supabase y luego fusiona el código que la usa. Si no puedes mantener compatibilidad durante ambas fases, detén la promoción hasta definir otra secuencia segura.
+
 Configurar estos secrets en el environment `production`:
 
 - `VERCEL_TOKEN`

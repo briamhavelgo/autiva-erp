@@ -6,18 +6,18 @@ Monorepo con **Turborepo + pnpm** (`pnpm@11.17.0`).
 
 ## Aplicaciones
 
-| App | Puerto | Descripción |
+| Aplicación | Puerto | Descripción |
 | --- | --- | --- |
 | [`apps/landing`](apps/landing) | 3000 | Sitio de marketing, login y consola `/admin` SuperAdmin (dealers, demo requests, `provision_demo`). |
 | [`apps/crm`](apps/crm) | 3001 | CRM compartido por concesionario: pipeline configurable, historial y agenda de seguimientos, inventario comercial, cotizaciones PDF no fiscales, dashboard de actividad y traspaso manual de cotizaciones aceptadas al formulario de ventas del ERP. El dashboard cuenta cambios de etapa; no representa ingresos, facturas ni cobros. |
-| [apps/erp](apps/erp) | 3002 | ERP transaccional: inventario con trazabilidad por etapas (adquisición → aduana/CIF → llegada → venta), compras, subastas y consignaciones con estado sincronizado al vehículo, ventas con financiamiento banco/dealer y cobro de la inicial al crear la orden (caja o cuenta bancaria elegida), taller, reclamaciones post-venta, finanzas, NCF. La orden, el pago inicial, el movimiento y la reserva del vehículo se registran juntos; al cancelar, el cobro se anula y el vehículo se libera. El rol viewer ve los totales aplicados de CxP sin acceder a los eventos fiscales ni sus retenciones. |
+| [`apps/erp`](apps/erp) | 3002 | ERP transaccional: inventario con trazabilidad por etapas (adquisición → aduana/CIF → llegada → venta), compras, subastas y consignaciones con estado sincronizado al vehículo, ventas con financiamiento banco/dealer y cobro de la inicial al crear la orden (caja o cuenta bancaria elegida), taller, reclamaciones post-venta, finanzas, NCF. La orden, el pago inicial, el movimiento y la reserva del vehículo se registran juntos; al cancelar, el cobro se anula y el vehículo se libera. El rol viewer ve los totales aplicados de CxP sin acceder a los eventos fiscales ni sus retenciones. |
 
-Las notas E34 aplican el indicador de credito fiscal de DGII segun los 30 dias calendario. El ERP permite solicitar ANECF desde una factura E31/E32 sin intento de envio, guarda solicitud y respuesta, y bloquea el reenvio ante un resultado incierto. El envio a TesteCF aun requiere validacion externa con certificado y rangos autorizados. Detalles: `docs/manual-dgii-ecf.md`.
+El ERP implementa el indicador E34 según el corte de 30 días documentado en el código; valida la interpretación normativa y la transmisión en DGII/TesteCF. También permite solicitar ANECF desde una factura E31/E32 sin intento de envío, guarda solicitud y respuesta, y bloquea el reenvío ante un resultado incierto. Detalles: [`docs/manual-dgii-ecf.md`](docs/manual-dgii-ecf.md).
 
 ## Stack
 
-- **Frontend:** Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS v4, Radix UI (`packages/ui`).
-- **Backend/Datos:** Supabase (PostgreSQL 15, Row-Level Security, SSR).
+- **Frontend:** Next.js 15, React 19, TypeScript, Tailwind CSS v4 y Radix UI (`packages/ui`).
+- **Backend/Datos:** Supabase y PostgreSQL (15 en local, 17 en producción), con Row-Level Security y SSR.
 - **Seguridad:** PII (cédula/RNC) cifrada con AES-256-GCM (`packages/database/pii`), RBAC por rol, sesiones SSR (`packages/auth`).
 
 ## Requisitos
@@ -32,6 +32,7 @@ Las notas E34 aplican el indicador de credito fiscal de DGII segun los 30 dias c
 pnpm install
 
 # 2. Levantar Supabase local y aplicar migraciones + seed
+# db reset reemplaza los datos locales; no usar en una base con datos que quieras conservar.
 cd supabase
 supabase start
 supabase db reset
@@ -74,32 +75,33 @@ packages/
   auth/              # Sesiones SSR, RBAC, middleware multi-tenant
   ui/                # Componentes compartidos (Radix + Tailwind v4)
   config/            # Presets de tsconfig, ESLint y Tailwind
-supabase/migrations/ # 69 migraciones; 01_schema.sql es el esquema base
+supabase/migrations/ # Esquema base y migraciones versionadas
 docs/                # Documento funcional-técnico, estado real, auditoría, e-CF y runbooks
 ```
 
 ## Documentación
 
-- **`AGENTS.md`** — guía de trabajo para agentes: layout, comandos, gotchas y reglas del repo (archivo vivo, se actualiza al final de cada tarea).
-- **`docs/documento-funcional-tecnico.md`** — especificación funcional/técnica de los 20 módulos.
-- **`docs/git-flow-ci-cd.md`** — ramas, CI/CD, secretos y protección de ramas.
-- **`docs/despliegue-vercel.md`** — guía paso a paso de configuración y despliegue en Vercel (monorepo, variables de entorno y Supabase).
-- **`docs/manual-dgii-ecf.md`** — operación e-CF, RFCE, E33/E34, B17 y recuperación.
-- **`docs/backup-retention.md`** — respaldo, PITR, workflow diario cifrado y retención fiscal de 10 años.
-- **`docs/security-rate-limiting.md`** — reglas de Vercel WAF, límites y cómo aplicar 429.
-- **`docs/observability.md`** - Sentry server-only en ERP, reglas de alerta configuradas, canal de backup y procedimiento de respuesta.
-- **`docs/checklist-salida.md`** - checklist de pre-PR, Preview, migraciones, alertas, despliegue y rollback.
-- **`docs/matriz-final-20261027.md`** - consolidado de fases, decisiones, dependencias externas y evidencia.
-- **`docs/diseno-contabilidad-general.md`** — alcance propuesto del libro mayor integrado, asientos, reportes, conciliación y decisiones pendientes del contador.
-- **`docs/qa-erp-local-20261027.md`** — QA manual: compra a dealer → costos → ventas → facturas/contratos → entrega, cobros, caja, taller, conciliación de TXT 606/607/608/609 e IT-1/IR-17, SMTP local y defectos QA-01…QA-10 (ocho corregidos); siguen pendientes restauración y aceptación externa DGII/TesteCF.
-- **`docs/pii-key-rotation.md`** — inventario y runbook de rotación de `PII_KEY`.
-- **`docs/completar-plan-remediacion.md`** — paso a paso para cerrar DGII, backups, alertas y despliegue del plan de remediación.
-- **`docs/auditoria-tecnica-erp.md`** — auditoría de seguridad; contrastar con `AGENTS.md` porque parte del contenido es histórico.
+- [`AGENTS.md`](AGENTS.md) — guía viva de trabajo, comandos y gotchas del repositorio.
+- **`docs/documento-funcional-tecnico.md`** — alcance funcional y arquitectura propuesta; no describe por sí solo el stack implementado.
+- [`docs/git-flow-ci-cd.md`](docs/git-flow-ci-cd.md) y [`docs/release-checklist.md`](docs/release-checklist.md) — ramas, CI, Preview, migraciones y releases.
+- [`docs/despliegue-vercel.md`](docs/despliegue-vercel.md) — configuración de Vercel y Supabase.
+- [`docs/manual-dgii-ecf.md`](docs/manual-dgii-ecf.md) y [`docs/dgii-vehicle-tax-spec.md`](docs/dgii-vehicle-tax-spec.md) — operación fiscal y cálculo de impuestos; revisa las salvedades normativas.
+- [`docs/backup-retention.md`](docs/backup-retention.md) — backup, PITR y límites actuales de retención.
+- [`docs/security-rate-limiting.md`](docs/security-rate-limiting.md) — configuración de Vercel WAF y evidencia fechada de 429.
+- [`docs/observability.md`](docs/observability.md) — Sentry, cron, SMTP y canal de backup; confirma la configuración antes de cada release.
+- [`docs/diseno-contabilidad-general.md`](docs/diseno-contabilidad-general.md) — propuesta pendiente de aprobación del contador.
+- [`docs/pii-key-rotation.md`](docs/pii-key-rotation.md) — inventario y runbook de rotación de `PII_KEY`.
+
+### Auditorías y evidencia histórica
+
+- [`docs/estado-del-proyecto-autiva.md`](docs/estado-del-proyecto-autiva.md), [`docs/auditoria-tecnica-erp.md`](docs/auditoria-tecnica-erp.md) y [`docs/auditoria-brechas-erp-20261027.md`](docs/auditoria-brechas-erp-20261027.md) — auditorías fechadas; no sustituyen la revisión del código actual.
+- [`docs/pentest-local-20261027.md`](docs/pentest-local-20261027.md) y [`docs/qa-erp-local-20261027.md`](docs/qa-erp-local-20261027.md) — evidencia local; no certifican producción ni aceptación DGII/TesteCF.
+- [`docs/matriz-final-20261027.md`](docs/matriz-final-20261027.md), [`docs/checklist-salida.md`](docs/checklist-salida.md) y [`docs/completar-plan-remediacion.md`](docs/completar-plan-remediacion.md) — registros de planes anteriores. Para una release nueva, usa [`docs/release-checklist.md`](docs/release-checklist.md).
 
 ## Notas
 
-- **Backup fiscal:** `.github/workflows/backup-fiscal.yml` exporta base + `tax-documents`/`documents` a diario y cifra con `age` en el bucket Supabase `fiscal-backups`. Un destino S3 externo con Object Lock COMPLIANCE por 10 años es opcional; ver `docs/backup-retention.md`.
-- **Observabilidad:** el ERP envía excepciones y eventos `error`/`warn` a Sentry server-only (`SENTRY_DSN`); la bandeja owner-only y el resumen SMTP diario alertan sobre preparación e-CF y fallos de e-CF, notas E33/E34, RFCE y ANECF. Las reglas de Sentry están configuradas y probadas con eventos sintéticos; el canal de backup usa un issue de GitHub y el SMTP tiene prueba de fallo y recuperación; ver `docs/observability.md`.
+- **Backup fiscal:** `.github/workflows/backup-fiscal.yml` exporta base + `tax-documents`/`documents` a diario y cifra con `age` en el bucket Supabase `fiscal-backups`. El destino actual no garantiza retención por diez años; ver [`docs/backup-retention.md`](docs/backup-retention.md).
+- **Observabilidad:** el ERP envía excepciones y eventos `error`/`warn` a Sentry server-only (`SENTRY_DSN`); la bandeja owner-only y el resumen SMTP diario alertan sobre preparación e-CF y fallos fiscales. La evidencia de pruebas y reglas tiene fecha; confirma su estado actual en [`docs/observability.md`](docs/observability.md).
 - **Contabilidad general:** el ERP aún no genera libro mayor ni estados financieros. El alcance propuesto y los puntos que debe aprobar el contador están en `docs/diseno-contabilidad-general.md`.
-- Las sesiones de auth son por-app en localhost (sin `COOKIE_DOMAIN`); `COOKIE_DOMAIN=.autiva.io` las comparte cross-subdomain en prod.
+- Las sesiones son por aplicación en `*.vercel.app`. Configura `COOKIE_DOMAIN` solo si las tres apps usan subdominios del mismo dominio propio; déjalo sin definir en `*.vercel.app`.
 - `Caddyfile` + `docker-compose.yml` son opcionales (proxy a `erp/crm/landing.localhost`); los apps corren directo en puertos del host.
