@@ -15,7 +15,7 @@ La base de datos de producción seguía en `20261103180000` al hacer la verifica
 3. `20261104180619_service_customer_sales_history.sql` — bloquea al rol `service` de leer filas completas de ventas/facturas y habilita proyecciones acotadas para historial y reclamaciones.
 4. `20261104190000_post_sale_claim_relationships.sql` — endurece las referencias de reclamaciones; su preflight puede abortar si encuentra referencias históricas entre concesionarios.
 
-Aplicar las migraciones pendientes únicamente mediante el workflow owner-only de Supabase desde `main`. Antes de aplicar, revisar el preflight de reclamaciones; después, comprobar la tabla de migraciones y ejecutar las pruebas pgTAP de RBAC, proyecciones `service` y reclamaciones. No se aplicó ningún cambio remoto durante esta auditoría. Este informe no agrega ni duplica migraciones; deja evidencia de la brecha entre el código desplegable y el esquema de producción.
+En la fecha de esta auditoría, aplicar las migraciones pendientes requería el workflow owner-only de Supabase desde `main`. Antes de aplicarlas, se recomendó revisar el preflight de reclamaciones; después, comprobar la tabla de migraciones y ejecutar las pruebas pgTAP de RBAC, proyecciones `service` y reclamaciones. No se aplicó ningún cambio remoto durante esta auditoría. Este informe no agrega ni duplica migraciones; deja evidencia de la brecha entre el código desplegable y el esquema de producción.
 
 ## Observaciones funcionales
 

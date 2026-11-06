@@ -269,7 +269,7 @@ cd supabase && supabase test db
    - `COOKIE_DOMAIN` sin definir en `*.vercel.app`; en dominio propio, usa el dominio compartido configurado para las tres apps
    - `NEXT_PUBLIC_*` URLs correctas
 3. Verifica que el backup/exportación lógica reciente sea legible. El destino Supabase actual no garantiza retención de diez años; consulta `docs/backup-retention.md`.
-4. Si el release contiene migraciones, sepáralas del código dependiente: fusiona primero la migración aditiva a `main`, inicia `deploy-supabase.yml` con `workflow_dispatch` como owner y verifica el resultado antes de fusionar el código.
+4. Si el release contiene migraciones, sepáralas del código dependiente: fusiona primero la migración aditiva a `main`; CI la aplica automáticamente después de que `Verify` y `Database tests` pasen. Verifica el job y el historial remoto antes de fusionar el código dependiente.
 5. Fusiona el código a `main`; la integración Git de Vercel despliega landing, CRM y ERP.
 6. Smoke de producción:
    - login;

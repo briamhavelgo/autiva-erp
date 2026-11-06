@@ -38,11 +38,11 @@ Todas las acciones `uses:` bajo `.github/workflows/` se fijan a SHAs completos. 
 
 - `main` despliega landing, CRM y ERP a producción.
 - Los PRs generan Preview deployments en Vercel para validación.
-- Las migraciones Supabase se ejecutan solo con `workflow_dispatch` desde `main`, y únicamente si `github.actor` y `github.triggering_actor` son `briamhavelgo`; esto también bloquea re-runs solicitados por otra persona. El dispatch explícito del owner es la aprobación manual disponible.
-- `deploy-supabase.yml` fija Supabase CLI 3.0.0 y ejecuta `db push --remote --yes`.
+- El job `Migrate production` de `ci.yml` aplica migraciones automáticamente solo después de un push a `main` y si pasan `Verify` y `Database tests` (pgTAP local). No se ejecuta en PRs ni en `develop`.
+- El job usa Supabase CLI 3.0.0 y ejecuta `db push --remote --yes` con los secretos del environment `production`.
 - El environment `production` aporta los secrets, pero no tiene reglas de protección: el plan actual del repo privado no permite required reviewers. No tratar `environment: production` como un approval gate.
 
-Vercel despliega al fusionar a `main`; las migraciones solo se aplican mediante `workflow_dispatch` desde `main` y el job owner-only. Para un cambio que depende de una migración nueva, separa la promoción en dos fases: fusiona primero una PR solo con la migración aditiva compatible, ejecuta y verifica el workflow de Supabase y luego fusiona el código que la usa. Si no puedes mantener compatibilidad durante ambas fases, detén la promoción hasta definir otra secuencia segura.
+Vercel despliega al fusionar a `main`; el job de CI aplica migraciones después de que `Verify` y `Database tests` pasen. Como Vercel y las migraciones se despliegan en flujos independientes, para cambios de esquema incompatibles separa la promoción: fusiona primero una PR solo con la migración aditiva, verifica el job y el historial remoto, y luego fusiona el código que la usa. Si no puedes mantener compatibilidad durante ambas fases, detén la promoción hasta definir otra secuencia segura.
 
 Configurar estos secrets en el environment `production`:
 
@@ -69,7 +69,7 @@ Crear rulesets para `main` y `develop` con:
 - Sin force-push ni borrado.
 - CODEOWNERS obligatorio para cambios sensibles.
 
-El plan actual del repositorio privado no permite exigir reviews de PR (la API devuelve 403) ni reviewers de environment (422). Hasta cambiar el plan o la visibilidad, las aprobaciones anteriores son una política deseada, no una protección exigible por GitHub; el deploy de migraciones queda limitado al dispatch manual del owner descrito arriba.
+El plan actual del repositorio privado no permite exigir reviews de PR (la API devuelve 403) ni reviewers de environment (422). El job de producción se basa en CI verde y en los permisos de escritura a `main`; el environment `production` aporta secretos, pero no añade una aprobación humana.
 
 Recomendación:
 
