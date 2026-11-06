@@ -13,13 +13,16 @@ import { PostSaleForm } from "./post-sale-form";
 
 interface InvoiceRecord {
   id: string;
-  invoice_no: string;
   ncf: string;
-  total: number;
-  currency: string;
+}
+
+interface CustomerOrderRecord {
+  id: string;
+  order_no: string;
   status: string;
-  order_id: string | null;
-  issue_date: string;
+  sale_price: number;
+  sale_currency: string;
+  vehicles: { make: string; model: string; year: number | null; vin: string } | null;
 }
 
 export default async function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -42,24 +45,63 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
     // clave ausente: no mostrar
   }
 
-  // Cargar órdenes de venta vinculadas al cliente
-  const { data: rawOrders } = await supabase
-    .from("sale_orders")
-    .select("id, order_no, status, sale_price, sale_currency, sale_date, created_at, vehicles(make, model, year, vin)")
-    .eq("customer_id", id)
-    .order("created_at", { ascending: false });
-
-  // Cargar facturas NCF vinculadas al cliente
-  const { data: rawInvoices } = await supabase
-    .from("invoices")
-    .select("id, invoice_no, ncf, total, currency, status, order_id, issue_date")
-    .eq("customer_id", id)
-    .order("created_at", { ascending: false });
-
+  const rawOrders: CustomerOrderRecord[] = [];
   const invoiceMap = new Map<string, InvoiceRecord>();
-  if (rawInvoices) {
-    for (const inv of rawInvoices) {
-      if (inv.order_id) invoiceMap.set(inv.order_id, inv as InvoiceRecord);
+  if (session.profile.role === "service") {
+    const { data: history, error } = await supabase.rpc("get_service_customer_sales_history", { p_customer_id: id });
+    if (error) throw new Error("No se pudo cargar el historial de ventas del cliente.");
+    for (const row of history ?? []) {
+      rawOrders.push({
+        id: row.order_id,
+        order_no: row.order_no,
+        status: row.order_status,
+        sale_price: row.sale_price,
+        sale_currency: row.sale_currency,
+        vehicles: row.vehicle_make === null ? null : {
+          make: row.vehicle_make,
+          model: row.vehicle_model!,
+          year: row.vehicle_year,
+          vin: row.vehicle_vin!
+        }
+      });
+      if (row.invoice_id) {
+        invoiceMap.set(row.order_id, {
+          id: row.invoice_id,
+          ncf: row.invoice_ncf!
+        });
+      }
+    }
+  } else {
+    const [{ data: orders }, { data: invoices }] = await Promise.all([
+      supabase
+        .from("sale_orders")
+        .select("id, order_no, status, sale_price, sale_currency, created_at, vehicles!sale_orders_same_dealer_vehicle_fkey(make, model, year, vin)")
+        .eq("customer_id", id)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("invoices")
+        .select("id, ncf, order_id, created_at")
+        .eq("customer_id", id)
+        .order("created_at", { ascending: false })
+    ]);
+
+    for (const order of orders ?? []) {
+      rawOrders.push({
+        id: order.id,
+        order_no: order.order_no,
+        status: order.status,
+        sale_price: order.sale_price,
+        sale_currency: order.sale_currency,
+        vehicles: order.vehicles
+      });
+    }
+    for (const invoice of invoices ?? []) {
+      if (invoice.order_id) {
+        invoiceMap.set(invoice.order_id, {
+          id: invoice.id,
+          ncf: invoice.ncf
+        });
+      }
     }
   }
 

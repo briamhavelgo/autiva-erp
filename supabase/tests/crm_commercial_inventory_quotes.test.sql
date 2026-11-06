@@ -29,9 +29,9 @@ select ok(
   'quotes retain a vehicle relationship'
 );
 
-insert into public.dealers (id, name, slug, status) values
-  ('f5111111-1111-4111-8111-111111111111', 'Quote Dealer A', 'quote-dealer-a', 'active'),
-  ('f5222222-2222-4222-8222-222222222222', 'Quote Dealer B', 'quote-dealer-b', 'active');
+insert into public.dealers (id, name, slug, status, plan) values
+  ('f5111111-1111-4111-8111-111111111111', 'Quote Dealer A', 'quote-dealer-a', 'active', 'pro'),
+  ('f5222222-2222-4222-8222-222222222222', 'Quote Dealer B', 'quote-dealer-b', 'active', 'pro');
 
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,

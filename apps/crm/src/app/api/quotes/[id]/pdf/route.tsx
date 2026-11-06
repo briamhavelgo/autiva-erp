@@ -11,7 +11,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const { id } = await params;
   const session = await requireActiveDealer();
   const dealerId = session.profile.dealer_id;
-  if (!dealerId || !canAccessCRM(session.profile.role) || session.dealer?.plan !== "pro") {
+  if (!dealerId || !canAccessCRM(session.profile.role, session.dealer?.plan)) {
     return new Response("No autorizado", { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }
 

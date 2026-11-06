@@ -8,9 +8,9 @@ select col_type_is('public', 'leads', 'stage', 'text', 'lead stage keys are text
 select col_type_is('public', 'lead_activities', 'old_stage', 'text', 'history stage keys are text');
 select has_column('public', 'lead_activities', 'reason', 'stage history can keep a loss reason');
 
-insert into public.dealers (id, name, slug, status) values
-  ('f3111111-1111-4111-8111-111111111111', 'Pipeline A', 'pipeline-a', 'active'),
-  ('f3222222-2222-4222-8222-222222222222', 'Pipeline B', 'pipeline-b', 'active');
+insert into public.dealers (id, name, slug, status, plan) values
+  ('f3111111-1111-4111-8111-111111111111', 'Pipeline A', 'pipeline-a', 'active', 'pro'),
+  ('f3222222-2222-4222-8222-222222222222', 'Pipeline B', 'pipeline-b', 'active', 'pro');
 
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,

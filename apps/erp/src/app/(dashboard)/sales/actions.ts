@@ -359,7 +359,7 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
 
   const { data: order, error: orderError } = await supabase
     .from("sale_orders")
-    .select("*, customers!sale_orders_customer_id_fkey(full_name, is_company, cedula_enc, cedula_hash, rnc_enc, rnc_hash, address, phone), profiles!sale_orders_salesperson_id_fkey(full_name)")
+    .select("*, customers!sale_orders_same_dealer_customer_fkey(full_name, is_company, cedula_enc, cedula_hash, rnc_enc, rnc_hash, address, phone), profiles!sale_orders_salesperson_id_fkey(full_name)")
     .eq("id", orderId)
     .eq("dealer_id", dealerId)
     .maybeSingle();

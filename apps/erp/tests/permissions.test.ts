@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canAccessCRM, canEditModule, canManageUsers, canViewModule } from "@/lib/permissions";
+import { canAccessCRM, canAccessCRMForPlan, canEditModule, canManageUsers, canViewModule } from "@/lib/permissions";
 
 describe("RBAC module matrix", () => {
   it("limits purchases writes to owner/admin/manager/sales", () => {
@@ -25,5 +25,12 @@ describe("RBAC module matrix", () => {
     expect(canAccessCRM("finance")).toBe(false);
     expect(canAccessCRM("mechanic")).toBe(false);
     expect(canAccessCRM(null)).toBe(false);
+  });
+
+  it("requires the pro plan for CRM access", () => {
+    expect(canAccessCRMForPlan("owner", "starter")).toBe(false);
+    expect(canAccessCRMForPlan("sales", "starter")).toBe(false);
+    expect(canAccessCRMForPlan("sales", "pro")).toBe(true);
+    expect(canAccessCRMForPlan("finance", "pro")).toBe(false);
   });
 });

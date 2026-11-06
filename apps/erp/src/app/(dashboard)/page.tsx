@@ -7,6 +7,7 @@ import { saleTotalDop } from "@/lib/sale-amounts";
 import { inventoryValueByCurrency } from "@/lib/inventory-value";
 import { SalesChart, RevenueChart, InventoryPie, WorkshopChart } from "@/components/dashboard-charts";
 import { VEHICLE_STATUS_LABELS } from "@/lib/format";
+import { canAccessCRMForPlan, canViewModule } from "@/lib/permissions";
 
 function lastMonths(n: number) {
   const out: { key: string; label: string }[] = [];
@@ -25,6 +26,10 @@ function lastMonths(n: number) {
 export default async function DashboardPage() {
   const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
+  const canInventory = canViewModule(session.profile.role, "inventory");
+  const canSales = canViewModule(session.profile.role, "sales");
+  const canWorkshop = canViewModule(session.profile.role, "workshop");
+  const canCRM = canAccessCRMForPlan(session.profile.role, session.dealer?.plan);
 
   const months = lastMonths(6);
   const first = months[0];
@@ -37,29 +42,34 @@ export default async function DashboardPage() {
     { count: monthSales },
     { data: recentOrders },
     { data: vehicles },
-    { data: repairs }
+    { data: repairs },
+    { data: inventoryValue }
   ] = await Promise.all([
-    supabase.from("vehicles").select("id", { count: "exact", head: true }).eq("status", "available"),
-    supabase.from("dealer_lead_stages").select("stage_key").eq("category", "open"),
-    supabase
+    canInventory ? supabase.from("vehicles").select("id", { count: "exact", head: true }).eq("status", "available") : Promise.resolve({ count: 0, error: null }),
+    canCRM ? supabase.from("dealer_lead_stages").select("stage_key").eq("category", "open") : Promise.resolve({ data: [], error: null }),
+    canSales ? supabase
       .from("sale_orders")
       .select("*", { count: "exact", head: true })
       .gte("sale_date", since.toISOString().slice(0, 10))
-      .in("status", ["confirmed", "invoiced", "delivered"]),
-    supabase
+      .in("status", ["confirmed", "invoiced", "delivered"]) : Promise.resolve({ count: 0, error: null }),
+    canSales ? supabase
       .from("sale_orders")
       .select("sale_date, total, sale_currency, exchange_rate, status")
       .gte("sale_date", since.toISOString().slice(0, 10))
-      .in("status", ["confirmed", "invoiced", "delivered"]),
-    supabase
+      .in("status", ["confirmed", "invoiced", "delivered"]) : Promise.resolve({ data: [] }),
+    canInventory ? supabase
       .from("vehicles")
       .select("status")
-      .in("status", ["in_stock", "available", "reserved", "in_repair", "in_transit"]),
-    supabase.from("repair_orders").select("status")
+      .in("status", ["in_stock", "available", "reserved", "in_repair", "in_transit"]) : Promise.resolve({ data: [] }),
+    canWorkshop ? supabase.from("repair_orders").select("status") : Promise.resolve({ data: [] }),
+    canInventory ? supabase
+      .from("vehicles")
+      .select("list_price, list_currency")
+      .in("status", ["in_stock", "available", "reserved"]) : Promise.resolve({ data: [] })
   ]);
 
   if (leadStagesError) throw leadStagesError;
-  const { count: leadsOpen, error: leadsOpenError } = openLeadStages?.length
+  const { count: leadsOpen, error: leadsOpenError } = canCRM && openLeadStages?.length
     ? await supabase.from("leads").select("*", { count: "exact", head: true }).in("stage", openLeadStages.map(({ stage_key }) => stage_key))
     : { count: 0, error: null };
   if (leadsOpenError) throw leadsOpenError;
@@ -93,20 +103,18 @@ export default async function DashboardPage() {
     }))
     .filter((r) => r.ordenes > 0);
 
-  const { data: inventoryValue } = await supabase
-    .from("vehicles")
-    .select("list_price, list_currency")
-    .in("status", ["in_stock", "available", "reserved"]);
   const stockByCurrency = inventoryValueByCurrency(inventoryValue ?? []);
   const stockValueLabel = stockByCurrency.USD > 0
     ? `${fmtMoney(stockByCurrency.DOP, "DOP")} + ${fmtMoney(stockByCurrency.USD, "USD")}`
     : fmtMoney(stockByCurrency.DOP, "DOP");
 
   const cards = [
-    { title: "Vehículos disponibles", value: String(available ?? 0), icon: Car, accent: "text-brand", bg: "bg-brand/10" },
-    { title: "Leads activos", value: String(leadsOpen ?? 0), icon: Users, accent: "text-chart-4", bg: "bg-chart-4/10" },
-    { title: "Ventas (6 meses)", value: String(monthSales ?? 0), icon: BadgeDollarSign, accent: "text-chart-2", bg: "bg-chart-2/10" },
-    { title: "Valor en inventario", value: stockValueLabel, icon: Wallet, accent: "text-chart-3", bg: "bg-chart-3/10" }
+    ...(canInventory ? [
+      { title: "Vehículos disponibles", value: String(available ?? 0), icon: Car, accent: "text-brand", bg: "bg-brand/10" },
+      { title: "Valor en inventario", value: stockValueLabel, icon: Wallet, accent: "text-chart-3", bg: "bg-chart-3/10" }
+    ] : []),
+    ...(canCRM ? [{ title: "Leads activos", value: String(leadsOpen ?? 0), icon: Users, accent: "text-chart-4", bg: "bg-chart-4/10" }] : []),
+    ...(canSales ? [{ title: "Ventas (6 meses)", value: String(monthSales ?? 0), icon: BadgeDollarSign, accent: "text-chart-2", bg: "bg-chart-2/10" }] : [])
   ];
 
   return (
@@ -118,15 +126,17 @@ export default async function DashboardPage() {
             Bienvenido, {session.user.full_name} · {session.dealer?.name}
           </p>
         </div>
-        <Card className="flex w-full items-center gap-3 px-4 py-2 sm:w-auto">
-          <TrendingUp className="h-4 w-4 text-chart-2" />
-          <div className="text-sm">
-            <p className="font-medium">Ventas confirmadas (6 meses)</p>
-            <p className="text-muted-foreground">{fmtMoney(salesByMonth.reduce((a, m) => a + m.ingresos, 0))}</p>
-          </div>
-        </Card>
+        {canSales ? (
+          <Card className="flex w-full items-center gap-3 px-4 py-2 sm:w-auto">
+            <TrendingUp className="h-4 w-4 text-chart-2" />
+            <div className="text-sm">
+              <p className="font-medium">Ventas confirmadas (6 meses)</p>
+              <p className="text-muted-foreground">{fmtMoney(salesByMonth.reduce((a, m) => a + m.ingresos, 0))}</p>
+            </div>
+          </Card>
+        ) : null}
       </div>
-      {salesMissingExchangeRate > 0 ? (
+      {canSales && salesMissingExchangeRate > 0 ? (
         <p className="text-sm text-warning">Se excluyeron {salesMissingExchangeRate} venta(s) en USD sin tasa de cambio.</p>
       ) : null}
 
@@ -146,28 +156,34 @@ export default async function DashboardPage() {
         ))}
       </div>
 
-      <div className="grid min-w-0 gap-6 lg:grid-cols-2 [&>*]:min-w-0">
-        <SalesChart data={salesByMonth.map(({ month, ventas }) => ({ month, ventas }))} />
-        <RevenueChart data={salesByMonth.map(({ month, ingresos }) => ({ month, ingresos }))} />
-      </div>
+      {canSales ? (
+        <div className="grid min-w-0 gap-6 lg:grid-cols-2 [&>*]:min-w-0">
+          <SalesChart data={salesByMonth.map(({ month, ventas }) => ({ month, ventas }))} />
+          <RevenueChart data={salesByMonth.map(({ month, ingresos }) => ({ month, ingresos }))} />
+        </div>
+      ) : null}
 
-      <div className="grid min-w-0 gap-6 lg:grid-cols-3 [&>*]:min-w-0">
-        <InventoryPie data={inventoryPie} />
-        <WorkshopChart data={workshopData} />
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-chart-5/10">
-                <Wrench className="h-5 w-5 text-chart-5" />
-              </div>
-              <div>
-                <p className="text-sm text-muted-foreground">Órdenes de taller totales</p>
-                <p className="text-2xl font-bold">{(repairs ?? []).length}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      {canInventory || canWorkshop ? (
+        <div className="grid min-w-0 gap-6 lg:grid-cols-3 [&>*]:min-w-0">
+          {canInventory ? <InventoryPie data={inventoryPie} /> : null}
+          {canWorkshop ? <WorkshopChart data={workshopData} /> : null}
+          {canWorkshop ? (
+            <Card>
+              <CardContent className="pt-6">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-chart-5/10">
+                    <Wrench className="h-5 w-5 text-chart-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm text-muted-foreground">Órdenes de taller totales</p>
+                    <p className="text-2xl font-bold">{(repairs ?? []).length}</p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

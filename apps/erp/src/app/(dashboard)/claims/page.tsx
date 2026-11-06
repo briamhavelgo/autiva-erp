@@ -20,16 +20,29 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
 
   const baseClaimsQuery = supabase
     .from("post_sale_claims")
-    .select("id, claim_date, category, status, description, resolution, customer_id, customers(full_name), vehicles(make, model, year, stock_no), sale_orders(order_no)")
+    .select("id, claim_date, category, status, description, resolution, customer_id, sale_order_id, customers!post_sale_claims_same_dealer_customer_fkey(full_name), vehicles!post_sale_claims_same_dealer_vehicle_fkey(make, model, year, stock_no), sale_orders!post_sale_claims_same_dealer_order_fkey(order_no)")
     .order("claim_date", { ascending: false })
     .limit(200);
 
-  const [{ data: claims }, { data: customers }, { data: vehicles }, { data: saleOrders }] = await Promise.all([
+  const [{ data: claims }, { data: customers }, { data: vehicles }] = await Promise.all([
     customerFilter ? baseClaimsQuery.eq("customer_id", customerFilter) : baseClaimsQuery,
     supabase.from("customers").select("id, full_name").order("full_name"),
-    supabase.from("vehicles").select("id, stock_no, make, model, year").order("stock_no").limit(500),
-    supabase.from("sale_orders").select("id, order_no, customer_id, vehicle_id").order("created_at", { ascending: false }).limit(200)
+    supabase.from("vehicles").select("id, stock_no, make, model, year").order("stock_no").limit(500)
   ]);
+
+  let saleOrders: { id: string; order_no: string; customer_id: string | null; vehicle_id: string | null }[];
+  if (session.profile.role === "service") {
+    const { data, error } = await supabase.rpc("get_service_claim_orders", {
+      p_customer_id: null,
+      p_claim_order_ids: (claims ?? []).map((claim) => claim.sale_order_id).filter((id): id is string => Boolean(id))
+    });
+    if (error) throw new Error("No se pudieron cargar las órdenes para las reclamaciones.");
+    saleOrders = data ?? [];
+  } else {
+    const { data } = await supabase.from("sale_orders").select("id, order_no, customer_id, vehicle_id").order("created_at", { ascending: false }).limit(200);
+    saleOrders = data ?? [];
+  }
+  const orderNoById = new Map(saleOrders.map((order) => [order.id, order.order_no]));
 
   const claimRows = (claims ?? []).map((claim) => ({
     id: claim.id,
@@ -42,7 +55,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     vehicle_label: claim.vehicles
       ? `${claim.vehicles.stock_no} · ${[claim.vehicles.make, claim.vehicles.model, claim.vehicles.year].filter(Boolean).join(" ")}`
       : null,
-    order_no: claim.sale_orders?.order_no ?? null
+    order_no: claim.sale_orders?.order_no ?? (claim.sale_order_id ? orderNoById.get(claim.sale_order_id) ?? null : null)
   }));
 
   return (

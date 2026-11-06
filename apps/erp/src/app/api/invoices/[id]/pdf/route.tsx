@@ -19,7 +19,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const supabase = await createSupabaseServerClient();
   const dealerId = session.profile.dealer_id!;
   const [{ data: invoice }, { data: dealer }, { data: transmission }] = await Promise.all([
-    supabase.from("invoices").select("*, invoice_lines(*), sale_orders!invoices_order_id_fkey(*, customers(*))").eq("id", id).eq("dealer_id", dealerId).maybeSingle(),
+    supabase.from("invoices").select("*, invoice_lines(*), sale_orders!invoices_order_id_fkey(*, customers!sale_orders_same_dealer_customer_fkey(*))").eq("id", id).eq("dealer_id", dealerId).maybeSingle(),
     supabase.from("dealers").select("name, legal_name, rnc, issuer_document_type, issuer_document, address, phone, email, logo_url").eq("id", dealerId).maybeSingle(),
     supabase.from("ecf_transmissions").select("encf, track_id, security_code, qr_url").eq("invoice_id", id).eq("dealer_id", dealerId).maybeSingle()
   ]);

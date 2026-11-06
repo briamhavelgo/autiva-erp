@@ -10,9 +10,9 @@ select is(
   true, 'row level security is enabled'
 );
 
-insert into public.dealers (id, name, slug, status) values
-  ('f4111111-1111-4111-8111-111111111111', 'Followup A', 'followup-a', 'active'),
-  ('f4222222-2222-4222-8222-222222222222', 'Followup B', 'followup-b', 'active');
+insert into public.dealers (id, name, slug, status, plan) values
+  ('f4111111-1111-4111-8111-111111111111', 'Followup A', 'followup-a', 'active', 'pro'),
+  ('f4222222-2222-4222-8222-222222222222', 'Followup B', 'followup-b', 'active', 'pro');
 
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
