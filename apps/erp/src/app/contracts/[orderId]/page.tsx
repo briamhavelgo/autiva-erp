@@ -100,7 +100,7 @@ export default async function ContractPage({ params }: { params: Promise<{ order
 
   const { data: order } = await supabase
     .from("sale_orders")
-    .select("*, customers(*), vehicles(*), profiles!sale_orders_salesperson_id_fkey(full_name)")
+    .select("*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(*), profiles!sale_orders_salesperson_id_fkey(full_name)")
     .eq("id", orderId)
     .maybeSingle();
   if (!order) notFound();

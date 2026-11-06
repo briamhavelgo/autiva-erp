@@ -37,9 +37,18 @@ values
 insert into public.sale_orders (id, dealer_id, order_no, customer_id, vehicle_id, status, sale_price, financed_amount, interest_rate, sale_date)
 values
   ('a1100000-0000-4000-8000-000000000030', 'a1100000-0000-4000-8000-000000000001', 'SH-A-001', 'a1100000-0000-4000-8000-000000000020', 'a1100000-0000-4000-8000-000000000022', 'delivered', 1000000, 400000, 9.5, current_date - 30),
-  ('a1100000-0000-4000-8000-000000000031', 'a1100000-0000-4000-8000-000000000002', 'SH-B-001', 'a1100000-0000-4000-8000-000000000021', 'a1100000-0000-4000-8000-000000000023', 'delivered', 2000000, 900000, 11.5, current_date - 30),
-  ('a1100000-0000-4000-8000-000000000032', 'a1100000-0000-4000-8000-000000000001', 'SH-A-CROSS-CUSTOMER', 'a1100000-0000-4000-8000-000000000021', 'a1100000-0000-4000-8000-000000000022', 'delivered', 1000000, 400000, 9.5, current_date - 20),
-  ('a1100000-0000-4000-8000-000000000033', 'a1100000-0000-4000-8000-000000000001', 'SH-A-CROSS-VEHICLE', 'a1100000-0000-4000-8000-000000000020', 'a1100000-0000-4000-8000-000000000023', 'delivered', 1000000, 400000, 9.5, current_date - 10);
+  ('a1100000-0000-4000-8000-000000000031', 'a1100000-0000-4000-8000-000000000002', 'SH-B-001', 'a1100000-0000-4000-8000-000000000021', 'a1100000-0000-4000-8000-000000000023', 'delivered', 2000000, 900000, 11.5, current_date - 30);
+
+select throws_ok(
+  $$insert into public.sale_orders (dealer_id, order_no, customer_id, vehicle_id)
+    values ('a1100000-0000-4000-8000-000000000001', 'SH-A-CROSS-CUSTOMER', 'a1100000-0000-4000-8000-000000000021', 'a1100000-0000-4000-8000-000000000022')$$,
+  '23503', null, 'sale orders reject customers from another dealer'
+);
+select throws_ok(
+  $$insert into public.sale_orders (dealer_id, order_no, customer_id, vehicle_id)
+    values ('a1100000-0000-4000-8000-000000000001', 'SH-A-CROSS-VEHICLE', 'a1100000-0000-4000-8000-000000000020', 'a1100000-0000-4000-8000-000000000023')$$,
+  '23503', null, 'sale orders reject vehicles from another dealer'
+);
 
 insert into public.invoices (id, dealer_id, invoice_no, order_id, ncf_type, ncf, customer_id, customer_name, total)
 values
@@ -120,18 +129,6 @@ select is(
   (select count(*) from public.get_service_claim_orders('a1100000-0000-4000-8000-000000000021', null)),
   0::bigint,
   'service cannot query claim orders for another dealer customer'
-);
-select is(
-  (select count(*) from public.get_service_claim_orders('a1100000-0000-4000-8000-000000000021', null)
-    where id = 'a1100000-0000-4000-8000-000000000032'),
-  0::bigint,
-  'claim options reject orders with another dealer customer references'
-);
-select is(
-  (select count(*) from public.get_service_claim_orders('a1100000-0000-4000-8000-000000000020', null)
-    where id = 'a1100000-0000-4000-8000-000000000033'),
-  0::bigint,
-  'claim options reject orders with another dealer vehicle references'
 );
 select is(
   (select count(*) from public.get_service_claim_orders(null, array['a1100000-0000-4000-8000-000000000031'::uuid])

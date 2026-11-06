@@ -20,7 +20,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
 
   const baseClaimsQuery = supabase
     .from("post_sale_claims")
-    .select("id, claim_date, category, status, description, resolution, customer_id, sale_order_id, customers(full_name), vehicles(make, model, year, stock_no), sale_orders(order_no)")
+    .select("id, claim_date, category, status, description, resolution, customer_id, sale_order_id, customers!post_sale_claims_same_dealer_customer_fkey(full_name), vehicles!post_sale_claims_same_dealer_vehicle_fkey(make, model, year, stock_no), sale_orders!post_sale_claims_same_dealer_order_fkey(order_no)")
     .order("claim_date", { ascending: false })
     .limit(200);
 

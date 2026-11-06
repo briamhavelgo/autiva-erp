@@ -75,7 +75,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
     const [{ data: orders }, { data: invoices }] = await Promise.all([
       supabase
         .from("sale_orders")
-        .select("id, order_no, status, sale_price, sale_currency, created_at, vehicles(make, model, year, vin)")
+        .select("id, order_no, status, sale_price, sale_currency, created_at, vehicles!sale_orders_same_dealer_vehicle_fkey(make, model, year, vin)")
         .eq("customer_id", id)
         .order("created_at", { ascending: false }),
       supabase

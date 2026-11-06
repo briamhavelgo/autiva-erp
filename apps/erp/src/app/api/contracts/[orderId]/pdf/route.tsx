@@ -17,7 +17,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ orderId: s
   const supabase = await createSupabaseServerClient();
   const dealerId = session.profile.dealer_id!;
   const [{ data: order }, { data: dealer }] = await Promise.all([
-    supabase.from("sale_orders").select("*, customers(*), vehicles(*), profiles!sale_orders_salesperson_id_fkey(full_name)").eq("id", orderId).eq("dealer_id", dealerId).maybeSingle(),
+    supabase.from("sale_orders").select("*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(*), profiles!sale_orders_salesperson_id_fkey(full_name)").eq("id", orderId).eq("dealer_id", dealerId).maybeSingle(),
     supabase.from("dealers").select("name, legal_name, rnc, address, phone, email, logo_url").eq("id", dealerId).maybeSingle()
   ]);
   if (!order || !dealer) return new Response("Contrato no encontrado", { status: 404 });
