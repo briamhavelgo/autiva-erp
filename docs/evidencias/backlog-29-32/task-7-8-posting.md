@@ -49,9 +49,9 @@ La UI `/accounting` permite guardar reglas borrador y reintentar eventos fallido
 
 - `apps/erp/tests/accounting-posting.test.ts` → 31/31.
 - `supabase/tests/accounting_posting_rules.test.sql` → 42/42.
-- `supabase/tests/accounting_posting_engine.test.sql` → 45/45: factura crédito/contado, costo, cobro parcial/total con ITBIS retenido, pago inicial financiado, USD con tasa histórica y sin tasa (fallo visible), compra, pago con retención, comisión devengada/pagada sin duplicar gasto, transferencia sin ingreso/gasto, nota de crédito E34, consignación sin costo, reverso por anulación, cross-dealer y evento fallido/recuperación.
-- `pnpm typecheck`, `pnpm lint` y `pnpm build` → 3/3; suite ERP 63/434 y pgTAP 55/1,062.
-- Migraciones nuevas: `20261111180000_accounting_usd_withholding_events.sql` y `20261111180100_accounting_tax_receivable_side.sql`, aplicadas solo al stack local.
+- `supabase/tests/accounting_posting_engine.test.sql` → 48/48: factura crédito/contado (caja y transferencia), costo, cobro parcial/total con ITBIS retenido, pago inicial financiado, USD con tasa histórica y sin tasa (fallo visible), compra, compra con purchase order sin duplicar, pago con retención, comisión devengada/pagada sin duplicar gasto, transferencia sin ingreso/gasto, nota de crédito E34, consignación sin costo, reverso por anulación, retry, cross-dealer y evento fallido/recuperación.
+- `pnpm typecheck`, `pnpm lint` y `pnpm build` → 3/3; suite ERP 64/439 y pgTAP 55/1,065.
+- Migraciones nuevas: `20261111180000_accounting_usd_withholding_events.sql`, `20261111180100_accounting_tax_receivable_side.sql` y `20261111181000_accounting_optional_settlement.sql`, aplicadas solo al stack local.
 
 ## Límites
 

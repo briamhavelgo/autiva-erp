@@ -1,0 +1,3 @@
+"VIN","Stock","Marca","Modelo","Origen","Fecha de ingreso","Ubicación","Estado","Moneda","Precio compra (referencia)","Costo validado DOP","Estado de validación","Sucursal"
+"VIN-SINT-001","STK-1","Toyota","Corolla","purchase","2026-11-01","Santo Domingo","sold","DOP","800000","800000","Validado","Principal"
+"VIN-SINT-002","STK-2","Honda","Civic","purchase","2026-11-02","Santo Domingo","available","DOP","700000","","Pendiente","Principal"

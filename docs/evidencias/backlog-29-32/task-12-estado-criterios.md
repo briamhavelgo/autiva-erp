@@ -8,7 +8,7 @@
 
 - **Implementación:** `Sí` / `Parcial` / `No` / `N/A` (fuera de alcance autorizado).
 - **Prueba técnica:** comando o escenario ejecutado y resultado.
-- **Revisión visual:** `PDF sintético` / `Pendiente` / `N/A`.
+- **Revisión visual:** `PDF revisado (PNG)` / `Pendiente` / `N/A`.
 - **Aceptación funcional:** `Pendiente` salvo indicación.
 - **Aprobación:** `D` documental/legal, `F` fiscal, `C` contable; `Pendiente` o `N/A`.
 - **Activación productiva:** `No` en todas las filas; solo hay migraciones locales.
@@ -23,19 +23,19 @@
 | `6aedf92ce0cc5c373e884378` | Tarjetas hijas por plantilla aprobada | Sí | 10 tarjetas por familia + comentario `6af497ad462afb835682fa26` | N/A | Pendiente | D pendiente | No | `task-4-documentos.md` |
 | `6af3275313c60f89d3b9ae58` | Modelos oficiales y custodio/aprobadores | Parcial | Inventario real de 76 archivos; sin designación | Pendiente | Pendiente | D pendiente | No | `task-4-inventario-modelos.md` |
 | `6af32754e9ce088c6fd03892` | Matriz contado/permuta/banco con adicional | Parcial | Requisitos por modalidad 10/10; permuta bloqueada | N/A | Pendiente | D/F pendiente | No | `task-8-permuta-dependency.md` |
-| `6af32754bdd95b80facc5214` | Versión/vigencia/aprobación/copia exacta | Sí | `sale_document_artifacts.test.sql` → 13/13; SHA-256 de bytes | PDF sintético | Pendiente | D pendiente | No | `task-5-documentos.md` |
+| `6af32754bdd95b80facc5214` | Versión/vigencia/aprobación/copia exacta | Sí | `sale_document_artifacts.test.sql` → 13/13; SHA-256 de bytes | PDF revisado (PNG) | Pendiente | D pendiente | No | `task-5-documentos.md` |
 | `6af32755a06f67e02ec1acf3` | Tareas solo con original aprobado; carga manual | Parcial | Acción de carga válida 5/5; sin original aprobado | Pendiente | Pendiente | D pendiente | No | `task-5-documentos.md` |
 
 ## #30 — Contabilidad
 
 | Check ARI | Criterio | Implementación | Prueba técnica (cambio → resultado) | Revisión visual | Aceptación | Aprobación | Activación | Evidencia |
 |---|---|---|---|---|---|---|---|---|
-| `6aedf92fd65d8aa1dceb54a1` | Mapear compras/pagos/notas/ajustes | Sí | `accounting_posting_engine.test.sql` → 45/45 | Pendiente UI | Pendiente | C pendiente | No | `task-7-8-posting-matrix.md` |
+| `6aedf92fd65d8aa1dceb54a1` | Mapear compras/pagos/notas/ajustes | Sí | `accounting_posting_engine.test.sql` → 48/48 | Pendiente UI | Pendiente | C pendiente | No | `task-7-8-posting-matrix.md` |
 | `6aedf931a6b683c6d80540ca` | Cierres/apertura/estados | Sí (sintético) | Apertura 4/4; cierre anual 5/5; reportes 3/3 | Pendiente | Pendiente | C pendiente | No | `task-9-contabilidad.md` |
 | `6aedf9327f5b5c3333fb883d` | Conciliar auxiliares con diario/mayor | Parcial | Página + helpers 37/37; sin datos reales | Pendiente | Pendiente | C pendiente | No | `task-9-contabilidad.md` |
 | `6aedf93361f4c5aec2501e46` | Ejemplos y aprobación del contador | No | Sin ejemplos aprobados | N/A | Pendiente | C pendiente | No | — |
 | `6af32753d3be600b0887fcf7` | Designar contador/catálogo/monedas | No | Sin designación | N/A | Pendiente | C pendiente | No | — |
-| `6af327549ae0f1a2e50c4ade` | Compras/pagos/notas con reglas aprobadas | Sí (motor) | 45/45 incluye compra, retención, nota y reverso | Pendiente | Pendiente | C pendiente | No | `task-7-8-posting.md` |
+| `6af327549ae0f1a2e50c4ade` | Compras/pagos/notas con reglas aprobadas | Sí (motor) | 48/48 incluye compra, retención, nota y reverso | Pendiente | Pendiente | C pendiente | No | `task-7-8-posting.md` |
 | `6af32754ad9d69491226ffdc` | Fecha de corte/saldos iniciales | No | Sin fecha ni saldos aprobados | N/A | Pendiente | C pendiente | No | — |
 | `6af32755387befe25dc2c707` | Conciliar CxC/CxP/caja/bancos/inventario | Parcial | Reportes + volumen 3/3; conciliación real pendiente | Pendiente | Pendiente | C pendiente | No | `task-11-reportes.md` |
 | `6af32756dc68b5e77700352e` | Validar estados/cierre con contador | Sí (técnico) | `accounting-report-query.test.ts` 2/2; cierre concurrente 15/15 | Pendiente | Pendiente | C pendiente | No | `task-9-contabilidad.md` |
@@ -58,13 +58,13 @@
 
 | Check ARI | Criterio | Implementación | Prueba técnica (cambio → resultado) | Revisión visual | Aceptación | Aprobación | Activación | Evidencia |
 |---|---|---|---|---|---|---|---|---|
-| `6aedf93e25d939d76845eb74` | Definir informativos/cobrables por origen | Parcial | Modos persistidos; foco 36/36 | PDF sintético | Pendiente | F pendiente | No | `task-3-cargos.md` |
-| `6aedf93f342f48fb6c867663` | Evitar tasas automáticas en compra local | Sí | `sale-fee-policy.test.ts` 7/7; resolver vacío = 0 | PDF sintético | Pendiente | F pendiente | No | `task-3-capturas-sinteticas.md` |
-| `6aedf940040aa35317592508` | Recalcular venta/contrato/factura | Sí | Presentación 3/3; contrato y cuadre 920,000 | PDF sintético | Pendiente | F pendiente | No | `task-3-capturas-sinteticas.md` |
-| `6aedf94176077a11b2f3f8d8` | Probar importado/local sin duplicar | Sí | `synthetic-documents.test.tsx` 3/3; pgTAP 99/99 | PDF sintético | Pendiente | F pendiente | No | `task-3-reconciliacion.md` |
+| `6aedf93e25d939d76845eb74` | Definir informativos/cobrables por origen | Parcial | Modos persistidos; foco 36/36 | PDF revisado (PNG) | Pendiente | F pendiente | No | `task-3-cargos.md` |
+| `6aedf93f342f48fb6c867663` | Evitar tasas automáticas en compra local | Sí | `sale-fee-policy.test.ts` 7/7; resolver vacío = 0 | PDF revisado (PNG) | Pendiente | F pendiente | No | `task-3-capturas-sinteticas.md` |
+| `6aedf940040aa35317592508` | Recalcular venta/contrato/factura | Sí | Presentación 3/3; contrato y cuadre 920,000 | PDF revisado (PNG) | Pendiente | F pendiente | No | `task-3-capturas-sinteticas.md` |
+| `6aedf94176077a11b2f3f8d8` | Probar importado/local sin duplicar | Sí | `synthetic-documents.test.tsx` 3/3; pgTAP 99/99 | PDF revisado (PNG) | Pendiente | F pendiente | No | `task-3-reconciliacion.md` |
 | `6af32753754b4e2be029f94e` | Aprobar matriz fiscal con contador | No | Sin matriz aprobada | N/A | Pendiente | F pendiente | No | `task-3-matriz-fiscal.md` |
-| `6af32754a836a7e2faf2ba88` | Distinguir incluido/informativo/adicional | Sí | 36/36; legacy separado | PDF sintético | Pendiente | F pendiente | No | `task-3-cargos.md` |
-| `6af32754360467cd6b2ad274` | Validar 900,000+20,000 / local 900,000 | Sí | PDFs cotejados; 3/3 | PDF sintético | Pendiente | F pendiente | No | `task-3-capturas-sinteticas.md` |
+| `6af32754a836a7e2faf2ba88` | Distinguir incluido/informativo/adicional | Sí | 36/36; legacy separado | PDF revisado (PNG) | Pendiente | F pendiente | No | `task-3-cargos.md` |
+| `6af32754360467cd6b2ad274` | Validar 900,000+20,000 / local 900,000 | Sí | PDFs cotejados; 3/3 | PDF revisado (PNG) | Pendiente | F pendiente | No | `task-3-capturas-sinteticas.md` |
 | `6af32755f629bb24201fe405` | Rechazar doble cobro y conciliar cotización/XML | Parcial | Guards y legacy; conciliación XML pendiente | Pendiente | Pendiente | F pendiente | No | `task-3-cargos.md` |
 | `6af32755ad9d6949122706f7` | Aprobadores de excepciones y soporte | No | Sin aprobadores designados | N/A | Pendiente | F pendiente | No | — |
 

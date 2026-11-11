@@ -1,0 +1,4 @@
+"Fecha","Tipo de evento","Referencia","Descripción","Estado","Actor","Importe","Moneda"
+"2026-11-01","Recepción","PO-1","","received","Operaciones QA","800000","DOP"
+"2026-11-11T10:00:00.000Z","Factura","F-1","","emitted","Finanzas QA","920000","DOP"
+"2026-11-11T11:00:00.000Z","Cobro","REC-1","","active","Caja QA","200000","DOP"

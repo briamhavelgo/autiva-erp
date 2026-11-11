@@ -38,7 +38,7 @@ Fuentes: [tablero Autiva ERP Scrum](https://trello.com/b/aDDdo9Qg/autiva-erp-scr
 
 - [`task-3-cargos.md`](./task-3-cargos.md): evidencia técnica de recálculo servidor, integridad vehículo/orden/factura y guard de cancelación; nuevas ventas quedan informativas por defecto y el servidor bloquea adicional/incluido sin su evidencia habilitante. La matriz profesional por origen sigue pendiente.
 - [`task-3-matriz-fiscal.md`](./task-3-matriz-fiscal.md): investigación de Ley 253-12, Norma 06-12 y Norma 03-25; aclara CO₂/primera placa, traspaso/endoso y lo que sigue requiriendo aprobación fiscal.
-- [`task-3-reconciliacion.md`](./task-3-reconciliacion.md) y [`task-3-capturas-sinteticas.md`](./task-3-capturas-sinteticas.md): reconciliación criterio→prueba y PDF sintéticos 920,000/local 900,000/recepción.
+- [`task-3-reconciliacion.md`](./task-3-reconciliacion.md) y [`task-3-capturas-sinteticas.md`](./task-3-capturas-sinteticas.md): reconciliación criterio→prueba y PDF sintéticos 920,000/local 900,000/recepción, con PNG renderizados e inspeccionados.
 - [`task-4-documentos.md`](./task-4-documentos.md): expediente manual por orden, permisos, código documental, preview D2 y guard transaccional validado con pgTAP local; no hay políticas activas ni modelos oficiales aprobados.
 - [`task-4-inventario-modelos.md`](./task-4-inventario-modelos.md): inventario de los 76 archivos reales de `docs/expedientes/`, 39 modelos únicos, contradicciones y matriz prepara/revisa/aprueba propuesta; ningún modelo se declara aprobado.
 - [`fichas-modelos.md`](./fichas-modelos.md) y [`fichas-modelos.json`](./fichas-modelos.json): 39 fichas (38 `draft`, 1 retirada) y 10 tarjetas hijas en Backlog enlazadas a #29.
@@ -49,7 +49,7 @@ Fuentes: [tablero Autiva ERP Scrum](https://trello.com/b/aDDdo9Qg/autiva-erp-scr
 - [`task-6-concurrencia.md`](./task-6-concurrencia.md): pruebas reales de dos sesiones para vehículo, origen contable, posting y reverso.
 - [`task-6-catalogo.md`](./task-6-catalogo.md): clasificación jerárquica e importación CSV validada del catálogo contable; no crea catálogo por defecto.
 - [`task-7-8-posting.md`](./task-7-8-posting.md): reglas puras, motor idempotente, outbox durable, triggers de factura/costo/cobro/compra/pago/comisión/nota y UI de reglas/retry; activación sigue pendiente de C.
-- [`task-7-8-posting-matrix.md`](./task-7-8-posting-matrix.md): matriz evento→rol→cuenta, casos esperado/obtenido y reglas de idempotencia/fallo; 45/45 en el motor.
+- [`task-7-8-posting-matrix.md`](./task-7-8-posting-matrix.md): matriz evento→rol→cuenta, casos esperado/obtenido y reglas de idempotencia/fallo; 48/48 en el motor.
 - [`task-4-coordinacion-18-19-20.md`](./task-4-coordinacion-18-19-20.md): mapa de reutilización de expediente/checklist/generación con #18/#19/#20.
 - [`task-12-estado-criterios.md`](./task-12-estado-criterios.md): estado separado de implementación, prueba, revisión visual, aceptación, aprobación y activación por cada check de #29–#32.
 - [`task-8-permuta-dependency.md`](./task-8-permuta-dependency.md): bloqueo formal de permuta por falta de vínculo venta↔unidad recibida↔comprobante; dependencia #9/#13/#15.
@@ -60,7 +60,7 @@ Fuentes: [tablero Autiva ERP Scrum](https://trello.com/b/aDDdo9Qg/autiva-erp-scr
 - [`task-11-reportes.md`](./task-11-reportes.md): ventas, CxC (incluye antigüedad, estado de cuenta, recibos/anticipos y saldo por cliente), inventario propio, consignación, costo de venta e historial enriquecido por VIN (requiere finanzas) con filtros/CSV; recuperados sigue aplazado.
 - [`task-12-verificacion.md`](./task-12-verificacion.md): build, suites, typecheck, lint y pgTAP reportados; aceptación Trello/QA y aprobaciones profesionales D/F/C pendientes.
 
-Estas pruebas son mecánicas/sintéticas: no constituyen aprobación profesional legal/fiscal/contable ni habilitan operaciones reales. La reejecución del 2026-11-11 dejó ERP 63/434, CRM 9/43, Landing 1/3, typecheck/lint/build 3/3 y pgTAP 55/1,062; el detalle está en `task-12-verificacion.md`. Tampoco prueban por sí solos despliegue o activación productiva.
+Estas pruebas son mecánicas/sintéticas: no constituyen aprobación profesional legal/fiscal/contable ni habilitan operaciones reales. La reejecución del 2026-11-11 dejó ERP 64/439, CRM 9/43, Landing 1/3, typecheck/lint/build 3/3 y pgTAP 55/1,065; el detalle está en `task-12-verificacion.md`. Tampoco prueban por sí solos despliegue o activación productiva.
 
 ## Registro por criterio
 

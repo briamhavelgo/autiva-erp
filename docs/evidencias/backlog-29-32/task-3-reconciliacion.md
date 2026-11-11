@@ -13,7 +13,7 @@
 | Permisos / dealer ajeno | `document-download-permissions.test.ts`; pgTAP de documentos | 6/6 y rechazo cross-dealer | `task-4-documentos.md` |
 | Cotización aceptada consistente | `lead-quote-handoff.test.ts` | 7/7 | `task-3-cargos.md` |
 | Legacy sin reinterpretación | `sale_fee_legacy_compat.test.sql` | 6/6; importe preservado y `pending_classification` | `task-3-cargos.md` |
-| Casos 900,000 + 20,000 y local 900,000 | `synthetic-documents.test.tsx` | 3/3; PDF y cuadre con leyenda de borrador | `task-3-capturas-sinteticas.md` |
+| Casos 900,000 + 20,000 y local 900,000 | `synthetic-documents.test.tsx` | 3/3; PDF y cuadre con leyenda de borrador; PNG renderizados e inspeccionados | `task-3-capturas-sinteticas.md` |
 | e-CF / XML fiscal | — | No ejecutado; bloqueado por matriz fiscal y autorización de transmisión | `task-3-matriz-fiscal.md` |
 | Cierre #32 | — | Abierto; requiere matriz fiscal aprobada | `task-3-matriz-fiscal.md` |
 

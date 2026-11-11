@@ -29,7 +29,7 @@
 - RED/GREEN de generación: `sale-document-generation.test.ts` 5/5: rechazo de versión no aprobada, variables faltantes, hash/snapshot de bytes exactos, reintento idempotente sin re-render y fallo de Storage sin éxito falso.
 - `supabase/tests/sale_document_artifacts.test.sql` 13/13: tabla/privilegios, plantilla aprobada, versión 1, reintento por solicitud, versión 2, rechazo de borrador, cross-dealer, actor ajeno e inmutabilidad de update/delete.
 - `supabase test db` → 51 archivos / 990 pruebas; `pnpm test` → ERP 59 / 422, CRM 9 / 43 y Landing 1 / 3; typecheck/lint/build 3/3.
-- PDF sintéticos: [`pdf-sinteticos/`](./pdf-sinteticos/) con contrato 920,000, contrato local 900,000, cuadres y recepción; texto extraído y cotejado.
+- PDF sintéticos: [`pdf-sinteticos/`](./pdf-sinteticos/) con contrato 920,000, contrato local 900,000, cuadres y recepción; texto extraído y cotejado. Renderizados a PNG con PyMuPDF e inspeccionados visualmente; se corrigieron saltos y se añadió total/nota fiscal.
 - Solicitud de aprobaciones: [`task-5-solicitud-aprobaciones.md`](./task-5-solicitud-aprobaciones.md).
 
 ## Límites y pendientes
@@ -38,6 +38,6 @@
 - Las variables requeridas del contrato (`order_no`, `customer_name`, `vehicle_vin`, `sale_price`, `currency`) son una lista técnica mínima; no sustituyen el esquema oficial ni validan firmas, anexos o cláusulas.
 - Están cableadas las rutas de contrato, cuadre y recepción; las tres fallan cerradas sin plantilla aprobada. La generación productiva sigue bloqueada.
 - La aprobación usa el permiso `settings` (owner/admin/manager) como mecanismo provisional; el aprobador legal/operativo sigue pendiente.
-- Se generaron y revisaron los PDF sintéticos; no se obtuvo revisión documental humana ni capturas raster por falta de renderizador PDF en el host. `pnpm build` 3/3 se ejecutó sin servidor dev.
+- Se generaron, renderizaron e inspeccionaron los PDF sintéticos (PNG 130 dpi); no se obtuvo revisión documental humana. `pnpm build` 3/3 se ejecutó sin servidor dev.
 - El artefacto se sube antes de insertar la fila; si el insert falla, el objeto puede quedar en Storage para el reintento con el mismo `request_id`. No hay limpieza automática para no borrar bytes que otra solicitud podría estar usando.
 - No se modificó Trello ni hubo commit/push; la migración solo se aplicó al stack local.

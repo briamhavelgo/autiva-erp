@@ -16,7 +16,9 @@
 - Generados por `apps/erp/tests/synthetic-documents.test.tsx` → 3/3.
 - Todos los PDF incluyen la leyenda **BORRADOR DE PRUEBA — NO VÁLIDO PARA EMISIÓN**.
 - Se extrajo el texto de cada PDF y se comprobó el cuadre, el VIN, la moneda y la separación de cargos.
-- No se generaron capturas raster porque el host no tiene un renderizador PDF disponible; los PDF adjuntos son la evidencia visual primaria.
+- Se renderizaron los 5 PDF a PNG (130 dpi) con PyMuPDF y se inspeccionaron visualmente: contrato 920,000, contrato local 900,000, ambos cuadres y recepción. Las imágenes están en `pdf-sinteticos/*.png`.
+- La revisión corrigió el salto de línea del contrato, añadió “Total comercial” y explicitó “Precio con ITBIS incluido; el desglose fiscal se emite en la factura” en contrato y cuadre.
+- La inspección visual es QA técnico del artefacto; no es aceptación funcional ni aprobación documental.
 
 ## Límites
 

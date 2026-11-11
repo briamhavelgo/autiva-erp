@@ -32,7 +32,8 @@
 | Caso | Líneas esperadas | Resultado observado | Prueba |
 |---|---|---|---|
 | Factura crédito 1,000 + 180 | 3 (CxC, ingreso, ITBIS) | 3, posteada | `accounting_posting_engine` |
-| Factura contado 1,180 | 3 (caja, ingreso, ITBIS) | 3, caja debitada una vez | `accounting_posting_engine` |
+| Factura contado 1,180 efectivo | 3 (caja, ingreso, ITBIS) | 3, caja debitada una vez | `accounting_posting_engine` |
+| Factura contado 1,180 transferencia | 3 (banco, ingreso, ITBIS) | 3, banco debitado, caja en cero | `accounting_posting_engine` |
 | Pago inicial contado | 0 | 0 eventos `payment_collection` | `accounting_posting_engine` |
 | Pago inicial financiado 200 | 2 (banco, CxC) | 2, banco 200 | `accounting_posting_engine` |
 | Cobro parcial 200 + ITBIS 36 | 3 (banco, impuesto, CxC) | 3, CxC 236 | `accounting_posting_engine` |
@@ -41,6 +42,8 @@
 | Costo propio 800 | 2 (costo, inventario) | 2, sin duplicado factura/profitability | `accounting_posting_engine` |
 | Consignación | 0 costo propio | 0 `invoice_cost` | `accounting_posting_engine` |
 | Compra 1,000 + 180 | 3 (inventario, ITBIS, CxP) | 3, posteada | `accounting_posting_engine` |
+| Compra ligada a purchase order | 0 | 0 eventos, sin duplicado | `accounting_posting_engine` |
+| Evento fallido + retry | 1 recuperado | `retry_accounting_event` + proceso → `processed` | `accounting_posting_engine` |
 | Pago proveedor 500 + retenciones | 3 (CxP, banco, retención) | 3, posteada | `accounting_posting_engine` |
 | Comisión devengada/pagada | Gasto una vez + pasivo/caja | 1 línea de gasto | `accounting_posting_engine` |
 | Transferencia 100 | 2 (banco, caja) | 2, sin ingreso/gasto | `accounting_posting_engine` |
@@ -60,5 +63,5 @@
 
 ## Evidencia
 
-- `supabase/tests/accounting_posting_engine.test.sql` → 45/45.
+- `supabase/tests/accounting_posting_engine.test.sql` → 48/48.
 - Cubre factura crédito/contado, costo, cobro parcial/total con retención, pago inicial, USD con/sin tasa, compra, pago con retención, comisión sin duplicar gasto, transferencia sin ingreso/gasto, nota E34, consignación sin costo, reverso por anulación, cross-dealer, evento sin reglas, recuperación y período cerrado.

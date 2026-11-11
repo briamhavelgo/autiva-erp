@@ -19,8 +19,9 @@
 
 - RED: `sale_profitability.test.sql` falló porque las tablas/columnas no existían; `cost-components-actions.test.ts` y `profitability-csv.test.ts` fallaron antes de la implementación.
 - `supabase/tests/sale_profitability.test.sql` → 16/16: margen 200,000; ajuste 10,000 → 190,000; ajuste negativo -5,000 → 195,000; cambio posterior de lista/costo no altera el original; costo pendiente sin margen; consignación 50,000/950,000; USD sin tasa queda pendiente y no inventa ingreso; inmutabilidad de componentes validados.
-- `apps/erp/tests/cost-components-actions.test.ts` → 4/4; `profitability-csv.test.ts` → 3/3 (incluye vendedor/origen); `profitability-report.test.ts` → 3/3 (vendedor, fecha/estado/moneda y orden estable antes de limitar); `report-volume.test.ts` → 3/3.
-- `supabase test db` → 55 archivos / 1,062 pruebas; `pnpm test` → ERP 63 / 434, CRM 9/43, Landing 1/3; `typecheck`, `lint` y `build` 3/3.
+- `apps/erp/tests/cost-components-actions.test.ts` → 4/4; `profitability-csv.test.ts` → 4/4 (incluye vendedor/origen y asiento); `profitability-report.test.ts` → 4/4 (vendedor, fecha/estado/moneda, orden estable y enlace al asiento); `report-volume.test.ts` → 3/3.
+- El reporte enlaza cada fila con el `entry_no` del asiento `invoice_revenue` de su factura; la columna “Asiento” se muestra en pantalla y CSV.
+- `supabase test db` → 55 archivos / 1,062 pruebas; `pnpm test` → ERP 64 / 439, CRM 9/43, Landing 1/3; `typecheck`, `lint` y `build` 3/3.
 - Runtime: se creó una venta sintética con costo validado y se consultó el embed `sale_profitability → sale_orders/invoices/vehicles` vía PostgREST; devolvió margen 200,000 y los datos de VIN/factura. Los datos de prueba se retiraron.
 
 ## Límites y pendientes

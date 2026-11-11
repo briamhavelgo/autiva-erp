@@ -1,0 +1,3 @@
+"Fecha","NCF","Factura","Orden","VIN","Cliente","Origen","Modalidad","Vendedor","Moneda","Neto","Cargos","ITBIS","Total","Estado"
+"2026-11-11","B0100000001","F-1","OV-1","VIN-SINT-001","Cliente QA","purchase","Contado","Vendedor QA","DOP","900000","20000","0","920000","emitted"
+"2026-11-11","B0100000002","F-2","OV-2","VIN-SINT-002","Cliente Local","purchase","Contado","Vendedor QA","DOP","900000","0","0","900000","emitted"
