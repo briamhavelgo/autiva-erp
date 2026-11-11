@@ -41,7 +41,7 @@
 
 ## Git y CI
 
-- Commits: `006b4ad`, `30f38e3`, `ab6963a`, `695ecc0`, `8abff24`, `bb86b8e`, `f4e7874`, `981fdf8`, `82944f0`, `90f9414`, `9e4f6a1`, `e9665b6`, `e2085c4`, `9966af2`, `03c2e36`, `c707635`, `caef02b`, `b7a4d8d`, `db8bcf4`, `19f300d`, `c242b4c`, `70e1c09`, `f5898e9`, `cc24485`, `f0a72f6`, `1a3d3aa`, `ec555dd`, `90b8cd0`.
+- Commits: `006b4ad`, `30f38e3`, `ab6963a`, `695ecc0`, `8abff24`, `bb86b8e`, `f4e7874`, `981fdf8`, `82944f0`, `90f9414`, `9e4f6a1`, `e9665b6`, `e2085c4`, `9966af2`, `03c2e36`, `c707635`, `caef02b`, `b7a4d8d`, `db8bcf4`, `19f300d`, `c242b4c`, `70e1c09`, `f5898e9`, `cc24485`, `f0a72f6`, `1a3d3aa`, `ec555dd`, `90b8cd0`, `454517f`, `2be5ef7`, `02c345d`, `70f8dbe`.
 - Push: `origin/feature/backlog-autiva-29-32`.
 - CI no se ejecutó: el workflow solo corre en PR o push a `develop`/`main`; no se creó PR ni se hizo merge.
 - Los archivos fuente de `docs/expedientes/` y las transcripciones no se commitearon para no publicar PII.
