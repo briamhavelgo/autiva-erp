@@ -38,6 +38,13 @@
 - Migraciones `20261111153959_sale_document_artifacts.sql` y `20261111162020_sale_fee_legacy_compat.sql` aplicadas solo al stack local. No hubo migración remota.
 - Matriz de compatibilidad y secuencia de despliegue: [`task-12-compatibilidad-migracion.md`](./task-12-compatibilidad-migracion.md).
 
+## Git y CI
+
+- Commits: `006b4ad` (esquema), `30f38e3` (ERP), `ab6963a` (evidencia).
+- Push: `origin/feature/backlog-autiva-29-32`.
+- CI no se ejecutó: el workflow solo corre en PR o push a `develop`/`main`; no se creó PR ni se hizo merge.
+- Los archivos fuente de `docs/expedientes/` y las transcripciones no se commitearon para no publicar PII.
+
 ## Pendiente para cerrar Task 12
 
 - Completar la matriz de evidencia por cada criterio de #29/#30/#31/#32 con aprobador y fecha.
