@@ -4,8 +4,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { fmtDate, fmtMoney } from "@/lib/format";
-import { buildBalanceSheet, buildIncomeStatement, type AccountingAccountMeta } from "@/lib/accounting-reports";
-import { trialBalance } from "@/lib/accounting-reconciliation";
+import { fetchAccountingReportData } from "@/lib/accounting-report-query";
 
 export default async function AccountingReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const filters = await searchParams;
@@ -13,44 +12,15 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 
-  const { data: accounts } = await supabase
-    .from("accounting_accounts")
-    .select("id, code, name, type")
-    .eq("dealer_id", dealerId)
-    .order("code");
-
-  let entryQuery = supabase
-    .from("journal_entries")
-    .select("id, entry_date, description, status, source_type")
-    .eq("dealer_id", dealerId)
-    .in("status", ["posted", "reversed"])
-    .order("entry_date", { ascending: false })
-    .limit(2000);
-  if (filters.from) entryQuery = entryQuery.gte("entry_date", filters.from);
-  if (filters.to) entryQuery = entryQuery.lte("entry_date", filters.to);
-  if (filters.source_type) entryQuery = entryQuery.eq("source_type", filters.source_type);
-  const { data: entries } = await entryQuery;
-
-  const entryIds = (entries ?? []).map((entry) => entry.id);
-  let lineQuery = supabase
-    .from("journal_lines")
-    .select("entry_id, account_id, debit, credit, currency")
-    .eq("dealer_id", dealerId)
-    .in("entry_id", entryIds.length ? entryIds : ["00000000-0000-0000-0000-000000000000"]);
-  if (filters.account_id) lineQuery = lineQuery.eq("account_id", filters.account_id);
-  const { data: lines } = await lineQuery;
-
-  const accountList = (accounts ?? []) as AccountingAccountMeta[];
-  const reportLines = (lines ?? []).map((line) => ({
-    accountId: line.account_id,
-    debit: String(line.debit),
-    credit: String(line.credit)
-  }));
-  const trial = trialBalance(reportLines);
-  const income = buildIncomeStatement(accountList, reportLines);
-  const balance = buildBalanceSheet(accountList, reportLines);
+  const report = await fetchAccountingReportData(supabase, dealerId, {
+    from: filters.from,
+    to: filters.to,
+    sourceType: filters.source_type,
+    accountId: filters.account_id
+  });
+  const { accounts: accountList, entries, lines, trial, income, balance } = report;
   const accountsById = new Map(accountList.map((account) => [account.id, account]));
-  const entriesById = new Map((entries ?? []).map((entry) => [entry.id, entry]));
+  const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
   const exportParams = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) if (value) exportParams.set(key, value);
 

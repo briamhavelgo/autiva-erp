@@ -86,6 +86,7 @@ export async function fetchProfitabilityReport(
     .select("id, invoice_id, vehicle_id, sale_kind, sale_price, sale_currency, revenue_amount, cost_amount, margin_amount, owner_amount, commission_amount, cost_status, cost_policy_version, recognized_at, sale_orders(order_no, profiles!sale_orders_salesperson_id_fkey(full_name)), invoices(invoice_no), vehicles(vin, make, model, source)")
     .eq("dealer_id", dealerId)
     .order("recognized_at", { ascending: false })
+    .order("id", { ascending: true })
     .limit(500);
 
   if (filters.from) query = query.gte("recognized_at", filters.from);
