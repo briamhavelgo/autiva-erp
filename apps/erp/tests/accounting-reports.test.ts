@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBalanceSheet, buildIncomeStatement, type AccountingAccountMeta } from "@/lib/accounting-reports";
+import { buildBalanceSheet, buildIncomeStatement, toTrialBalanceCsv, type AccountingAccountMeta } from "@/lib/accounting-reports";
 
 const accounts: AccountingAccountMeta[] = [
   { id: "cash", code: "1100", name: "Caja", type: "asset" },
@@ -33,6 +33,15 @@ describe("accounting reports", () => {
     expect(balance.equity).toBe(1700);
     expect(balance.netIncome).toBe(200);
     expect(balance.balanced).toBe(true);
+  });
+
+  it("exporta el balance de comprobación con cuentas y saldos", () => {
+    const csv = toTrialBalanceCsv(
+      [{ accountId: "cash", debit: 1200, credit: 0, balance: 1200 }],
+      accounts
+    );
+    expect(csv.split("\r\n")[0]).toBe('"Código","Cuenta","Débito","Crédito","Saldo"');
+    expect(csv).toContain('"1100","Caja","1200","0","1200"');
   });
 
   it("no oculta diferencias ni redondea centavos", () => {

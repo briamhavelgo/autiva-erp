@@ -16,6 +16,7 @@
 
 - `apps/erp/src/lib/accounting-reports.ts`: resultados por cuenta, resultado neto, activos, pasivos, patrimonio con resultado incorporado y detección de descuadre en centavos.
 - `/accounting/reports`: filtros fecha/origen/cuenta, balance de comprobación, resultados, situación financiera y mayor reciente. Los filtros se aplican antes de limitar asientos.
+- `/api/accounting/reports/export`: exporta el balance de comprobación en CSV con los mismos filtros; `toTrialBalanceCsv` se prueba en `accounting-reports.test.ts` 3/3.
 - `/accounting/reconciliation`: compara CxC, CxP, caja, bancos e inventario propio contra cuentas de control; muestra diferencias y no ajusta automáticamente. El inventario USD queda marcado como no verificable sin costo/tasa histórica.
 - `apps/erp/tests/accounting-reports.test.ts` → 2/2 y `accounting-reconciliation.test.ts` → 37/37.
 - `supabase/tests/accounting_opening.test.sql` → 4/4: apertura sintética caja/capital, balance base y una sola entrada. No es apertura real.

@@ -57,7 +57,7 @@ Fuentes: [tablero Autiva ERP Scrum](https://trello.com/b/aDDdo9Qg/autiva-erp-scr
 - [`task-11-reportes.md`](./task-11-reportes.md): ventas, CxC (incluye antigüedad, estado de cuenta, recibos/anticipos y saldo por cliente), inventario propio, consignación, costo de venta e historial enriquecido por VIN (requiere finanzas) con filtros/CSV; recuperados sigue aplazado.
 - [`task-12-verificacion.md`](./task-12-verificacion.md): build, suites, typecheck, lint y pgTAP reportados; aceptación Trello/QA y aprobaciones profesionales D/F/C pendientes.
 
-Estas pruebas son mecánicas/sintéticas: no constituyen aprobación profesional legal/fiscal/contable ni habilitan operaciones reales. La reejecución del 2026-11-11 dejó ERP 61/427, CRM 9/43, Landing 1/3, typecheck/lint/build 3/3 y pgTAP 54/1,023; el detalle está en `task-12-verificacion.md`. Tampoco prueban por sí solos despliegue o activación productiva.
+Estas pruebas son mecánicas/sintéticas: no constituyen aprobación profesional legal/fiscal/contable ni habilitan operaciones reales. La reejecución del 2026-11-11 dejó ERP 61/428, CRM 9/43, Landing 1/3, typecheck/lint/build 3/3 y pgTAP 54/1,023; el detalle está en `task-12-verificacion.md`. Tampoco prueban por sí solos despliegue o activación productiva.
 
 ## Registro por criterio
 

@@ -51,12 +51,17 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
   const balance = buildBalanceSheet(accountList, reportLines);
   const accountsById = new Map(accountList.map((account) => [account.id, account]));
   const entriesById = new Map((entries ?? []).map((entry) => [entry.id, entry]));
+  const exportParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) if (value) exportParams.set(key, value);
 
   return (
     <div className="space-y-6">
       <PageHeader title="Estados financieros" description="Balance de comprobación, resultados y situación financiera desde asientos contabilizados" />
       <div className="flex flex-wrap gap-2">
         <Button asChild variant="outline" size="sm"><Link href="/accounting">Volver a contabilidad</Link></Button>
+        <Button asChild variant="outline" size="sm">
+          <Link href={`/api/accounting/reports/export?${exportParams.toString()}`}>Exportar CSV</Link>
+        </Button>
       </div>
 
       <Card>

@@ -24,7 +24,7 @@
 
 - `apps/erp/tests/operational-reports.test.ts`, `operational-reports-route.test.ts` y `operational-reports-inventory.test.ts` → 32/32 (incluye antigüedad, saldo por cliente, no duplicación de cobros, historial enriquecido, permisos, CSV, fechas y aislamiento del inventario por dealer).
 - Runtime: se validaron los embeds de ventas (`invoices→sale_orders→vehicles`), CxC (`receivables→customers/sale_orders`), consignación (`consignments→vehicles`) y costo (`sale_profitability→sale_orders/invoices/vehicles`) con datos sintéticos retirados.
-- Reejecución tras los gates de Tasks 3–5 y posting, 2026-11-11: `pnpm test` → ERP 61 / 427; CRM 9 / 43; Landing 1 / 3; typecheck/lint/build 3/3; pgTAP 54 / 1,029. Detalle en `task-12-verificacion.md`.
+- Reejecución tras los gates de Tasks 3–5 y posting, 2026-11-11: `pnpm test` → ERP 61 / 428; CRM 9 / 43; Landing 1 / 3; typecheck/lint/build 3/3; pgTAP 54 / 1,029. Detalle en `task-12-verificacion.md`.
 
 ## Regresión runtime de inventario propio — 2026-11-11
 

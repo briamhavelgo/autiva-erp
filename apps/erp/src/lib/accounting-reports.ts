@@ -101,6 +101,27 @@ export function buildIncomeStatement(accounts: AccountingAccountMeta[], lines: A
   };
 }
 
+export interface TrialBalanceCsvRow {
+  accountId: string;
+  debit: number;
+  credit: number;
+  balance: number;
+}
+
+function csvCell(value: string | number): string {
+  return `"${String(value).replaceAll('"', '""')}"`;
+}
+
+export function toTrialBalanceCsv(rows: TrialBalanceCsvRow[], accounts: AccountingAccountMeta[]): string {
+  const byId = new Map(accounts.map((account) => [account.id, account]));
+  const header = ["Código", "Cuenta", "Débito", "Crédito", "Saldo"];
+  const lines = rows.map((row) => {
+    const account = byId.get(row.accountId);
+    return [account?.code ?? row.accountId, account?.name ?? "", row.debit, row.credit, row.balance];
+  });
+  return [header, ...lines].map((line) => line.map(csvCell).join(",")).join("\r\n");
+}
+
 export function buildBalanceSheet(accounts: AccountingAccountMeta[], lines: AccountingReportLine[]): BalanceSheet {
   const { byId, result } = balances(accounts, lines);
   const assets: BalanceSheetRow[] = [];
