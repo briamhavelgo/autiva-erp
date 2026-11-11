@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(21);
+select plan(23);
 
 insert into public.dealers (id, name, slug, status)
 values ('b9444444-4444-4444-8444-000000000001', 'Posting A', 'posting-a', 'active');
@@ -107,6 +107,20 @@ select is(
   (select status from public.journal_entries where source_type = 'payment_collection' and source_id = 'b9444444-4444-4444-8444-000000000401'),
   'posted',
   'payment trigger posts the collection entry'
+);
+
+update public.payments
+set record_status = 'voided', void_reason = 'Anulación sintética', voided_at = now()
+where id = 'b9444444-4444-4444-8444-000000000401';
+select is(
+  (select status from public.journal_entries where source_type = 'payment_collection' and source_id = 'b9444444-4444-4444-8444-000000000401'),
+  'reversed',
+  'voiding a payment reverses its original entry'
+);
+select is(
+  (select status from public.journal_entries where source_type = 'payment_collection:reversal' and source_id = 'b9444444-4444-4444-8444-000000000401'),
+  'posted',
+  'voiding a payment posts a compensating entry'
 );
 
 set local role service_role;
