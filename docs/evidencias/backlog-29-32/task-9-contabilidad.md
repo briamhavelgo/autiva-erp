@@ -21,6 +21,7 @@
 - `apps/erp/tests/accounting-reports.test.ts` → 2/2 y `accounting-reconciliation.test.ts` → 37/37.
 - `supabase/tests/accounting_opening.test.sql` → 4/4: apertura sintética caja/capital, balance base y una sola entrada. No es apertura real.
 - `20261111172023_accounting_year_close.sql` + `accounting_year_close.test.sql` → 5/5: traspaso único del resultado a patrimonio, cierre de períodos e idempotencia por año. Es cierre sintético, no una política C aprobada.
+- `20261111173500_accounting_posting_locks.sql` + `accounting_close_concurrency.test.sql` → 15/15 con dos conexiones reales: el posting espera el lock del cierre y falla al encontrar el período cerrado; el cierre produce una sola entrada de resultado.
 
 ## Pruebas y resultados
 
