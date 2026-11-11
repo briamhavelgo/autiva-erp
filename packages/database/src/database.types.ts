@@ -5569,6 +5569,16 @@ export type Database = {
       process_accounting_event: { Args: { p_outbox_id: string }; Returns: string | null }
       retry_accounting_event: { Args: { p_outbox_id: string }; Returns: undefined }
       process_pending_accounting_events: { Args: { p_dealer_id: string; p_limit?: number }; Returns: number }
+      import_accounting_opening: {
+        Args: {
+          p_actor_id: string | null
+          p_cut_date: string
+          p_dealer_id: string
+          p_idempotency_key: string
+          p_lines: Json
+        }
+        Returns: string
+      }
       admin_assign_user: { Args: { p_dealer_id: string | null; p_role: string; p_uid: string }; Returns: undefined }
       admin_create_user: {
         Args: {
