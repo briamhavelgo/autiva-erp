@@ -1,7 +1,12 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(57);
+select plan(61);
+
+select ok(not has_column_privilege('authenticated', 'public.vehicles', 'purchase_price', 'SELECT'), 'authenticated cannot read vehicle purchase price directly');
+select ok(not has_column_privilege('authenticated', 'public.vehicles', 'purchase_currency', 'SELECT'), 'authenticated cannot read vehicle purchase currency directly');
+select ok(has_column_privilege('service_role', 'public.vehicles', 'purchase_price', 'SELECT'), 'server-side service role can read vehicle purchase price');
+select ok(has_column_privilege('service_role', 'public.vehicles', 'purchase_currency', 'SELECT'), 'server-side service role can read vehicle purchase currency');
 
 insert into public.dealers (id, name, slug, status, plan)
 values
