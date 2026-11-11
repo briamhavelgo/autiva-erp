@@ -22,6 +22,7 @@
 - Capturas UI: [`capturas-ui/accounting-reports.png`](./capturas-ui/accounting-reports.png), [`contabilidad.png`](./capturas-ui/contabilidad.png) y [`conciliacion.png`](./capturas-ui/conciliacion.png). Muestran el estado del dealer demo, sin asientos; no son aceptación contable.
 - `apps/erp/tests/accounting-reports.test.ts` → 2/2 y `accounting-reconciliation.test.ts` → 37/37.
 - `supabase/tests/accounting_opening.test.sql` → 4/4: apertura sintética caja/capital, balance base y una sola entrada. No es apertura real.
+- `20261111190000_accounting_opening_import.sql` + `accounting_opening_import.test.sql` → 8/8: importación idempotente por clave, balance, moneda/tasa, cuentas del dealer, una sola apertura y rechazo a `authenticated`. Es un servicio de borrador; no se activó ni cargó una apertura real.
 - `20261111172023_accounting_year_close.sql` + `accounting_year_close.test.sql` → 5/5: traspaso único del resultado a patrimonio, cierre de períodos e idempotencia por año. Es cierre sintético, no una política C aprobada.
 - `20261111173500_accounting_posting_locks.sql` + `accounting_close_concurrency.test.sql` → 15/15 con dos conexiones reales: el posting espera el lock del cierre y falla al encontrar el período cerrado; el cierre produce una sola entrada de resultado.
 

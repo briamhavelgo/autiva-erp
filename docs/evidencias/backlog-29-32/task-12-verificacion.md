@@ -33,7 +33,7 @@
 - `pnpm test` → ERP 63 archivos / 434 pruebas; CRM 9 / 43; Landing 1 / 3; todas ejecutadas.
 - `pnpm typecheck` y `pnpm lint` → 3/3 paquetes.
 - `pnpm build` → 3/3 paquetes tras limpiar `apps/erp/.next`; incluye `/accounting/reports`, `/accounting/reconciliation`, `/api/accounting/reports/export` y `/api/sales/[orderId]/documents/[code]/pdf`.
-- `supabase test db` → 55 archivos / 1,065 pruebas.
+- `supabase test db` → 56 archivos / 1,073 pruebas.
 - `accounting_posting_engine.test.sql` 48/48; `accounting_close_concurrency.test.sql` 15/15; `sale_profitability.test.sql` 16/16; `accounting-reports.test.ts` 3/3; `accounting-report-query.test.ts` 2/2; `profitability-report.test.ts` 3/3; `report-volume.test.ts` 3/3; `sale-document-generation.test.ts` 5/5; `synthetic-documents.test.tsx` 3/3.
 - Migraciones nuevas (`sale_document_artifacts`, `sale_fee_legacy_compat`, `accounting_posting_engine`, `accounting_event_triggers`, `accounting_adjustment_events`, `accounting_source_reversals`, `accounting_year_close`, `accounting_posting_locks`, `accounting_cash_sale_events`, `accounting_usd_withholding_events`, `accounting_tax_receivable_side`, `accounting_optional_settlement`) aplicadas solo al stack local. No hubo migración remota.
 - Capturas UI en `capturas-ui/`: los 10 reportes, contabilidad, conciliación, expediente incompleto/con documento y contrato bloqueado. La captura detectó y corrigió `vehicles(*)` y la lectura de `vehicle_costs` sin grant.

@@ -31,7 +31,7 @@
 | Check ARI | Criterio | Implementación | Prueba técnica (cambio → resultado) | Revisión visual | Aceptación | Aprobación | Activación | Evidencia |
 |---|---|---|---|---|---|---|---|---|
 | `6aedf92fd65d8aa1dceb54a1` | Mapear compras/pagos/notas/ajustes | Sí | `accounting_posting_engine.test.sql` → 48/48 | Pendiente UI | Pendiente | C pendiente | No | `task-7-8-posting-matrix.md` |
-| `6aedf931a6b683c6d80540ca` | Cierres/apertura/estados | Sí (sintético) | Apertura 4/4; cierre anual 5/5; reportes 3/3 | Pendiente | Pendiente | C pendiente | No | `task-9-contabilidad.md` |
+| `6aedf931a6b683c6d80540ca` | Cierres/apertura/estados | Sí (sintético) | Apertura 4/4; importación idempotente 8/8; cierre anual 5/5; reportes 3/3 | Captura UI (demo) | Pendiente | C pendiente | No | `task-9-contabilidad.md` |
 | `6aedf9327f5b5c3333fb883d` | Conciliar auxiliares con diario/mayor | Parcial | Página + helpers 37/37; sin datos reales | Pendiente | Pendiente | C pendiente | No | `task-9-contabilidad.md` |
 | `6aedf93361f4c5aec2501e46` | Ejemplos y aprobación del contador | No | Sin ejemplos aprobados | N/A | Pendiente | C pendiente | No | — |
 | `6af32753d3be600b0887fcf7` | Designar contador/catálogo/monedas | No | Sin designación | N/A | Pendiente | C pendiente | No | — |
