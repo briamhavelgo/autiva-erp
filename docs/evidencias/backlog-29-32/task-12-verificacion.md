@@ -30,17 +30,17 @@
 
 ## Reejecución tras artefactos documentales — 2026-11-11
 
-- `pnpm test` → ERP 61 archivos / 426 pruebas; CRM 9 / 43; Landing 1 / 3; todas ejecutadas.
+- `pnpm test` → ERP 61 archivos / 427 pruebas; CRM 9 / 43; Landing 1 / 3; todas ejecutadas.
 - `pnpm typecheck` y `pnpm lint` → 3/3 paquetes.
 - `pnpm build` → 3/3 paquetes tras limpiar `apps/erp/.next`; incluye `/accounting/reports`, `/accounting/reconciliation` y `/api/sales/[orderId]/documents/[code]/pdf`.
-- `supabase test db` → 52 archivos / 1,012 pruebas.
-- `accounting_posting_engine.test.sql` 21/21; `accounting-reports.test.ts` 2/2; `profitability-report.test.ts` 3/3; `sale-document-generation.test.ts` 5/5; `synthetic-documents.test.tsx` 3/3.
+- `supabase test db` → 52 archivos / 1,014 pruebas.
+- `accounting_posting_engine.test.sql` 23/23; `accounting-reports.test.ts` 2/2; `profitability-report.test.ts` 3/3; `sale-document-generation.test.ts` 5/5; `synthetic-documents.test.tsx` 3/3.
 - Migraciones nuevas (`sale_document_artifacts`, `sale_fee_legacy_compat`, `accounting_posting_engine`, `accounting_event_triggers`, `accounting_adjustment_events`) aplicadas solo al stack local. No hubo migración remota.
 - Matriz de compatibilidad y secuencia de despliegue: [`task-12-compatibilidad-migracion.md`](./task-12-compatibilidad-migracion.md).
 
 ## Git y CI
 
-- Commits: `006b4ad` (esquema), `30f38e3` (ERP), `ab6963a` (evidencia).
+- Commits: `006b4ad`, `30f38e3`, `ab6963a`, `695ecc0`, `8abff24`, `bb86b8e`, `f4e7874`, `981fdf8`, `82944f0`, `90f9414`, `9e4f6a1`.
 - Push: `origin/feature/backlog-autiva-29-32`.
 - CI no se ejecutó: el workflow solo corre en PR o push a `develop`/`main`; no se creó PR ni se hizo merge.
 - Los archivos fuente de `docs/expedientes/` y las transcripciones no se commitearon para no publicar PII.

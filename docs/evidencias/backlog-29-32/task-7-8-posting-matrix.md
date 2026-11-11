@@ -29,5 +29,5 @@
 
 ## Evidencia
 
-- `supabase/tests/accounting_posting_engine.test.sql` → 21/21.
+- `supabase/tests/accounting_posting_engine.test.sql` → 23/23.
 - Cubre factura, costo, cobro, compra, pago con retención, comisión devengada/pagada, transferencia, evento sin reglas, recuperación y evento fuera de período.

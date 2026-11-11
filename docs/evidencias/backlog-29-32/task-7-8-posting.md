@@ -49,7 +49,7 @@ La UI `/accounting` permite guardar reglas borrador y reintentar eventos fallido
 
 - `apps/erp/tests/accounting-posting.test.ts` → 31/31.
 - `supabase/tests/accounting_posting_rules.test.sql` → 42/42.
-- `supabase/tests/accounting_posting_engine.test.sql` → 21/21: factura, costo, cobro, compra, pago con retención, comisión devengada/pagada, transferencia, evento fallido y recuperación.
+- `supabase/tests/accounting_posting_engine.test.sql` → 23/23: factura, costo, cobro, compra, pago con retención, comisión devengada/pagada, transferencia, evento fallido y recuperación.
 - `pnpm typecheck`, `pnpm lint` y `pnpm build` → 3/3.
 - No se tocaron migraciones remotas, Trello ni commit/push en esta evidencia.
 
