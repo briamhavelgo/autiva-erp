@@ -1,0 +1,157 @@
+export type AccountingAccountType = "asset" | "liability" | "equity" | "income" | "expense";
+
+export interface AccountingAccountMeta {
+  id: string;
+  code: string;
+  name: string;
+  type: AccountingAccountType;
+}
+
+export interface AccountingReportLine {
+  accountId: string;
+  debit: string | number;
+  credit: string | number;
+}
+
+export interface IncomeStatementRow {
+  account: AccountingAccountMeta;
+  amount: number;
+}
+
+export interface IncomeStatement {
+  income: IncomeStatementRow[];
+  expenses: IncomeStatementRow[];
+  incomeTotal: number;
+  expenseTotal: number;
+  netIncome: number;
+}
+
+export interface BalanceSheetRow {
+  account: AccountingAccountMeta;
+  balance: number;
+}
+
+export interface BalanceSheet {
+  assetRows: BalanceSheetRow[];
+  liabilityRows: BalanceSheetRow[];
+  equityRows: BalanceSheetRow[];
+  assets: number;
+  liabilities: number;
+  equity: number;
+  netIncome: number;
+  balanced: boolean;
+}
+
+function cents(value: string | number, label: string): bigint {
+  const raw = String(value).trim();
+  if (!/^\d+(?:\.\d+)?$/.test(raw)) throw new Error(`Importe inválido en ${label}`);
+  const [whole = "0", fraction = ""] = raw.split(".");
+  let result = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0").slice(0, 2));
+  if (fraction.length > 2 && fraction.charAt(2) >= "5") result += 1n;
+  return result;
+}
+
+function amount(centsValue: bigint): number {
+  return Number(centsValue) / 100;
+}
+
+function balances(accounts: AccountingAccountMeta[], lines: AccountingReportLine[]) {
+  const byId = new Map(accounts.map((account) => [account.id, account]));
+  const result = new Map<string, bigint>();
+  for (const line of lines) {
+    if (!byId.has(line.accountId)) throw new Error(`Cuenta desconocida: ${line.accountId}`);
+    const net = cents(line.debit, `${line.accountId}.debit`) - cents(line.credit, `${line.accountId}.credit`);
+    result.set(line.accountId, (result.get(line.accountId) ?? 0n) + net);
+  }
+  return { byId, result };
+}
+
+export function buildIncomeStatement(accounts: AccountingAccountMeta[], lines: AccountingReportLine[]): IncomeStatement {
+  const { byId, result } = balances(accounts, lines);
+  const income: IncomeStatementRow[] = [];
+  const expenses: IncomeStatementRow[] = [];
+  let incomeTotal = 0n;
+  let expenseTotal = 0n;
+
+  for (const [accountId, net] of result) {
+    const account = byId.get(accountId)!;
+    if (account.type === "income") {
+      const value = -net;
+      if (value !== 0n) {
+        income.push({ account, amount: amount(value) });
+        incomeTotal += value;
+      }
+    } else if (account.type === "expense") {
+      const value = net;
+      if (value !== 0n) {
+        expenses.push({ account, amount: amount(value) });
+        expenseTotal += value;
+      }
+    }
+  }
+
+  income.sort((a, b) => a.account.code.localeCompare(b.account.code));
+  expenses.sort((a, b) => a.account.code.localeCompare(b.account.code));
+  return {
+    income,
+    expenses,
+    incomeTotal: amount(incomeTotal),
+    expenseTotal: amount(expenseTotal),
+    netIncome: amount(incomeTotal - expenseTotal)
+  };
+}
+
+export function buildBalanceSheet(accounts: AccountingAccountMeta[], lines: AccountingReportLine[]): BalanceSheet {
+  const { byId, result } = balances(accounts, lines);
+  const assets: BalanceSheetRow[] = [];
+  const liabilities: BalanceSheetRow[] = [];
+  const equity: BalanceSheetRow[] = [];
+  let assetTotal = 0n;
+  let liabilityTotal = 0n;
+  let equityTotal = 0n;
+  let incomeTotal = 0n;
+  let expenseTotal = 0n;
+
+  for (const [accountId, net] of result) {
+    const account = byId.get(accountId)!;
+    if (account.type === "asset") {
+      if (net !== 0n) {
+        assets.push({ account, balance: amount(net) });
+        assetTotal += net;
+      }
+    } else if (account.type === "liability") {
+      const value = -net;
+      if (value !== 0n) {
+        liabilities.push({ account, balance: amount(value) });
+        liabilityTotal += value;
+      }
+    } else if (account.type === "equity") {
+      const value = -net;
+      if (value !== 0n) {
+        equity.push({ account, balance: amount(value) });
+        equityTotal += value;
+      }
+    } else if (account.type === "income") {
+      incomeTotal += -net;
+    } else {
+      expenseTotal += net;
+    }
+  }
+
+  assets.sort((a, b) => a.account.code.localeCompare(b.account.code));
+  liabilities.sort((a, b) => a.account.code.localeCompare(b.account.code));
+  equity.sort((a, b) => a.account.code.localeCompare(b.account.code));
+
+  const netIncome = incomeTotal - expenseTotal;
+  const equityWithResult = equityTotal + netIncome;
+  return {
+    assetRows: assets,
+    liabilityRows: liabilities,
+    equityRows: equity,
+    assets: amount(assetTotal),
+    liabilities: amount(liabilityTotal),
+    equity: amount(equityWithResult),
+    netIncome: amount(netIncome),
+    balanced: assetTotal === liabilityTotal + equityWithResult
+  };
+}

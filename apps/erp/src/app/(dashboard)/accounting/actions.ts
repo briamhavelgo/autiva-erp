@@ -154,6 +154,41 @@ export const postJournalEntryAction = withPermission("finance", async (formData:
   return { success: "Asiento contabilizado" };
 });
 
+export const saveAccountingPostingRuleAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+  const eventType = String(formData.get("event_type") ?? "").trim();
+  const role = String(formData.get("role") ?? "").trim();
+  const accountId = String(formData.get("account_id") ?? "").trim();
+  if (!eventType || !role || !accountId) return { error: "Selecciona evento, rol y cuenta" };
+
+  const admin = createSupabaseAdminClient();
+  const { error } = await admin.rpc("save_accounting_posting_rules", {
+    p_dealer_id: dealerId,
+    p_rows: [{ event_type: eventType, role, account_id: accountId }]
+  });
+  if (error) return { error: error.message };
+
+  await logAudit({ action: "update", entity: "accounting_posting_rule", entityId: `${eventType}:${role}`, meta: { account_id: accountId }, dealerId });
+  revalidatePath("/accounting");
+  return { success: "Regla guardada" };
+});
+
+export const retryAccountingEventAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+  const eventId = String(formData.get("event_id") ?? "");
+  if (!eventId) return { error: "Evento no encontrado" };
+
+  const admin = createSupabaseAdminClient();
+  const { data: entryId, error } = await admin.rpc("process_accounting_event", { p_outbox_id: eventId });
+  if (error) return { error: error.message };
+  if (!entryId) {
+    const { data: event } = await admin.from("accounting_event_outbox").select("last_error").eq("id", eventId).eq("dealer_id", dealerId).maybeSingle();
+    return { error: event?.last_error ?? "El evento sigue fallando; revisa las reglas y el período" };
+  }
+
+  await logAudit({ action: "create", entity: "journal_entry", entityId: entryId, meta: { from_event: eventId }, dealerId });
+  revalidatePath("/accounting");
+  return { success: "Evento contabilizado" };
+});
+
 export const reverseJournalEntryAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
   const entryId = String(formData.get("entry_id") ?? "");
   const reversalDate = String(formData.get("reversal_date") ?? "");

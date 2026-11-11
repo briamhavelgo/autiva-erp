@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import { fetchProfitabilityReport } from "@/lib/profitability-report";
+
+function query(result: unknown[], calls: Array<[string, unknown]>) {
+  const builder = {
+    select: () => builder,
+    eq: () => builder,
+    ilike: () => builder,
+    gte: () => builder,
+    lte: () => builder,
+    order: () => builder,
+    limit: () => builder,
+    in: (column: string, values: unknown) => {
+      calls.push([column, values]);
+      return builder;
+    },
+    then: (resolve: (value: { data: unknown[]; error: null }) => unknown) => Promise.resolve({ data: result, error: null }).then(resolve)
+  };
+  return builder;
+}
+
+describe("profitability report filters", () => {
+  it("filtra vendedor en servidor antes de paginar y sin depender del cliente", async () => {
+    const calls: Array<[string, unknown]> = [];
+    const supabase = {
+      from: (table: string) => {
+        if (table === "profiles") return query([{ id: "profile-1" }], calls);
+        if (table === "sale_orders") return query([{ id: "order-1" }], calls);
+        if (table === "sale_profitability") return query([], calls);
+        return query([], calls);
+      }
+    };
+
+    await fetchProfitabilityReport(supabase as never, "dealer-1", { seller: "Ana" });
+
+    expect(calls).toContainEqual(["salesperson_id", ["profile-1"]]);
+    expect(calls).toContainEqual(["sale_order_id", ["order-1"]]);
+  });
+
+  it("devuelve vacío si el vendedor no existe en el dealer", async () => {
+    const calls: Array<[string, unknown]> = [];
+    const supabase = {
+      from: (table: string) => {
+        if (table === "profiles") return query([], calls);
+        return query([], calls);
+      }
+    };
+
+    await expect(fetchProfitabilityReport(supabase as never, "dealer-1", { seller: "Nadie" })).resolves.toEqual([]);
+  });
+});

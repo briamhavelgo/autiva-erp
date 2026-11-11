@@ -10,7 +10,9 @@ import {
   createJournalEntryAction,
   postJournalEntryAction,
   reopenAccountingPeriodAction,
-  reverseJournalEntryAction
+  retryAccountingEventAction,
+  reverseJournalEntryAction,
+  saveAccountingPostingRuleAction
 } from "./actions";
 
 const ACCOUNT_TYPE_LABELS: Record<string, string> = {
@@ -47,6 +49,49 @@ interface JournalEntry {
   reversal_of: string | null;
   lines: EntryLine[];
 }
+
+interface PostingRule {
+  id: string;
+  event_type: string;
+  role: string;
+  side: string;
+  account_id: string;
+}
+
+interface AccountingEvent {
+  id: string;
+  event_type: string;
+  source_type: string;
+  source_id: string;
+  status: string;
+  attempts: number;
+  last_error: string | null;
+  created_at: string;
+}
+
+const EVENT_TYPES = [
+  "sale_credit", "sale_cash", "cost_of_sale", "purchase_credit",
+  "supplier_payment_withholding", "customer_collection", "consignment_sale",
+  "commission_accrued", "commission_paid", "interest_income", "transfer", "credit_note"
+];
+
+const ROLE_LABELS: Record<string, string> = {
+  accounts_receivable: "Cuentas por cobrar",
+  accounts_payable: "Cuentas por pagar",
+  inventory: "Inventario",
+  cash: "Caja",
+  bank: "Banco",
+  sales_revenue: "Ingresos por venta",
+  tax_payable: "Impuesto por pagar",
+  tax_receivable: "Impuesto adelantado",
+  cost_of_sales: "Costo de venta",
+  consignment_payable: "Por pagar a tercero",
+  commission_income: "Ingreso por comisión",
+  commission_expense: "Gasto por comisión",
+  commission_payable: "Comisión por pagar",
+  withholding_payable: "Retenciones por pagar",
+  interest_income: "Ingreso por interés"
+};
 
 function EntryRow({ entry, today }: { entry: JournalEntry; today: string }) {
   const post = useToastAction(postJournalEntryAction);
@@ -117,18 +162,47 @@ function PeriodRow({ period }: { period: { id: string; name: string; starts_on: 
   );
 }
 
+function EventRow({ event }: { event: AccountingEvent }) {
+  const retry = useToastAction(retryAccountingEventAction);
+  const variant = event.status === "processed" ? "default" : event.status === "failed" ? "destructive" : "secondary";
+  return (
+    <li className="space-y-1 rounded-lg border p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="font-medium">{event.event_type} · {event.source_type}</p>
+          <p className="font-mono text-xs text-muted-foreground">{event.source_id}</p>
+        </div>
+        <Badge variant={variant}>{event.status === "processed" ? "Contabilizado" : event.status === "failed" ? "Fallido" : "Pendiente"}</Badge>
+      </div>
+      {event.last_error ? <p className="text-xs text-destructive">{event.last_error}</p> : null}
+      <p className="text-xs text-muted-foreground">Intentos: {event.attempts}</p>
+      {event.status !== "processed" ? (
+        <form action={retry.submit}>
+          <input type="hidden" name="event_id" value={event.id} />
+          <Button type="submit" size="sm" variant="outline" disabled={retry.pending}>Reintentar</Button>
+        </form>
+      ) : null}
+    </li>
+  );
+}
+
 export function AccountingClient({
   accounts,
   periods,
-  entries
+  entries,
+  postingRules,
+  accountingEvents
 }: {
   accounts: AccountOption[];
   periods: { id: string; name: string; starts_on: string; ends_on: string; status: string }[];
   entries: JournalEntry[];
+  postingRules: PostingRule[];
+  accountingEvents: AccountingEvent[];
 }) {
   const accountForm = useToastAction(createAccountingAccountAction);
   const periodForm = useToastAction(createAccountingPeriodAction);
   const entryForm = useToastAction(createJournalEntryAction);
+  const ruleForm = useToastAction(saveAccountingPostingRuleAction);
   const today = new Date().toISOString().slice(0, 10);
   const postableAccounts = accounts.filter((account) => account.is_active && account.is_postable);
   const activePeriods = periods.filter((period) => period.status === "open");
@@ -200,6 +274,65 @@ export function AccountingClient({
               </li>
             ))}
           </ul>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Reglas de contabilización</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
+          <form action={ruleForm.submit} className="grid gap-3 sm:grid-cols-4">
+            <div className="space-y-1">
+              <Label htmlFor="rule-event">Evento</Label>
+              <Select name="event_type" required>
+                <SelectTrigger id="rule-event"><SelectValue placeholder="Selecciona" /></SelectTrigger>
+                <SelectContent>
+                  {EVENT_TYPES.map((event) => <SelectItem key={event} value={event}>{event}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="rule-role">Rol</Label>
+              <Select name="role" required>
+                <SelectTrigger id="rule-role"><SelectValue placeholder="Selecciona" /></SelectTrigger>
+                <SelectContent>
+                  {Object.entries(ROLE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="rule-account">Cuenta</Label>
+              <Select name="account_id" required>
+                <SelectTrigger id="rule-account"><SelectValue placeholder="Selecciona" /></SelectTrigger>
+                <SelectContent>
+                  {postableAccounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-end">
+              <Button type="submit" size="sm" disabled={ruleForm.pending}>Guardar regla</Button>
+            </div>
+          </form>
+          <p className="text-xs text-muted-foreground">Las reglas se guardan como borrador operativo. No activan contabilidad productiva por sí solas.</p>
+          <ul className="space-y-1 text-sm">
+            {postingRules.map((rule) => {
+              const account = accounts.find((candidate) => candidate.id === rule.account_id);
+              return (
+                <li key={rule.id} className="flex justify-between gap-2">
+                  <span>{rule.event_type} · {ROLE_LABELS[rule.role] ?? rule.role} ({rule.side === "debit" ? "débito" : "crédito"})</span>
+                  <span className="text-muted-foreground">{account ? `${account.code} · ${account.name}` : rule.account_id}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Eventos contables</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          {accountingEvents.length > 0 ? (
+            <ul className="space-y-2">{accountingEvents.map((event) => <EventRow key={event.id} event={event} />)}</ul>
+          ) : <p className="text-sm text-muted-foreground">No hay eventos pendientes.</p>}
         </CardContent>
       </Card>
 

@@ -47,6 +47,26 @@ export async function fetchProfitabilityReport(
   dealerId: string,
   filters: ProfitabilityFilters
 ): Promise<ProfitabilityReportRow[]> {
+  let orderIds: string[] | null = null;
+  if (filters.seller?.trim()) {
+    const { data: profiles, error: profileError } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("dealer_id", dealerId)
+      .ilike("full_name", `%${filters.seller.trim()}%`);
+    if (profileError) throw new Error(profileError.message);
+    const salespersonIds = (profiles ?? []).map((profile) => profile.id);
+    if (salespersonIds.length === 0) return [];
+    const { data: orders, error: orderError } = await supabase
+      .from("sale_orders")
+      .select("id")
+      .eq("dealer_id", dealerId)
+      .in("salesperson_id", salespersonIds);
+    if (orderError) throw new Error(orderError.message);
+    orderIds = (orders ?? []).map((order) => order.id);
+    if (orderIds.length === 0) return [];
+  }
+
   let vehicleIds: string[] | null = null;
   if (filters.vin?.trim() || filters.origin) {
     let vehicleQuery = supabase
@@ -76,6 +96,7 @@ export async function fetchProfitabilityReport(
     query = query.eq("sale_currency", filters.currency);
   }
   if (vehicleIds) query = query.in("vehicle_id", vehicleIds);
+  if (orderIds) query = query.in("sale_order_id", orderIds);
 
   const { data, error } = await query;
   if (error) throw new Error(error.message);
@@ -130,9 +151,7 @@ export async function fetchProfitabilityReport(
     };
   });
 
-  if (!filters.seller?.trim()) return rows;
-  const sellerFilter = filters.seller.trim().toLocaleLowerCase();
-  return rows.filter((row) => row.seller?.toLocaleLowerCase().includes(sellerFilter));
+  return rows;
 }
 
 function csvCell(value: string | number | null) {

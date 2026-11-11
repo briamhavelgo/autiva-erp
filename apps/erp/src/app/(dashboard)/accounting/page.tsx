@@ -10,10 +10,12 @@ export default async function AccountingPage() {
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: accounts }, { data: periods }, { data: entries }] = await Promise.all([
+  const [{ data: accounts }, { data: periods }, { data: entries }, { data: postingRules }, { data: accountingEvents }] = await Promise.all([
     supabase.from("accounting_accounts").select("id, code, name, type, is_active, is_postable").eq("dealer_id", dealerId).order("code"),
     supabase.from("accounting_periods").select("id, name, starts_on, ends_on, status").eq("dealer_id", dealerId).order("starts_on", { ascending: false }),
-    supabase.from("journal_entries").select("id, entry_no, entry_date, description, status, reversal_of").eq("dealer_id", dealerId).order("entry_no", { ascending: false }).limit(100)
+    supabase.from("journal_entries").select("id, entry_no, entry_date, description, status, reversal_of").eq("dealer_id", dealerId).order("entry_no", { ascending: false }).limit(100),
+    supabase.from("accounting_posting_rules").select("id, event_type, role, side, account_id").eq("dealer_id", dealerId).order("event_type").order("role"),
+    supabase.from("accounting_event_outbox").select("id, event_type, source_type, source_id, status, attempts, last_error, created_at").eq("dealer_id", dealerId).order("created_at", { ascending: false }).limit(50)
   ]);
 
   const entryIds = (entries ?? []).map((entry) => entry.id);
@@ -42,8 +44,10 @@ export default async function AccountingPage() {
   return (
     <div>
       <PageHeader title="Contabilidad" description="Catálogo de cuentas, períodos y asientos de doble partida" />
-      <div className="mb-4">
+      <div className="mb-4 flex flex-wrap gap-2">
         <Button asChild variant="outline" size="sm"><Link href="/accounting/catalog">Importar catálogo contable</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/reports">Estados financieros</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/reconciliation">Conciliación</Link></Button>
       </div>
       <AccountingClient
         accounts={(accounts ?? []).map((account) => ({
@@ -55,6 +59,8 @@ export default async function AccountingPage() {
           is_postable: account.is_postable
         }))}
         periods={periods ?? []}
+        postingRules={postingRules ?? []}
+        accountingEvents={accountingEvents ?? []}
         entries={(entries ?? []).map((entry) => ({
           id: entry.id,
           entry_no: entry.entry_no,

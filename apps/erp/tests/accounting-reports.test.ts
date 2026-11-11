@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { buildBalanceSheet, buildIncomeStatement, type AccountingAccountMeta } from "@/lib/accounting-reports";
+
+const accounts: AccountingAccountMeta[] = [
+  { id: "cash", code: "1100", name: "Caja", type: "asset" },
+  { id: "ar", code: "1200", name: "CxC", type: "asset" },
+  { id: "ap", code: "2100", name: "CxP", type: "liability" },
+  { id: "equity", code: "3100", name: "Capital", type: "equity" },
+  { id: "income", code: "4100", name: "Ingresos", type: "income" },
+  { id: "expense", code: "5100", name: "Costo", type: "expense" }
+];
+
+describe("accounting reports", () => {
+  it("calcula resultados y el resultado incorporado al patrimonio", () => {
+    const income = buildIncomeStatement(accounts, [
+      { accountId: "income", debit: "0", credit: "1000" },
+      { accountId: "expense", debit: "800", credit: "0" }
+    ]);
+    expect(income.incomeTotal).toBe(1000);
+    expect(income.expenseTotal).toBe(800);
+    expect(income.netIncome).toBe(200);
+
+    const balance = buildBalanceSheet(accounts, [
+      { accountId: "cash", debit: "1200", credit: "0" },
+      { accountId: "ar", debit: "800", credit: "0" },
+      { accountId: "ap", debit: "0", credit: "300" },
+      { accountId: "equity", debit: "0", credit: "1500" },
+      { accountId: "income", debit: "0", credit: "1000" },
+      { accountId: "expense", debit: "800", credit: "0" }
+    ]);
+    expect(balance.assets).toBe(2000);
+    expect(balance.liabilities).toBe(300);
+    expect(balance.equity).toBe(1700);
+    expect(balance.netIncome).toBe(200);
+    expect(balance.balanced).toBe(true);
+  });
+
+  it("no oculta diferencias ni redondea centavos", () => {
+    const balance = buildBalanceSheet(accounts, [
+      { accountId: "cash", debit: "100.10", credit: "0" },
+      { accountId: "equity", debit: "0", credit: "100.00" }
+    ]);
+    expect(balance.assets).toBe(100.1);
+    expect(balance.equity).toBe(100);
+    expect(balance.balanced).toBe(false);
+  });
+});
