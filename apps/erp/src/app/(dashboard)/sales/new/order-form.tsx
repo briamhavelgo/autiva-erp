@@ -144,6 +144,9 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
     const tasa = tasaCambio || (vehicle.cif_exchange_rate ?? 0);
 
     if (vehicle.source === "dealer_purchase") {
+      if (!(tasa > 0) && [vehicle.placa_currency || "DOP", "DOP", vehicle.co2_currency || "DOP"].some((currency) => currency !== cur)) {
+        return { placa: 0, marbete: 0, co2: 0, totalTasas: 0 };
+      }
       const calc = calcularFacturaDgii({
         cifUsd: null,
         tasaCambio: tasa,
@@ -190,6 +193,9 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
     return { placa: placaDop, marbete: marbeteDop, co2: co2Dop, totalTasas };
   }, [vehicle, saleCurrency, tasaCambio]);
 
+  const additionalTaxes = 0;
+  const nonAdditionalTaxes = taxes.totalTasas;
+
   const requiresExchangeRate = Boolean(vehicle && (
     saleCurrency === "USD"
     || vehicle.cif_usd
@@ -204,7 +210,9 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
 
   // Financiamiento: inicial + banco + dealer = total (la factura no cambia).
   const cur = saleCurrency as "DOP" | "USD";
-  const totalVenta = Math.round((vehicle?.source === "dealer_purchase" ? listPrice + taxes.totalTasas : listPrice) * 100) / 100;
+  const totalVenta = Math.round((vehicle?.source === "dealer_purchase"
+    ? listPrice + additionalTaxes
+    : listPrice - nonAdditionalTaxes) * 100) / 100;
   useEffect(() => {
     if (saleType === "cash" && vehicle && downPayment !== totalVenta) setDownPayment(totalVenta);
   }, [saleType, vehicle, totalVenta, downPayment]);
@@ -230,9 +238,6 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
     <form action={action} className="space-y-6">
       {/* Campos ocultos enviados a la Server Action */}
       <input type="hidden" name="sale_price" value={precioVentaLimpio} />
-      <input type="hidden" name="placa_amount" value={taxes.placa} />
-      <input type="hidden" name="marbete_amount" value={taxes.marbete} />
-      <input type="hidden" name="co2_amount" value={taxes.co2} />
       <input type="hidden" name="financed_amount" value={split.financedAmount} />
       <input type="hidden" name="financing_institution" value={institutionName} />
       <input type="hidden" name="bank_origin_destination" value={bankName} />
@@ -684,19 +689,29 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
       {/* Resumen Fiscal y Facturación NCF */}
       <div className="rounded-lg border bg-card/60 p-4 text-sm shadow-sm space-y-3">
         <h4 className="font-semibold">Resumen de Facturación e Impuestos DGII</h4>
+        <p className="text-xs text-muted-foreground">Por ahora, los cargos se muestran como informativos. Los adicionales requieren autorización de Finanzas y los incluidos, soporte de compra y precio pactado; esta pantalla no habilita esos modos.</p>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <p className="flex justify-between border-b pb-1 sm:border-0 sm:pb-0">
+          <div className="flex items-center justify-between gap-2 border-b pb-1 sm:border-0 sm:pb-0">
             <span className="text-muted-foreground">Primera Placa</span>
-            <b>{fmtMoneyDecimal(taxes.placa, cur)}</b>
-          </p>
-          <p className="flex justify-between border-b pb-1 sm:border-0 sm:pb-0">
+            <span className="flex items-center gap-2">
+              <b>{fmtMoneyDecimal(taxes.placa, cur)}</b>
+              {taxes.placa > 0 ? <span className="text-xs text-muted-foreground">Informativo</span> : null}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2 border-b pb-1 sm:border-0 sm:pb-0">
             <span className="text-muted-foreground">Marbete</span>
-            <b>{fmtMoneyDecimal(taxes.marbete, cur)}</b>
-          </p>
-          <p className="flex justify-between border-b pb-1 sm:border-0 sm:pb-0">
+            <span className="flex items-center gap-2">
+              <b>{fmtMoneyDecimal(taxes.marbete, cur)}</b>
+              {taxes.marbete > 0 ? <span className="text-xs text-muted-foreground">Informativo</span> : null}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2 border-b pb-1 sm:border-0 sm:pb-0">
             <span className="text-muted-foreground">Emisiones CO2</span>
-            <b>{fmtMoneyDecimal(taxes.co2, cur)}</b>
-          </p>
+            <span className="flex items-center gap-2">
+              <b>{fmtMoneyDecimal(taxes.co2, cur)}</b>
+              {taxes.co2 > 0 ? <span className="text-xs text-muted-foreground">Informativo</span> : null}
+            </span>
+          </div>
           <p className="flex justify-between border-b pb-1 sm:border-0 sm:pb-0">
             <span className="text-muted-foreground">Vehículo (con ITBIS)</span>
             <span className="text-right">
@@ -707,11 +722,14 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
         </div>
 
         <div className="border-t pt-2 flex flex-wrap items-center justify-between font-medium">
-          <span className="text-muted-foreground">Total Factura (= Vehículo + tasas):</span>
+          <span className="text-muted-foreground">Total de la venta:</span>
           <span className="text-base font-bold text-primary">
             {fmtMoney(totalVenta, cur)}
           </span>
         </div>
+        {nonAdditionalTaxes > 0 ? (
+          <p className="text-xs text-muted-foreground">Los cargos marcados como informativos no suman al total cobrable.</p>
+        ) : null}
         {isFinanced ? (
           <p className="text-xs text-muted-foreground">
             Forma de pago: {fmtMoney(downPayment, cur)} inicial · {fmtMoney(split.bankAmount, cur)} banco

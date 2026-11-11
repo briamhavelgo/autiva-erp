@@ -8,7 +8,8 @@ import { VehicleActions, ExitsTable } from "./vehicle-actions";
 import { VehiclePhotosGallery } from "./vehicle-photos-gallery";
 import { VehicleProfitabilityCard } from "./vehicle-profitability-card";
 import { VehicleTrackingCard } from "./vehicle-tracking-card";
-import { canViewModule } from "@/lib/permissions";
+import { VehicleCostComponentsCard } from "./cost-components-card";
+import { canEditModule, canViewModule } from "@/lib/permissions";
 
 export default async function VehicleDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -21,12 +22,13 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
   const { data: vehicle } = await admin.from("vehicles").select("*").eq("id", id).eq("dealer_id", dealerId).maybeSingle();
   if (!vehicle) notFound();
 
-  const [{ data: costs }, { data: exits }, { data: supplier }, { data: tracking }, { data: branches }] = await Promise.all([
+  const [{ data: costs }, { data: exits }, { data: supplier }, { data: tracking }, { data: branches }, { data: costComponents }] = await Promise.all([
     admin.from("vehicle_costs").select("*").eq("dealer_id", dealerId).eq("vehicle_id", id).order("date", { ascending: false }),
     supabase.from("vehicle_exits").select("id, reason, customer_name, out_at, returned_at").eq("vehicle_id", id).order("out_at", { ascending: false }),
     vehicle.supplier_id ? admin.from("suppliers").select("name").eq("id", vehicle.supplier_id).eq("dealer_id", dealerId).maybeSingle() : Promise.resolve({ data: null }),
     supabase.from("vehicle_tracking_events").select("stage, occurred_at, reference, notes, cost_id").eq("vehicle_id", id).order("occurred_at"),
-    supabase.from("branches").select("id, name, is_main").order("name")
+    supabase.from("branches").select("id, name, is_main").order("name"),
+    supabase.from("vehicle_cost_components").select("id, concept, amount, currency, base_amount, capitalization, validation_status, document_ref").eq("dealer_id", dealerId).eq("vehicle_id", id).order("created_at", { ascending: false })
   ]);
 
   const costsById = new Map((costs ?? []).map((cost) => [cost.id, cost]));
@@ -205,6 +207,21 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
         </div>
 
         <div className="space-y-6">
+          <VehicleCostComponentsCard
+            vehicleId={vehicle.id}
+            canValidate={canEditModule(session.profile.role, "finance")}
+            components={(costComponents ?? []).map((component) => ({
+              id: component.id,
+              concept: component.concept,
+              amount: Number(component.amount),
+              currency: component.currency,
+              base_amount: Number(component.base_amount),
+              capitalization: component.capitalization,
+              validation_status: component.validation_status,
+              document_ref: component.document_ref
+            }))}
+          />
+
           <VehicleProfitabilityCard
             vehicleId={vehicle.id}
             source={vehicle.source}

@@ -1,0 +1,158 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  serverFrom: vi.fn(),
+  adminFrom: vi.fn(),
+  rpc: vi.fn(),
+  logAudit: vi.fn(),
+  revalidatePath: vi.fn()
+}));
+
+type QueryResult = { data?: unknown; error?: { message: string } | null };
+type Query = {
+  select: () => Query;
+  insert: (row?: unknown) => Query;
+  eq: () => Query;
+  maybeSingle: () => Promise<QueryResult>;
+  single: () => Promise<QueryResult>;
+};
+
+function tableMock(resultFor: (operation: "select" | "insert") => QueryResult): Query {
+  let operation: "select" | "insert" = "select";
+  const query: Query = {
+    select: () => query,
+    insert: () => { operation = "insert"; return query; },
+    eq: () => query,
+    maybeSingle: async () => resultFor(operation),
+    single: async () => resultFor(operation)
+  };
+  return query;
+}
+
+vi.mock("@autiva/database", () => ({
+  createSupabaseServerClient: async () => ({ from: mocks.serverFrom, rpc: mocks.rpc })
+}));
+vi.mock("@autiva/database/supabase-admin", () => ({
+  createSupabaseAdminClient: () => ({ from: mocks.adminFrom })
+}));
+vi.mock("@autiva/auth", () => ({ logAudit: mocks.logAudit }));
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
+vi.mock("@/lib/server-action", () => ({
+  withPermission: (_module: string, action: (formData: FormData, dealerId: string, userId: string) => Promise<unknown>) =>
+    (_previous: unknown, formData: FormData) => action(formData, "e6111111-1111-4111-8111-000000000001", "e6111111-1111-4111-8111-000000000901")
+}));
+
+import {
+  closeAccountingPeriodAction,
+  createAccountingAccountAction,
+  createAccountingPeriodAction,
+  createJournalEntryAction,
+  postJournalEntryAction,
+  reopenAccountingPeriodAction,
+  reverseJournalEntryAction
+} from "@/app/(dashboard)/accounting/actions";
+
+const accountA = "e6111111-1111-4111-8111-000000000101";
+const accountB = "e6111111-1111-4111-8111-000000000102";
+
+function form(overrides: Record<string, string> = {}) {
+  const formData = new FormData();
+  for (const [key, value] of Object.entries(overrides)) formData.set(key, value);
+  return formData;
+}
+
+describe("accounting actions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: { id: accountA }, error: null })));
+    mocks.adminFrom.mockImplementation(() => tableMock((operation) =>
+      operation === "insert" ? { data: { id: "created-1" }, error: null } : { data: null, error: null }
+    ));
+    mocks.rpc.mockResolvedValue({ data: "entry-1", error: null });
+  });
+
+  it("rechaza un tipo de cuenta inválido", async () => {
+    const result = await createAccountingAccountAction({}, form({ code: "1100", name: "Caja", type: "other" }));
+    expect(result).toEqual({ error: "Tipo de cuenta inválido" });
+    expect(mocks.adminFrom).not.toHaveBeenCalled();
+  });
+
+  it("rechaza una cuenta padre de otro dealer", async () => {
+    mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: null, error: null })));
+    const result = await createAccountingAccountAction({}, form({ code: "1100", name: "Caja", type: "asset", parent_id: "foreign" }));
+    expect(result).toEqual({ error: "Cuenta padre no encontrada" });
+    expect(mocks.adminFrom).not.toHaveBeenCalled();
+  });
+
+  it("crea la cuenta con auditoría", async () => {
+    const result = await createAccountingAccountAction({}, form({ code: "1100", name: "Caja", type: "asset" }));
+    expect(result).toEqual({ success: "Cuenta contable creada" });
+    expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({ entity: "accounting_account", entityId: "created-1" }));
+  });
+
+  it("rechaza un período con fechas invertidas", async () => {
+    const result = await createAccountingPeriodAction({}, form({ name: "2026", starts_on: "2026-12-31", ends_on: "2026-01-01" }));
+    expect(result).toEqual({ error: "La fecha final debe ser posterior a la inicial" });
+    expect(mocks.adminFrom).not.toHaveBeenCalled();
+  });
+
+  it("rechaza un asiento USD sin tasa", async () => {
+    const result = await createJournalEntryAction({}, form({
+      entry_date: "2026-03-01", description: "Venta", debit_account_id: accountA, credit_account_id: accountB,
+      amount: "100", currency: "USD"
+    }));
+    expect(result).toEqual({ error: "Tasa de cambio requerida" });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("crea un asiento balanceado con conversión base", async () => {
+    const result = await createJournalEntryAction({}, form({
+      entry_date: "2026-03-01", description: "Venta", debit_account_id: accountA, credit_account_id: accountB,
+      amount: "100", currency: "USD", exchange_rate: "60.5"
+    }));
+    expect(result).toEqual({ success: "Asiento creado en borrador" });
+    expect(mocks.rpc).toHaveBeenCalledWith("create_journal_entry", {
+      p_dealer_id: "e6111111-1111-4111-8111-000000000001",
+      p_entry: expect.objectContaining({
+        entry_date: "2026-03-01",
+        lines: [
+          expect.objectContaining({ account_id: accountA, debit: 100, credit: 0, base_debit: 6050, base_credit: 0 }),
+          expect.objectContaining({ account_id: accountB, debit: 0, credit: 100, base_debit: 0, base_credit: 6050 })
+        ]
+      })
+    });
+  });
+
+  it("contabiliza un asiento y audita el cambio", async () => {
+    const result = await postJournalEntryAction({}, form({ entry_id: "entry-1" }));
+    expect(result).toEqual({ success: "Asiento contabilizado" });
+    expect(mocks.rpc).toHaveBeenCalledWith("post_journal_entry", { p_entry_id: "entry-1" });
+    expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({ meta: { to: "posted" } }));
+  });
+
+  it("exige motivo para reversar", async () => {
+    const result = await reverseJournalEntryAction({}, form({ entry_id: "entry-1", reversal_date: "2026-03-02" }));
+    expect(result).toEqual({ error: "Motivo del reverso requerido" });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("exige motivo para cerrar un período", async () => {
+    const result = await closeAccountingPeriodAction({}, form({ period_id: "period-1" }));
+    expect(result).toEqual({ error: "Motivo de cierre requerido" });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("cierra un período con motivo", async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: null });
+    const result = await closeAccountingPeriodAction({}, form({ period_id: "period-1", reason: "Cierre mensual" }));
+    expect(result).toEqual({ success: "Período cerrado" });
+    expect(mocks.rpc).toHaveBeenCalledWith("close_accounting_period", { p_period_id: "period-1", p_reason: "Cierre mensual" });
+  });
+
+  it("reabre un período con motivo", async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: null });
+    const result = await reopenAccountingPeriodAction({}, form({ period_id: "period-1", reason: "Ajuste autorizado" }));
+    expect(result).toEqual({ success: "Período reabierto" });
+    expect(mocks.rpc).toHaveBeenCalledWith("reopen_accounting_period", { p_period_id: "period-1", p_reason: "Ajuste autorizado" });
+  });
+});

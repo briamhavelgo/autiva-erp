@@ -28,7 +28,9 @@ const styles = StyleSheet.create({
   sectionTitle: { marginTop: 15, fontFamily: "Helvetica-Bold", fontSize: 10 },
   listItem: { marginTop: 4, marginLeft: 12 },
   signatures: { flexDirection: "row", justifyContent: "space-between", marginTop: 52 },
-  signature: { width: "43%", textAlign: "center", borderTop: "1px solid #111827", paddingTop: 6 }
+  signature: { width: "43%", textAlign: "center", borderTop: "1px solid #111827", paddingTop: 6 },
+  draftBanner: { borderWidth: 1, borderColor: "#b91c1c", backgroundColor: "#fef2f2", padding: 6, marginTop: 8 },
+  draftText: { color: "#b91c1c", textAlign: "center", fontFamily: "Helvetica-Bold", fontSize: 9 }
 });
 
 type Dealer = { name: string; legalName: string | null; rnc: string | null; documentType?: "rnc" | "cedula"; document?: string; address: string | null; phone?: string | null; email?: string | null; logoUrl?: string | null };
@@ -49,6 +51,11 @@ function DealerHeader({ dealer }: { dealer: Dealer }) {
       ) : null}
     </View>
   );
+}
+
+function DraftBanner({ label }: { label?: string | null }) {
+  if (!label) return null;
+  return <View style={styles.draftBanner}><Text style={styles.draftText}>{label}</Text></View>;
 }
 
 function money(value: number | null | undefined, currency: string): string {
@@ -155,15 +162,18 @@ export type ContractPdfProps = {
   dealerTerm: number;
   dealerRate: number;
   fees: Array<{ label: string; amount: string }>;
+  nonChargeableFees?: Array<{ label: string; amount: string; modeLabel: string }>;
   financingInstitution: string | null;
   salesperson: string | null;
+  draftLabel?: string | null;
 };
 
-export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, currency, downPayment, bankFinanced, term, rate, dealerFinanced, dealerTerm, dealerRate, fees, financingInstitution, salesperson }: ContractPdfProps) {
+export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, currency, downPayment, bankFinanced, term, rate, dealerFinanced, dealerTerm, dealerRate, fees, nonChargeableFees = [], financingInstitution, salesperson, draftLabel = null }: ContractPdfProps) {
   return (
     <Document title={`${customer.fullName} CONTRATO ${orderNo}`} author="Autiva">
       <Page size="LETTER" style={styles.page}>
         <DealerHeader dealer={dealer} />
+        <DraftBanner label={draftLabel} />
         <Text style={styles.title}>CONTRATO DE COMPRAVENTA DE VEHÍCULO</Text>
         <Text style={styles.centered}>Orden No. {orderNo} · {date}</Text>
         <Text style={styles.paragraph}>Entre <Text style={{ fontFamily: "Helvetica-Bold" }}>{dealer.name}</Text>, en lo adelante "EL VENDEDOR", y <Text style={{ fontFamily: "Helvetica-Bold" }}>{customer.fullName}</Text>, {customer.document}, en lo adelante "EL COMPRADOR", se celebra el presente contrato:</Text>
@@ -173,8 +183,9 @@ export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, c
         <Text style={styles.listItem}>• VIN: {vehicle.vin} · Stock: {vehicle.stockNo}</Text>
         <Text style={styles.listItem}>• Color: {vehicle.color ?? "-"} · Millaje: {vehicle.mileage.toLocaleString("es-DO")} km</Text>
         <Text style={styles.sectionTitle}>SEGUNDO — PRECIO Y FORMA DE PAGO</Text>
-        <Text style={styles.paragraph}>El precio de venta del vehículo es de {price} ({currency}). Adicionalmente, el COMPRADOR asume las siguientes tasas regulatorias:</Text>
+        <Text style={styles.paragraph}>El precio de venta del vehículo es de {price} ({currency}).{fees.length > 0 ? " Adicionalmente, el COMPRADOR asume los siguientes cargos cobrables:" : ""}</Text>
         {fees.map((fee) => <Text key={fee.label} style={styles.listItem}>• {fee.label}: {fee.amount}</Text>)}
+        {nonChargeableFees.length > 0 ? <Text style={styles.small}>Conceptos no cobrables (solo informativos; no suman al precio): {nonChargeableFees.map((fee) => `${fee.label} ${fee.amount} (${fee.modeLabel})`).join(" · ")}</Text> : null}
         <Text style={styles.paragraph}>La forma de pago es la siguiente:</Text>
         <Text style={styles.listItem}>• Cuota inicial: {downPayment}</Text>
         {term > 0 ? <Text style={styles.listItem}>• Financiamiento bancario: {bankFinanced}{financingInstitution ? ` · ${financingInstitution}` : ""}</Text> : null}
@@ -186,6 +197,93 @@ export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, c
         <Text style={styles.sectionTitle}>CUARTO — ACEPTACIÓN</Text>
         <Text style={styles.paragraph}>Las partes aceptan el presente contrato en todas sus partes.</Text>
         <View style={styles.signatures}><View style={styles.signature}><Text>EL VENDEDOR</Text><Text>{salesperson ?? ""}</Text></View><View style={styles.signature}><Text>EL COMPRADOR</Text><Text>{customer.fullName}</Text></View></View>
+      </Page>
+    </Document>
+  );
+}
+
+export type CuadrePdfProps = {
+  dealer: Dealer;
+  orderNo: string;
+  date: string;
+  customer: { fullName: string; document: string };
+  vehicle: { make: string; model: string; year: number | null; vin: string; stockNo: string };
+  currency: string;
+  price: number;
+  downPayment: number;
+  bankFinanced: number;
+  dealerFinanced: number;
+  fees: Array<{ label: string; amount: string; modeLabel: string }>;
+  total: number;
+  notes?: string | null;
+  draftLabel?: string | null;
+};
+
+export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, price, downPayment, bankFinanced, dealerFinanced, fees, total, notes, draftLabel = null }: CuadrePdfProps) {
+  return (
+    <Document title={`${customer.fullName} CUADRE ${orderNo}`} author="Autiva">
+      <Page size="LETTER" style={styles.page}>
+        <DealerHeader dealer={dealer} />
+        <DraftBanner label={draftLabel} />
+        <Text style={styles.title}>CUADRE DE OPERACIÓN</Text>
+        <Text style={styles.centered}>Orden No. {orderNo} · {date}</Text>
+        <View style={styles.grid}>
+          <View style={styles.half}>
+            <Text style={styles.label}>Cliente</Text><Text>{customer.fullName}</Text>
+            {customer.document ? <Text>{customer.document}</Text> : null}
+          </View>
+          <View style={[styles.half, { textAlign: "right" }]}>
+            <Text style={styles.label}>Vehículo</Text><Text>{vehicle.make} {vehicle.model} {vehicle.year ?? ""}</Text>
+            <Text>VIN: {vehicle.vin} · Stock: {vehicle.stockNo}</Text>
+          </View>
+        </View>
+        <View style={styles.table}>
+          <View style={[styles.row, styles.headerRow]}><Text style={styles.description}>Concepto</Text><Text style={styles.amount}>Importe</Text><Text style={styles.amount}>Modo</Text></View>
+          <View style={styles.row}><Text style={styles.description}>Precio de venta</Text><Text style={styles.amount}>{money(price, currency)}</Text><Text style={styles.amount}>Cobrable</Text></View>
+          {fees.map((fee) => <View key={`${fee.label}-${fee.modeLabel}`} style={styles.row}><Text style={styles.description}>{fee.label}</Text><Text style={styles.amount}>{fee.amount}</Text><Text style={styles.amount}>{fee.modeLabel}</Text></View>)}
+        </View>
+        <View style={styles.totals}>
+          <View style={styles.totalRow}><Text>Cuota inicial</Text><Text>{money(downPayment, currency)}</Text></View>
+          <View style={styles.totalRow}><Text>Financiamiento bancario</Text><Text>{money(bankFinanced, currency)}</Text></View>
+          <View style={styles.totalRow}><Text>Financiamiento dealer</Text><Text>{money(dealerFinanced, currency)}</Text></View>
+          <View style={[styles.totalRow, styles.grandTotal]}><Text>Total comercial</Text><Text>{money(total, currency)}</Text></View>
+        </View>
+        <Text style={styles.small}>Los importes no incluyen impuestos no desglosados. Los conceptos informativos o incluidos no se suman de nuevo.</Text>
+        {notes ? <Text style={styles.paragraph}>Observaciones: {notes}</Text> : null}
+        <View style={styles.signatures}><View style={styles.signature}><Text>PREPARADO POR</Text></View><View style={styles.signature}><Text>AUTORIZADO POR</Text></View></View>
+      </Page>
+    </Document>
+  );
+}
+
+export type ReceiptPdfProps = {
+  dealer: Dealer;
+  orderNo: string;
+  date: string;
+  customer: { fullName: string; document: string; address: string | null; phone: string | null };
+  vehicle: { make: string; model: string; year: number | null; vin: string; stockNo: string; color: string | null; mileage: number };
+  salesperson: string | null;
+  notes?: string | null;
+  draftLabel?: string | null;
+};
+
+export function ReceiptPdf({ dealer, orderNo, date, customer, vehicle, salesperson, notes, draftLabel = null }: ReceiptPdfProps) {
+  return (
+    <Document title={`${customer.fullName} RECEPCION ${orderNo}`} author="Autiva">
+      <Page size="LETTER" style={styles.page}>
+        <DealerHeader dealer={dealer} />
+        <DraftBanner label={draftLabel} />
+        <Text style={styles.title}>CONSTANCIA DE RECEPCIÓN DE VEHÍCULO</Text>
+        <Text style={styles.centered}>Orden No. {orderNo} · {date}</Text>
+        <Text style={styles.paragraph}>Yo, <Text style={{ fontFamily: "Helvetica-Bold" }}>{customer.fullName}</Text>, {customer.document}, declaro haber recibido de {dealer.name} el vehículo que se describe a continuación, a mi entera satisfacción.</Text>
+        <Text style={styles.sectionTitle}>DATOS DEL VEHÍCULO</Text>
+        <Text style={styles.listItem}>• Marca/Modelo: {vehicle.make} {vehicle.model} {vehicle.year ?? ""}</Text>
+        <Text style={styles.listItem}>• VIN: {vehicle.vin} · Stock: {vehicle.stockNo}</Text>
+        <Text style={styles.listItem}>• Color: {vehicle.color ?? "-"} · Millaje: {vehicle.mileage.toLocaleString("es-DO")} km</Text>
+        <Text style={styles.sectionTitle}>DECLARACIONES</Text>
+        <Text style={styles.paragraph}>Recibí el vehículo y sus documentos asociados. Declaro haber inspeccionado su estado y aceptar las condiciones informadas por el vendedor. La firma de esta constancia no sustituye los documentos legales del expediente.</Text>
+        {notes ? <Text style={styles.paragraph}>Observaciones: {notes}</Text> : null}
+        <View style={styles.signatures}><View style={styles.signature}><Text>ENTREGA — VENDEDOR</Text><Text>{salesperson ?? ""}</Text></View><View style={styles.signature}><Text>RECIBE — CLIENTE</Text><Text>{customer.fullName}</Text></View></View>
       </Page>
     </Document>
   );

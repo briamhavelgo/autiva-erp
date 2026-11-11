@@ -42,6 +42,9 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const { data: dealer } = await supabase.from("dealers").select("name, legal_name, rnc, issuer_document_type, issuer_document, address, phone, email, logo_url").eq("id", dealerId).maybeSingle();
 
   const order = invoice.sale_orders;
+  const feeBreakdown = Array.isArray(invoice.fee_breakdown)
+    ? invoice.fee_breakdown as Array<{ concept: string; amount: number | string; currency: string; mode: string }>
+    : [];
   const customer = order?.customers ?? null;
   const customerSnapshot = resolveCustomer(invoice.customer_snapshot, customer);
 
@@ -285,6 +288,24 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
            </div>
           </div>
           {invoice.notes ? <p className="mt-5 border-t pt-3 text-sm"><span className="font-medium">Notas:</span> {invoice.notes}</p> : null}
+
+          {feeBreakdown.some((fee) => fee.mode !== "additional") ? (
+            <div className="mt-4 rounded border border-slate-200 p-3 text-xs">
+              <p className="font-medium">Conceptos no cobrables</p>
+              <p className="text-slate-600">No suman al total: “Incluido” ya forma parte del precio e “Informativo” solo referencia el cálculo.</p>
+              <ul className="mt-1 space-y-0.5">
+                {feeBreakdown.filter((fee) => fee.mode !== "additional").map((fee) => (
+                  <li key={`${fee.concept}-${fee.mode}`} className="flex justify-between gap-3">
+                    <span>
+                      {{ placa: "Primera Placa", marbete: "Marbete", co2: "Emisiones CO2" }[fee.concept] ?? fee.concept}
+                      {" · "}{fee.mode === "informational" ? "Informativo" : fee.mode === "legacy" ? "Legacy pendiente" : "Incluido"}
+                    </span>
+                    <span>{fmt(Number(fee.amount), fee.currency)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           {transmission?.qr_url && qrDataUrl ? (
             <div className="mt-5 flex items-start gap-4 border-t pt-4">

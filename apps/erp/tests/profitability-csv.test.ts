@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { toProfitabilityCsv, type ProfitabilityReportRow } from "@/lib/profitability-report";
+
+function row(overrides: Partial<ProfitabilityReportRow> = {}): ProfitabilityReportRow {
+  return {
+    id: "p1",
+    invoice_id: "i1",
+    invoice_no: "INV-1",
+    order_no: "OV-1",
+    vin: "VIN123",
+    make: "Toyota",
+    model: "Corolla",
+    seller: null,
+    origin: "purchase",
+    sale_kind: "own",
+    sale_price: 1000000,
+    sale_currency: "DOP",
+    revenue_amount: 1000000,
+    cost_amount: 800000,
+    margin_amount: 200000,
+    adjustment_amount: 10000,
+    adjusted_margin: 190000,
+    owner_amount: 0,
+    commission_amount: 0,
+    cost_status: "validated",
+    policy_version: "c05-draft-v1",
+    recognized_at: "2026-05-10",
+    ...overrides
+  };
+}
+
+describe("toProfitabilityCsv", () => {
+  it("exporta el margen original y ajustado con encabezados visibles", () => {
+    const csv = toProfitabilityCsv([row()]);
+    expect(csv.split("\r\n")[0]).toContain("Margen ajustado DOP");
+    expect(csv).toContain('"200000"');
+    expect(csv).toContain('"190000"');
+  });
+
+  it("incluye vendedor y origen en el CSV", () => {
+    const csv = toProfitabilityCsv([row({ seller: "Ana Ventas", origin: "purchase" })]);
+    expect(csv.split("\r\n")[0]).toContain("Vendedor");
+    expect(csv.split("\r\n")[0]).toContain("Origen");
+    expect(csv).toContain('"Ana Ventas"');
+    expect(csv).toContain('"purchase"');
+  });
+
+  it("escapa comillas y distingue consignación y costo pendiente", () => {
+    const csv = toProfitabilityCsv([row({
+      sale_kind: "consignment",
+      cost_status: "pending",
+      make: 'Toyota "Especial"',
+      model: "",
+      margin_amount: null,
+      adjusted_margin: null
+    })]);
+    expect(csv).toContain('"Toyota ""Especial"""');
+    expect(csv).toContain('"Consignación"');
+    expect(csv).toContain('"Pendiente"');
+  });
+});

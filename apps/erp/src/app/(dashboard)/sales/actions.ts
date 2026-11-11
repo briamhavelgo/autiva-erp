@@ -24,6 +24,22 @@ export interface ActionResult {
   success?: string;
 }
 
+type SaleDocumentStage = "before_confirm" | "before_invoice" | "before_delivery";
+
+async function saleDocumentValidationError(orderId: string, dealerId: string, stage: SaleDocumentStage): Promise<string | null> {
+  const { data, error } = await createSupabaseAdminClient().rpc("validate_sale_order_documents", {
+    p_order_id: orderId,
+    p_dealer_id: dealerId,
+    p_stage: stage
+  });
+  if (error) return "No se pudo validar el expediente documental. Intenta de nuevo o contacta a soporte.";
+  const result = data as { allowed?: unknown; message?: unknown } | null;
+  if (result?.allowed === true) return null;
+  return typeof result?.message === "string" && result.message
+    ? result.message
+    : "No hay una política documental activa para esta etapa.";
+}
+
 function toNull<T>(v: T | undefined): T | null {
   return v === undefined || v === "" ? null : v;
 }
@@ -62,6 +78,9 @@ const orderSchema = z.object({
   sale_price: z.coerce.number().min(0, "Precio de venta inválido"),
   list_price: z.coerce.number().min(0).optional(),
   sale_currency: z.enum(["DOP", "USD"]).default("DOP"),
+  fee_mode_placa: z.enum(["informational", "additional", "included"]).default("informational"),
+  fee_mode_marbete: z.enum(["informational", "additional", "included"]).default("informational"),
+  fee_mode_co2: z.enum(["informational", "additional", "included"]).default("informational"),
   down_payment: z.coerce.number().min(0).default(0),
   initial_payment_method: z.enum(["cash", "transfer", "card", "check"]).or(z.literal("")).optional(),
   initial_payment_source_id: z.string().uuid().or(z.literal("")).optional(),
@@ -72,9 +91,6 @@ const orderSchema = z.object({
   term_months: z.coerce.number().int().min(0).default(0),
   interest_rate: z.coerce.number().min(0).default(0),
   tasa_cambio: z.coerce.number().min(0).optional(),
-  placa_amount: z.coerce.number().min(0).optional(),
-  marbete_amount: z.coerce.number().min(0).optional(),
-  co2_amount: z.coerce.number().min(0).optional(),
   financing_institution: z.string().trim().max(80).optional(),
   financing_institution_id: z.string().optional(),
   origin_bank_id: z.string().optional(),
@@ -105,6 +121,12 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
   const d = parsed.data;
+  if ([d.fee_mode_placa, d.fee_mode_marbete, d.fee_mode_co2].includes("additional")) {
+    return { error: "Los cargos adicionales requieren autorización de Finanzas." };
+  }
+  if ([d.fee_mode_placa, d.fee_mode_marbete, d.fee_mode_co2].includes("included")) {
+    return { error: "Los cargos incluidos requieren soporte de compra y precio pactado." };
+  }
   const supabase = await createSupabaseServerClient();
 
   // Validar que el vehículo siga disponible.
@@ -156,7 +178,7 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     return { error: "Tasa de cambio requerida para esta venta" };
   }
 
-  const { placa, marbete, co2 } = calcularFacturaDgii({
+  const factura = calcularFacturaDgii({
     cifUsd: vehicle.cif_usd,
     tasaCambio,
     co2GPerKm: vehicle.co2_g_km,
@@ -164,16 +186,34 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     anioActual: new Date().getFullYear(),
     precioVenta: acceptedQuotePrice ?? d.sale_price,
     moneda: d.sale_currency as "DOP" | "USD",
+    feeModes: {
+      placa: d.fee_mode_placa,
+      marbete: d.fee_mode_marbete,
+      co2: d.fee_mode_co2
+    },
     tasasGuardadas: vehicle.source === "dealer_purchase" ? {
       placa: { amount: vehicle.placa_amount, currency: (vehicle.placa_currency || "DOP") as "DOP" | "USD" },
       marbete: { amount: vehicle.marbete_amount, currency: "DOP" },
       co2: { amount: vehicle.co2_amount, currency: (vehicle.co2_currency || "DOP") as "DOP" | "USD" }
     } : undefined
   });
+  const { placa, marbete, co2 } = factura;
 
-  const finalPlaca = vehicle.source === "dealer_purchase" ? placa : d.placa_amount !== undefined ? d.placa_amount : placa;
-  const finalMarbete = vehicle.source === "dealer_purchase" ? marbete : d.marbete_amount !== undefined ? d.marbete_amount : marbete;
-  const baseCo2 = vehicle.source === "dealer_purchase" ? co2 : d.co2_amount !== undefined ? d.co2_amount : co2;
+  const finalPlaca = placa;
+  const finalMarbete = marbete;
+  const baseCo2 = co2;
+  const feePayload = factura.feeLines
+    .filter((fee) => Number(fee.amount) > 0)
+    .map((fee, index) => ({
+      concept: fee.concept,
+      amount: Number(fee.amount),
+      currency: fee.currency,
+      mode: fee.mode,
+      base_amount: fee.currency === "USD" ? Math.round(Number(fee.amount) * tasaCambio * 100) / 100 : Number(fee.amount),
+      exchange_rate: fee.currency === "USD" ? tasaCambio : null,
+      policy_version: "d1-manual-v1",
+      sort_order: index + 1
+    }));
 
   const salePrice = acceptedQuotePrice === null
     ? d.sale_price
@@ -280,8 +320,13 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   };
   const admin = createSupabaseAdminClient();
   const { data: orderId, error } = d.lead_id && d.quote_id
-    ? await admin.rpc("create_sale_order_with_initial_payment_from_lead_with_quote", { ...rpcArgs, p_lead_id: d.lead_id, p_quote_id: d.quote_id })
-    : await admin.rpc("create_sale_order_with_initial_payment", rpcArgs);
+    ? await admin.rpc("create_sale_order_with_initial_payment_from_lead_with_quote_and_fees", {
+      ...rpcArgs,
+      p_lead_id: d.lead_id,
+      p_quote_id: d.quote_id,
+      p_fees: feePayload
+    })
+    : await admin.rpc("create_sale_order_with_initial_payment_and_fees", { ...rpcArgs, p_fees: feePayload });
   if (error || !orderId) return { error: error?.message ?? "No se pudo crear la orden." };
 
   if (d.save_doc_to_customer && d.customer_doc) {
@@ -315,7 +360,10 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
 });
 
 export const confirmSaleOrderAction = withPermission("sales", async (formData: FormData, dealerId: string) => {
-  const orderId = String(formData.get("order_id"));
+  const orderId = String(formData.get("order_id") ?? "");
+  if (!orderId) return { error: "Orden no encontrada" };
+  const documentError = await saleDocumentValidationError(orderId, dealerId, "before_confirm");
+  if (documentError) return { error: documentError };
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase
     .from("sale_orders")
@@ -346,7 +394,10 @@ export const cancelSaleOrderAction = withPermission("sales", async (formData: Fo
 });
 
 export const emitInvoiceAction = withPermission("sales", async (formData: FormData, dealerId: string) => {
-  const orderId = String(formData.get("order_id"));
+  const orderId = String(formData.get("order_id") ?? "");
+  if (!orderId) return { error: "Orden no encontrada" };
+  const documentError = await saleDocumentValidationError(orderId, dealerId, "before_invoice");
+  if (documentError) return { error: documentError };
   const supabase = await createSupabaseServerClient();
 
   const { data: issuer } = await supabase
@@ -612,7 +663,10 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
 });
 
 export const deliverSaleOrderAction = withPermission("sales", async (formData: FormData, dealerId: string) => {
-  const orderId = String(formData.get("order_id"));
+  const orderId = String(formData.get("order_id") ?? "");
+  if (!orderId) return { error: "Orden no encontrada" };
+  const documentError = await saleDocumentValidationError(orderId, dealerId, "before_delivery");
+  if (documentError) return { error: documentError };
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase
     .from("sale_orders")
