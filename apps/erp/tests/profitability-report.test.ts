@@ -4,10 +4,19 @@ import { fetchProfitabilityReport } from "@/lib/profitability-report";
 function query(result: unknown[], calls: Array<[string, unknown]>) {
   const builder = {
     select: () => builder,
-    eq: () => builder,
+    eq: (column: string, value: unknown) => {
+      calls.push([column, value]);
+      return builder;
+    },
     ilike: () => builder,
-    gte: () => builder,
-    lte: () => builder,
+    gte: (column: string, value: unknown) => {
+      calls.push([column, value]);
+      return builder;
+    },
+    lte: (column: string, value: unknown) => {
+      calls.push([column, value]);
+      return builder;
+    },
     order: () => builder,
     limit: () => builder,
     in: (column: string, values: unknown) => {
@@ -35,6 +44,25 @@ describe("profitability report filters", () => {
 
     expect(calls).toContainEqual(["salesperson_id", ["profile-1"]]);
     expect(calls).toContainEqual(["sale_order_id", ["order-1"]]);
+  });
+
+  it("aplica rango de fecha, estado y moneda en la consulta antes del límite", async () => {
+    const calls: Array<[string, unknown]> = [];
+    const supabase = {
+      from: () => query([], calls)
+    };
+
+    await fetchProfitabilityReport(supabase as never, "dealer-1", {
+      from: "2026-01-01",
+      to: "2026-12-31",
+      status: "validated",
+      currency: "USD"
+    });
+
+    expect(calls).toContainEqual(["recognized_at", "2026-01-01"]);
+    expect(calls).toContainEqual(["recognized_at", "2026-12-31"]);
+    expect(calls).toContainEqual(["cost_status", "validated"]);
+    expect(calls).toContainEqual(["sale_currency", "USD"]);
   });
 
   it("devuelve vacío si el vendedor no existe en el dealer", async () => {

@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(13);
+select plan(14);
 
 insert into public.dealers (id, name, slug, status)
 values ('d9222222-2222-4222-8222-000000000001', 'Profitability A', 'profitability-a', 'active');
@@ -84,6 +84,19 @@ select is(
    from public.sale_profitability p where p.sale_order_id = 'd9222222-2222-4222-8222-000000000201'),
   190000::numeric,
   'a later cost adjustment changes the adjusted margin without rewriting the original'
+);
+
+insert into public.sale_profitability_adjustments (dealer_id, profitability_id, amount, reason)
+values (
+  'd9222222-2222-4222-8222-000000000001',
+  (select id from public.sale_profitability where sale_order_id = 'd9222222-2222-4222-8222-000000000201'),
+  -5000, 'Reverso parcial sintético'
+);
+select is(
+  (select margin_amount - (select coalesce(sum(amount), 0) from public.sale_profitability_adjustments a where a.profitability_id = p.id)
+   from public.sale_profitability p where p.sale_order_id = 'd9222222-2222-4222-8222-000000000201'),
+  195000::numeric,
+  'a negative adjustment reduces the adjustment total without rewriting the original'
 );
 
 insert into public.invoices (dealer_id, invoice_no, ncf_type, ncf, customer_name, order_id, issue_date)
