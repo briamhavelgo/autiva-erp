@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(29);
+select plan(45);
 
 insert into public.dealers (id, name, slug, status)
 values ('b9444444-4444-4444-8444-000000000001', 'Posting A', 'posting-a', 'active');
@@ -42,6 +42,7 @@ values
   ('b9444444-4444-4444-8444-000000000001', 'cost_of_sale', 'cost_of_sales', 'b9444444-4444-4444-8444-000000000106'),
   ('b9444444-4444-4444-8444-000000000001', 'cost_of_sale', 'inventory', 'b9444444-4444-4444-8444-000000000102'),
   ('b9444444-4444-4444-8444-000000000001', 'customer_collection', 'bank', 'b9444444-4444-4444-8444-000000000107'),
+  ('b9444444-4444-4444-8444-000000000001', 'customer_collection', 'tax_receivable', 'b9444444-4444-4444-8444-000000000110'),
   ('b9444444-4444-4444-8444-000000000001', 'customer_collection', 'accounts_receivable', 'b9444444-4444-4444-8444-000000000101'),
   ('b9444444-4444-4444-8444-000000000001', 'purchase_credit', 'inventory', 'b9444444-4444-4444-8444-000000000102'),
   ('b9444444-4444-4444-8444-000000000001', 'purchase_credit', 'tax_receivable', 'b9444444-4444-4444-8444-000000000110'),
@@ -54,7 +55,10 @@ values
   ('b9444444-4444-4444-8444-000000000001', 'commission_paid', 'commission_payable', 'b9444444-4444-4444-8444-000000000109'),
   ('b9444444-4444-4444-8444-000000000001', 'commission_paid', 'cash', 'b9444444-4444-4444-8444-000000000112'),
   ('b9444444-4444-4444-8444-000000000001', 'transfer', 'bank', 'b9444444-4444-4444-8444-000000000107'),
-  ('b9444444-4444-4444-8444-000000000001', 'transfer', 'cash', 'b9444444-4444-4444-8444-000000000112');
+  ('b9444444-4444-4444-8444-000000000001', 'transfer', 'cash', 'b9444444-4444-4444-8444-000000000112'),
+  ('b9444444-4444-4444-8444-000000000001', 'credit_note', 'sales_revenue', 'b9444444-4444-4444-8444-000000000105'),
+  ('b9444444-4444-4444-8444-000000000001', 'credit_note', 'tax_payable', 'b9444444-4444-4444-8444-000000000104'),
+  ('b9444444-4444-4444-8444-000000000001', 'credit_note', 'accounts_receivable', 'b9444444-4444-4444-8444-000000000101');
 
 select has_column('public', 'accounting_posting_rules', 'side', 'rules keep the posting side');
 
@@ -124,6 +128,76 @@ select is(
   (select status from public.journal_entries where source_type = 'payment_collection:reversal' and source_id = 'b9444444-4444-4444-8444-000000000401'),
   'posted',
   'voiding a payment posts a compensating entry'
+);
+
+insert into public.sale_orders (id, dealer_id, order_no, status, sale_type, exchange_rate)
+values
+  ('b9444444-4444-4444-8444-000000000055', 'b9444444-4444-4444-8444-000000000001', 'POST-USD-1', 'confirmed', 'financed', 58.5),
+  ('b9444444-4444-4444-8444-000000000056', 'b9444444-4444-4444-8444-000000000001', 'POST-USD-NORATE', 'confirmed', 'financed', null);
+
+insert into public.invoices (
+  id, dealer_id, invoice_no, order_id, ncf_type, ncf, customer_name,
+  subtotal, itbis, total, currency, issue_date
+) values
+  ('b9444444-4444-4444-8444-000000000205', 'b9444444-4444-4444-8444-000000000001', 'POST-USD-INV', 'b9444444-4444-4444-8444-000000000055', 'B01', 'B0100000005', 'Cliente USD', 1000, 180, 1180, 'USD', '2026-11-11'),
+  ('b9444444-4444-4444-8444-000000000206', 'b9444444-4444-4444-8444-000000000001', 'POST-USD-NORATE-INV', 'b9444444-4444-4444-8444-000000000056', 'B01', 'B0100000006', 'Cliente USD sin tasa', 1000, 180, 1180, 'USD', '2026-11-11');
+
+select is(
+  (select status from public.journal_entries where source_type = 'invoice_revenue' and source_id = 'b9444444-4444-4444-8444-000000000205'),
+  'posted',
+  'USD invoice posts with the historical sale rate'
+);
+select is(
+  (select sum(base_debit) from public.journal_lines l
+   join public.journal_entries e on e.id = l.entry_id and e.dealer_id = l.dealer_id
+   where e.source_type = 'invoice_revenue' and e.source_id = 'b9444444-4444-4444-8444-000000000205'
+     and l.account_id = 'b9444444-4444-4444-8444-000000000101'),
+  69030::numeric,
+  'USD receivable base uses the historical rate'
+);
+select is(
+  (select distinct exchange_rate from public.journal_lines l
+   join public.journal_entries e on e.id = l.entry_id and e.dealer_id = l.dealer_id
+   where e.source_type = 'invoice_revenue' and e.source_id = 'b9444444-4444-4444-8444-000000000205'),
+  58.5::numeric,
+  'the journal keeps the USD exchange rate'
+);
+select is(
+  (select status from public.accounting_event_outbox where source_type = 'invoice_revenue' and source_id = 'b9444444-4444-4444-8444-000000000206'),
+  'failed',
+  'a USD invoice without rate is queued as failed without aborting the invoice'
+);
+
+insert into public.payments (id, dealer_id, receivable_id, amount, itbis_retained, currency, method, date)
+values ('b9444444-4444-4444-8444-000000000404', 'b9444444-4444-4444-8444-000000000001', 'b9444444-4444-4444-8444-000000000301', 200, 36, 'DOP', 'transfer', '2026-11-11');
+select is(
+  (select status from public.journal_entries where source_type = 'payment_collection' and source_id = 'b9444444-4444-4444-8444-000000000404'),
+  'posted',
+  'a partial collection with ITBIS withheld posts'
+);
+select is(
+  (select sum(debit) from public.journal_lines l
+   join public.journal_entries e on e.id = l.entry_id and e.dealer_id = l.dealer_id
+   where e.source_type = 'payment_collection' and e.source_id = 'b9444444-4444-4444-8444-000000000404'
+     and l.account_id = 'b9444444-4444-4444-8444-000000000107'),
+  200::numeric,
+  'the partial collection debits the bank for the cash received'
+);
+select is(
+  (select sum(debit) from public.journal_lines l
+   join public.journal_entries e on e.id = l.entry_id and e.dealer_id = l.dealer_id
+   where e.source_type = 'payment_collection' and e.source_id = 'b9444444-4444-4444-8444-000000000404'
+     and l.account_id = 'b9444444-4444-4444-8444-000000000110'),
+  36::numeric,
+  'the withheld ITBIS is debited to the tax receivable'
+);
+select is(
+  (select sum(credit) from public.journal_lines l
+   join public.journal_entries e on e.id = l.entry_id and e.dealer_id = l.dealer_id
+   where e.source_type = 'payment_collection' and e.source_id = 'b9444444-4444-4444-8444-000000000404'
+     and l.account_id = 'b9444444-4444-4444-8444-000000000101'),
+  236::numeric,
+  'the receivable is credited for cash plus withheld ITBIS'
 );
 
 set local role service_role;
@@ -284,12 +358,65 @@ select is(
   'commission payment trigger posts the settlement'
 );
 
+select is(
+  (select count(*) from public.journal_lines where dealer_id = 'b9444444-4444-4444-8444-000000000001' and account_id = 'b9444444-4444-4444-8444-000000000108'),
+  1::bigint,
+  'accrued and paid commission do not duplicate the expense'
+);
+
+insert into public.invoices (
+  id, dealer_id, invoice_no, ncf_type, ncf, customer_name,
+  subtotal, itbis, total, currency, issue_date
+) values (
+  'b9444444-4444-4444-8444-000000000207', 'b9444444-4444-4444-8444-000000000001',
+  'POST-ECF-1', 'B01', 'E310000000001', 'Cliente e-CF', 1000, 180, 1180, 'DOP', '2026-11-11'
+);
+
+insert into public.ecf_adjustments (
+  id, dealer_id, original_invoice_id, ecf_type, modification_code, reason,
+  status, amount, itbis, total, currency, idempotency_key, applied_at,
+  dgii_response, response_received_at, response_sha256
+) values (
+  'b9444444-4444-4444-8444-000000000608', 'b9444444-4444-4444-8444-000000000001',
+  'b9444444-4444-4444-8444-000000000207', 'E34', '1', 'Nota de crédito sintética',
+  'accepted', 100, 18, 118, 'DOP', 'posting-credit-note-0001', now(),
+  '{"status":"accepted"}'::jsonb, now(), repeat('a', 64)
+);
+select is(
+  (select status from public.journal_entries where source_type = 'credit_note' and source_id = 'b9444444-4444-4444-8444-000000000608'),
+  'posted',
+  'an accepted E34 note posts a credit note entry'
+);
+select is(
+  (select count(*) from public.journal_lines l
+   join public.journal_entries e on e.id = l.entry_id and e.dealer_id = l.dealer_id
+   where e.source_type = 'credit_note' and e.source_id = 'b9444444-4444-4444-8444-000000000608'),
+  3::bigint,
+  'the credit note has revenue, tax and receivable lines'
+);
+select is(
+  (select sum(credit) from public.journal_lines l
+   join public.journal_entries e on e.id = l.entry_id and e.dealer_id = l.dealer_id
+   where e.source_type = 'credit_note' and e.source_id = 'b9444444-4444-4444-8444-000000000608'
+     and l.account_id = 'b9444444-4444-4444-8444-000000000101'),
+  118::numeric,
+  'the credit note reduces the receivable by its total'
+);
+
 select lives_ok(
   $$select public.process_accounting_event(public.enqueue_accounting_event(
     'b9444444-4444-4444-8444-000000000001', 'transfer', 'manual_transfer', 'b9444444-4444-4444-8444-000000000604',
     '2026-11-11', 'Transferencia sintética', '{"bank":100,"cash":100}'::jsonb, 'DOP', 1, '{}'::jsonb
   ))$$,
   'transfer event posts without revenue or expense'
+);
+select is(
+  (select count(*) from public.journal_lines l
+   join public.journal_entries e on e.id = l.entry_id and e.dealer_id = l.dealer_id
+   where e.source_type = 'manual_transfer' and e.source_id = 'b9444444-4444-4444-8444-000000000604'
+     and l.account_id in ('b9444444-4444-4444-8444-000000000105', 'b9444444-4444-4444-8444-000000000106', 'b9444444-4444-4444-8444-000000000108')),
+  0::bigint,
+  'transfer lines touch only cash and bank'
 );
 
 select lives_ok(
@@ -303,6 +430,31 @@ select is(
   (select status from public.accounting_event_outbox where source_type = 'out_of_period' and source_id = 'b9444444-4444-4444-8444-000000000605'),
   'failed',
   'the out-of-period event remains visible as failed'
+);
+
+reset role;
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"b9444444-4444-4444-8444-000000000011"}', true);
+set local role authenticated;
+select throws_ok(
+  $$select public.post_accounting_event(
+    'b9444444-4444-4444-8444-000000000001', null, 'sale_credit', 'direct', 'b9444444-4444-4444-8444-000000000606',
+    '2026-11-11', 'Evento directo', '{"accounts_receivable":100,"sales_revenue":100}'::jsonb, 'DOP', 1, '{}'::jsonb
+  )$$,
+  '42501', null,
+  'authenticated cannot post an accounting event directly'
+);
+select throws_ok(
+  $$select public.process_accounting_event('b9444444-4444-4444-8444-000000000607')$$,
+  '42501', null,
+  'authenticated cannot process another dealer outbox event'
+);
+select throws_ok(
+  $$select public.close_accounting_year(
+    'b9444444-4444-4444-8444-000000000001', 2026,
+    'b9444444-4444-4444-8444-000000000113', 'Cierre ajeno'
+  )$$,
+  '42501', null,
+  'authenticated cannot close another dealer accounting year'
 );
 
 select * from finish();

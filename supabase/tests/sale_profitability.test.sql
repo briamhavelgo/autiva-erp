@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(14);
+select plan(16);
 
 insert into public.dealers (id, name, slug, status)
 values ('d9222222-2222-4222-8222-000000000001', 'Profitability A', 'profitability-a', 'active');
@@ -30,7 +30,8 @@ insert into public.vehicles (id, dealer_id, stock_no, vin, make, model, status, 
 values
   ('d9222222-2222-4222-8222-000000000101', 'd9222222-2222-4222-8222-000000000001', 'PROF-1', 'PROFITABILITY00001', 'Toyota', 'Corolla', 'reserved', 'purchase', 800000, 'DOP'),
   ('d9222222-2222-4222-8222-000000000102', 'd9222222-2222-4222-8222-000000000001', 'PROF-2', 'PROFITABILITY00002', 'Honda', 'Civic', 'reserved', 'purchase', 700000, 'DOP'),
-  ('d9222222-2222-4222-8222-000000000103', 'd9222222-2222-4222-8222-000000000001', 'PROF-3', 'PROFITABILITY00003', 'Hyundai', 'Tucson', 'reserved', 'consignment', 0, 'DOP');
+  ('d9222222-2222-4222-8222-000000000103', 'd9222222-2222-4222-8222-000000000001', 'PROF-3', 'PROFITABILITY00003', 'Hyundai', 'Tucson', 'reserved', 'consignment', 0, 'DOP'),
+  ('d9222222-2222-4222-8222-000000000104', 'd9222222-2222-4222-8222-000000000001', 'PROF-4', 'PROFITABILITY00004', 'Kia', 'Sportage', 'reserved', 'purchase', 800000, 'DOP');
 
 insert into public.consignments (dealer_id, vehicle_id, owner_name, status, commission_rate, commission_amount)
 values ('d9222222-2222-4222-8222-000000000001', 'd9222222-2222-4222-8222-000000000103', 'Propietario Sintético', 'in', 5, 50000);
@@ -39,14 +40,20 @@ insert into public.sale_orders (id, dealer_id, order_no, customer_id, vehicle_id
 values
   ('d9222222-2222-4222-8222-000000000201', 'd9222222-2222-4222-8222-000000000001', 'PROF-ORD-1', 'd9222222-2222-4222-8222-000000000021', 'd9222222-2222-4222-8222-000000000101', 'confirmed', 1000000, 'DOP', 1000000, 0, 1000000, 'cash'),
   ('d9222222-2222-4222-8222-000000000202', 'd9222222-2222-4222-8222-000000000001', 'PROF-ORD-2', 'd9222222-2222-4222-8222-000000000021', 'd9222222-2222-4222-8222-000000000102', 'confirmed', 900000, 'DOP', 900000, 0, 900000, 'cash'),
-  ('d9222222-2222-4222-8222-000000000203', 'd9222222-2222-4222-8222-000000000001', 'PROF-ORD-3', 'd9222222-2222-4222-8222-000000000021', 'd9222222-2222-4222-8222-000000000103', 'confirmed', 1000000, 'DOP', 1000000, 0, 1000000, 'cash');
+  ('d9222222-2222-4222-8222-000000000203', 'd9222222-2222-4222-8222-000000000001', 'PROF-ORD-3', 'd9222222-2222-4222-8222-000000000021', 'd9222222-2222-4222-8222-000000000103', 'confirmed', 1000000, 'DOP', 1000000, 0, 1000000, 'cash'),
+  ('d9222222-2222-4222-8222-000000000204', 'd9222222-2222-4222-8222-000000000001', 'PROF-ORD-4', 'd9222222-2222-4222-8222-000000000021', 'd9222222-2222-4222-8222-000000000104', 'confirmed', 15000, 'USD', 15000, 0, 15000, 'cash');
 
 insert into public.vehicle_cost_components (
   dealer_id, vehicle_id, concept, amount, currency, base_amount, capitalization, validation_status, validated_at, validated_by
-) values (
-  'd9222222-2222-4222-8222-000000000001', 'd9222222-2222-4222-8222-000000000101',
-  'purchase', 800000, 'DOP', 800000, 'capitalize', 'validated', now(), 'd9222222-2222-4222-8222-000000000011'
-);
+) values
+  (
+    'd9222222-2222-4222-8222-000000000001', 'd9222222-2222-4222-8222-000000000101',
+    'purchase', 800000, 'DOP', 800000, 'capitalize', 'validated', now(), 'd9222222-2222-4222-8222-000000000011'
+  ),
+  (
+    'd9222222-2222-4222-8222-000000000001', 'd9222222-2222-4222-8222-000000000104',
+    'purchase', 800000, 'DOP', 800000, 'capitalize', 'validated', now(), 'd9222222-2222-4222-8222-000000000011'
+  );
 
 select has_table('public', 'vehicle_cost_components', 'cost components table exists');
 select has_table('public', 'sale_profitability', 'profitability snapshot table exists');
@@ -128,6 +135,19 @@ select is(
   (select owner_amount from public.sale_profitability where sale_order_id = 'd9222222-2222-4222-8222-000000000203'),
   950000::numeric,
   'the consignment owner amount stays separate'
+);
+
+insert into public.invoices (dealer_id, invoice_no, ncf_type, ncf, customer_name, order_id, issue_date)
+values ('d9222222-2222-4222-8222-000000000001', 'PROF-INV-4', 'B02', 'B0200000094', 'Cliente Rentabilidad', 'd9222222-2222-4222-8222-000000000204', '2026-05-13');
+select is(
+  (select cost_status from public.sale_profitability where sale_order_id = 'd9222222-2222-4222-8222-000000000204'),
+  'pending',
+  'a USD sale without historical rate keeps profitability pending'
+);
+select is(
+  (select revenue_amount from public.sale_profitability where sale_order_id = 'd9222222-2222-4222-8222-000000000204'),
+  null,
+  'a USD sale without rate does not invent revenue'
 );
 
 select throws_ok(
