@@ -167,6 +167,7 @@ export type Database = {
           event_type: string
           id: string
           role: string
+          side: string
           updated_at: string
         }
         Insert: {
@@ -177,6 +178,7 @@ export type Database = {
           event_type: string
           id?: string
           role: string
+          side?: string
           updated_at?: string
         }
         Update: {
@@ -187,6 +189,7 @@ export type Database = {
           event_type?: string
           id?: string
           role?: string
+          side?: string
           updated_at?: string
         }
         Relationships: [
@@ -210,6 +213,81 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "dealers"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      accounting_event_outbox: {
+        Row: {
+          amounts: Json
+          attempts: number
+          created_at: string
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          description: string
+          entry_date: string
+          event_type: string
+          exchange_rate: number | null
+          id: string
+          last_error: string | null
+          metadata: Json
+          processed_entry_id: string | null
+          source_id: string
+          source_type: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          amounts?: Json
+          attempts?: number
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          description: string
+          entry_date: string
+          event_type: string
+          exchange_rate?: number | null
+          id?: string
+          last_error?: string | null
+          metadata?: Json
+          processed_entry_id?: string | null
+          source_id: string
+          source_type: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          amounts?: Json
+          attempts?: number
+          created_at?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          description?: string
+          entry_date?: string
+          event_type?: string
+          exchange_rate?: number | null
+          id?: string
+          last_error?: string | null
+          metadata?: Json
+          processed_entry_id?: string | null
+          source_id?: string
+          source_type?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "accounting_event_outbox_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "accounting_event_outbox_dealer_id_processed_entry_id_fkey"
+            columns: ["dealer_id", "processed_entry_id"]
+            isOneToOne: false
+            referencedRelation: "journal_entries"
+            referencedColumns: ["dealer_id", "id"]
           },
         ]
       }
@@ -5473,6 +5551,24 @@ export type Database = {
       post_journal_entry: { Args: { p_entry_id: string }; Returns: string }
       reverse_journal_entry: { Args: { p_entry_id: string; p_date: string; p_reason: string }; Returns: string }
       save_accounting_posting_rules: { Args: { p_dealer_id: string; p_rows: Json }; Returns: number }
+      enqueue_accounting_event: {
+        Args: {
+          p_amounts: Json
+          p_currency: Database["public"]["Enums"]["currency"]
+          p_dealer_id: string
+          p_description: string
+          p_entry_date: string
+          p_event_type: string
+          p_exchange_rate?: number | null
+          p_metadata?: Json
+          p_source_id: string
+          p_source_type: string
+        }
+        Returns: string
+      }
+      process_accounting_event: { Args: { p_outbox_id: string }; Returns: string | null }
+      retry_accounting_event: { Args: { p_outbox_id: string }; Returns: undefined }
+      process_pending_accounting_events: { Args: { p_dealer_id: string; p_limit?: number }; Returns: number }
       admin_assign_user: { Args: { p_dealer_id: string | null; p_role: string; p_uid: string }; Returns: undefined }
       admin_create_user: {
         Args: {
