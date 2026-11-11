@@ -566,37 +566,52 @@ export type Database = {
       }
       consignments: {
         Row: {
+          agreed_amount: number | null
+          agreed_currency: Database["public"]["Enums"]["currency"]
           commission_rate: number
+          contract_ref: string | null
           created_at: string
           dealer_id: string
           id: string
+          list_price: number | null
           notes: string | null
           owner_name: string
           owner_phone: string | null
+          received_at: string
           sell_by: string | null
           status: Database["public"]["Enums"]["consignment_status"]
           vehicle_id: string
         }
         Insert: {
+          agreed_amount?: number | null
+          agreed_currency?: Database["public"]["Enums"]["currency"]
           commission_rate?: number
+          contract_ref?: string | null
           created_at?: string
           dealer_id: string
           id?: string
+          list_price?: number | null
           notes?: string | null
           owner_name: string
           owner_phone?: string | null
+          received_at?: string
           sell_by?: string | null
           status?: Database["public"]["Enums"]["consignment_status"]
           vehicle_id: string
         }
         Update: {
+          agreed_amount?: number | null
+          agreed_currency?: Database["public"]["Enums"]["currency"]
           commission_rate?: number
+          contract_ref?: string | null
           created_at?: string
           dealer_id?: string
           id?: string
+          list_price?: number | null
           notes?: string | null
           owner_name?: string
           owner_phone?: string | null
+          received_at?: string
           sell_by?: string | null
           status?: Database["public"]["Enums"]["consignment_status"]
           vehicle_id?: string

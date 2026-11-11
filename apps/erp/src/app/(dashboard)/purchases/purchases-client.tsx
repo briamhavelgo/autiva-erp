@@ -10,7 +10,7 @@ import { HelpLabel } from "@/components/help-label";
 import { COUNTRIES, countryName } from "@/lib/dgii-609-catalog";
 import { AUCTION_STATUS_LABELS, CONSIGNMENT_STATUS_LABELS, fmtMoney, fmtDate, PURCHASE_STATUS_LABELS } from "@/lib/format";
 import { REFERENCE_LINKS } from "@/lib/reference-links";
-import { createAuctionAction, createConsignmentAction, createPurchaseOrderAction, createSupplierAction, updateAuctionStatusAction, updateConsignmentStatusAction, updatePurchaseOrderAction, updateSupplierAction } from "./actions";
+import { createAuctionAction, createConsignmentAction, createPurchaseOrderAction, createSupplierAction, updateAuctionStatusAction, updateConsignmentStatusAction, updateConsignmentTermsAction, updatePurchaseOrderAction, updateSupplierAction } from "./actions";
 
 export interface OrderRow {
   id: string;
@@ -41,6 +41,14 @@ export interface ConsignmentRow {
   id: string;
   vehicle: string;
   owner_name: string;
+  owner_phone: string | null;
+  received_at: string;
+  agreed_amount: number | null;
+  agreed_currency: string;
+  list_price: number | null;
+  contract_ref: string | null;
+  sell_by: string | null;
+  notes: string | null;
   commission_rate: number;
   status: string;
 }
@@ -136,6 +144,67 @@ function AuctionStatusFields({ auction }: { auction: AuctionRow }) {
   );
 }
 
+function ConsignmentTermsFields({ consignment, idPrefix }: { consignment?: ConsignmentRow; idPrefix: string }) {
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={`${idPrefix}-owner`} help="Nombre de la persona o empresa propietaria del vehículo consignado.">Propietario *</HelpLabel>
+          <Input id={`${idPrefix}-owner`} name="owner_name" required defaultValue={consignment?.owner_name} />
+        </div>
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={`${idPrefix}-phone`} help="Teléfono de contacto del propietario del vehículo.">Teléfono</HelpLabel>
+          <Input id={`${idPrefix}-phone`} name="owner_phone" defaultValue={consignment?.owner_phone ?? ""} />
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={`${idPrefix}-received`} help="Fecha en que el dealer recibió la unidad del propietario. Si se deja vacía se usa la de hoy.">Fecha de recepción</HelpLabel>
+          <Input id={`${idPrefix}-received`} name="received_at" type="date" defaultValue={consignment?.received_at ?? ""} />
+        </div>
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={`${idPrefix}-contract`} help="Número o referencia del contrato de consignación firmado con el propietario.">Referencia del contrato</HelpLabel>
+          <Input id={`${idPrefix}-contract`} name="contract_ref" maxLength={120} defaultValue={consignment?.contract_ref ?? ""} />
+        </div>
+      </div>
+      <div className="grid grid-cols-3 gap-3">
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={`${idPrefix}-agreed`} help="Monto acordado con el propietario por la unidad. Es un dato del tercero: no es costo del dealer.">Monto acordado</HelpLabel>
+          <Input id={`${idPrefix}-agreed`} name="agreed_amount" type="number" min={0} step="0.01" defaultValue={consignment?.agreed_amount ?? ""} />
+        </div>
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={`${idPrefix}-price`} help="Precio al que se ofrecerá la unidad consignada.">Precio de venta</HelpLabel>
+          <Input id={`${idPrefix}-price`} name="list_price" type="number" min={0} step="0.01" defaultValue={consignment?.list_price ?? ""} />
+        </div>
+        <div className="grid gap-2">
+          <HelpLabel help="Moneda del monto acordado y del precio de venta.">Moneda</HelpLabel>
+          <Select name="agreed_currency" defaultValue={consignment?.agreed_currency ?? "DOP"}>
+            <SelectTrigger aria-label="Moneda"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="DOP">DOP</SelectItem>
+              <SelectItem value="USD">USD</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={`${idPrefix}-rate`} help="Porcentaje de la venta que corresponde al concesionario por gestionar la consignación.">Comisión (%)</HelpLabel>
+          <Input id={`${idPrefix}-rate`} name="commission_rate" type="number" min={0} max={100} step="0.01" defaultValue={consignment?.commission_rate ?? 10} />
+        </div>
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={`${idPrefix}-sellby`} help="Fecha objetivo o límite acordada con el propietario para vender el vehículo.">Vender antes de</HelpLabel>
+          <Input id={`${idPrefix}-sellby`} name="sell_by" type="date" defaultValue={consignment?.sell_by ?? ""} />
+        </div>
+      </div>
+      <div className="grid gap-2">
+        <HelpLabel htmlFor={`${idPrefix}-notes`} help="Condiciones adicionales acordadas con el propietario.">Notas</HelpLabel>
+        <Textarea id={`${idPrefix}-notes`} name="notes" rows={2} defaultValue={consignment?.notes ?? ""} />
+      </div>
+    </div>
+  );
+}
+
 function ConsignmentStatusFields({ consignment }: { consignment: ConsignmentRow }) {
   return (
     <div className="grid gap-2">
@@ -211,6 +280,10 @@ const auctionColumns = (role: string): Column<AuctionRow>[] => [
 const consignmentColumns = (role: string): Column<ConsignmentRow>[] => [
   { key: "vehicle", header: "Vehículo", cell: (c) => c.vehicle },
   { key: "owner_name", header: "Propietario", cell: (c) => c.owner_name },
+  { key: "received_at", header: "Recepción", hideOnMobile: true, sortValue: (c) => c.received_at, cell: (c) => fmtDate(c.received_at) },
+  { key: "agreed_amount", header: "Monto acordado", className: "text-right", hideOnMobile: true, sortValue: (c) => c.agreed_amount ?? 0, cell: (c) => (c.agreed_amount == null ? "-" : fmtMoney(c.agreed_amount, c.agreed_currency)) },
+  { key: "list_price", header: "Precio", className: "text-right", hideOnMobile: true, sortValue: (c) => c.list_price ?? 0, cell: (c) => (c.list_price == null ? "-" : fmtMoney(c.list_price, c.agreed_currency)) },
+  { key: "contract_ref", header: "Contrato", hideOnMobile: true, cell: (c) => <span className="font-mono text-xs">{c.contract_ref ?? "-"}</span> },
   { key: "commission_rate", header: "Comisión", className: "text-right", cell: (c) => `${c.commission_rate}%` },
   { key: "status", header: "Estado", cell: (c) => <span>{CONSIGNMENT_STATUS_LABELS[c.status] ?? c.status}</span> },
   {
@@ -219,6 +292,18 @@ const consignmentColumns = (role: string): Column<ConsignmentRow>[] => [
     className: "text-right",
     cell: (c) => (
       <RoleGate role={role} module="purchases">
+        {c.status === "in" && (
+          <FormDialog
+            title="Condiciones de la consignación"
+            description={`Datos acordados con ${c.owner_name} para ${c.vehicle}. Son datos del propietario: no modifican el costo ni el inventario propio.`}
+            action={updateConsignmentTermsAction}
+            submitLabel="Guardar condiciones"
+            hiddenInputs={[{ name: "consignment_id", value: c.id }]}
+            trigger={<Button size="sm" variant="outline" className="mr-2"><Pencil className="mr-1.5 h-3.5 w-3.5" />Condiciones</Button>}
+          >
+            <ConsignmentTermsFields consignment={c} idPrefix={`con-${c.id}`} />
+          </FormDialog>
+        )}
         <FormDialog
           title="Gestionar estado de consignación"
           action={updateConsignmentStatusAction}
@@ -396,26 +481,7 @@ export function PurchasesClient({
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="grid gap-2">
-                      <HelpLabel htmlFor="con-owner" help="Nombre de la persona o empresa propietaria del vehículo consignado.">Propietario *</HelpLabel>
-                      <Input id="con-owner" name="owner_name" required />
-                    </div>
-                    <div className="grid gap-2">
-                      <HelpLabel htmlFor="con-phone" help="Teléfono de contacto del propietario del vehículo.">Teléfono</HelpLabel>
-                      <Input id="con-phone" name="owner_phone" />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="grid gap-2">
-                      <HelpLabel htmlFor="con-rate" help="Porcentaje de la venta que corresponde al concesionario por gestionar la consignación.">Comisión (%)</HelpLabel>
-                      <Input id="con-rate" name="commission_rate" type="number" defaultValue={10} />
-                    </div>
-                    <div className="grid gap-2">
-                      <HelpLabel htmlFor="con-sellby" help="Fecha objetivo o límite acordada con el propietario para vender el vehículo.">Vender antes de</HelpLabel>
-                      <Input id="con-sellby" name="sell_by" type="date" />
-                    </div>
-                  </div>
+                  <ConsignmentTermsFields idPrefix="con-new" />
                 </div>
               </FormDialog>
             </RoleGate>
