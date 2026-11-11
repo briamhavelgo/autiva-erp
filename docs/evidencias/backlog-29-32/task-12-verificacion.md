@@ -44,6 +44,7 @@
 - Push: `origin/feature/backlog-autiva-29-32`.
 - CI no se ejecutó: el workflow solo corre en PR o push a `develop`/`main`; no se creó PR ni se hizo merge.
 - Los archivos fuente de `docs/expedientes/` y las transcripciones no se commitearon para no publicar PII.
+- Comentarios técnicos publicados: #29 `6af497ad462afb835682fa26`; #30 `6af4a1ed7a2c5d882fe42bf8`; #31 `6af4a1ee43eeb5f409be02f1`; #32 `6af4a1ee46bf3a8da54a4c01`. No se movieron tarjetas ni se marcaron checks.
 
 ## Pendiente para cerrar Task 12
 
