@@ -26,6 +26,8 @@
 - Runtime: se validaron los embeds de ventas (`invoices→sale_orders→vehicles`), CxC (`receivables→customers/sale_orders`), consignación (`consignments→vehicles`) y costo (`sale_profitability→sale_orders/invoices/vehicles`) con datos sintéticos retirados.
 - Reejecución tras los gates de Tasks 3–5 y posting, 2026-11-11: `pnpm test` → ERP 64 / 439; CRM 9 / 43; Landing 1 / 3; typecheck/lint/build 3/3; pgTAP 55 / 1,065. Volumen controlado: `report-volume.test.ts` 3/3 con 2,500 filas y CSV de 2,501 líneas. Detalle en `task-12-verificacion.md`.
 - Exportaciones sintéticas en [`reportes-sinteticos/`](./reportes-sinteticos/): ventas, CxC, inventario propio, consignación, historial VIN y rentabilidad; generadas por `synthetic-report-exports.test.ts` 3/3 y conciliadas con sus fuentes.
+- Capturas UI en [`capturas-ui/`](./capturas-ui/): los 10 reportes, historial con actor/moneda y expediente documental. `capturas-ui/README.md` detalla escenario y residuo local.
+- La captura del historial detectó que `vehicle_costs` no era legible por `authenticated`; la consulta ahora usa el cliente admin después del gate de finanzas.
 
 ## Regresión runtime de inventario propio — 2026-11-11
 

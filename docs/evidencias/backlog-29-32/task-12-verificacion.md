@@ -35,12 +35,13 @@
 - `pnpm build` → 3/3 paquetes tras limpiar `apps/erp/.next`; incluye `/accounting/reports`, `/accounting/reconciliation`, `/api/accounting/reports/export` y `/api/sales/[orderId]/documents/[code]/pdf`.
 - `supabase test db` → 55 archivos / 1,065 pruebas.
 - `accounting_posting_engine.test.sql` 48/48; `accounting_close_concurrency.test.sql` 15/15; `sale_profitability.test.sql` 16/16; `accounting-reports.test.ts` 3/3; `accounting-report-query.test.ts` 2/2; `profitability-report.test.ts` 3/3; `report-volume.test.ts` 3/3; `sale-document-generation.test.ts` 5/5; `synthetic-documents.test.tsx` 3/3.
-- Migraciones nuevas (`sale_document_artifacts`, `sale_fee_legacy_compat`, `accounting_posting_engine`, `accounting_event_triggers`, `accounting_adjustment_events`, `accounting_source_reversals`, `accounting_year_close`, `accounting_posting_locks`, `accounting_cash_sale_events`, `accounting_usd_withholding_events`, `accounting_tax_receivable_side`) aplicadas solo al stack local. No hubo migración remota.
+- Migraciones nuevas (`sale_document_artifacts`, `sale_fee_legacy_compat`, `accounting_posting_engine`, `accounting_event_triggers`, `accounting_adjustment_events`, `accounting_source_reversals`, `accounting_year_close`, `accounting_posting_locks`, `accounting_cash_sale_events`, `accounting_usd_withholding_events`, `accounting_tax_receivable_side`, `accounting_optional_settlement`) aplicadas solo al stack local. No hubo migración remota.
+- Capturas UI en `capturas-ui/`: los 10 reportes, contabilidad, conciliación, expediente incompleto/con documento y contrato bloqueado. La captura detectó y corrigió `vehicles(*)` y la lectura de `vehicle_costs` sin grant.
 - Matriz de compatibilidad y secuencia de despliegue: [`task-12-compatibilidad-migracion.md`](./task-12-compatibilidad-migracion.md).
 
 ## Git y CI
 
-- Commits: `006b4ad`, `30f38e3`, `ab6963a`, `695ecc0`, `8abff24`, `bb86b8e`, `f4e7874`, `981fdf8`, `82944f0`, `90f9414`, `9e4f6a1`, `e9665b6`, `e2085c4`, `9966af2`, `03c2e36`, `c707635`, `caef02b`, `b7a4d8d`, `db8bcf4`, `19f300d`, `c242b4c`.
+- Commits: `006b4ad`, `30f38e3`, `ab6963a`, `695ecc0`, `8abff24`, `bb86b8e`, `f4e7874`, `981fdf8`, `82944f0`, `90f9414`, `9e4f6a1`, `e9665b6`, `e2085c4`, `9966af2`, `03c2e36`, `c707635`, `caef02b`, `b7a4d8d`, `db8bcf4`, `19f300d`, `c242b4c`, `70e1c09`, `f5898e9`, `cc24485`, `f0a72f6`, `1a3d3aa`, `ec555dd`, `90b8cd0`.
 - Push: `origin/feature/backlog-autiva-29-32`.
 - CI no se ejecutó: el workflow solo corre en PR o push a `develop`/`main`; no se creó PR ni se hizo merge.
 - Los archivos fuente de `docs/expedientes/` y las transcripciones no se commitearon para no publicar PII.
@@ -48,8 +49,8 @@
 
 ## Pendiente para cerrar Task 12
 
-- Completar la matriz de evidencia por cada criterio de #29/#30/#31/#32 con aprobador y fecha.
-- Publicar comentarios de evidencia en Trello y mover tarjetas solo con QA/Producto y aprobación D/F/C. Se publicó solo un comentario técnico en #29; no se cambiaron estado ni checks.
+- La matriz técnica por criterio está en `task-12-estado-criterios.md`; falta registrar aprobador/fecha humanos en las filas D/F/C.
+- Se publicaron comentarios técnicos en #29, #30, #31, #32 y #18/#19/#20. Mover tarjetas solo con QA/Producto y aprobación D/F/C; no se cambiaron estado ni checks.
 - Resolver las decisiones D/F/C pendientes y registrar firmas/evidencia humana.
 - Revisión visual de las pantallas nuevas y pruebas con datos autorizados.
 - No se hizo commit, push, migración remota ni cambio de estado/checklist de Trello.

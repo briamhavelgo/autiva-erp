@@ -19,6 +19,7 @@
 - `/api/accounting/reports/export`: exporta el balance de comprobación en CSV con los mismos filtros; `toTrialBalanceCsv` se prueba en `accounting-reports.test.ts` 3/3.
 - `/accounting/reconciliation`: compara CxC, CxP, caja, bancos e inventario propio contra cuentas de control; muestra diferencias y no ajusta automáticamente. El inventario USD queda marcado como no verificable sin costo/tasa histórica.
 - Flujo de efectivo, importación de extractos y conciliación bancaria automática quedan excluidos de #30 por decisión de Producto; tarea de backlog: https://trello.com/c/u4SC9Paz.
+- Capturas UI: [`capturas-ui/accounting-reports.png`](./capturas-ui/accounting-reports.png), [`contabilidad.png`](./capturas-ui/contabilidad.png) y [`conciliacion.png`](./capturas-ui/conciliacion.png). Muestran el estado del dealer demo, sin asientos; no son aceptación contable.
 - `apps/erp/tests/accounting-reports.test.ts` → 2/2 y `accounting-reconciliation.test.ts` → 37/37.
 - `supabase/tests/accounting_opening.test.sql` → 4/4: apertura sintética caja/capital, balance base y una sola entrada. No es apertura real.
 - `20261111172023_accounting_year_close.sql` + `accounting_year_close.test.sql` → 5/5: traspaso único del resultado a patrimonio, cierre de períodos e idempotencia por año. Es cierre sintético, no una política C aprobada.

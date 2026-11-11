@@ -40,6 +40,10 @@
 - La matriz prepara/revisa/aprueba queda propuesta; no se designaron responsables ni se aprobó una versión. Los modelos permanecen en `draft` y no se subieron a Storage.
 - [`fichas-modelos.md`](./fichas-modelos.md) y [`fichas-modelos.json`](./fichas-modelos.json) contienen 39 fichas: 38 en `draft` y 1 retirada (una captura web que no es modelo). Cada ficha registra emisor, fase, estado, aprobador requerido y campos desconocidos nulos.
 - Se crearon 10 tarjetas hijas en Backlog, agrupadas por familia, enlazadas desde el comentario `6af497ad462afb835682fa26` de #29. Ninguna ficha se marcó aprobada.
+- Coordinación con #18/#19/#20 en [`task-4-coordinacion-18-19-20.md`](./task-4-coordinacion-18-19-20.md) y comentarios `6af4ad7adca805d29589d7de`, `6af4ad7acad6746abe511961` y `6af4ad7beb234e046a9624a1`.
+- Capturas UI en [`capturas-ui/`](./capturas-ui/): expediente incompleto, expediente con documento sintético y contrato bloqueado. Ver [`capturas-ui/README.md`](./capturas-ui/README.md).
+- La captura detectó y corrigió un fallo real: `vehicles(*)` en ficha/factura/contrato/rutas PDF chocaba con los grants por columna que ocultan costos. Se usan columnas públicas explícitas.
+- Residuo local: documento sintético `13e6ac45-bb3f-4c7c-a800-47e49ea9213e` en OV-00001 del dealer demo; el guard de evidencia impide borrarlo.
 
 ## Límites y pendientes
 

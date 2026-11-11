@@ -52,6 +52,7 @@ Fuentes: [tablero Autiva ERP Scrum](https://trello.com/b/aDDdo9Qg/autiva-erp-scr
 - [`task-7-8-posting-matrix.md`](./task-7-8-posting-matrix.md): matriz evento→rol→cuenta, casos esperado/obtenido y reglas de idempotencia/fallo; 48/48 en el motor.
 - [`task-4-coordinacion-18-19-20.md`](./task-4-coordinacion-18-19-20.md): mapa de reutilización de expediente/checklist/generación con #18/#19/#20.
 - [`task-12-estado-criterios.md`](./task-12-estado-criterios.md): estado separado de implementación, prueba, revisión visual, aceptación, aprobación y activación por cada check de #29–#32.
+- [`capturas-ui/`](./capturas-ui/): capturas reales de contabilidad, conciliación, los 10 reportes, expediente incompleto/con documento y contrato bloqueado, con escenario y residuo documentados.
 - [`task-8-permuta-dependency.md`](./task-8-permuta-dependency.md): bloqueo formal de permuta por falta de vínculo venta↔unidad recibida↔comprobante; dependencia #9/#13/#15.
 - [`task-12-compatibilidad-migracion.md`](./task-12-compatibilidad-migracion.md): secuencia y riesgos de las migraciones contables/documentales.
 - [`task-9-contabilidad.md`](./task-9-contabilidad.md): cierre/reapertura, apertura y cierre anual sintéticos, estados financieros, CSV y conciliación; falta apertura real y aprobación contable.
