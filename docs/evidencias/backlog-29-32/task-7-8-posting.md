@@ -1,7 +1,7 @@
 # Task 7/8 — Evidencia de reglas puras de posting
 
 **Fecha:** 2026-11-10  
-**Estado:** reglas puras por rol y persistencia borrador del mapeo evento→rol→cuenta implementadas; cuentas reales, integración con eventos y activación siguen pendientes de C.
+**Estado:** reglas puras, persistencia borrador, motor idempotente, outbox durable y triggers de integración implementados y probados en sintético; activación productiva y cuentas reales siguen pendientes de C.
 
 ## Implementación
 
@@ -23,12 +23,35 @@
 - RLS de lectura por dealer/superadmin; sin DML directo para `authenticated`.
 - Tipos manuales en `packages/database/src/database.types.ts`; sin UI ni Server Action todavía.
 
+## Motor y outbox
+
+`supabase/migrations/20261111164350_accounting_posting_engine.sql`:
+
+- `accounting_posting_rules.side` (`debit`/`credit`) con derivación automática por evento/rol.
+- `accounting_event_outbox` durable: evento, origen, fecha, importes, moneda/tasa, estado `pending`/`processed`/`failed`, intentos y último error.
+- `post_accounting_event` arma líneas desde las reglas, exige período abierto, cuentas activas/imputables, balance y una sola entrada por `(dealer, source_type, source_id)`.
+- `enqueue_accounting_event` es idempotente por evento/origen; `process_accounting_event` registra el fallo sin perderlo; `retry_accounting_event` lo reencola.
+
+`supabase/migrations/20261111165000_accounting_event_triggers.sql` encola y procesa:
+
+- factura (ingreso/CxC/ITBIS);
+- costo histórico propio desde `sale_profitability` (sin inventario para consignación);
+- cobro de CxC o pago a proveedor desde `payments`;
+- compra desde `supplier_tax_documents` (omite compras ya ligadas a purchase order para no duplicar);
+- pago/retenciones desde `supplier_tax_document_payments`;
+- comisión devengada/pagada;
+- transferencia por evento directo;
+- notas E33/E34 aceptadas desde `ecf_adjustments`.
+
+La UI `/accounting` permite guardar reglas borrador y reintentar eventos fallidos. No activa cuentas ni políticas productivas.
+
 ## Resultado
 
 - `apps/erp/tests/accounting-posting.test.ts` → 31/31.
 - `supabase/tests/accounting_posting_rules.test.sql` → 42/42.
-- `pnpm --filter @autiva/erp typecheck` y `lint` → aprobados por el agente.
-- No se tocaron migraciones remotas, Trello ni commit/push.
+- `supabase/tests/accounting_posting_engine.test.sql` → 21/21: factura, costo, cobro, compra, pago con retención, comisión devengada/pagada, transferencia, evento fallido y recuperación.
+- `pnpm typecheck`, `pnpm lint` y `pnpm build` → 3/3.
+- No se tocaron migraciones remotas, Trello ni commit/push en esta evidencia.
 
 ## Límites
 
@@ -36,6 +59,9 @@
 - La transferencia solo modela caja→banco; falta una dimensión de cuenta para banco→banco.
 - Un rol aparece una sola vez por asiento; no se representan dos cuentas del mismo rol.
 - La nota de crédito no reversa costo/inventario; el reverso solo aplica a eventos estándar.
-- La persistencia es solo un mapeo borrador evento→rol→cuenta: no hay UI, activación, contabilización automática, períodos ni idempotencia de asientos en DB. La contabilización productiva sigue bloqueada por C-01–C-14.
+- La UI y el motor existen, pero no hay cuentas, reglas ni período productivos configurados. La contabilización productiva sigue bloqueada por C-01–C-14.
+- El motor usa una cuenta por rol; no representa dos cuentas del mismo rol ni banco→banco. La transferencia directa usa roles `bank`/`cash`.
+- Las notas E33/E34 se contabilizan como evento separado; no reversan costo/inventario.
+- Los pagos/anulaciones voided no generan reverso automático todavía.
 - Las listas SQL de `event_type`/`role` deben mantenerse sincronizadas a mano con `accounting-posting.ts`; los tipos `reversal`/`adjustment` no se persisten en esta tabla.
-- `service_role` puede invocar la RPC para cualquier dealer válido; la autorización de aplicación queda en el caller.
+- `service_role` puede invocar las RPC para cualquier dealer válido; la autorización de aplicación queda en el caller.

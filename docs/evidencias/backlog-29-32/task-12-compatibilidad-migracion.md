@@ -14,6 +14,9 @@
 | `20261111153959_sale_document_artifacts.sql` | artefactos inmutables y RPC de generación | Aditiva; el código anterior ignora la tabla | Bajo |
 | `20261111162020_sale_fee_legacy_compat.sql` | `classification_status`, `legacy_source`, modo `legacy` | Aditiva; el código anterior ignora las columnas | Bajo |
 | `20261111162020...` backfill | copia cargos históricos a `sale_order_fees` | No cambia importes ni facturas | Medio por volumen; ejecutar en ventana controlada |
+| `20261111164350_accounting_posting_engine.sql` | outbox, motor idempotente y lado de reglas | Aditiva; requiere cuentas/período para procesar | Medio: eventos quedan `failed` visibles si falta configuración |
+| `20261111165000_accounting_event_triggers.sql` | triggers de factura, costo, cobro, compra, retención, comisión y transferencia | Aditiva; no activa cuentas | Medio: triggerea eventos aunque no haya reglas; no bloquea negocio |
+| `20261111165548_accounting_adjustment_events.sql` | notas E33/E34 aceptadas | Aditiva | Bajo |
 
 ## Preflight obligatorio antes de desplegar
 

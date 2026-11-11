@@ -48,7 +48,9 @@ Fuentes: [tablero Autiva ERP Scrum](https://trello.com/b/aDDdo9Qg/autiva-erp-scr
 - [`task-6-contabilidad.md`](./task-6-contabilidad.md): diario de doble partida, períodos, inmutabilidad y reverso; catálogo/reglas y activación siguen bloqueados por C.
 - [`task-6-concurrencia.md`](./task-6-concurrencia.md): pruebas reales de dos sesiones para vehículo, origen contable, posting y reverso.
 - [`task-6-catalogo.md`](./task-6-catalogo.md): clasificación jerárquica e importación CSV validada del catálogo contable; no crea catálogo por defecto.
-- [`task-7-8-posting.md`](./task-7-8-posting.md): reglas puras de posting por rol y persistencia borrador del mapeo evento→rol→cuenta; activación e integración siguen pendientes de C.
+- [`task-7-8-posting.md`](./task-7-8-posting.md): reglas puras, motor idempotente, outbox durable, triggers de factura/costo/cobro/compra/pago/comisión/nota y UI de reglas/retry; activación sigue pendiente de C.
+- [`task-7-8-posting-matrix.md`](./task-7-8-posting-matrix.md): matriz evento→rol→cuenta y reglas de idempotencia/fallo.
+- [`task-12-compatibilidad-migracion.md`](./task-12-compatibilidad-migracion.md): secuencia y riesgos de las migraciones contables/documentales.
 - [`task-9-contabilidad.md`](./task-9-contabilidad.md): cierre y reapertura de períodos con motivo, permisos y auditoría; apertura, conciliación y reportes siguen pendientes.
 - [`task-9-conciliacion.md`](./task-9-conciliacion.md): helpers puros de balance, duplicados, faltantes y conciliación factura→contabilidad; conciliación auxiliar→mayor con datos de prueba está dentro del alcance de Producto, pero integración real y tolerancias profesionales siguen pendientes.
 - [`task-10-rentabilidad.md`](./task-10-rentabilidad.md): evidencia técnica de costo histórico por VIN, margen congelado, ajustes, consignación y reporte/exportación; la política contable C-05 sigue en borrador y pendiente de aprobación profesional.

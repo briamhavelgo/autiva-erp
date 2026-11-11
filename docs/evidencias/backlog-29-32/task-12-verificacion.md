@@ -30,12 +30,12 @@
 
 ## Reejecución tras artefactos documentales — 2026-11-11
 
-- `pnpm test` → ERP 59 archivos / 422 pruebas; CRM 9 / 43; Landing 1 / 3; todas ejecutadas.
+- `pnpm test` → ERP 61 archivos / 426 pruebas; CRM 9 / 43; Landing 1 / 3; todas ejecutadas.
 - `pnpm typecheck` y `pnpm lint` → 3/3 paquetes.
-- `pnpm build` → 3/3 paquetes, incluida la ruta `/api/sales/[orderId]/documents/[code]/pdf`.
-- `supabase test db` → 51 archivos / 990 pruebas.
-- `sale-document-generation.test.ts` 5/5; `sale-fee-presentation.test.ts` 3/3; `synthetic-documents.test.tsx` 3/3; `sale_document_artifacts.test.sql` 13/13; `sale_fee_legacy_compat.test.sql` 6/6.
-- Migraciones `20261111153959_sale_document_artifacts.sql` y `20261111162020_sale_fee_legacy_compat.sql` aplicadas solo al stack local. No hubo migración remota.
+- `pnpm build` → 3/3 paquetes tras limpiar `apps/erp/.next`; incluye `/accounting/reports`, `/accounting/reconciliation` y `/api/sales/[orderId]/documents/[code]/pdf`.
+- `supabase test db` → 52 archivos / 1,011 pruebas.
+- `accounting_posting_engine.test.sql` 21/21; `accounting-reports.test.ts` 2/2; `profitability-report.test.ts` 2/2; `sale-document-generation.test.ts` 5/5; `synthetic-documents.test.tsx` 3/3.
+- Migraciones nuevas (`sale_document_artifacts`, `sale_fee_legacy_compat`, `accounting_posting_engine`, `accounting_event_triggers`, `accounting_adjustment_events`) aplicadas solo al stack local. No hubo migración remota.
 - Matriz de compatibilidad y secuencia de despliegue: [`task-12-compatibilidad-migracion.md`](./task-12-compatibilidad-migracion.md).
 
 ## Git y CI

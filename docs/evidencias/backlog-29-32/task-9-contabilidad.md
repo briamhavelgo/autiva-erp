@@ -1,7 +1,7 @@
 # Task 9 — Evidencia de cierre/reapertura de períodos
 
 **Fecha:** 2026-11-10  
-**Estado:** mecánica de cierre y reapertura implementada; apertura, conciliación, formatos de reportes y cierre anual siguen pendientes de C.  
+**Estado:** cierre/reapertura, balance de comprobación, resultados, situación financiera y conciliación de auxiliares implementados; apertura real, cierre anual y aceptación contable siguen pendientes de C.
 **Alcance:** cierre de un período abierto sin borradores, reapertura con motivo, permisos de finanzas y auditoría. No se definen saldos de apertura, reglas de reconocimiento ni formatos de reportes.
 
 ## Cambios implementados
@@ -11,6 +11,13 @@
   - Trigger de período cerrado que solo permite la transición controlada a abierto.
   - RPCs `close_accounting_period(uuid, text)` y `reopen_accounting_period(uuid, text)` con validación de dealer/rol, motivo obligatorio, rechazo de cierre con asientos en borrador y auditoría en `audit_logs`.
 - `apps/erp/src/app/(dashboard)/accounting/actions.ts` y `accounting-client.tsx`: cierre/reapertura con motivo desde la UI, usando el permiso `finance` existente.
+
+## Reportes y conciliación
+
+- `apps/erp/src/lib/accounting-reports.ts`: resultados por cuenta, resultado neto, activos, pasivos, patrimonio con resultado incorporado y detección de descuadre en centavos.
+- `/accounting/reports`: filtros fecha/origen/cuenta, balance de comprobación, resultados, situación financiera y mayor reciente. Los filtros se aplican antes de limitar asientos.
+- `/accounting/reconciliation`: compara CxC, CxP, caja, bancos e inventario propio contra cuentas de control; muestra diferencias y no ajusta automáticamente. El inventario USD queda marcado como no verificable sin costo/tasa histórica.
+- `apps/erp/tests/accounting-reports.test.ts` → 2/2 y `accounting-reconciliation.test.ts` → 37/37.
 
 ## Pruebas y resultados
 
@@ -23,7 +30,9 @@
 ## Límites y pendientes
 
 - No se probó cierre contra contabilización simultánea ni cierre/apertura anual; no hay RPC de cierre masivo.
-- No se implementaron saldos de apertura, conciliación CxC/CxP/caja/bancos/inventario ni reportes con filtros/exportación. D1 lista ocho reportes, pero su prioridad, columnas y aceptación dependen de C-11 y de C-05 para costo/rentabilidad.
+- No se implementó importación de saldos de apertura reales; los datos sintéticos se pueden cargar como asiento de apertura, pero la fecha/corte y saldos requieren contador.
+- La conciliación muestra diferencias; no las corrige ni bloquea el cierre automáticamente. El inventario USD queda pendiente de costo/tasa histórica.
+- Los estados se presentan en DOP y no tienen exportación formal; la aceptación de columnas/formato depende de C-11.
 - El cierre usa el permiso `finance` existente; la segregación prepara/contabiliza/cierra de C-08 sigue pendiente.
 - No se modificó Trello, no hubo commit/push y la migración solo se aplicó al stack local.
 
