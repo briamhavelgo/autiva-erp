@@ -21,7 +21,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
   const supabase = await createSupabaseServerClient();
   const dealerId = session.profile.dealer_id!;
   const [{ data: order }, { data: dealer }, { data: feeRows }] = await Promise.all([
-    supabase.from("sale_orders").select("*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(*), profiles!sale_orders_salesperson_id_fkey(full_name)").eq("id", orderId).eq("dealer_id", dealerId).maybeSingle(),
+    supabase.from("sale_orders").select(`*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(id, dealer_id, branch_id, stock_no, vin, make, model, year, color, mileage, engine, transmission, status, source, lot_number, co2_g_km, list_price, list_currency, acquired_at, arrived_at, location, description, created_at, updated_at, photos), profiles!sale_orders_salesperson_id_fkey(full_name)`).eq("id", orderId).eq("dealer_id", dealerId).maybeSingle(),
     supabase.from("dealers").select("name, legal_name, rnc, address, phone, email, logo_url").eq("id", dealerId).maybeSingle(),
     supabase.from("sale_order_fees").select("concept, amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("sort_order")
   ]);

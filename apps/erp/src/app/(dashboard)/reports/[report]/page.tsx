@@ -188,7 +188,7 @@ export default async function OperationalReportPage({
       break;
     }
     case "vehicle-history": {
-      const data = await fetchVehicleHistoryReport(supabase, session.profile.dealer_id!, filters);
+      const data = await fetchVehicleHistoryReport(supabase, createSupabaseAdminClient(), session.profile.dealer_id!, filters);
       headers = ["Fecha", "Tipo de evento", "Referencia", "Descripción", "Estado", "Actor", "Importe", "Moneda"];
       rows = data.map((row) => ({ id: row.id, cells: [
         fmtDateTime(row.occurred_at), row.type, row.reference, row.description ?? "—", row.status ?? "—", row.actor ?? "—",

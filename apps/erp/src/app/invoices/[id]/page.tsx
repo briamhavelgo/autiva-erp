@@ -33,7 +33,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
 
   const { data: invoice } = await supabase
     .from("invoices")
-    .select("*, invoice_lines(*), sale_orders!invoices_order_id_fkey(*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(*))")
+    .select(`*, invoice_lines(*), sale_orders!invoices_order_id_fkey(*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(id, dealer_id, branch_id, stock_no, vin, make, model, year, color, mileage, engine, transmission, status, source, lot_number, co2_g_km, list_price, list_currency, acquired_at, arrived_at, location, description, created_at, updated_at, photos))`)
     .eq("id", id)
     .maybeSingle();
   if (!invoice) notFound();

@@ -64,7 +64,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       case "inventory": csv = toOwnInventoryCsv(await fetchOwnInventoryReport(supabase, createSupabaseAdminClient(), session.dealer.id, filters)); break;
       case "consignments": csv = toConsignmentCsv(await fetchConsignmentsReport(supabase, session.dealer.id, filters)); break;
       case "cost-of-sales": csv = toCostOfSalesCsv(await fetchCostOfSalesReport(supabase, session.dealer.id, filters)); break;
-      case "vehicle-history": csv = toVehicleHistoryCsv(await fetchVehicleHistoryReport(supabase, session.dealer.id, filters)); break;
+      case "vehicle-history": csv = toVehicleHistoryCsv(await fetchVehicleHistoryReport(supabase, createSupabaseAdminClient(), session.dealer.id, filters)); break;
     }
   }
 

@@ -1043,11 +1043,11 @@ function eventTimestamp(value: string): string {
   return value.length === 10 ? `${value}T00:00:00.000Z` : value;
 }
 
-export async function fetchVehicleHistoryReport(supabase: SupabaseClient, dealerId: string, filters: ReportFilters): Promise<VehicleHistoryEvent[]> {
+export async function fetchVehicleHistoryReport(supabase: SupabaseClient, adminSupabase: AdminSupabaseClient, dealerId: string, filters: ReportFilters): Promise<VehicleHistoryEvent[]> {
   const vin = filters.vin?.trim();
   if (!vin) return [];
 
-  const { data: vehicle, error: vehicleError } = await supabase.from("vehicles")
+  const { data: vehicle, error: vehicleError } = await adminSupabase.from("vehicles")
     .select("id, vin, source, supplier_id, dealer_invoice_no, purchase_price, purchase_currency, acquired_at, arrived_at")
     .eq("dealer_id", dealerId)
     .eq("vin", vin.toUpperCase())
@@ -1055,7 +1055,7 @@ export async function fetchVehicleHistoryReport(supabase: SupabaseClient, dealer
   if (vehicleError) throw new Error(vehicleError.message);
   if (!vehicle) return [];
 
-  const orders = await readReportRows((from, to) => supabase.from("sale_orders")
+  const orders = await readReportRows((from, to) => adminSupabase.from("sale_orders")
     .select("id, order_no, status, sale_date, created_at, total, sale_currency, salesperson_id")
     .eq("dealer_id", dealerId)
     .eq("vehicle_id", vehicle.id)
@@ -1065,42 +1065,42 @@ export async function fetchVehicleHistoryReport(supabase: SupabaseClient, dealer
   const orderIds = orders.map((order) => order.id);
   const orderChunks = splitIntoChunks(orderIds, 500);
   const [trackingEvents, vehicleCosts, costComponents, consignments, purchaseItems, profitabilityRows] = await Promise.all([
-    readReportRows((from, to) => supabase.from("vehicle_tracking_events")
+    readReportRows((from, to) => adminSupabase.from("vehicle_tracking_events")
       .select("id, stage, occurred_at, reference, notes, created_by")
       .eq("dealer_id", dealerId)
       .eq("vehicle_id", vehicle.id)
       .order("occurred_at", { ascending: true })
       .order("id", { ascending: true })
       .range(from, to)),
-    readReportRows((from, to) => supabase.from("vehicle_costs")
+    readReportRows((from, to) => adminSupabase.from("vehicle_costs")
       .select("id, type, amount, currency, date, note, source_type, source_id")
       .eq("dealer_id", dealerId)
       .eq("vehicle_id", vehicle.id)
       .order("date", { ascending: true })
       .order("id", { ascending: true })
       .range(from, to)),
-    readReportRows((from, to) => supabase.from("vehicle_cost_components")
+    readReportRows((from, to) => adminSupabase.from("vehicle_cost_components")
       .select("id, concept, amount, currency, capitalization, validation_status, document_ref, notes, source_type, source_id, created_by, created_at, validated_at, validated_by")
       .eq("dealer_id", dealerId)
       .eq("vehicle_id", vehicle.id)
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
       .range(from, to)),
-    readReportRows((from, to) => supabase.from("consignments")
+    readReportRows((from, to) => adminSupabase.from("consignments")
       .select("id, owner_name, status, created_at, agreed_amount, agreed_currency, commission_amount, notes")
       .eq("dealer_id", dealerId)
       .eq("vehicle_id", vehicle.id)
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
       .range(from, to)),
-    readReportRows((from, to) => supabase.from("purchase_order_items")
+    readReportRows((from, to) => adminSupabase.from("purchase_order_items")
       .select("id, purchase_order_id, amount, itbis, currency, description")
       .eq("dealer_id", dealerId)
       .eq("vehicle_id", vehicle.id)
       .order("purchase_order_id", { ascending: true })
       .order("id", { ascending: true })
       .range(from, to)),
-    readReportRows((from, to) => supabase.from("sale_profitability")
+    readReportRows((from, to) => adminSupabase.from("sale_profitability")
       .select("id")
       .eq("dealer_id", dealerId)
       .eq("vehicle_id", vehicle.id)
@@ -1113,42 +1113,42 @@ export async function fetchVehicleHistoryReport(supabase: SupabaseClient, dealer
   const profitabilityChunks = splitIntoChunks(profitabilityIds, 500);
 
   const [invoices, receivables, purchaseOrders, saleDocuments, supplierDocuments, adjustments] = await Promise.all([
-    Promise.all(orderChunks.map((ids) => readReportRows((from, to) => supabase.from("invoices")
+    Promise.all(orderChunks.map((ids) => readReportRows((from, to) => adminSupabase.from("invoices")
     .select("id, order_id, invoice_no, issue_date, status, total, currency, salesperson_name")
     .eq("dealer_id", dealerId)
     .in("order_id", ids)
     .order("issue_date", { ascending: true })
     .order("id", { ascending: true })
     .range(from, to)))).then((groups) => groups.flat()),
-    Promise.all(orderChunks.map((ids) => readReportRows((from, to) => supabase.from("receivables")
+    Promise.all(orderChunks.map((ids) => readReportRows((from, to) => adminSupabase.from("receivables")
     .select("id, sale_order_id, description, status, start_date, total, currency")
     .eq("dealer_id", dealerId)
     .in("sale_order_id", ids)
     .order("start_date", { ascending: true })
     .order("id", { ascending: true })
     .range(from, to)))).then((groups) => groups.flat()),
-    Promise.all(purchaseOrderChunks.map((ids) => readReportRows((from, to) => supabase.from("purchase_orders")
+    Promise.all(purchaseOrderChunks.map((ids) => readReportRows((from, to) => adminSupabase.from("purchase_orders")
       .select("id, po_no, supplier_id, status, placed_at, received_at, notes, created_at")
       .eq("dealer_id", dealerId)
       .in("id", ids)
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
       .range(from, to)))).then((groups) => groups.flat()),
-    Promise.all(orderChunks.map((ids) => readReportRows((from, to) => supabase.from("documents")
+    Promise.all(orderChunks.map((ids) => readReportRows((from, to) => adminSupabase.from("documents")
       .select("id, sale_order_id, name, category, uploaded_by, created_at")
       .eq("dealer_id", dealerId)
       .in("sale_order_id", ids)
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
       .range(from, to)))).then((groups) => groups.flat()),
-    Promise.all(purchaseOrderChunks.map((ids) => readReportRows((from, to) => supabase.from("supplier_tax_documents")
+    Promise.all(purchaseOrderChunks.map((ids) => readReportRows((from, to) => adminSupabase.from("supplier_tax_documents")
       .select("id, purchase_order_id, supplier_name, ncf, issue_date, ecf_status, record_status, created_by")
       .eq("dealer_id", dealerId)
       .in("purchase_order_id", ids)
       .order("issue_date", { ascending: true })
       .order("id", { ascending: true })
       .range(from, to)))).then((groups) => groups.flat()),
-    Promise.all(profitabilityChunks.map((ids) => readReportRows((from, to) => supabase.from("sale_profitability_adjustments")
+    Promise.all(profitabilityChunks.map((ids) => readReportRows((from, to) => adminSupabase.from("sale_profitability_adjustments")
       .select("id, profitability_id, amount, reason, created_by, created_at")
       .eq("dealer_id", dealerId)
       .in("profitability_id", ids)
@@ -1159,7 +1159,7 @@ export async function fetchVehicleHistoryReport(supabase: SupabaseClient, dealer
 
   const receivableIds = receivables.map((receivable) => receivable.id);
   const receivableChunks = splitIntoChunks(receivableIds, 500);
-  const amortizations = (await Promise.all(receivableChunks.map((ids) => readReportRows((from, to) => supabase.from("amortizations")
+  const amortizations = (await Promise.all(receivableChunks.map((ids) => readReportRows((from, to) => adminSupabase.from("amortizations")
     .select("id, receivable_id, amount, paid_amount, currency, due_date, paid_at, status")
     .eq("dealer_id", dealerId)
     .in("receivable_id", ids)
@@ -1169,7 +1169,7 @@ export async function fetchVehicleHistoryReport(supabase: SupabaseClient, dealer
 
   const supplierDocumentIds = supplierDocuments.map((document) => document.id);
   const supplierDocumentChunks = splitIntoChunks(supplierDocumentIds, 500);
-  const supplierDocumentPayments = (await Promise.all(supplierDocumentChunks.map((ids) => readReportRows((from, to) => supabase.from("supplier_tax_document_payments")
+  const supplierDocumentPayments = (await Promise.all(supplierDocumentChunks.map((ids) => readReportRows((from, to) => adminSupabase.from("supplier_tax_document_payments")
     .select("id, document_id, payment_id, paid_at, amount_paid, record_status, created_by")
     .eq("dealer_id", dealerId)
     .in("document_id", ids)
@@ -1179,21 +1179,21 @@ export async function fetchVehicleHistoryReport(supabase: SupabaseClient, dealer
   const supplierPaymentIds = [...new Set(supplierDocumentPayments.map((payment) => payment.payment_id).filter((id): id is string => Boolean(id)))];
 
   const paymentQueries = [
-    ...orderChunks.map((ids) => () => readReportRows((from, to) => supabase.from("payments")
+    ...orderChunks.map((ids) => () => readReportRows((from, to) => adminSupabase.from("payments")
       .select("id, sale_order_id, receivable_id, date, amount, currency, method, note, record_status, created_by")
       .eq("dealer_id", dealerId)
       .in("sale_order_id", ids)
       .order("date", { ascending: true })
       .order("id", { ascending: true })
       .range(from, to))),
-    ...receivableChunks.map((ids) => () => readReportRows((from, to) => supabase.from("payments")
+    ...receivableChunks.map((ids) => () => readReportRows((from, to) => adminSupabase.from("payments")
       .select("id, sale_order_id, receivable_id, date, amount, currency, method, note, record_status, created_by")
       .eq("dealer_id", dealerId)
       .in("receivable_id", ids)
       .order("date", { ascending: true })
       .order("id", { ascending: true })
       .range(from, to))),
-    ...splitIntoChunks(supplierPaymentIds, 500).map((ids) => () => readReportRows((from, to) => supabase.from("payments")
+    ...splitIntoChunks(supplierPaymentIds, 500).map((ids) => () => readReportRows((from, to) => adminSupabase.from("payments")
       .select("id, sale_order_id, receivable_id, date, amount, currency, method, note, record_status, created_by")
       .eq("dealer_id", dealerId)
       .in("id", ids)
@@ -1205,7 +1205,7 @@ export async function fetchVehicleHistoryReport(supabase: SupabaseClient, dealer
   const payments = [...paymentsById.values()];
 
   const supplierByIdIds = [...new Set([vehicle.supplier_id, ...purchaseOrders.map((order) => order.supplier_id)].filter((id): id is string => Boolean(id)))];
-  const suppliers = (await Promise.all(splitIntoChunks(supplierByIdIds, 500).map((ids) => readReportRows((from, to) => supabase.from("suppliers")
+  const suppliers = (await Promise.all(splitIntoChunks(supplierByIdIds, 500).map((ids) => readReportRows((from, to) => adminSupabase.from("suppliers")
     .select("id, name")
     .eq("dealer_id", dealerId)
     .in("id", ids)
@@ -1259,7 +1259,7 @@ export async function fetchVehicleHistoryReport(supabase: SupabaseClient, dealer
 
   const sourceChunks = splitIntoChunks([...sourceReferences.keys()], 500);
   const journalEntries = sourceChunks.length
-    ? (await Promise.all(sourceChunks.map((ids) => readReportRows((from, to) => supabase.from("journal_entries")
+    ? (await Promise.all(sourceChunks.map((ids) => readReportRows((from, to) => adminSupabase.from("journal_entries")
       .select("id, entry_no, entry_date, description, status, source_type, source_id, created_by, posted_by")
       .eq("dealer_id", dealerId)
       .in("status", ["posted", "reversed"])
@@ -1270,7 +1270,7 @@ export async function fetchVehicleHistoryReport(supabase: SupabaseClient, dealer
     : [];
   const entryIds = journalEntries.map((entry) => entry.id);
   const entryChunks = splitIntoChunks(entryIds, 500);
-  const journalLines = (await Promise.all(entryChunks.map((ids) => readReportRows((from, to) => supabase.from("journal_lines")
+  const journalLines = (await Promise.all(entryChunks.map((ids) => readReportRows((from, to) => adminSupabase.from("journal_lines")
     .select("entry_id, base_debit")
     .eq("dealer_id", dealerId)
     .in("entry_id", ids)
@@ -1308,7 +1308,7 @@ export async function fetchVehicleHistoryReport(supabase: SupabaseClient, dealer
     ...adjustmentActorIds
   ].filter((id): id is string => Boolean(id)))];
   const profiles = actorIds.length
-    ? (await Promise.all(splitIntoChunks(actorIds, 500).map((ids) => readReportRows((from, to) => supabase.from("profiles")
+    ? (await Promise.all(splitIntoChunks(actorIds, 500).map((ids) => readReportRows((from, to) => adminSupabase.from("profiles")
       .select("id, full_name")
       .eq("dealer_id", dealerId)
       .in("id", ids)
