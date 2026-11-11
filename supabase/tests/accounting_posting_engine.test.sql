@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(23);
+select plan(29);
 
 insert into public.dealers (id, name, slug, status)
 values ('b9444444-4444-4444-8444-000000000001', 'Posting A', 'posting-a', 'active');
@@ -36,6 +36,9 @@ values
   ('b9444444-4444-4444-8444-000000000001', 'sale_credit', 'accounts_receivable', 'b9444444-4444-4444-8444-000000000101'),
   ('b9444444-4444-4444-8444-000000000001', 'sale_credit', 'sales_revenue', 'b9444444-4444-4444-8444-000000000105'),
   ('b9444444-4444-4444-8444-000000000001', 'sale_credit', 'tax_payable', 'b9444444-4444-4444-8444-000000000104'),
+  ('b9444444-4444-4444-8444-000000000001', 'sale_cash', 'cash', 'b9444444-4444-4444-8444-000000000112'),
+  ('b9444444-4444-4444-8444-000000000001', 'sale_cash', 'sales_revenue', 'b9444444-4444-4444-8444-000000000105'),
+  ('b9444444-4444-4444-8444-000000000001', 'sale_cash', 'tax_payable', 'b9444444-4444-4444-8444-000000000104'),
   ('b9444444-4444-4444-8444-000000000001', 'cost_of_sale', 'cost_of_sales', 'b9444444-4444-4444-8444-000000000106'),
   ('b9444444-4444-4444-8444-000000000001', 'cost_of_sale', 'inventory', 'b9444444-4444-4444-8444-000000000102'),
   ('b9444444-4444-4444-8444-000000000001', 'customer_collection', 'bank', 'b9444444-4444-4444-8444-000000000107'),
@@ -125,6 +128,66 @@ select is(
 
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+
+insert into public.sale_orders (id, dealer_id, order_no, status, sale_type, down_payment)
+values
+  ('b9444444-4444-4444-8444-000000000052', 'b9444444-4444-4444-8444-000000000001', 'POST-CASH-1', 'confirmed', 'cash', 1180),
+  ('b9444444-4444-4444-8444-000000000053', 'b9444444-4444-4444-8444-000000000001', 'POST-CONS-1', 'confirmed', 'financed', 0);
+
+insert into public.payments (id, dealer_id, sale_order_id, amount, currency, method, date)
+values ('b9444444-4444-4444-8444-000000000402', 'b9444444-4444-4444-8444-000000000001', 'b9444444-4444-4444-8444-000000000052', 1180, 'DOP', 'cash', '2026-11-11');
+
+insert into public.invoices (
+  id, dealer_id, invoice_no, order_id, ncf_type, ncf, customer_name,
+  subtotal, itbis, total, currency, issue_date
+) values
+  ('b9444444-4444-4444-8444-000000000203', 'b9444444-4444-4444-8444-000000000001', 'POST-CASH-INV', 'b9444444-4444-4444-8444-000000000052', 'B01', 'B0100000003', 'Cliente Contado', 1000, 180, 1180, 'DOP', '2026-11-11'),
+  ('b9444444-4444-4444-8444-000000000204', 'b9444444-4444-4444-8444-000000000001', 'POST-CONS-INV', 'b9444444-4444-4444-8444-000000000053', 'B01', 'B0100000004', 'Cliente Consignación', 1000, 180, 1180, 'DOP', '2026-11-11');
+
+select is(
+  (select status from public.journal_entries where source_type = 'invoice_revenue' and source_id = 'b9444444-4444-4444-8444-000000000203'),
+  'posted',
+  'cash invoice posts a sale_cash entry'
+);
+select is(
+  (select sum(debit) from public.journal_lines l
+   join public.journal_entries e on e.id = l.entry_id and e.dealer_id = l.dealer_id
+   where e.source_type = 'invoice_revenue' and e.source_id = 'b9444444-4444-4444-8444-000000000203' and l.account_id = 'b9444444-4444-4444-8444-000000000112'),
+  1180::numeric,
+  'cash invoice debits the cash account once'
+);
+select is(
+  (select count(*) from public.journal_entries where source_type = 'payment_collection' and source_id = 'b9444444-4444-4444-8444-000000000402'),
+  0::bigint,
+  'cash initial payment does not duplicate the cash movement'
+);
+
+update public.sale_profitability
+set sale_kind = 'consignment', revenue_amount = 1000, cost_amount = 500,
+    margin_amount = 0, owner_amount = 950, commission_amount = 50, cost_status = 'validated'
+where dealer_id = 'b9444444-4444-4444-8444-000000000001' and invoice_id = 'b9444444-4444-4444-8444-000000000204';
+select is(
+  (select count(*) from public.journal_entries where source_type = 'invoice_cost' and source_id = 'b9444444-4444-4444-8444-000000000204'),
+  0::bigint,
+  'consignment does not generate own inventory/cost'
+);
+
+insert into public.sale_orders (id, dealer_id, order_no, status, sale_type, down_payment)
+values ('b9444444-4444-4444-8444-000000000054', 'b9444444-4444-4444-8444-000000000001', 'POST-FIN-1', 'confirmed', 'financed', 200);
+insert into public.payments (id, dealer_id, sale_order_id, amount, currency, method, date)
+values ('b9444444-4444-4444-8444-000000000403', 'b9444444-4444-4444-8444-000000000001', 'b9444444-4444-4444-8444-000000000054', 200, 'DOP', 'transfer', '2026-11-11');
+select is(
+  (select status from public.journal_entries where source_type = 'payment_collection' and source_id = 'b9444444-4444-4444-8444-000000000403'),
+  'posted',
+  'financed initial payment posts a collection entry'
+);
+select is(
+  (select sum(debit) from public.journal_lines l
+   join public.journal_entries e on e.id = l.entry_id and e.dealer_id = l.dealer_id
+   where e.source_type = 'payment_collection' and e.source_id = 'b9444444-4444-4444-8444-000000000403' and l.account_id = 'b9444444-4444-4444-8444-000000000107'),
+  200::numeric,
+  'financed initial payment debits the bank account'
+);
 
 select lives_ok(
   $$select public.enqueue_accounting_event(

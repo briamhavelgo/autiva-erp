@@ -29,5 +29,5 @@
 
 ## Evidencia
 
-- `supabase/tests/accounting_posting_engine.test.sql` → 23/23.
-- Cubre factura, costo, cobro, compra, pago con retención, comisión devengada/pagada, transferencia, evento sin reglas, recuperación y evento fuera de período.
+- `supabase/tests/accounting_posting_engine.test.sql` → 29/29.
+- Cubre factura crédito/contado, costo, cobro, pago inicial financiado, compra, pago con retención, comisión devengada/pagada, transferencia, consignación sin costo, reverso por anulación, evento sin reglas, recuperación y evento fuera de período.
