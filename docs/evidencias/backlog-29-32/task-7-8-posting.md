@@ -62,6 +62,7 @@ La UI `/accounting` permite guardar reglas borrador y reintentar eventos fallido
 - La UI y el motor existen, pero no hay cuentas, reglas ni período productivos configurados. La contabilización productiva sigue bloqueada por C-01–C-14.
 - El motor usa una cuenta por rol; no representa dos cuentas del mismo rol ni banco→banco. La transferencia directa usa roles `bank`/`cash`.
 - Las notas E33/E34 se contabilizan como evento separado; no reversan costo/inventario.
+- La permuta no se contabiliza: falta el vínculo operativo venta↔unidad recibida↔comprobante. Dependencia formal en [`task-8-permuta-dependency.md`](./task-8-permuta-dependency.md), coordinada con #9/#13/#15.
 - Los pagos/anulaciones voided no generan reverso automático todavía.
 - Las listas SQL de `event_type`/`role` deben mantenerse sincronizadas a mano con `accounting-posting.ts`; los tipos `reversal`/`adjustment` no se persisten en esta tabla.
 - `service_role` puede invocar las RPC para cualquier dealer válido; la autorización de aplicación queda en el caller.
