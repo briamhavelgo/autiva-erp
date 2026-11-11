@@ -49,16 +49,18 @@ Fuentes: [tablero Autiva ERP Scrum](https://trello.com/b/aDDdo9Qg/autiva-erp-scr
 - [`task-6-concurrencia.md`](./task-6-concurrencia.md): pruebas reales de dos sesiones para vehículo, origen contable, posting y reverso.
 - [`task-6-catalogo.md`](./task-6-catalogo.md): clasificación jerárquica e importación CSV validada del catálogo contable; no crea catálogo por defecto.
 - [`task-7-8-posting.md`](./task-7-8-posting.md): reglas puras, motor idempotente, outbox durable, triggers de factura/costo/cobro/compra/pago/comisión/nota y UI de reglas/retry; activación sigue pendiente de C.
-- [`task-7-8-posting-matrix.md`](./task-7-8-posting-matrix.md): matriz evento→rol→cuenta y reglas de idempotencia/fallo.
+- [`task-7-8-posting-matrix.md`](./task-7-8-posting-matrix.md): matriz evento→rol→cuenta, casos esperado/obtenido y reglas de idempotencia/fallo; 45/45 en el motor.
+- [`task-4-coordinacion-18-19-20.md`](./task-4-coordinacion-18-19-20.md): mapa de reutilización de expediente/checklist/generación con #18/#19/#20.
+- [`task-12-estado-criterios.md`](./task-12-estado-criterios.md): estado separado de implementación, prueba, revisión visual, aceptación, aprobación y activación por cada check de #29–#32.
 - [`task-8-permuta-dependency.md`](./task-8-permuta-dependency.md): bloqueo formal de permuta por falta de vínculo venta↔unidad recibida↔comprobante; dependencia #9/#13/#15.
 - [`task-12-compatibilidad-migracion.md`](./task-12-compatibilidad-migracion.md): secuencia y riesgos de las migraciones contables/documentales.
-- [`task-9-contabilidad.md`](./task-9-contabilidad.md): cierre y reapertura de períodos con motivo, permisos y auditoría; apertura, conciliación y reportes siguen pendientes.
+- [`task-9-contabilidad.md`](./task-9-contabilidad.md): cierre/reapertura, apertura y cierre anual sintéticos, estados financieros, CSV y conciliación; falta apertura real y aprobación contable.
 - [`task-9-conciliacion.md`](./task-9-conciliacion.md): helpers puros de balance, duplicados, faltantes y conciliación factura→contabilidad; conciliación auxiliar→mayor con datos de prueba está dentro del alcance de Producto, pero integración real y tolerancias profesionales siguen pendientes.
 - [`task-10-rentabilidad.md`](./task-10-rentabilidad.md): evidencia técnica de costo histórico por VIN, margen congelado, ajustes, consignación y reporte/exportación; la política contable C-05 sigue en borrador y pendiente de aprobación profesional.
 - [`task-11-reportes.md`](./task-11-reportes.md): ventas, CxC (incluye antigüedad, estado de cuenta, recibos/anticipos y saldo por cliente), inventario propio, consignación, costo de venta e historial enriquecido por VIN (requiere finanzas) con filtros/CSV; recuperados sigue aplazado.
 - [`task-12-verificacion.md`](./task-12-verificacion.md): build, suites, typecheck, lint y pgTAP reportados; aceptación Trello/QA y aprobaciones profesionales D/F/C pendientes.
 
-Estas pruebas son mecánicas/sintéticas: no constituyen aprobación profesional legal/fiscal/contable ni habilitan operaciones reales. La reejecución del 2026-11-11 dejó ERP 61/428, CRM 9/43, Landing 1/3, typecheck/lint/build 3/3 y pgTAP 54/1,023; el detalle está en `task-12-verificacion.md`. Tampoco prueban por sí solos despliegue o activación productiva.
+Estas pruebas son mecánicas/sintéticas: no constituyen aprobación profesional legal/fiscal/contable ni habilitan operaciones reales. La reejecución del 2026-11-11 dejó ERP 63/434, CRM 9/43, Landing 1/3, typecheck/lint/build 3/3 y pgTAP 55/1,062; el detalle está en `task-12-verificacion.md`. Tampoco prueban por sí solos despliegue o activación productiva.
 
 ## Registro por criterio
 

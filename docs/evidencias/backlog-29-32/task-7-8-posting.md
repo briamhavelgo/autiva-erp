@@ -49,9 +49,9 @@ La UI `/accounting` permite guardar reglas borrador y reintentar eventos fallido
 
 - `apps/erp/tests/accounting-posting.test.ts` → 31/31.
 - `supabase/tests/accounting_posting_rules.test.sql` → 42/42.
-- `supabase/tests/accounting_posting_engine.test.sql` → 29/29: factura crédito/contado, costo, cobro, pago inicial financiado, compra, pago con retención, comisión devengada/pagada, transferencia, consignación sin costo, reverso por anulación, evento fallido y recuperación.
-- `pnpm typecheck`, `pnpm lint` y `pnpm build` → 3/3.
-- No se tocaron migraciones remotas, Trello ni commit/push en esta evidencia.
+- `supabase/tests/accounting_posting_engine.test.sql` → 45/45: factura crédito/contado, costo, cobro parcial/total con ITBIS retenido, pago inicial financiado, USD con tasa histórica y sin tasa (fallo visible), compra, pago con retención, comisión devengada/pagada sin duplicar gasto, transferencia sin ingreso/gasto, nota de crédito E34, consignación sin costo, reverso por anulación, cross-dealer y evento fallido/recuperación.
+- `pnpm typecheck`, `pnpm lint` y `pnpm build` → 3/3; suite ERP 63/434 y pgTAP 55/1,062.
+- Migraciones nuevas: `20261111180000_accounting_usd_withholding_events.sql` y `20261111180100_accounting_tax_receivable_side.sql`, aplicadas solo al stack local.
 
 ## Límites
 
