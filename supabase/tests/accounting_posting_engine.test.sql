@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(45);
+select plan(48);
 
 insert into public.dealers (id, name, slug, status)
 values ('b9444444-4444-4444-8444-000000000001', 'Posting A', 'posting-a', 'active');
@@ -37,6 +37,7 @@ values
   ('b9444444-4444-4444-8444-000000000001', 'sale_credit', 'sales_revenue', 'b9444444-4444-4444-8444-000000000105'),
   ('b9444444-4444-4444-8444-000000000001', 'sale_credit', 'tax_payable', 'b9444444-4444-4444-8444-000000000104'),
   ('b9444444-4444-4444-8444-000000000001', 'sale_cash', 'cash', 'b9444444-4444-4444-8444-000000000112'),
+  ('b9444444-4444-4444-8444-000000000001', 'sale_cash', 'bank', 'b9444444-4444-4444-8444-000000000107'),
   ('b9444444-4444-4444-8444-000000000001', 'sale_cash', 'sales_revenue', 'b9444444-4444-4444-8444-000000000105'),
   ('b9444444-4444-4444-8444-000000000001', 'sale_cash', 'tax_payable', 'b9444444-4444-4444-8444-000000000104'),
   ('b9444444-4444-4444-8444-000000000001', 'cost_of_sale', 'cost_of_sales', 'b9444444-4444-4444-8444-000000000106'),
@@ -166,6 +167,26 @@ select is(
   (select status from public.accounting_event_outbox where source_type = 'invoice_revenue' and source_id = 'b9444444-4444-4444-8444-000000000206'),
   'failed',
   'a USD invoice without rate is queued as failed without aborting the invoice'
+);
+
+insert into public.sale_orders (id, dealer_id, order_no, status, sale_type, down_payment)
+values ('b9444444-4444-4444-8444-000000000057', 'b9444444-4444-4444-8444-000000000001', 'POST-CASH-TRANSFER', 'confirmed', 'cash', 1180);
+insert into public.payments (id, dealer_id, sale_order_id, amount, currency, method, date)
+values ('b9444444-4444-4444-8444-000000000405', 'b9444444-4444-4444-8444-000000000001', 'b9444444-4444-4444-8444-000000000057', 1180, 'DOP', 'transfer', '2026-11-11');
+insert into public.invoices (
+  id, dealer_id, invoice_no, order_id, ncf_type, ncf, customer_name,
+  subtotal, itbis, total, currency, issue_date
+) values (
+  'b9444444-4444-4444-8444-000000000208', 'b9444444-4444-4444-8444-000000000001',
+  'POST-CASH-TRANSFER-INV', 'b9444444-4444-4444-8444-000000000057', 'B01', 'B0100000008', 'Cliente Contado Transferencia', 1000, 180, 1180, 'DOP', '2026-11-11'
+);
+select is(
+  (select sum(debit) from public.journal_lines l
+   join public.journal_entries e on e.id = l.entry_id and e.dealer_id = l.dealer_id
+   where e.source_type = 'invoice_revenue' and e.source_id = 'b9444444-4444-4444-8444-000000000208'
+     and l.account_id = 'b9444444-4444-4444-8444-000000000107'),
+  1180::numeric,
+  'a cash sale paid by transfer debits the bank, not generic cash'
 );
 
 insert into public.payments (id, dealer_id, receivable_id, amount, itbis_retained, currency, method, date)
@@ -330,6 +351,26 @@ select is(
   'purchase entry has inventory, tax and payable lines'
 );
 
+insert into public.suppliers (id, dealer_id, name)
+values ('b9444444-4444-4444-8444-000000000609', 'b9444444-4444-4444-8444-000000000001', 'Proveedor con PO');
+insert into public.purchase_orders (id, dealer_id, po_no, supplier_id)
+values ('b9444444-4444-4444-8444-000000000610', 'b9444444-4444-4444-8444-000000000001', 'PO-POST-1', 'b9444444-4444-4444-8444-000000000609');
+insert into public.supplier_tax_documents (
+  id, dealer_id, supplier_id, purchase_order_id, supplier_name, supplier_document_type,
+  supplier_document_enc, supplier_document_hash, ncf, source_file_path, source_mime,
+  issue_date, expense_type, currency, exchange_rate, amount_goods, itbis_facturado
+) values (
+  'b9444444-4444-4444-8444-000000000611', 'b9444444-4444-4444-8444-000000000001',
+  'b9444444-4444-4444-8444-000000000609', 'b9444444-4444-4444-8444-000000000610',
+  'Proveedor con PO', 1, 'test-enc', 'test-hash', 'B0100000007',
+  'dealer/606/posting-po.pdf', 'application/pdf', '2026-11-11', 1, 'DOP', 1, 1000, 180
+);
+select is(
+  (select count(*) from public.accounting_event_outbox where source_type = 'supplier_tax_document' and source_id = 'b9444444-4444-4444-8444-000000000611'),
+  0::bigint,
+  'a purchase linked to a purchase order does not duplicate the purchase event'
+);
+
 insert into public.supplier_tax_document_payments (
   id, dealer_id, document_id, paid_at, amount_paid, payment_form,
   exchange_rate, itbis_retained, isr_retention_type, isr_retained
@@ -430,6 +471,24 @@ select is(
   (select status from public.accounting_event_outbox where source_type = 'out_of_period' and source_id = 'b9444444-4444-4444-8444-000000000605'),
   'failed',
   'the out-of-period event remains visible as failed'
+);
+
+select public.enqueue_accounting_event(
+  'b9444444-4444-4444-8444-000000000001', 'consignment_sale', 'manual_retry', 'b9444444-4444-4444-8444-000000000612',
+  '2026-11-11', 'Consignación sin reglas', '{"accounts_receivable":100,"consignment_payable":90,"commission_income":10}'::jsonb, 'DOP', 1, '{}'::jsonb
+);
+select public.process_accounting_event((select id from public.accounting_event_outbox where source_type = 'manual_retry' and source_id = 'b9444444-4444-4444-8444-000000000612'));
+insert into public.accounting_posting_rules (dealer_id, event_type, role, account_id)
+values
+  ('b9444444-4444-4444-8444-000000000001', 'consignment_sale', 'accounts_receivable', 'b9444444-4444-4444-8444-000000000101'),
+  ('b9444444-4444-4444-8444-000000000001', 'consignment_sale', 'consignment_payable', 'b9444444-4444-4444-8444-000000000103'),
+  ('b9444444-4444-4444-8444-000000000001', 'consignment_sale', 'commission_income', 'b9444444-4444-4444-8444-000000000105');
+select public.retry_accounting_event((select id from public.accounting_event_outbox where source_type = 'manual_retry' and source_id = 'b9444444-4444-4444-8444-000000000612'));
+select public.process_accounting_event((select id from public.accounting_event_outbox where source_type = 'manual_retry' and source_id = 'b9444444-4444-4444-8444-000000000612'));
+select is(
+  (select status from public.accounting_event_outbox where source_type = 'manual_retry' and source_id = 'b9444444-4444-4444-8444-000000000612'),
+  'processed',
+  'retry_accounting_event re-queues a failed event for recovery'
 );
 
 reset role;
