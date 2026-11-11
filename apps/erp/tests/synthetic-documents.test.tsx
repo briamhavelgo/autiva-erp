@@ -41,6 +41,8 @@ describe("synthetic documents", () => {
       nonChargeableFees={[{ label: "Marbete", amount: "RD$3,000.00", modeLabel: "Informativo" }]}
       financingInstitution="Banco Sintético"
       salesperson="Vendedor QA"
+      total="RD$920,000.00"
+      taxNote="Precio con ITBIS incluido; el desglose fiscal se emite en la factura."
       draftLabel={draftLabel}
     />));
     const cuadre = pdfBytes(await renderToBuffer(<CuadrePdf
@@ -57,6 +59,7 @@ describe("synthetic documents", () => {
       fees={[{ label: "Cargo adicional", amount: "RD$20,000.00", modeLabel: "Cobrable" }, { label: "Marbete", amount: "RD$3,000.00", modeLabel: "Informativo" }]}
       total={920000}
       notes="Precio incluye ITBIS; el cargo adicional se suma una sola vez."
+      taxNote="Precio con ITBIS incluido; el desglose fiscal se emite en la factura."
       draftLabel={draftLabel}
     />));
 
@@ -89,6 +92,8 @@ describe("synthetic documents", () => {
       nonChargeableFees={[]}
       financingInstitution={null}
       salesperson="Vendedor QA"
+      total="RD$900,000.00"
+      taxNote="Precio con ITBIS incluido; sin cargos adicionales."
       draftLabel={draftLabel}
     />));
     const cuadre = pdfBytes(await renderToBuffer(<CuadrePdf
@@ -105,6 +110,7 @@ describe("synthetic documents", () => {
       fees={[]}
       total={900000}
       notes="Compra local sin cargos automáticos; precio con ITBIS incluido."
+      taxNote="Precio con ITBIS incluido; sin cargos adicionales."
       draftLabel={draftLabel}
     />));
 

@@ -134,6 +134,7 @@ export default async function ProfitabilityReportPage({
                   <TableHead className="text-right">Margen DOP</TableHead>
                   <TableHead className="text-right">Ajustes</TableHead>
                   <TableHead className="text-right">Margen ajustado</TableHead>
+                  <TableHead>Asiento</TableHead>
                   <TableHead>Costo</TableHead>
                 </TableRow>
               </TableHeader>
@@ -154,6 +155,7 @@ export default async function ProfitabilityReportPage({
                     <TableCell className="text-right">{row.margin_amount == null ? "—" : fmtMoney(row.margin_amount, "DOP")}</TableCell>
                     <TableCell className="text-right">{row.adjustment_amount ? fmtMoney(row.adjustment_amount, "DOP") : "—"}</TableCell>
                     <TableCell className="text-right font-medium">{row.adjusted_margin == null ? "Pendiente" : fmtMoney(row.adjusted_margin, "DOP")}</TableCell>
+                    <TableCell>{row.journal_entry_no == null ? "-" : `#${row.journal_entry_no}`}</TableCell>
                     <TableCell>
                       <Badge variant={row.cost_status === "validated" ? "default" : "outline"}>
                         {row.cost_status === "validated" ? "Validado" : "Pendiente"}

@@ -70,6 +70,41 @@ describe("profitability report filters", () => {
     expect(calls).toContainEqual(["order:id", { ascending: true }]);
   });
 
+  it("enlaza la fila con el asiento contable de la factura", async () => {
+    const calls: Array<[string, unknown]> = [];
+    const profitabilityRow = {
+      id: "p1",
+      invoice_id: "inv-1",
+      vehicle_id: null,
+      sale_kind: "own",
+      sale_price: 1000,
+      sale_currency: "DOP",
+      revenue_amount: 1000,
+      cost_amount: 800,
+      margin_amount: 200,
+      owner_amount: 0,
+      commission_amount: 0,
+      cost_status: "validated",
+      cost_policy_version: "c05-draft-v1",
+      recognized_at: "2026-11-11",
+      sale_orders: null,
+      invoices: { invoice_no: "F-1" },
+      vehicles: null
+    };
+    const supabase = {
+      from: (table: string) => {
+        if (table === "sale_profitability") return query([profitabilityRow], calls);
+        if (table === "journal_entries") return query([{ entry_no: 9, source_id: "inv-1" }], calls);
+        return query([], calls);
+      }
+    };
+
+    const rows = await fetchProfitabilityReport(supabase as never, "dealer-1", {});
+    expect(rows[0]?.journal_entry_no).toBe(9);
+    expect(calls).toContainEqual(["source_type", "invoice_revenue"]);
+    expect(calls).toContainEqual(["source_id", ["inv-1"]]);
+  });
+
   it("devuelve vacío si el vendedor no existe en el dealer", async () => {
     const calls: Array<[string, unknown]> = [];
     const supabase = {

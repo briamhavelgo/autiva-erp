@@ -24,7 +24,7 @@ const styles = StyleSheet.create({
   totals: { marginTop: 18, marginLeft: "52%" },
   totalRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 4 },
   grandTotal: { borderTop: "1px solid #64748b", paddingTop: 5, marginTop: 5, fontFamily: "Helvetica-Bold", fontSize: 11 },
-  paragraph: { marginTop: 10, lineHeight: 1.45 },
+  paragraph: { marginTop: 10 },
   sectionTitle: { marginTop: 15, fontFamily: "Helvetica-Bold", fontSize: 10 },
   listItem: { marginTop: 4, marginLeft: 12 },
   signatures: { flexDirection: "row", justifyContent: "space-between", marginTop: 52 },
@@ -165,10 +165,12 @@ export type ContractPdfProps = {
   nonChargeableFees?: Array<{ label: string; amount: string; modeLabel: string }>;
   financingInstitution: string | null;
   salesperson: string | null;
+  total?: string | null;
+  taxNote?: string | null;
   draftLabel?: string | null;
 };
 
-export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, currency, downPayment, bankFinanced, term, rate, dealerFinanced, dealerTerm, dealerRate, fees, nonChargeableFees = [], financingInstitution, salesperson, draftLabel = null }: ContractPdfProps) {
+export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, currency, downPayment, bankFinanced, term, rate, dealerFinanced, dealerTerm, dealerRate, fees, nonChargeableFees = [], financingInstitution, salesperson, total = null, taxNote = "Los importes se expresan en la moneda indicada; el desglose fiscal se emite en la factura.", draftLabel = null }: ContractPdfProps) {
   return (
     <Document title={`${customer.fullName} CONTRATO ${orderNo}`} author="Autiva">
       <Page size="LETTER" style={styles.page}>
@@ -176,7 +178,7 @@ export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, c
         <DraftBanner label={draftLabel} />
         <Text style={styles.title}>CONTRATO DE COMPRAVENTA DE VEHÍCULO</Text>
         <Text style={styles.centered}>Orden No. {orderNo} · {date}</Text>
-        <Text style={styles.paragraph}>Entre <Text style={{ fontFamily: "Helvetica-Bold" }}>{dealer.name}</Text>, en lo adelante "EL VENDEDOR", y <Text style={{ fontFamily: "Helvetica-Bold" }}>{customer.fullName}</Text>, {customer.document}, en lo adelante "EL COMPRADOR", se celebra el presente contrato:</Text>
+        <Text style={styles.paragraph}>Entre {dealer.name} ("EL VENDEDOR") y {customer.fullName}, {customer.document} ("EL COMPRADOR"), se celebra este contrato:</Text>
         <Text style={styles.sectionTitle}>PRIMERO — OBJETO</Text>
         <Text style={styles.paragraph}>El VENDEDOR vende al COMPRADOR el siguiente vehículo:</Text>
         <Text style={styles.listItem}>• Marca/Modelo: {vehicle.make} {vehicle.model} {vehicle.year ?? ""}</Text>
@@ -192,8 +194,10 @@ export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, c
         {term > 0 ? <Text style={styles.listItem}>• Plazo banco: {term} meses · Tasa anual: {rate}%</Text> : null}
         {dealerTerm > 0 ? <Text style={styles.listItem}>• Financiamiento directo del dealer: {dealerFinanced}</Text> : null}
         {dealerTerm > 0 ? <Text style={styles.listItem}>• Plazo dealer: {dealerTerm} meses · Tasa anual: {dealerRate}%</Text> : null}
+        {total ? <Text style={styles.paragraph}>Total comercial: {total}.</Text> : null}
+        <Text style={styles.small}>{taxNote}</Text>
         <Text style={styles.sectionTitle}>TERCERO — ENTREGA</Text>
-        <Text style={styles.paragraph}>El VENDEDOR entregará el vehículo libre de gravámenes, en el estado en que se encuentra, en la fecha acordada. El COMPRADOR declara haber inspeccionado el vehículo y acepta su estado.</Text>
+        <Text style={styles.paragraph}>El VENDEDOR entregará el vehículo libre de gravámenes y en el estado en que se encuentra. El COMPRADOR declara haberlo inspeccionado y acepta su estado.</Text>
         <Text style={styles.sectionTitle}>CUARTO — ACEPTACIÓN</Text>
         <Text style={styles.paragraph}>Las partes aceptan el presente contrato en todas sus partes.</Text>
         <View style={styles.signatures}><View style={styles.signature}><Text>EL VENDEDOR</Text><Text>{salesperson ?? ""}</Text></View><View style={styles.signature}><Text>EL COMPRADOR</Text><Text>{customer.fullName}</Text></View></View>
@@ -216,10 +220,11 @@ export type CuadrePdfProps = {
   fees: Array<{ label: string; amount: string; modeLabel: string }>;
   total: number;
   notes?: string | null;
+  taxNote?: string | null;
   draftLabel?: string | null;
 };
 
-export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, price, downPayment, bankFinanced, dealerFinanced, fees, total, notes, draftLabel = null }: CuadrePdfProps) {
+export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, price, downPayment, bankFinanced, dealerFinanced, fees, total, notes, taxNote = "Los importes se expresan en la moneda indicada; el desglose fiscal se emite en la factura.", draftLabel = null }: CuadrePdfProps) {
   return (
     <Document title={`${customer.fullName} CUADRE ${orderNo}`} author="Autiva">
       <Page size="LETTER" style={styles.page}>
@@ -248,7 +253,7 @@ export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, 
           <View style={styles.totalRow}><Text>Financiamiento dealer</Text><Text>{money(dealerFinanced, currency)}</Text></View>
           <View style={[styles.totalRow, styles.grandTotal]}><Text>Total comercial</Text><Text>{money(total, currency)}</Text></View>
         </View>
-        <Text style={styles.small}>Los importes no incluyen impuestos no desglosados. Los conceptos informativos o incluidos no se suman de nuevo.</Text>
+        <Text style={styles.small}>{taxNote} Los conceptos informativos o incluidos no se suman de nuevo.</Text>
         {notes ? <Text style={styles.paragraph}>Observaciones: {notes}</Text> : null}
         <View style={styles.signatures}><View style={styles.signature}><Text>PREPARADO POR</Text></View><View style={styles.signature}><Text>AUTORIZADO POR</Text></View></View>
       </Page>
@@ -275,7 +280,7 @@ export function ReceiptPdf({ dealer, orderNo, date, customer, vehicle, salespers
         <DraftBanner label={draftLabel} />
         <Text style={styles.title}>CONSTANCIA DE RECEPCIÓN DE VEHÍCULO</Text>
         <Text style={styles.centered}>Orden No. {orderNo} · {date}</Text>
-        <Text style={styles.paragraph}>Yo, <Text style={{ fontFamily: "Helvetica-Bold" }}>{customer.fullName}</Text>, {customer.document}, declaro haber recibido de {dealer.name} el vehículo que se describe a continuación, a mi entera satisfacción.</Text>
+        <Text style={styles.paragraph}>Yo, <Text style={{ fontFamily: "Helvetica-Bold" }}>{customer.fullName}</Text>, {customer.document}, declaro haber recibido de {dealer.name} el vehículo descrito en este documento, a mi entera satisfacción.</Text>
         <Text style={styles.sectionTitle}>DATOS DEL VEHÍCULO</Text>
         <Text style={styles.listItem}>• Marca/Modelo: {vehicle.make} {vehicle.model} {vehicle.year ?? ""}</Text>
         <Text style={styles.listItem}>• VIN: {vehicle.vin} · Stock: {vehicle.stockNo}</Text>

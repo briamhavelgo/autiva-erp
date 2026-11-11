@@ -34,6 +34,7 @@ export interface ProfitabilityReportRow {
   cost_status: string;
   policy_version: string;
   recognized_at: string;
+  journal_entry_no: number | null;
 }
 
 type SupabaseClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
@@ -120,6 +121,21 @@ export async function fetchProfitabilityReport(
     );
   }
 
+  const invoiceIds = (data ?? []).map((row) => row.invoice_id);
+  const journalByInvoice = new Map<string, number>();
+  if (invoiceIds.length > 0) {
+    const { data: journalEntries, error: journalError } = await supabase
+      .from("journal_entries")
+      .select("entry_no, source_id")
+      .eq("dealer_id", dealerId)
+      .eq("source_type", "invoice_revenue")
+      .in("source_id", invoiceIds);
+    if (journalError) throw new Error(journalError.message);
+    for (const entry of journalEntries ?? []) {
+      if (entry.source_id) journalByInvoice.set(entry.source_id, entry.entry_no);
+    }
+  }
+
   const rows = (data ?? []).map((row) => {
     const order = firstRelation(row.sale_orders);
     const salesperson = firstRelation(order?.profiles);
@@ -148,7 +164,8 @@ export async function fetchProfitabilityReport(
       commission_amount: row.commission_amount == null ? null : Number(row.commission_amount),
       cost_status: row.cost_status,
       policy_version: row.cost_policy_version,
-      recognized_at: row.recognized_at
+      recognized_at: row.recognized_at,
+      journal_entry_no: journalByInvoice.get(row.invoice_id) ?? null
     };
   });
 
@@ -165,7 +182,7 @@ export function toProfitabilityCsv(rows: ProfitabilityReportRow[]): string {
     "Fecha", "Factura", "Orden", "VIN", "Vehículo", "Vendedor", "Origen", "Tipo", "Moneda",
     "Precio venta", "Ingreso propio DOP", "Costo DOP", "Margen original DOP",
     "Ajustes DOP", "Margen ajustado DOP", "Monto propietario DOP", "Comisión DOP",
-    "Estado costo", "Versión política"
+    "Estado costo", "Versión política", "Asiento"
   ];
   const lines = rows.map((row) => [
     row.recognized_at,
@@ -186,7 +203,8 @@ export function toProfitabilityCsv(rows: ProfitabilityReportRow[]): string {
     row.owner_amount,
     row.commission_amount,
     row.cost_status === "validated" ? "Validado" : "Pendiente",
-    row.policy_version
+    row.policy_version,
+    row.journal_entry_no
   ]);
   return [header, ...lines].map((line) => line.map(csvCell).join(",")).join("\r\n");
 }

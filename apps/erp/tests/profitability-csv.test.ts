@@ -25,6 +25,7 @@ function row(overrides: Partial<ProfitabilityReportRow> = {}): ProfitabilityRepo
     cost_status: "validated",
     policy_version: "c05-draft-v1",
     recognized_at: "2026-05-10",
+    journal_entry_no: null,
     ...overrides
   };
 }
@@ -35,6 +36,12 @@ describe("toProfitabilityCsv", () => {
     expect(csv.split("\r\n")[0]).toContain("Margen ajustado DOP");
     expect(csv).toContain('"200000"');
     expect(csv).toContain('"190000"');
+  });
+
+  it("enlaza el número de asiento cuando existe", () => {
+    const csv = toProfitabilityCsv([row({ journal_entry_no: 42 })]);
+    expect(csv.split("\r\n")[0]).toContain("Asiento");
+    expect(csv).toContain('"42"');
   });
 
   it("incluye vendedor y origen en el CSV", () => {
