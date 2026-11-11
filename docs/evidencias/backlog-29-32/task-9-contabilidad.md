@@ -18,6 +18,7 @@
 - `/accounting/reports`: filtros fecha/origen/cuenta, balance de comprobación, resultados, situación financiera y mayor reciente. Los filtros se aplican antes de limitar asientos.
 - `/accounting/reconciliation`: compara CxC, CxP, caja, bancos e inventario propio contra cuentas de control; muestra diferencias y no ajusta automáticamente. El inventario USD queda marcado como no verificable sin costo/tasa histórica.
 - `apps/erp/tests/accounting-reports.test.ts` → 2/2 y `accounting-reconciliation.test.ts` → 37/37.
+- `supabase/tests/accounting_opening.test.sql` → 4/4: apertura sintética caja/capital, balance base y una sola entrada. No es apertura real.
 
 ## Pruebas y resultados
 
