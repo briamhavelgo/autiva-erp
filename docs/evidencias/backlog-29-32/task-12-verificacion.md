@@ -30,7 +30,7 @@
 
 ## Reejecución tras artefactos documentales — 2026-11-11
 
-- `pnpm test` → ERP 61 archivos / 427 pruebas; CRM 9 / 43; Landing 1 / 3; todas ejecutadas.
+- `pnpm test` → ERP 61 archivos / 428 pruebas; CRM 9 / 43; Landing 1 / 3; todas ejecutadas.
 - `pnpm typecheck` y `pnpm lint` → 3/3 paquetes.
 - `pnpm build` → 3/3 paquetes tras limpiar `apps/erp/.next`; incluye `/accounting/reports`, `/accounting/reconciliation` y `/api/sales/[orderId]/documents/[code]/pdf`.
 - `supabase test db` → 54 archivos / 1,029 pruebas.
@@ -40,7 +40,7 @@
 
 ## Git y CI
 
-- Commits: `006b4ad`, `30f38e3`, `ab6963a`, `695ecc0`, `8abff24`, `bb86b8e`, `f4e7874`, `981fdf8`, `82944f0`, `90f9414`, `9e4f6a1`.
+- Commits: `006b4ad`, `30f38e3`, `ab6963a`, `695ecc0`, `8abff24`, `bb86b8e`, `f4e7874`, `981fdf8`, `82944f0`, `90f9414`, `9e4f6a1`, `e9665b6`, `e2085c4`, `9966af2`, `03c2e36`, `c707635`, `caef02b`, `b7a4d8d`.
 - Push: `origin/feature/backlog-autiva-29-32`.
 - CI no se ejecutó: el workflow solo corre en PR o push a `develop`/`main`; no se creó PR ni se hizo merge.
 - Los archivos fuente de `docs/expedientes/` y las transcripciones no se commitearon para no publicar PII.

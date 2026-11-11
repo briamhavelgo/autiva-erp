@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { describe, expect, it } from "vitest";
@@ -12,6 +12,11 @@ const vehicle = { make: "Toyota", model: "Corolla", year: 2020, vin: "VIN-SINTET
 
 function pdfBytes(buffer: Buffer | Uint8Array) {
   return new Uint8Array(buffer);
+}
+
+function writeOnce(name: string, bytes: Uint8Array) {
+  const path = join(outputDir, name);
+  if (!existsSync(path)) writeFileSync(path, bytes);
 }
 
 describe("synthetic documents", () => {
@@ -55,8 +60,8 @@ describe("synthetic documents", () => {
       draftLabel={draftLabel}
     />));
 
-    writeFileSync(join(outputDir, "contrato-920000-borrador.pdf"), contract);
-    writeFileSync(join(outputDir, "cuadre-920000-borrador.pdf"), cuadre);
+    writeOnce("contrato-920000-borrador.pdf", contract);
+    writeOnce("cuadre-920000-borrador.pdf", cuadre);
     expect(Buffer.from(contract.subarray(0, 4)).toString()).toBe("%PDF");
     expect(Buffer.from(cuadre.subarray(0, 4)).toString()).toBe("%PDF");
     expect(contract.length).toBeGreaterThan(1000);
@@ -103,8 +108,8 @@ describe("synthetic documents", () => {
       draftLabel={draftLabel}
     />));
 
-    writeFileSync(join(outputDir, "contrato-local-900000-borrador.pdf"), contract);
-    writeFileSync(join(outputDir, "cuadre-local-900000-borrador.pdf"), cuadre);
+    writeOnce("contrato-local-900000-borrador.pdf", contract);
+    writeOnce("cuadre-local-900000-borrador.pdf", cuadre);
     expect(Buffer.from(contract.subarray(0, 4)).toString()).toBe("%PDF");
     expect(Buffer.from(cuadre.subarray(0, 4)).toString()).toBe("%PDF");
   });
@@ -121,7 +126,7 @@ describe("synthetic documents", () => {
       notes="Recepción sintética para QA; no representa una entrega real."
       draftLabel={draftLabel}
     />));
-    writeFileSync(join(outputDir, "recepcion-borrador.pdf"), receipt);
+    writeOnce("recepcion-borrador.pdf", receipt);
     expect(Buffer.from(receipt.subarray(0, 4)).toString()).toBe("%PDF");
     expect(receipt.length).toBeGreaterThan(1000);
   });
