@@ -1,0 +1,177 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { requireActiveDealer } from "@autiva/auth";
+import { createSupabaseServerClient } from "@autiva/database";
+import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@autiva/ui/components";
+import { PageHeader } from "@/components/page-header";
+import { SaleAgreementForm } from "@/components/sale-agreement-form";
+import { isLeadAssignee } from "@/lib/lead-validation";
+import {
+  AGREEMENT_STATUS_LABELS,
+  AGREEMENT_TYPE_LABELS,
+  isAgreementOverdue,
+  type AgreementType
+} from "@/lib/sale-agreements";
+import { santoDomingoDate } from "@/lib/lead-vehicle-quotes";
+
+export const metadata: Metadata = { title: "Acuerdos de venta | Autiva CRM" };
+
+const STATUS_FILTERS = ["pending", "fulfilled", "cancelled"] as const;
+
+function dateLabel(value: string): string {
+  return new Intl.DateTimeFormat("es-DO", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
+}
+
+function vehicleLabel(vehicle: { make: string; model: string; year: number | null } | null): string {
+  return vehicle ? [vehicle.make, vehicle.model, vehicle.year].filter(Boolean).join(" ") : "—";
+}
+
+export default async function AgreementsPage({
+  searchParams
+}: {
+  searchParams: Promise<{ q?: string; status?: string; order?: string }>;
+}) {
+  const session = await requireActiveDealer();
+  const dealerId = session.profile.dealer_id;
+  if (!dealerId) return null;
+
+  const params = await searchParams;
+  const status = STATUS_FILTERS.find((value) => value === params.status) ?? "";
+  const query = (params.q ?? "").trim().toLowerCase();
+  const today = santoDomingoDate();
+  const supabase = await createSupabaseServerClient();
+
+  const [profilesResult, ordersResult, agreementsResult] = await Promise.all([
+    supabase.from("profiles").select("id, dealer_id, full_name, role, is_active").eq("dealer_id", dealerId).order("full_name"),
+    supabase
+      .from("sale_orders")
+      .select("id, order_no, status, customers!sale_orders_same_dealer_customer_fkey(full_name), vehicles!sale_orders_same_dealer_vehicle_fkey(make, model, year)")
+      .eq("dealer_id", dealerId)
+      .neq("status", "cancelled")
+      .order("created_at", { ascending: false })
+      .limit(100),
+    supabase
+      .from("sale_agreements")
+      .select("id, sale_order_id, agreement_type, description, conditions, assigned_to, committed_date, status, customers(full_name), vehicles(make, model, year), sale_orders!sale_agreements_same_dealer_order_fkey(order_no)")
+      .eq("dealer_id", dealerId)
+      .order("committed_date", { ascending: true })
+      .limit(200)
+  ]);
+  if (profilesResult.error) throw profilesResult.error;
+  if (ordersResult.error) throw ordersResult.error;
+  if (agreementsResult.error) throw agreementsResult.error;
+
+  const team = profilesResult.data ?? [];
+  const assignees = team.filter((profile) => isLeadAssignee(profile, dealerId));
+  const names = new Map(team.map((profile) => [profile.id, profile.full_name]));
+  const orderOptions = (ordersResult.data ?? []).map((order) => ({
+    id: order.id,
+    label: `${order.order_no} · ${order.customers?.full_name ?? "Sin cliente"} · ${vehicleLabel(order.vehicles)}`
+  }));
+  const defaultOrderId = orderOptions.some((order) => order.id === params.order) ? params.order : undefined;
+
+  const agreements = (agreementsResult.data ?? []).filter((agreement) => {
+    if (status && agreement.status !== status) return false;
+    if (!query) return true;
+    return [agreement.sale_orders?.order_no, agreement.customers?.full_name, agreement.description]
+      .some((value) => value?.toLowerCase().includes(query));
+  });
+
+  return (
+    <main className="mx-auto w-full max-w-5xl space-y-4">
+      <PageHeader title="Acuerdos de venta" description="Compromisos pactados con el cliente al vender: beneficios, revisiones, regalos u otros." />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Nuevo acuerdo</CardTitle>
+          <CardDescription>Un acuerdo es una promesa comercial vinculada a una venta; registrarlo no significa que se haya cumplido.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {orderOptions.length ? (
+            <SaleAgreementForm assignees={assignees} currentUserId={session.user.id} orders={orderOptions} defaultOrderId={defaultOrderId} />
+          ) : (
+            <p className="text-sm text-muted-foreground">Aún no hay ventas activas a las que vincular un acuerdo.</p>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Acuerdos registrados</CardTitle>
+          <CardDescription>Ordenados por fecha comprometida. Busca por número de venta, cliente o descripción.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <form method="get" className="flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              name="q"
+              defaultValue={params.q ?? ""}
+              placeholder="Venta, cliente o descripción"
+              aria-label="Buscar acuerdos"
+              className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm sm:max-w-xs"
+            />
+            <select name="status" defaultValue={status} aria-label="Estado" className="h-9 rounded-md border bg-background px-2 text-sm">
+              <option value="">Todos los estados</option>
+              {STATUS_FILTERS.map((value) => <option key={value} value={value}>{AGREEMENT_STATUS_LABELS[value]}</option>)}
+            </select>
+            <Button type="submit" variant="outline" size="sm">Filtrar</Button>
+            {(query || status) ? <Button asChild variant="ghost" size="sm"><Link href="/agreements">Limpiar</Link></Button> : null}
+          </form>
+
+          {agreements.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No hay acuerdos que coincidan.</p>
+          ) : (
+            <ul className="divide-y rounded-md border">
+              {agreements.map((agreement) => {
+                const overdue = isAgreementOverdue(agreement.status, agreement.committed_date, today);
+                return (
+                  <li key={agreement.id} className="space-y-2 p-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-medium">
+                          {AGREEMENT_TYPE_LABELS[agreement.agreement_type as AgreementType] ?? agreement.agreement_type}
+                          <span className="font-normal text-muted-foreground"> · {agreement.sale_orders?.order_no ?? "Venta"}</span>
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                          {agreement.customers?.full_name ?? "Sin cliente"} · {vehicleLabel(agreement.vehicles)}
+                        </p>
+                      </div>
+                      <div className="text-right text-sm">
+                        <p className={overdue ? "font-medium text-destructive" : ""}>
+                          {dateLabel(agreement.committed_date)}{overdue ? " · vencido" : ""}
+                        </p>
+                        <p className="text-muted-foreground">
+                          {AGREEMENT_STATUS_LABELS[agreement.status] ?? agreement.status} · {agreement.assigned_to ? names.get(agreement.assigned_to) ?? "Usuario" : "Sin responsable"}
+                        </p>
+                      </div>
+                    </div>
+                    <p className="whitespace-pre-line text-sm">{agreement.description}</p>
+                    {agreement.conditions ? <p className="whitespace-pre-line text-sm text-muted-foreground">Condiciones: {agreement.conditions}</p> : null}
+                    {agreement.status === "pending" ? (
+                      <details className="text-sm">
+                        <summary className="cursor-pointer text-primary">Editar</summary>
+                        <div className="mt-2">
+                          <SaleAgreementForm
+                            assignees={assignees}
+                            agreement={{
+                              id: agreement.id,
+                              agreement_type: agreement.agreement_type as AgreementType,
+                              description: agreement.description,
+                              conditions: agreement.conditions,
+                              assigned_to: agreement.assigned_to,
+                              committed_date: agreement.committed_date
+                            }}
+                          />
+                        </div>
+                      </details>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+    </main>
+  );
+}
