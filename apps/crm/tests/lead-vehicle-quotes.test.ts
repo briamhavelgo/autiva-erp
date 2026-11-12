@@ -15,6 +15,7 @@ const vehicle = {
   transmission: "Automática",
   list_price: 850000,
   list_currency: "DOP" as const,
+  is_consigned: false,
   location: "Santo Domingo",
   description: "Sedán compacto",
   photos: ["https://example.test/civic.jpg"]

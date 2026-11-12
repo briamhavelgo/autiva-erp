@@ -77,7 +77,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
       .eq("lead_id", lead.id)
       .order("created_at", { ascending: false }),
     supabase.from("crm_available_vehicles")
-      .select("id, dealer_id, stock_no, vin, make, model, year, color, mileage, engine, transmission, list_price, list_currency, location, description, photos")
+      .select("id, dealer_id, stock_no, vin, make, model, year, color, mileage, engine, transmission, list_price, list_currency, location, description, photos, is_consigned")
       .eq("dealer_id", dealerId)
       .order("make")
       .order("model")
