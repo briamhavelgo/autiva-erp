@@ -41,7 +41,7 @@ function vehicleLabel(vehicle: { make: string; model: string; year: number | nul
 export default async function AgreementsPage({
   searchParams
 }: {
-  searchParams: Promise<{ q?: string; status?: string; order?: string }>;
+  searchParams: Promise<{ q?: string; status?: string; order?: string; agreement?: string }>;
 }) {
   const session = await requireActiveDealer();
   const dealerId = session.profile.dealer_id;
@@ -50,6 +50,8 @@ export default async function AgreementsPage({
   const params = await searchParams;
   const status = STATUS_FILTERS.find((value) => value === params.status) ?? "";
   const query = (params.q ?? "").trim().toLowerCase();
+  // Un acuerdo enlazado desde el calendario o el prospecto se muestra solo y con su seguimiento abierto.
+  const focusId = /^[0-9a-f-]{36}$/i.test(params.agreement ?? "") ? (params.agreement as string) : "";
   const today = santoDomingoDate();
   const supabase = await createSupabaseServerClient();
 
@@ -64,7 +66,7 @@ export default async function AgreementsPage({
       .limit(100),
     supabase
       .from("sale_agreements")
-      .select("id, sale_order_id, agreement_type, description, conditions, assigned_to, committed_date, status, fulfilled_on, status_reason, customers(full_name), vehicles(make, model, year), sale_orders!sale_agreements_same_dealer_order_fkey(order_no)")
+      .select("id, sale_order_id, agreement_type, description, conditions, assigned_to, committed_date, original_committed_date, status, fulfilled_on, status_reason, customers(full_name), vehicles(make, model, year), sale_orders!sale_agreements_same_dealer_order_fkey(order_no)")
       .eq("dealer_id", dealerId)
       .order("committed_date", { ascending: true })
       .limit(200)
@@ -100,6 +102,7 @@ export default async function AgreementsPage({
   const defaultOrderId = orderOptions.some((order) => order.id === params.order) ? params.order : undefined;
 
   const agreements = (agreementsResult.data ?? []).filter((agreement) => {
+    if (focusId && agreement.id !== focusId) return false;
     if (status && agreement.status !== status) return false;
     if (!query) return true;
     return [agreement.sale_orders?.order_no, agreement.customers?.full_name, agreement.description]
@@ -144,7 +147,7 @@ export default async function AgreementsPage({
               {STATUS_FILTERS.map((value) => <option key={value} value={value}>{AGREEMENT_STATUS_LABELS[value]}</option>)}
             </select>
             <Button type="submit" variant="outline" size="sm">Filtrar</Button>
-            {(query || status) ? <Button asChild variant="ghost" size="sm"><Link href="/agreements">Limpiar</Link></Button> : null}
+            {(query || status || focusId) ? <Button asChild variant="ghost" size="sm"><Link href="/agreements">{focusId ? "Ver todos" : "Limpiar"}</Link></Button> : null}
           </form>
 
           {agreements.length === 0 ? (
@@ -169,6 +172,9 @@ export default async function AgreementsPage({
                         <p className={overdue ? "font-medium text-destructive" : ""}>
                           {dateLabel(agreement.committed_date)}{overdue ? " · vencido" : ""}
                         </p>
+                        {agreement.original_committed_date !== agreement.committed_date ? (
+                          <p className="text-xs text-muted-foreground">Reprogramado · antes {dateLabel(agreement.original_committed_date)}</p>
+                        ) : null}
                         <p className="text-muted-foreground">
                           {AGREEMENT_STATUS_LABELS[agreement.status] ?? agreement.status} · {agreement.assigned_to ? names.get(agreement.assigned_to) ?? "Usuario" : "Sin responsable"}
                         </p>
@@ -176,7 +182,7 @@ export default async function AgreementsPage({
                     </div>
                     <p className="whitespace-pre-line text-sm">{agreement.description}</p>
                     {agreement.conditions ? <p className="whitespace-pre-line text-sm text-muted-foreground">Condiciones: {agreement.conditions}</p> : null}
-                    <details className="text-sm">
+                    <details className="text-sm" open={focusId === agreement.id}>
                       <summary className="cursor-pointer text-primary">
                         Seguimiento · {(stepsByAgreement.get(agreement.id) ?? []).filter(({ status: s }) => s === "done").length} de {(stepsByAgreement.get(agreement.id) ?? []).length} pasos · {(evidenceByAgreement.get(agreement.id) ?? []).length} archivo(s)
                       </summary>

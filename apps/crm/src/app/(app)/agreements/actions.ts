@@ -117,7 +117,8 @@ export async function updateSaleAgreementAction(agreementId: string, _prev: Agre
     description: text(formData, "description"),
     conditions: text(formData, "conditions"),
     assigned_to: text(formData, "assigned_to"),
-    committed_date: text(formData, "committed_date")
+    committed_date: text(formData, "committed_date"),
+    reschedule_reason: text(formData, "reschedule_reason")
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
 
@@ -147,9 +148,14 @@ export async function updateSaleAgreementAction(agreementId: string, _prev: Agre
   const changedFields = (Object.keys(changes) as (keyof typeof changes)[]).filter((key) => changes[key] !== existing[key]);
   if (changedFields.length === 0) return { success: "Sin cambios" };
 
+  // Cambiar la fecha comprometida es reprogramar: exige motivo y la base conserva la fecha anterior.
+  const rescheduled = changedFields.includes("committed_date");
+  const rescheduleReason = parsed.data.reschedule_reason?.trim() ?? "";
+  if (rescheduled && !rescheduleReason) return { error: "Indica el motivo de la reprogramación" };
+
   const { data, error } = await supabase
     .from("sale_agreements")
-    .update(changes)
+    .update(rescheduled ? { ...changes, reschedule_reason: rescheduleReason } : changes)
     .eq("id", id.data)
     .eq("dealer_id", context.dealerId)
     .eq("status", "pending")
@@ -166,6 +172,7 @@ export async function updateSaleAgreementAction(agreementId: string, _prev: Agre
     meta: {
       sale_order_id: existing.sale_order_id,
       changed: changedFields,
+      reschedule_reason: rescheduled ? rescheduleReason : undefined,
       before: Object.fromEntries(changedFields.map((key) => [key, existing[key]])),
       after: Object.fromEntries(changedFields.map((key) => [key, changes[key]]))
     }
