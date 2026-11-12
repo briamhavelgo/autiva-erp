@@ -5,7 +5,17 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { getSession, logAudit } from "@autiva/auth";
 import { canAccessCRM } from "@/lib/permissions";
 import { isLeadAssignee } from "@/lib/lead-validation";
-import { agreementFormSchema, agreementIdSchema, agreementUpdateSchema, saleOrderIdSchema } from "@/lib/sale-agreements";
+import { evidenceStoragePath, validateEvidenceFile } from "@/lib/evidence-files";
+import {
+  agreementFormSchema,
+  agreementIdSchema,
+  agreementUpdateSchema,
+  cancelSchema,
+  fulfilSchema,
+  reopenSchema,
+  saleOrderIdSchema,
+  stepTitleSchema
+} from "@/lib/sale-agreements";
 
 export interface AgreementActionResult {
   error?: string;
@@ -162,4 +172,155 @@ export async function updateSaleAgreementAction(agreementId: string, _prev: Agre
   });
   revalidatePath("/agreements");
   return { success: "Acuerdo actualizado" };
+}
+
+const stepIdSchema = agreementIdSchema;
+
+export async function addAgreementStepAction(agreementId: string, _prev: AgreementActionResult, formData: FormData): Promise<AgreementActionResult> {
+  const context = await currentCrmContext();
+  if ("error" in context) return { error: context.error };
+  const id = agreementIdSchema.safeParse(agreementId);
+  if (!id.success) return { error: "Acuerdo inválido" };
+  const title = stepTitleSchema.safeParse(text(formData, "title"));
+  if (!title.success) return { error: title.error.issues[0]?.message ?? "Paso inválido" };
+  const assignedRaw = text(formData, "assigned_to");
+  const assignedTo = assignedRaw && assignedRaw !== "__none" ? assignedRaw : null;
+
+  const supabase = await createSupabaseServerClient();
+  if (assignedTo) {
+    const assignee = await assigneeError(supabase, context.dealerId, assignedTo);
+    if (assignee) return { error: assignee };
+  }
+  const { data, error } = await supabase
+    .from("sale_agreement_steps")
+    .insert({ dealer_id: context.dealerId, agreement_id: id.data, title: title.data, assigned_to: assignedTo })
+    .select("id")
+    .single();
+  if (error) return { error: error.message };
+
+  await logAudit({ action: "create", entity: "sale_agreement_step", entityId: data.id, dealerId: context.dealerId, meta: { agreement_id: id.data } });
+  revalidatePath("/agreements");
+  return { success: "Paso agregado" };
+}
+
+export async function setAgreementStepDoneAction(stepId: string, done: boolean): Promise<AgreementActionResult> {
+  const context = await currentCrmContext();
+  if ("error" in context) return { error: context.error };
+  const id = stepIdSchema.safeParse(stepId);
+  if (!id.success) return { error: "Paso inválido" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("sale_agreement_steps")
+    .update({ status: done ? "done" : "pending" })
+    .eq("id", id.data)
+    .eq("dealer_id", context.dealerId)
+    .select("id, agreement_id")
+    .maybeSingle();
+  if (error) return { error: error.message };
+  if (!data) return { error: "Paso no encontrado" };
+
+  await logAudit({ action: "status_change", entity: "sale_agreement_step", entityId: data.id, dealerId: context.dealerId, meta: { agreement_id: data.agreement_id, done } });
+  revalidatePath("/agreements");
+  return { success: done ? "Paso completado" : "Paso reabierto" };
+}
+
+export async function changeAgreementStatusAction(
+  agreementId: string,
+  kind: "fulfill" | "cancel" | "reopen",
+  _prev: AgreementActionResult,
+  formData: FormData
+): Promise<AgreementActionResult> {
+  const context = await currentCrmContext();
+  if ("error" in context) return { error: context.error };
+  const id = agreementIdSchema.safeParse(agreementId);
+  if (!id.success) return { error: "Acuerdo inválido" };
+
+  let changes: { status: "fulfilled" | "cancelled" | "pending"; fulfilled_on?: string; status_reason: string | null };
+  if (kind === "fulfill") {
+    const parsed = fulfilSchema.safeParse({ fulfilled_on: text(formData, "fulfilled_on"), reason: text(formData, "reason") });
+    if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+    changes = { status: "fulfilled", fulfilled_on: parsed.data.fulfilled_on, status_reason: parsed.data.reason || null };
+  } else if (kind === "cancel") {
+    const parsed = cancelSchema.safeParse({ reason: text(formData, "reason") });
+    if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+    changes = { status: "cancelled", status_reason: parsed.data.reason };
+  } else {
+    const parsed = reopenSchema.safeParse({ reason: text(formData, "reason") });
+    if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+    changes = { status: "pending", status_reason: parsed.data.reason };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("sale_agreements")
+    .update(changes)
+    .eq("id", id.data)
+    .eq("dealer_id", context.dealerId)
+    .select("id")
+    .maybeSingle();
+  if (error) return { error: error.message };
+  if (!data) return { error: "Acuerdo no encontrado" };
+
+  await logAudit({ action: "status_change", entity: "sale_agreement", entityId: data.id, dealerId: context.dealerId, meta: { to: changes.status, reason: changes.status_reason } });
+  revalidatePath("/agreements");
+  return { success: kind === "fulfill" ? "Acuerdo marcado como cumplido" : kind === "cancel" ? "Acuerdo cancelado" : "Acuerdo reabierto" };
+}
+
+export async function uploadAgreementEvidenceAction(agreementId: string, _prev: AgreementActionResult, formData: FormData): Promise<AgreementActionResult> {
+  const context = await currentCrmContext();
+  if ("error" in context) return { error: context.error };
+  const id = agreementIdSchema.safeParse(agreementId);
+  if (!id.success) return { error: "Acuerdo inválido" };
+
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) return { error: "Selecciona un archivo" };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const invalid = validateEvidenceFile({ name: file.name, type: file.type, size: file.size, bytes });
+  if (invalid) return { error: invalid };
+
+  const description = text(formData, "description").trim();
+  if (description.length > 300) return { error: "La descripción no puede superar 300 caracteres" };
+  const stepRaw = text(formData, "step_id");
+  const stepId = stepRaw && stepRaw !== "__none" ? stepIdSchema.safeParse(stepRaw) : null;
+  if (stepId && !stepId.success) return { error: "Paso inválido" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: agreement, error: agreementError } = await supabase
+    .from("sale_agreements")
+    .select("id, status")
+    .eq("id", id.data)
+    .eq("dealer_id", context.dealerId)
+    .maybeSingle();
+  if (agreementError) return { error: agreementError.message };
+  if (!agreement) return { error: "Acuerdo no encontrado" };
+  if (agreement.status === "cancelled") return { error: "No se adjunta evidencia a un acuerdo cancelado" };
+
+  const path = evidenceStoragePath(context.dealerId, id.data, crypto.randomUUID(), file.name);
+  const { error: uploadError } = await supabase.storage.from("agreement-evidence").upload(path, bytes, { contentType: file.type, upsert: false });
+  if (uploadError) return { error: "No se pudo guardar el archivo" };
+
+  const { data, error } = await supabase
+    .from("sale_agreement_evidence")
+    .insert({
+      dealer_id: context.dealerId,
+      agreement_id: id.data,
+      step_id: stepId?.success ? stepId.data : null,
+      file_path: path,
+      file_name: file.name.slice(0, 255),
+      content_type: file.type,
+      size_bytes: file.size,
+      description: description || null
+    })
+    .select("id")
+    .single();
+  if (error) {
+    // Si el registro falla, el archivo no se deja huérfano en el almacenamiento.
+    await supabase.storage.from("agreement-evidence").remove([path]);
+    return { error: error.message };
+  }
+
+  await logAudit({ action: "create", entity: "sale_agreement_evidence", entityId: data.id, dealerId: context.dealerId, meta: { agreement_id: id.data, file_name: file.name } });
+  revalidatePath("/agreements");
+  return { success: "Evidencia adjuntada" };
 }

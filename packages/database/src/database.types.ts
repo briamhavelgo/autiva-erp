@@ -3198,6 +3198,123 @@ export type Database = {
           },
         ]
       }
+      sale_agreement_events: {
+        Row: {
+          actor_id: string | null
+          agreement_id: string
+          created_at: string
+          dealer_id: string
+          event_type: string
+          id: string
+          meta: Json
+          reason: string | null
+        }
+        Insert: {
+          actor_id?: string | null
+          agreement_id: string
+          created_at?: string
+          dealer_id: string
+          event_type: string
+          id?: string
+          meta?: Json
+          reason?: string | null
+        }
+        Update: {
+          actor_id?: string | null
+          agreement_id?: string
+          created_at?: string
+          dealer_id?: string
+          event_type?: string
+          id?: string
+          meta?: Json
+          reason?: string | null
+        }
+        Relationships: []
+      }
+      sale_agreement_evidence: {
+        Row: {
+          agreement_id: string
+          content_type: string
+          created_at: string
+          dealer_id: string
+          description: string | null
+          file_name: string
+          file_path: string
+          id: string
+          size_bytes: number
+          step_id: string | null
+          uploaded_by: string | null
+        }
+        Insert: {
+          agreement_id: string
+          content_type: string
+          created_at?: string
+          dealer_id: string
+          description?: string | null
+          file_name: string
+          file_path: string
+          id?: string
+          size_bytes: number
+          step_id?: string | null
+          uploaded_by?: string | null
+        }
+        Update: {
+          agreement_id?: string
+          content_type?: string
+          created_at?: string
+          dealer_id?: string
+          description?: string | null
+          file_name?: string
+          file_path?: string
+          id?: string
+          size_bytes?: number
+          step_id?: string | null
+          uploaded_by?: string | null
+        }
+        Relationships: []
+      }
+      sale_agreement_steps: {
+        Row: {
+          agreement_id: string
+          assigned_to: string | null
+          completed_at: string | null
+          completed_by: string | null
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          id: string
+          position: number | null
+          status: string
+          title: string
+        }
+        Insert: {
+          agreement_id: string
+          assigned_to?: string | null
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          id?: string
+          position?: number | null
+          status?: string
+          title: string
+        }
+        Update: {
+          agreement_id?: string
+          assigned_to?: string | null
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          id?: string
+          position?: number | null
+          status?: string
+          title?: string
+        }
+        Relationships: []
+      }
       sale_agreements: {
         Row: {
           agreement_type: string
@@ -3210,9 +3327,13 @@ export type Database = {
           dealer_id: string
           description: string
           id: string
+          fulfilled_on: string | null
           idempotency_key: string
           sale_order_id: string
           status: string
+          status_changed_at: string | null
+          status_changed_by: string | null
+          status_reason: string | null
           updated_at: string
           updated_by: string | null
           vehicle_id: string | null
@@ -3228,9 +3349,13 @@ export type Database = {
           dealer_id: string
           description: string
           id?: string
+          fulfilled_on?: string | null
           idempotency_key: string
           sale_order_id: string
           status?: string
+          status_changed_at?: string | null
+          status_changed_by?: string | null
+          status_reason?: string | null
           updated_at?: string
           updated_by?: string | null
           vehicle_id?: string | null
@@ -3246,9 +3371,13 @@ export type Database = {
           dealer_id?: string
           description?: string
           id?: string
+          fulfilled_on?: string | null
           idempotency_key?: string
           sale_order_id?: string
           status?: string
+          status_changed_at?: string | null
+          status_changed_by?: string | null
+          status_reason?: string | null
           updated_at?: string
           updated_by?: string | null
           vehicle_id?: string | null

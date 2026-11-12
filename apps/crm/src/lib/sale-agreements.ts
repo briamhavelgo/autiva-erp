@@ -54,3 +54,38 @@ export function agreementsByOrder<T extends { sale_order_id: string }>(rows: rea
   }
   return grouped;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Seguimiento y evidencia (tarjeta #36). Estados y permisos de cierre: propuesta pendiente de negocio.
+// ---------------------------------------------------------------------------------------------
+export const REOPEN_ROLES = ["owner", "admin", "manager"] as const;
+
+export function canReopenAgreement(role: string | null | undefined): boolean {
+  return Boolean(role && (REOPEN_ROLES as readonly string[]).includes(role));
+}
+
+export const EVENT_LABELS: Record<string, string> = {
+  created: "Acuerdo registrado",
+  step_added: "Paso agregado",
+  step_done: "Paso completado",
+  step_reopened: "Paso reabierto",
+  evidence_added: "Evidencia adjuntada",
+  fulfilled: "Acuerdo cumplido",
+  cancelled: "Acuerdo cancelado",
+  reopened: "Acuerdo reabierto"
+};
+
+export const stepTitleSchema = z.string().trim().min(1, "Describe el paso").max(300, "El paso no puede superar 300 caracteres");
+const reasonSchema = z.string().trim().max(1000, "El motivo no puede superar 1,000 caracteres");
+
+export const fulfilSchema = z.object({
+  fulfilled_on: z.string().refine(isValidCalendarDate, "Indica la fecha real de cumplimiento"),
+  reason: reasonSchema
+});
+export const cancelSchema = z.object({ reason: reasonSchema.min(1, "Indica el motivo de la cancelación") });
+export const reopenSchema = z.object({ reason: reasonSchema.min(1, "Indica el motivo de la reapertura") });
+
+export function stepProgress(steps: readonly { status: string }[]): { done: number; total: number; pending: number } {
+  const done = steps.filter(({ status }) => status === "done").length;
+  return { done, total: steps.length, pending: steps.length - done };
+}

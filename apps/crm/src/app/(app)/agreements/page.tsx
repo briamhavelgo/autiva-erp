@@ -4,14 +4,26 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
+import { SaleAgreementFollowthrough } from "@/components/sale-agreement-followthrough";
 import { SaleAgreementForm } from "@/components/sale-agreement-form";
 import { isLeadAssignee } from "@/lib/lead-validation";
 import {
   AGREEMENT_STATUS_LABELS,
   AGREEMENT_TYPE_LABELS,
+  canReopenAgreement,
   isAgreementOverdue,
   type AgreementType
 } from "@/lib/sale-agreements";
+
+function groupByAgreement<T extends { agreement_id: string }>(rows: readonly T[]): Map<string, T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = grouped.get(row.agreement_id);
+    if (list) list.push(row);
+    else grouped.set(row.agreement_id, [row]);
+  }
+  return grouped;
+}
 import { santoDomingoDate } from "@/lib/lead-vehicle-quotes";
 
 export const metadata: Metadata = { title: "Acuerdos de venta | Autiva CRM" };
@@ -52,7 +64,7 @@ export default async function AgreementsPage({
       .limit(100),
     supabase
       .from("sale_agreements")
-      .select("id, sale_order_id, agreement_type, description, conditions, assigned_to, committed_date, status, customers(full_name), vehicles(make, model, year), sale_orders!sale_agreements_same_dealer_order_fkey(order_no)")
+      .select("id, sale_order_id, agreement_type, description, conditions, assigned_to, committed_date, status, fulfilled_on, status_reason, customers(full_name), vehicles(make, model, year), sale_orders!sale_agreements_same_dealer_order_fkey(order_no)")
       .eq("dealer_id", dealerId)
       .order("committed_date", { ascending: true })
       .limit(200)
@@ -60,6 +72,23 @@ export default async function AgreementsPage({
   if (profilesResult.error) throw profilesResult.error;
   if (ordersResult.error) throw ordersResult.error;
   if (agreementsResult.error) throw agreementsResult.error;
+
+  const agreementIds = (agreementsResult.data ?? []).map(({ id }) => id);
+  const emptyResult = { data: [], error: null };
+  const [stepsResult, evidenceResult, eventsResult] = agreementIds.length
+    ? await Promise.all([
+        supabase.from("sale_agreement_steps").select("id, agreement_id, title, status, assigned_to").eq("dealer_id", dealerId).in("agreement_id", agreementIds).order("position"),
+        supabase.from("sale_agreement_evidence").select("id, agreement_id, step_id, file_name, description, size_bytes").eq("dealer_id", dealerId).in("agreement_id", agreementIds).order("created_at"),
+        supabase.from("sale_agreement_events").select("id, agreement_id, event_type, reason, created_at, actor_id").eq("dealer_id", dealerId).in("agreement_id", agreementIds).order("created_at")
+      ])
+    : [emptyResult, emptyResult, emptyResult];
+  if (stepsResult.error) throw stepsResult.error;
+  if (evidenceResult.error) throw evidenceResult.error;
+  if (eventsResult.error) throw eventsResult.error;
+  const stepsByAgreement = groupByAgreement(stepsResult.data ?? []);
+  const evidenceByAgreement = groupByAgreement(evidenceResult.data ?? []);
+  const eventsByAgreement = groupByAgreement(eventsResult.data ?? []);
+  const canReopen = canReopenAgreement(session.profile.role);
 
   const team = profilesResult.data ?? [];
   const assignees = team.filter((profile) => isLeadAssignee(profile, dealerId));
@@ -147,6 +176,26 @@ export default async function AgreementsPage({
                     </div>
                     <p className="whitespace-pre-line text-sm">{agreement.description}</p>
                     {agreement.conditions ? <p className="whitespace-pre-line text-sm text-muted-foreground">Condiciones: {agreement.conditions}</p> : null}
+                    <details className="text-sm">
+                      <summary className="cursor-pointer text-primary">
+                        Seguimiento · {(stepsByAgreement.get(agreement.id) ?? []).filter(({ status: s }) => s === "done").length} de {(stepsByAgreement.get(agreement.id) ?? []).length} pasos · {(evidenceByAgreement.get(agreement.id) ?? []).length} archivo(s)
+                      </summary>
+                      <SaleAgreementFollowthrough
+                        agreement={{ id: agreement.id, status: agreement.status, fulfilled_on: agreement.fulfilled_on, status_reason: agreement.status_reason }}
+                        steps={stepsByAgreement.get(agreement.id) ?? []}
+                        evidence={evidenceByAgreement.get(agreement.id) ?? []}
+                        events={(eventsByAgreement.get(agreement.id) ?? []).map((event) => ({
+                          id: event.id,
+                          event_type: event.event_type,
+                          reason: event.reason,
+                          created_at: event.created_at,
+                          actor_name: event.actor_id ? names.get(event.actor_id) ?? "Usuario" : "Sistema"
+                        }))}
+                        assignees={assignees.map(({ id: personId, full_name }) => ({ id: personId, full_name }))}
+                        today={today}
+                        canReopen={canReopen}
+                      />
+                    </details>
                     {agreement.status === "pending" ? (
                       <details className="text-sm">
                         <summary className="cursor-pointer text-primary">Editar</summary>
