@@ -16,6 +16,7 @@ import { missingIssuerFields } from "@/lib/fiscal-document";
 import { validateDocument } from "@/lib/document-validation";
 import { validateFiscalInvoice } from "@/lib/fiscal-accounting-validation";
 import { evaluateTraditionalNcfEmission } from "@/lib/ecf-lifecycle";
+import { quoteListPrice } from "@/lib/consignment-sale-price";
 import { salePriceFromListPrice, validateLeadQuoteHandoff, vehiclePriceBreakdown } from "@/lib/lead-quote-handoff";
 import { logEvent } from "@/lib/logger";
 import { isSellableVehicleStatus } from "@/lib/vehicle-sale-status";
@@ -128,6 +129,17 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
       supabase.from("lead_vehicle_quotes").select("id, dealer_id, lead_id, vehicle_id, price, currency, valid_until, status").eq("id", d.quote_id).eq("lead_id", d.lead_id).maybeSingle()
     ]);
     if (leadError || quoteError) return { error: "No se pudo verificar el prospecto y su cotización." };
+    // En una unidad consignada el precio vigente es el pactado con el propietario.
+    const consignment = vehicle.status === "consigned"
+      ? (await createSupabaseAdminClient()
+        .from("consignments")
+        .select("list_price, agreed_currency")
+        .eq("dealer_id", dealerId)
+        .eq("vehicle_id", vehicle.id)
+        .eq("status", "in")
+        .maybeSingle()).data
+      : null;
+    const priced = quoteListPrice(vehicle, consignment);
     const validation = validateLeadQuoteHandoff({
       dealerId,
       leadId: d.lead_id,
@@ -139,9 +151,9 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
       vehicle: {
         id: vehicle.id,
         dealer_id: vehicle.dealer_id,
-        status: vehicle.status,
-        list_price: vehicle.list_price,
-        list_currency: vehicle.list_currency
+        status: priced.status,
+        list_price: priced.list_price,
+        list_currency: priced.list_currency
       }
     });
     if (!validation.ok) return { error: validation.error };

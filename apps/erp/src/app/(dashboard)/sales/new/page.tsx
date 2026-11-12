@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/page-header";
 import { requireModuleEdit } from "@/lib/module-access";
 import { canViewModule } from "@/lib/permissions";
 import { buildEcfReadinessWarnings, certificateValidTo } from "@/lib/ecf-readiness";
+import { quoteListPrice } from "@/lib/consignment-sale-price";
 import { validateLeadQuoteHandoff } from "@/lib/lead-quote-handoff";
 import { santoDomingoDate } from "@/lib/time-alerts";
 import { SELLABLE_VEHICLE_STATUSES, saleVehicleLabel } from "@/lib/vehicle-sale-status";
@@ -73,7 +74,18 @@ export default async function NewOrderPage({
       if (leadError || quoteError) {
         leadHandoffError = "No se pudo verificar el prospecto y su cotización.";
       } else {
-        const vehicle = (vehicles ?? []).find((row) => row.id === quote?.vehicle_id);
+        const rawVehicle = (vehicles ?? []).find((row) => row.id === quote?.vehicle_id);
+        // En una unidad consignada el precio vigente es el pactado con el propietario.
+        const consignment = rawVehicle?.status === "consigned"
+          ? (await admin
+            .from("consignments")
+            .select("list_price, agreed_currency")
+            .eq("dealer_id", session.profile.dealer_id!)
+            .eq("vehicle_id", rawVehicle.id)
+            .eq("status", "in")
+            .maybeSingle()).data
+          : null;
+        const vehicle = rawVehicle ? quoteListPrice(rawVehicle, consignment) : undefined;
         const validation = validateLeadQuoteHandoff({
           dealerId: session.profile.dealer_id!,
           leadId,
