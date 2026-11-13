@@ -3344,6 +3344,8 @@ export type Database = {
           id: string
           fulfilled_on: string | null
           idempotency_key: string
+          original_committed_date: string
+          reschedule_reason: string | null
           sale_order_id: string
           status: string
           status_changed_at: string | null
@@ -3366,6 +3368,8 @@ export type Database = {
           id?: string
           fulfilled_on?: string | null
           idempotency_key: string
+          original_committed_date?: string
+          reschedule_reason?: string | null
           sale_order_id: string
           status?: string
           status_changed_at?: string | null
@@ -3388,6 +3392,8 @@ export type Database = {
           id?: string
           fulfilled_on?: string | null
           idempotency_key?: string
+          original_committed_date?: string
+          reschedule_reason?: string | null
           sale_order_id?: string
           status?: string
           status_changed_at?: string | null

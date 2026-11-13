@@ -36,7 +36,9 @@ export const agreementFormSchema = z.object({
   idempotency_key: z.string().uuid("Formulario inválido; recarga la página")
 });
 
-export const agreementUpdateSchema = agreementFormSchema.omit({ idempotency_key: true });
+export const agreementUpdateSchema = agreementFormSchema
+  .omit({ idempotency_key: true })
+  .extend({ reschedule_reason: z.string().trim().max(1000, "El motivo no puede superar 1,000 caracteres").optional() });
 
 export const saleOrderIdSchema = z.string().uuid("Venta inválida");
 export const agreementIdSchema = z.string().uuid("Acuerdo inválido");
@@ -72,7 +74,8 @@ export const EVENT_LABELS: Record<string, string> = {
   evidence_added: "Evidencia adjuntada",
   fulfilled: "Acuerdo cumplido",
   cancelled: "Acuerdo cancelado",
-  reopened: "Acuerdo reabierto"
+  reopened: "Acuerdo reabierto",
+  rescheduled: "Acuerdo reprogramado"
 };
 
 export const stepTitleSchema = z.string().trim().min(1, "Describe el paso").max(300, "El paso no puede superar 300 caracteres");

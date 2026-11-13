@@ -40,6 +40,11 @@ export function SaleAgreementForm({
     {} as AgreementActionResult
   );
   const idSuffix = agreement?.id ?? "new";
+  // En la edición la fecha y el motivo son controlados: el formulario se reinicia tras cada envío y, si el
+  // servidor rechaza el cambio, no se pierde lo escrito. Cambiar la fecha es reprogramar y exige motivo.
+  const [committedDate, setCommittedDate] = useState(agreement?.committed_date ?? "");
+  const [rescheduleReason, setRescheduleReason] = useState("");
+  const rescheduling = Boolean(agreement) && committedDate !== agreement?.committed_date;
 
   // Tras registrar un acuerdo nuevo se limpia el formulario y se genera otra llave para el siguiente.
   useEffect(() => {
@@ -91,8 +96,26 @@ export function SaleAgreementForm({
       </div>
       <div className="grid gap-2">
         <Label htmlFor={`committed_date-${idSuffix}`}>Fecha comprometida</Label>
-        <Input id={`committed_date-${idSuffix}`} name="committed_date" type="date" required defaultValue={agreement?.committed_date ?? ""} />
+        {agreement ? (
+          <Input id={`committed_date-${idSuffix}`} name="committed_date" type="date" required value={committedDate} onChange={(event) => setCommittedDate(event.target.value)} />
+        ) : (
+          <Input id={`committed_date-${idSuffix}`} name="committed_date" type="date" required defaultValue="" />
+        )}
       </div>
+      {agreement ? (
+        <div className="grid gap-2">
+          <Label htmlFor={`reschedule_reason-${idSuffix}`}>{rescheduling ? "Motivo de la reprogramación" : "Motivo si cambias la fecha"}</Label>
+          <Input
+            id={`reschedule_reason-${idSuffix}`}
+            name="reschedule_reason"
+            maxLength={1000}
+            required={rescheduling}
+            value={rescheduleReason}
+            onChange={(event) => setRescheduleReason(event.target.value)}
+            placeholder="Obligatorio al reprogramar"
+          />
+        </div>
+      ) : null}
       {state.error ? <p role="alert" className="text-sm text-destructive sm:col-span-2">{state.error}</p> : null}
       {state.success ? <p role="status" className="text-sm text-success sm:col-span-2">{state.success}</p> : null}
       <Button type="submit" disabled={pending} className="sm:col-span-2 sm:justify-self-start">
