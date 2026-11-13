@@ -6,6 +6,7 @@ import { canViewModule } from "@/lib/permissions";
 import { buildEcfReadinessWarnings, certificateValidTo } from "@/lib/ecf-readiness";
 import { validateLeadQuoteHandoff } from "@/lib/lead-quote-handoff";
 import { santoDomingoDate } from "@/lib/time-alerts";
+import { SELLABLE_VEHICLE_STATUSES, saleVehicleLabel } from "@/lib/vehicle-sale-status";
 import { z } from "zod";
 import { OrderForm } from "./order-form";
 
@@ -35,7 +36,7 @@ export default async function NewOrderPage({
       .from("vehicles")
       .select("id, dealer_id, status, stock_no, make, model, year, source, cif_usd, cif_exchange_rate, co2_g_km, placa_amount, placa_currency, marbete_amount, co2_amount, co2_currency, list_price, list_currency")
       .eq("dealer_id", session.profile.dealer_id!)
-      .in("status", ["available", "in_stock", "reserved"]),
+      .in("status", [...SELLABLE_VEHICLE_STATUSES]),
     supabase.from("profiles").select("id, full_name").in("role", ["owner", "admin", "manager", "sales"]),
     supabase.from("dealer_financial_entities").select("id, kind, name").eq("is_active", true).order("name"),
     supabase.from("dealers").select("ecf_enabled, ecf_mandatory_at, ecf_cert_meta").maybeSingle(),
@@ -141,7 +142,7 @@ export default async function NewOrderPage({
         customers={customers ?? []}
          vehicles={(vehicles ?? []).map((v) => ({
            id: v.id,
-           label: `${v.stock_no} · ${v.make} ${v.model} ${v.year ?? ""}`,
+           label: saleVehicleLabel(v),
            source: v.source,
            cif_usd: v.cif_usd,
           cif_exchange_rate: v.cif_exchange_rate,

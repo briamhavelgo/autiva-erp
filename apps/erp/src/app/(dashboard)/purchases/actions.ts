@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient, type Currency } from "@autiva/database";
 import { logAudit } from "@autiva/auth";
 import { isValidCountryCode } from "@/lib/dgii-609-catalog";
+import { parseConsignmentTerms } from "@/lib/consignment-terms";
 import { withPermission } from "@/lib/server-action";
 
 export interface ActionResult {
@@ -211,27 +212,28 @@ export const updateAuctionStatusAction = withPermission("purchases", async (form
   return { success: "Estado de subasta actualizado" };
 });
 
+function todayInDealerZone(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santo_Domingo" }).format(new Date());
+}
+
 export const createConsignmentAction = withPermission("purchases", async (formData, dealerId) => {
-  const ownerName = String(formData.get("owner_name") ?? "");
   const vehicleId = String(formData.get("vehicle_id") ?? "");
-  if (!ownerName || !vehicleId) return { error: "Datos incompletos" };
+  if (!vehicleId) return { error: "Selecciona el vehículo" };
+  const parsed = parseConsignmentTerms(formData, todayInDealerZone());
+  if (!parsed.ok) return { error: parsed.error };
 
   const supabase = await createSupabaseServerClient();
   const { data: vehicle } = await supabase.from("vehicles").select("id").eq("id", vehicleId).eq("dealer_id", dealerId).maybeSingle();
   if (!vehicle) return { error: "Vehículo no encontrado" };
   const { data, error } = await supabase
     .from("consignments")
-    .insert({
-      dealer_id: dealerId,
-      vehicle_id: vehicleId,
-      owner_name: ownerName,
-      owner_phone: toNull(String(formData.get("owner_phone") ?? "")),
-      commission_rate: Number(formData.get("commission_rate") ?? 10) || 10,
-      sell_by: toNull(String(formData.get("sell_by") ?? "")) ?? undefined
-    })
+    .insert({ dealer_id: dealerId, vehicle_id: vehicleId, ...parsed.terms })
     .select("id")
     .single();
-  if (error) return { error: error.message };
+  if (error) {
+    if (error.code === "23505") return { error: "Este vehículo ya tiene una consignación registrada" };
+    return { error: error.message };
+  }
   if (data) {
     await supabase.from("vehicles").update({ status: "consigned" }).eq("id", vehicleId).eq("dealer_id", dealerId);
   }
@@ -241,7 +243,38 @@ export const createConsignmentAction = withPermission("purchases", async (formDa
   return { success: "Consignación registrada" };
 });
 
-export const updateConsignmentStatusAction = withPermission("purchases", async (formData, dealerId) => {
+export const updateConsignmentTermsAction = withPermission("purchases", async (formData, dealerId) => {
+  const consignmentId = String(formData.get("consignment_id") ?? "");
+  if (!consignmentId) return { error: "Consignación no encontrada" };
+  const parsed = parseConsignmentTerms(formData, todayInDealerZone());
+  if (!parsed.ok) return { error: parsed.error };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: current } = await supabase
+    .from("consignments")
+    .select("id, status")
+    .eq("id", consignmentId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (!current) return { error: "Consignación no encontrada" };
+  // Vendida o devuelta ya sirve de base para la liquidación: sus condiciones no se reescriben.
+  if (current.status !== "in") return { error: "Solo se pueden editar las condiciones de una consignación vigente" };
+
+  const { data, error } = await supabase
+    .from("consignments")
+    .update(parsed.terms)
+    .eq("id", consignmentId)
+    .eq("dealer_id", dealerId)
+    .eq("status", "in")
+    .select("id")
+    .maybeSingle();
+  if (error || !data) return { error: error?.message ?? "No se pudo actualizar la consignación" };
+  await logAudit({ action: "update", entity: "consignment", entityId: consignmentId, dealerId });
+  revalidatePath("/purchases");
+  return { success: "Condiciones de la consignación actualizadas" };
+});
+
+export const updateConsignmentStatusAction =withPermission("purchases", async (formData, dealerId) => {
   const consignmentId = String(formData.get("consignment_id") ?? "");
   const status = String(formData.get("status") ?? "");
   if (!consignmentId) return { error: "Consignación no encontrada" };
