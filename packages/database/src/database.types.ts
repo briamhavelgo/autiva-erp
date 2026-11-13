@@ -579,6 +579,7 @@ export type Database = {
           payment_date: string
           settlement_id: string
           status: string
+          reversal_transaction_id: string | null
           transaction_id: string
           void_reason: string | null
           voided_at: string | null
@@ -598,6 +599,7 @@ export type Database = {
           payment_date: string
           settlement_id: string
           status?: string
+          reversal_transaction_id?: string | null
           transaction_id: string
           void_reason?: string | null
           voided_at?: string | null
@@ -617,6 +619,7 @@ export type Database = {
           payment_date?: string
           settlement_id?: string
           status?: string
+          reversal_transaction_id?: string | null
           transaction_id?: string
           void_reason?: string | null
           voided_at?: string | null
@@ -654,6 +657,13 @@ export type Database = {
           {
             foreignKeyName: "consignment_settlement_payments_transaction_id_fkey"
             columns: ["transaction_id"]
+            isOneToOne: false
+            referencedRelation: "transactions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "consignment_settlement_payments_reversal_transaction_id_fkey"
+            columns: ["reversal_transaction_id"]
             isOneToOne: false
             referencedRelation: "transactions"
             referencedColumns: ["id"]
@@ -5090,6 +5100,7 @@ export type Database = {
           p_dealer_id: string
           p_payment_id: string
           p_reason: string
+          p_reversal_cash_box_id: string | null
         }
         Returns: undefined
       }

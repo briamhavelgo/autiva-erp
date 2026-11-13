@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(43);
+select plan(50);
 
 insert into public.dealers (id, name, slug, status) values
   ('ca111111-1111-4111-8111-111111111111', 'Settlement Payments Dealer A', 'settlement-payments-dealer-a', 'active'),
@@ -35,6 +35,7 @@ values ('ca111111-1111-4111-8111-111111111401', 'ca111111-1111-4111-8111-1111111
 insert into public.cash_boxes (id, dealer_id, name, currency, balance, opening_balance, open_at) values
   ('ca111111-1111-4111-8111-111111111501', 'ca111111-1111-4111-8111-111111111111', 'Caja DOP', 'DOP', 2000000, 2000000, now()),
   ('ca111111-1111-4111-8111-111111111502', 'ca111111-1111-4111-8111-111111111111', 'Caja USD', 'USD', 50000, 50000, now()),
+  ('ca111111-1111-4111-8111-111111111504', 'ca111111-1111-4111-8111-111111111111', 'Caja de devolución DOP', 'DOP', 1000, 1000, now()),
   ('ca222222-2222-4222-8222-222222222501', 'ca222222-2222-4222-8222-222222222222', 'Caja B', 'DOP', 100000, 100000, now());
 insert into public.cash_boxes (id, dealer_id, name, currency, balance, opening_balance, open_at, closed_at)
 values ('ca111111-1111-4111-8111-111111111503', 'ca111111-1111-4111-8111-111111111111', 'Caja cerrada', 'DOP', 1000, 1000, now() - interval '2 days', now() - interval '1 day');
@@ -187,19 +188,19 @@ select throws_ok(
 -- Anulación de un pago.
 set local role service_role;
 select throws_ok(
-  $$select public.void_consignment_settlement_payment('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111120', 'ca111111-1111-4111-8111-111111111703', 'no')$$,
+  $$select public.void_consignment_settlement_payment('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111120', 'ca111111-1111-4111-8111-111111111703', 'no', null)$$,
   '22023', null, 'anular un pago exige un motivo de al menos cinco caracteres'
 );
 select throws_ok(
-  $$select public.void_consignment_settlement_payment('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111110', 'ca111111-1111-4111-8111-111111111703', 'Transferencia devuelta')$$,
+  $$select public.void_consignment_settlement_payment('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111110', 'ca111111-1111-4111-8111-111111111703', 'Transferencia devuelta', null)$$,
   '42501', null, 'un vendedor no anula pagos'
 );
 select lives_ok(
-  $$select public.void_consignment_settlement_payment('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111120', 'ca111111-1111-4111-8111-111111111703', 'Transferencia devuelta')$$,
+  $$select public.void_consignment_settlement_payment('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111120', 'ca111111-1111-4111-8111-111111111703', 'Transferencia devuelta', null)$$,
   'finanzas anula el pago de la transferencia'
 );
 select throws_ok(
-  $$select public.void_consignment_settlement_payment('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111120', 'ca111111-1111-4111-8111-111111111703', 'Transferencia devuelta')$$,
+  $$select public.void_consignment_settlement_payment('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111120', 'ca111111-1111-4111-8111-111111111703', 'Transferencia devuelta', null)$$,
   '23514', 'El pago ya está anulado', 'un pago anulado no se anula dos veces'
 );
 reset role;
@@ -262,18 +263,56 @@ select throws_ok(
   '23514', 'Solo se anula una liquidación abierta', 'la liquidación con el saldo pagado no se anula'
 );
 select lives_ok(
-  $$select public.void_consignment_settlement_payment('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111120', 'ca111111-1111-4111-8111-111111111705', 'Cheque devuelto')$$,
+  $$select public.void_consignment_settlement_payment('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111120', 'ca111111-1111-4111-8111-111111111705', 'Cheque devuelto', null)$$,
   'se anula el cheque'
 );
+select public.close_cash_box('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111120', 'ca111111-1111-4111-8111-111111111501', 1600000, 'Cierre previo a reversa');
+select throws_ok(
+  $$select public.void_consignment_settlement_payment('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111120', 'ca111111-1111-4111-8111-111111111701', 'Efectivo devuelto', null)$$,
+  '23514', 'Selecciona una caja abierta de la misma moneda para registrar la reversa', 'una caja cerrada exige una caja de destino abierta'
+);
+select throws_ok(
+  $$select public.void_consignment_settlement_payment('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111120', 'ca111111-1111-4111-8111-111111111701', 'Efectivo devuelto', 'ca111111-1111-4111-8111-111111111502')$$,
+  '23514', 'La caja de reversa debe usar la misma moneda del pago', 'la caja de reversa debe coincidir en moneda'
+);
+select throws_ok(
+  $$select public.void_consignment_settlement_payment('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111120', 'ca111111-1111-4111-8111-111111111701', 'Efectivo devuelto', 'ca222222-2222-4222-8222-222222222501')$$,
+  'P0002', 'La caja de reversa no pertenece a este concesionario', 'no se compensa en la caja de otro concesionario'
+);
 select lives_ok(
-  $$select public.void_consignment_settlement_payment('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111120', 'ca111111-1111-4111-8111-111111111701', 'Efectivo devuelto')$$,
+  $$select public.void_consignment_settlement_payment('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111120', 'ca111111-1111-4111-8111-111111111701', 'Efectivo devuelto', 'ca111111-1111-4111-8111-111111111504')$$,
   'se anula el adelanto en efectivo'
+);
+select throws_ok(
+  $$select public.void_transaction('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111120', (select transaction_id from public.consignment_settlement_payments where id = 'ca111111-1111-4111-8111-111111111701'), 'Anulación posterior')$$,
+  '23514', 'El movimiento ya tiene una reversa compensatoria', 'el movimiento compensado no se anula dos veces tras reabrir su caja'
 );
 reset role;
 select is(
   (select balance from public.cash_boxes where id = 'ca111111-1111-4111-8111-111111111501'),
-  2000000.00::numeric,
-  'anular el pago en efectivo devuelve el dinero a la caja'
+  1600000.00::numeric,
+  'la reversa no altera el saldo contado al cerrar la caja original'
+);
+select is(
+  (select p.status || '/' || original.record_status || '/' || reversal.type || '/' || reversal.cash_box_id::text || '/' || reversal.amount::text
+   from public.consignment_settlement_payments p
+   join public.transactions original on original.id = p.transaction_id
+   join public.transactions reversal on reversal.id = p.reversal_transaction_id
+   where p.id = 'ca111111-1111-4111-8111-111111111701'),
+  'void/active/income/ca111111-1111-4111-8111-111111111504/400000.00',
+  'la anulación conserva el egreso cerrado y lo vincula a un ingreso compensatorio'
+);
+select is(
+  (select balance from public.cash_boxes where id = 'ca111111-1111-4111-8111-111111111504'),
+  401000.00::numeric,
+  'el ingreso compensatorio se registra en la caja abierta seleccionada'
+);
+select is(
+  (select a.expected_balance::text || '/' || a.counted_balance::text
+   from public.cash_box_audits a
+   where a.cash_box_id = 'ca111111-1111-4111-8111-111111111501'),
+  '1600000.00/1600000.00',
+  'el arqueo de cierre original queda intacto'
 );
 set local role service_role;
 select lives_ok(

@@ -15,6 +15,7 @@ export interface SettlementPaymentRow {
   amount: number;
   payment_date: string;
   method: string;
+  cash_box_id: string | null;
   status: string;
   note: string | null;
   void_reason: string | null;
@@ -58,6 +59,7 @@ export function settlementBalance(
 }
 
 export interface SettlementPaymentInput {
+  payment_id: string;
   settlement_id: string;
   amount: number;
   payment_date: string;
@@ -65,6 +67,38 @@ export interface SettlementPaymentInput {
   cash_box_id: string | null;
   bank_account_id: string | null;
   note: string | null;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const paymentIntentKey = (settlementId: string) => `consignment-settlement-payment:${settlementId}`;
+
+export interface SettlementPaymentIntentStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export function getOrCreateSettlementPaymentId(
+  storage: SettlementPaymentIntentStorage,
+  settlementId: string,
+  createId: () => string
+): string {
+  const key = paymentIntentKey(settlementId);
+  const existing = storage.getItem(key);
+  if (existing && UUID_RE.test(existing)) return existing;
+
+  const id = createId();
+  storage.setItem(key, id);
+  return id;
+}
+
+export function resetSettlementPaymentId(
+  storage: SettlementPaymentIntentStorage,
+  settlementId: string,
+  createId: () => string
+): string {
+  storage.removeItem(paymentIntentKey(settlementId));
+  return getOrCreateSettlementPaymentId(storage, settlementId, createId);
 }
 
 type Getter = { get(name: string): FormDataEntryValue | null };
@@ -78,6 +112,9 @@ export function parseSettlementPayment(
   form: Getter,
   today: string
 ): { ok: true; payment: SettlementPaymentInput } | { ok: false; error: string } {
+  const paymentId = text(form.get("payment_id"));
+  if (!UUID_RE.test(paymentId)) return { ok: false, error: "Identificador de pago inválido" };
+
   const settlementId = text(form.get("settlement_id"));
   if (!settlementId) return { ok: false, error: "Liquidación no encontrada" };
 
@@ -106,6 +143,7 @@ export function parseSettlementPayment(
   return {
     ok: true,
     payment: {
+      payment_id: paymentId,
       settlement_id: settlementId,
       amount: Math.round(amount * 100) / 100,
       payment_date: date,

@@ -29,7 +29,7 @@ export default async function PurchasesPage() {
   const { data: settlementPayments } = settlementIds.length
     ? await supabase
         .from("consignment_settlement_payments")
-        .select("id, settlement_id, amount, payment_date, method, status, note, void_reason")
+        .select("id, settlement_id, amount, payment_date, method, cash_box_id, status, note, void_reason")
         .in("settlement_id", settlementIds)
         .order("created_at")
     : { data: [] };

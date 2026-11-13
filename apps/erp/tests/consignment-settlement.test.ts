@@ -7,7 +7,9 @@ function toForm(fields: Record<string, string>) {
   return f;
 }
 const TODAY = "2026-11-13";
-const base = { settlement_id: "s-1", amount: "400000", method: "cash", cash_box_id: "box-1" };
+const PAYMENT_ID = "12345678-1234-4234-8234-123456789012";
+const NEXT_PAYMENT_ID = "22345678-1234-4234-8234-123456789012";
+const base = { payment_id: PAYMENT_ID, settlement_id: "s-1", amount: "400000", method: "cash", cash_box_id: "box-1" };
 
 describe("settlementErrorMessage", () => {
   it("muestra las reglas de negocio del RPC", () => {
@@ -58,13 +60,13 @@ describe("parseSettlementPayment", () => {
     expect(r).toMatchObject({ ok: true });
     if (!r.ok) return;
     expect(r.payment).toEqual({
-      settlement_id: "s-1", amount: 400000, payment_date: "2026-11-12", method: "cash",
+      payment_id: PAYMENT_ID, settlement_id: "s-1", amount: 400000, payment_date: "2026-11-12", method: "cash",
       cash_box_id: "box-1", bank_account_id: null, note: "Adelanto"
     });
   });
 
   it("una transferencia usa la cuenta bancaria y descarta la caja", () => {
-    const r = parseSettlementPayment(toForm({ settlement_id: "s-1", amount: "550000", method: "transfer", bank_account_id: "bank-1", cash_box_id: "box-1" }), TODAY);
+    const r = parseSettlementPayment(toForm({ payment_id: PAYMENT_ID, settlement_id: "s-1", amount: "550000", method: "transfer", bank_account_id: "bank-1", cash_box_id: "box-1" }), TODAY);
     expect(r.ok && r.payment).toMatchObject({ method: "transfer", cash_box_id: null, bank_account_id: "bank-1", payment_date: TODAY });
   });
 
@@ -76,13 +78,49 @@ describe("parseSettlementPayment", () => {
     [{ ...base, payment_date: "2026-11-14" }, "futura"],
     [{ ...base, payment_date: "ayer" }, "fecha"],
     [{ ...base, method: "card" }, "medio"],
+    [{ ...base, payment_id: "" }, "identificador"],
+    [{ ...base, payment_id: "not-a-uuid" }, "identificador"],
     [{ ...base, cash_box_id: "" }, "caja"],
-    [{ settlement_id: "s-1", amount: "10", method: "check" }, "cuenta bancaria"],
+    [{ payment_id: PAYMENT_ID, settlement_id: "s-1", amount: "10", method: "check" }, "cuenta bancaria"],
     [{ ...base, settlement_id: "" }, "liquidación"],
     [{ ...base, note: "x".repeat(501) }, "nota"]
   ])("rechaza %j", (fields, fragment) => {
     const r = parseSettlementPayment(toForm(fields), TODAY);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error.toLowerCase()).toContain(fragment);
+  });
+});
+
+describe("settlement payment idempotency key", () => {
+  it("reuses a pending payment id and rotates it only after success", async () => {
+    const values = new Map<string, string>();
+    type TestStorage = {
+      getItem(key: string): string | null;
+      setItem(key: string, value: string): void;
+      removeItem(key: string): void;
+    };
+    const storage: TestStorage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => { values.set(key, value); },
+      removeItem: (key: string) => { values.delete(key); }
+    };
+    const { getOrCreateSettlementPaymentId, resetSettlementPaymentId } =
+      await import("../src/lib/consignment-settlement") as unknown as {
+        getOrCreateSettlementPaymentId?: (storage: TestStorage, settlementId: string, createId: () => string) => string;
+        resetSettlementPaymentId?: (storage: TestStorage, settlementId: string, createId: () => string) => string;
+      };
+
+    expect(typeof getOrCreateSettlementPaymentId).toBe("function");
+    expect(typeof resetSettlementPaymentId).toBe("function");
+    if (!getOrCreateSettlementPaymentId || !resetSettlementPaymentId) return;
+
+    let generated = 0;
+    const createId = () => (++generated === 1 ? PAYMENT_ID : NEXT_PAYMENT_ID);
+    expect(getOrCreateSettlementPaymentId(storage, "s-1", createId)).toBe(PAYMENT_ID);
+    expect(getOrCreateSettlementPaymentId(storage, "s-1", createId)).toBe(PAYMENT_ID);
+    expect(generated).toBe(1);
+    expect(resetSettlementPaymentId(storage, "s-1", createId)).toBe(NEXT_PAYMENT_ID);
+    expect(getOrCreateSettlementPaymentId(storage, "s-1", createId)).toBe(NEXT_PAYMENT_ID);
+    expect(generated).toBe(2);
   });
 });

@@ -1,6 +1,5 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient, type Currency } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
@@ -329,7 +328,7 @@ export const payConsignmentSettlementAction = withPermission("finance", async (f
   const { error } = await admin.rpc("pay_consignment_settlement", {
     p_dealer_id: dealerId,
     p_actor_id: userId,
-    p_payment_id: randomUUID(),
+    p_payment_id: p.payment_id,
     p_settlement_id: p.settlement_id,
     p_amount: p.amount,
     p_payment_date: p.payment_date,
@@ -350,6 +349,7 @@ export const payConsignmentSettlementAction = withPermission("finance", async (f
 export const voidConsignmentSettlementPaymentAction = withPermission("finance", async (formData, dealerId, userId) => {
   const paymentId = String(formData.get("payment_id") ?? "");
   const reason = String(formData.get("reason") ?? "").trim();
+  const reversalCashBoxId = String(formData.get("reversal_cash_box_id") ?? "").trim() || null;
   if (!paymentId) return { error: "Selecciona el pago que se anula" };
   if (reason.length < 5) return { error: "Indica un motivo de al menos cinco caracteres" };
 
@@ -358,7 +358,8 @@ export const voidConsignmentSettlementPaymentAction = withPermission("finance", 
     p_dealer_id: dealerId,
     p_actor_id: userId,
     p_payment_id: paymentId,
-    p_reason: reason
+    p_reason: reason,
+    p_reversal_cash_box_id: reversalCashBoxId
   });
   if (error) return { error: settlementErrorMessage(error, "No se pudo anular el pago.") };
 
