@@ -49,6 +49,14 @@ export default async function PurchasesPage() {
           id: c.id,
           vehicle: c.vehicles ? `${c.vehicles.make} ${c.vehicles.model} ${c.vehicles.year ?? ""}` : "-",
           owner_name: c.owner_name,
+          owner_phone: c.owner_phone,
+          received_at: c.received_at,
+          agreed_amount: c.agreed_amount,
+          agreed_currency: c.agreed_currency,
+          list_price: c.list_price,
+          contract_ref: c.contract_ref,
+          sell_by: c.sell_by,
+          notes: c.notes,
           commission_rate: c.commission_rate,
           status: c.status
         }))}

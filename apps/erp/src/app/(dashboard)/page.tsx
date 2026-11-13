@@ -43,7 +43,8 @@ export default async function DashboardPage() {
     { data: recentOrders },
     { data: vehicles },
     { data: repairs },
-    { data: inventoryValue }
+    { data: inventoryValue },
+    { data: consignedUnits }
   ] = await Promise.all([
     canInventory ? supabase.from("vehicles").select("id", { count: "exact", head: true }).eq("status", "available") : Promise.resolve({ count: 0, error: null }),
     canCRM ? supabase.from("dealer_lead_stages").select("stage_key").eq("category", "open") : Promise.resolve({ data: [], error: null }),
@@ -64,8 +65,10 @@ export default async function DashboardPage() {
     canWorkshop ? supabase.from("repair_orders").select("status") : Promise.resolve({ data: [] }),
     canInventory ? supabase
       .from("vehicles")
-      .select("list_price, list_currency")
-      .in("status", ["in_stock", "available", "reserved"]) : Promise.resolve({ data: [] })
+      .select("id, list_price, list_currency")
+      .in("status", ["in_stock", "available", "reserved"]) : Promise.resolve({ data: [] }),
+    // Unidades de terceros: una consignada y reservada por una orden abierta no es inventario propio.
+    canInventory ? supabase.from("consignments").select("vehicle_id").eq("status", "in") : Promise.resolve({ data: [] })
   ]);
 
   if (leadStagesError) throw leadStagesError;
@@ -103,7 +106,8 @@ export default async function DashboardPage() {
     }))
     .filter((r) => r.ordenes > 0);
 
-  const stockByCurrency = inventoryValueByCurrency(inventoryValue ?? []);
+  const consignedIds = new Set((consignedUnits ?? []).map((c) => c.vehicle_id));
+  const stockByCurrency = inventoryValueByCurrency((inventoryValue ?? []).filter((v) => !("id" in v) || !consignedIds.has(v.id)));
   const stockValueLabel = stockByCurrency.USD > 0
     ? `${fmtMoney(stockByCurrency.DOP, "DOP")} + ${fmtMoney(stockByCurrency.USD, "USD")}`
     : fmtMoney(stockByCurrency.DOP, "DOP");

@@ -37,7 +37,8 @@ export function validateLeadQuoteHandoff(_input: HandoffInput): HandoffResult {
     || quote.status !== "accepted" || quote.valid_until < today) {
     return { ok: false, error: "La cotización no está aceptada, vigente o vinculada al prospecto." };
   }
-  if (!vehicle || vehicle.id !== quote.vehicle_id || vehicle.dealer_id !== dealerId || vehicle.status !== "available") {
+  if (!vehicle || vehicle.id !== quote.vehicle_id || vehicle.dealer_id !== dealerId
+    || (vehicle.status !== "available" && vehicle.status !== "consigned")) {
     return { ok: false, error: "El vehículo de la cotización ya no está disponible." };
   }
 
