@@ -1,6 +1,8 @@
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { PageHeader } from "@/components/page-header";
+import { canEditModule } from "@/lib/permissions";
 import { PurchasesClient } from "./purchases-client";
 
 export default async function PurchasesPage() {
@@ -14,6 +16,42 @@ export default async function PurchasesPage() {
     supabase.from("consignments").select("*, vehicles(make, model, year)").order("created_at", { ascending: false }).limit(50),
     supabase.from("vehicles").select("id, stock_no, make, model, year").in("status", ["available", "in_stock", "in_transit"])
   ]);
+
+  const consignmentIds = (consignments ?? []).map((c) => c.id);
+  const { data: settlements } = consignmentIds.length
+    ? await supabase
+        .from("consignment_settlements")
+        .select("id, consignment_id, currency, sale_amount, commission_amount, owner_amount, status")
+        .in("consignment_id", consignmentIds)
+        .neq("status", "void")
+    : { data: [] };
+  const settlementIds = (settlements ?? []).map((s) => s.id);
+  const { data: settlementPayments } = settlementIds.length
+    ? await supabase
+        .from("consignment_settlement_payments")
+        .select("id, settlement_id, amount, payment_date, method, cash_box_id, status, note, void_reason")
+        .in("settlement_id", settlementIds)
+        .order("created_at")
+    : { data: [] };
+  const paymentsBySettlement = new Map<string, NonNullable<typeof settlementPayments>>();
+  for (const p of settlementPayments ?? []) {
+    paymentsBySettlement.set(p.settlement_id, [...(paymentsBySettlement.get(p.settlement_id) ?? []), p]);
+  }
+  const settlementByConsignment = new Map(
+    (settlements ?? []).map((s) => [s.consignment_id, { ...s, payments: paymentsBySettlement.get(s.id) ?? [] }])
+  );
+
+  // Finanzas puede no leer cajas ni bancos por RLS: se leen con el cliente de servicio, acotadas al dealer.
+  const canPay = canEditModule(session.profile.role, "finance");
+  const dealerId = session.profile.dealer_id!;
+  const admin = canPay ? createSupabaseAdminClient() : null;
+  const [{ data: cashBoxes }, { data: bankAccounts }] = admin
+    ? await Promise.all([
+        admin.from("cash_boxes").select("id, name, currency, open_at, closed_at").eq("dealer_id", dealerId).eq("is_active", true),
+        admin.from("bank_accounts").select("id, name, currency").eq("dealer_id", dealerId).eq("is_active", true)
+      ])
+    : [{ data: [] }, { data: [] }];
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santo_Domingo" }).format(new Date());
 
   const vehicleOptions = (vehicles ?? []).map((v) => ({ id: v.id, label: `${v.stock_no} · ${v.make} ${v.model} ${v.year ?? ""}` }));
 
@@ -58,7 +96,8 @@ export default async function PurchasesPage() {
           sell_by: c.sell_by,
           notes: c.notes,
           commission_rate: c.commission_rate,
-          status: c.status
+          status: c.status,
+          settlement: settlementByConsignment.get(c.id) ?? null
         }))}
         suppliers={(suppliers ?? []).map((s) => ({
           id: s.id,
@@ -72,6 +111,9 @@ export default async function PurchasesPage() {
            country_code: s.country_code
         }))}
         vehicleOptions={vehicleOptions}
+        cashBoxes={(cashBoxes ?? []).filter((b) => "open_at" in b && b.open_at && !b.closed_at).map((b) => ({ id: b.id, name: b.name, currency: b.currency }))}
+        bankAccounts={(bankAccounts ?? []).map((b) => ({ id: b.id, name: b.name, currency: b.currency }))}
+        today={today}
       />
     </div>
   );

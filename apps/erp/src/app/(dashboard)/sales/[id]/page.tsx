@@ -8,6 +8,7 @@ import { FileText } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
 import { COMMISSION_STATUS_LABELS, fmtMoney, fmtDate, ORDER_STATUS_LABELS, ORDER_STATUS_VARIANTS } from "@/lib/format";
 import { OrderActions } from "./order-actions";
+import { SaleAgreementsPanel } from "@/components/sale-agreements-panel";
 
 const FLOW = ["draft", "confirmed", "invoiced", "delivered"] as const;
 
@@ -214,6 +215,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           </CardContent>
         </Card>
       </div>
+
+      <SaleAgreementsPanel orderId={order.id} />
     </div>
   );
 }
