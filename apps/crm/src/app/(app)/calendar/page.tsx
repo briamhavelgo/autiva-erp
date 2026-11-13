@@ -24,6 +24,7 @@ import {
 import { localDateTimeToIso } from "@/lib/lead-followups";
 import { isLeadAssignee } from "@/lib/lead-validation";
 import { santoDomingoDate } from "@/lib/lead-vehicle-quotes";
+import { readPaginatedRows } from "@/lib/read-paginated-rows";
 
 export const metadata: Metadata = { title: "Calendario de entregas | Autiva CRM" };
 
@@ -108,24 +109,48 @@ export default async function CalendarPage({
 
   const [profilesResult, monthAgreements, monthDeliveries, overdueAgreements, overdueDeliveries] = await Promise.all([
     supabase.from("profiles").select("id, dealer_id, full_name, role, is_active").eq("dealer_id", dealerId).order("full_name"),
-    supabase.from("sale_agreements").select(AGREEMENT_SELECT).eq("dealer_id", dealerId).gte("committed_date", rangeStart).lte("committed_date", rangeEnd).limit(500),
-    supabase.from("lead_followups").select(DELIVERY_SELECT).eq("dealer_id", dealerId).eq("followup_type", "delivery").gte("scheduled_at", startIso).lt("scheduled_at", endIso).limit(500),
-    supabase.from("sale_agreements").select(AGREEMENT_SELECT).eq("dealer_id", dealerId).eq("status", "pending").lt("committed_date", today).order("committed_date").limit(100),
-    supabase.from("lead_followups").select(DELIVERY_SELECT).eq("dealer_id", dealerId).eq("followup_type", "delivery").eq("status", "pending").lt("scheduled_at", nowIso).order("scheduled_at").limit(100)
+    readPaginatedRows((from, to) => supabase.from("sale_agreements").select(AGREEMENT_SELECT)
+      .eq("dealer_id", dealerId)
+      .gte("committed_date", rangeStart)
+      .lte("committed_date", rangeEnd)
+      .order("committed_date")
+      .order("id")
+      .range(from, to)),
+    readPaginatedRows((from, to) => supabase.from("lead_followups").select(DELIVERY_SELECT)
+      .eq("dealer_id", dealerId)
+      .eq("followup_type", "delivery")
+      .gte("scheduled_at", startIso)
+      .lt("scheduled_at", endIso)
+      .order("scheduled_at")
+      .order("id")
+      .range(from, to)),
+    readPaginatedRows((from, to) => supabase.from("sale_agreements").select(AGREEMENT_SELECT)
+      .eq("dealer_id", dealerId)
+      .eq("status", "pending")
+      .lt("committed_date", today)
+      .order("committed_date")
+      .order("id")
+      .range(from, to)),
+    readPaginatedRows((from, to) => supabase.from("lead_followups").select(DELIVERY_SELECT)
+      .eq("dealer_id", dealerId)
+      .eq("followup_type", "delivery")
+      .eq("status", "pending")
+      .lt("scheduled_at", nowIso)
+      .order("scheduled_at")
+      .order("id")
+      .range(from, to))
   ]);
-  for (const result of [profilesResult, monthAgreements, monthDeliveries, overdueAgreements, overdueDeliveries]) {
-    if (result.error) throw result.error;
-  }
+  if (profilesResult.error) throw profilesResult.error;
 
   const team = profilesResult.data ?? [];
   const assignees = team.filter((profile) => isLeadAssignee(profile, dealerId));
   const names = new Map(team.map((profile) => [profile.id, profile.full_name]));
-  const toItems = (agreements: typeof monthAgreements.data, deliveries: typeof monthDeliveries.data): CalendarItem[] => [
-    ...(agreements ?? []).map(agreementToItem),
-    ...(deliveries ?? []).flatMap((delivery) => deliveryToItem(delivery) ?? [])
+  const toItems = (agreements: typeof monthAgreements, deliveries: typeof monthDeliveries): CalendarItem[] => [
+    ...agreements.map(agreementToItem),
+    ...deliveries.flatMap((delivery) => deliveryToItem(delivery) ?? [])
   ];
-  const monthItems = applyFilters(toItems(monthAgreements.data, monthDeliveries.data), filters);
-  const overdueItems = applyFilters(toItems(overdueAgreements.data, overdueDeliveries.data), filters)
+  const monthItems = applyFilters(toItems(monthAgreements, monthDeliveries), filters);
+  const overdueItems = applyFilters(toItems(overdueAgreements, overdueDeliveries), filters)
     .filter((item) => isCalendarItemOverdue(item, today))
     .sort((a, b) => a.date.localeCompare(b.date));
   const byDay = groupByDay(monthItems);
