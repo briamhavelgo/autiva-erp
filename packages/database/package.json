@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./pii": "./src/pii.ts",
+    "./supabase-browser": "./src/supabase-browser.ts",
     "./supabase-server": "./src/supabase-server.ts",
     "./supabase-admin": "./src/supabase-admin.ts",
     "./supabase-middleware": "./src/supabase-middleware.ts",
@@ -19,7 +20,7 @@
     "@autiva/config": "workspace:*",
     "@opentelemetry/api": "^1.10.0",
     "@types/node": "^22.20.5",
-    "next": "^15.5.28",
+    "next": "^15.5.29",
     "typescript": "^5.7.0"
   }
 }

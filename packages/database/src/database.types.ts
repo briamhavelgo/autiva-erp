@@ -566,37 +566,52 @@ export type Database = {
       }
       consignments: {
         Row: {
+          agreed_amount: number | null
+          agreed_currency: Database["public"]["Enums"]["currency"]
           commission_rate: number
+          contract_ref: string | null
           created_at: string
           dealer_id: string
           id: string
+          list_price: number | null
           notes: string | null
           owner_name: string
           owner_phone: string | null
+          received_at: string
           sell_by: string | null
           status: Database["public"]["Enums"]["consignment_status"]
           vehicle_id: string
         }
         Insert: {
+          agreed_amount?: number | null
+          agreed_currency?: Database["public"]["Enums"]["currency"]
           commission_rate?: number
+          contract_ref?: string | null
           created_at?: string
           dealer_id: string
           id?: string
+          list_price?: number | null
           notes?: string | null
           owner_name: string
           owner_phone?: string | null
+          received_at?: string
           sell_by?: string | null
           status?: Database["public"]["Enums"]["consignment_status"]
           vehicle_id: string
         }
         Update: {
+          agreed_amount?: number | null
+          agreed_currency?: Database["public"]["Enums"]["currency"]
           commission_rate?: number
+          contract_ref?: string | null
           created_at?: string
           dealer_id?: string
           id?: string
+          list_price?: number | null
           notes?: string | null
           owner_name?: string
           owner_phone?: string | null
+          received_at?: string
           sell_by?: string | null
           status?: Database["public"]["Enums"]["consignment_status"]
           vehicle_id?: string
@@ -3198,6 +3213,227 @@ export type Database = {
           },
         ]
       }
+      sale_agreement_events: {
+        Row: {
+          actor_id: string | null
+          agreement_id: string
+          created_at: string
+          dealer_id: string
+          event_type: string
+          id: string
+          meta: Json
+          reason: string | null
+        }
+        Insert: {
+          actor_id?: string | null
+          agreement_id: string
+          created_at?: string
+          dealer_id: string
+          event_type: string
+          id?: string
+          meta?: Json
+          reason?: string | null
+        }
+        Update: {
+          actor_id?: string | null
+          agreement_id?: string
+          created_at?: string
+          dealer_id?: string
+          event_type?: string
+          id?: string
+          meta?: Json
+          reason?: string | null
+        }
+        Relationships: []
+      }
+      sale_agreement_evidence: {
+        Row: {
+          agreement_id: string
+          content_type: string
+          created_at: string
+          dealer_id: string
+          description: string | null
+          file_name: string
+          file_path: string
+          id: string
+          size_bytes: number
+          step_id: string | null
+          uploaded_by: string | null
+        }
+        Insert: {
+          agreement_id: string
+          content_type: string
+          created_at?: string
+          dealer_id: string
+          description?: string | null
+          file_name: string
+          file_path: string
+          id?: string
+          size_bytes: number
+          step_id?: string | null
+          uploaded_by?: string | null
+        }
+        Update: {
+          agreement_id?: string
+          content_type?: string
+          created_at?: string
+          dealer_id?: string
+          description?: string | null
+          file_name?: string
+          file_path?: string
+          id?: string
+          size_bytes?: number
+          step_id?: string | null
+          uploaded_by?: string | null
+        }
+        Relationships: []
+      }
+      sale_agreement_steps: {
+        Row: {
+          agreement_id: string
+          assigned_to: string | null
+          completed_at: string | null
+          completed_by: string | null
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          id: string
+          position: number | null
+          status: string
+          title: string
+        }
+        Insert: {
+          agreement_id: string
+          assigned_to?: string | null
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          id?: string
+          position?: number | null
+          status?: string
+          title: string
+        }
+        Update: {
+          agreement_id?: string
+          assigned_to?: string | null
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          id?: string
+          position?: number | null
+          status?: string
+          title?: string
+        }
+        Relationships: []
+      }
+      sale_agreements: {
+        Row: {
+          agreement_type: string
+          assigned_to: string | null
+          committed_date: string
+          conditions: string | null
+          created_at: string
+          created_by: string | null
+          customer_id: string | null
+          dealer_id: string
+          description: string
+          id: string
+          fulfilled_on: string | null
+          idempotency_key: string
+          original_committed_date: string
+          reschedule_reason: string | null
+          sale_order_id: string
+          status: string
+          status_changed_at: string | null
+          status_changed_by: string | null
+          status_reason: string | null
+          updated_at: string
+          updated_by: string | null
+          vehicle_id: string | null
+        }
+        Insert: {
+          agreement_type: string
+          assigned_to?: string | null
+          committed_date: string
+          conditions?: string | null
+          created_at?: string
+          created_by?: string | null
+          customer_id?: string | null
+          dealer_id: string
+          description: string
+          id?: string
+          fulfilled_on?: string | null
+          idempotency_key: string
+          original_committed_date?: string
+          reschedule_reason?: string | null
+          sale_order_id: string
+          status?: string
+          status_changed_at?: string | null
+          status_changed_by?: string | null
+          status_reason?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          vehicle_id?: string | null
+        }
+        Update: {
+          agreement_type?: string
+          assigned_to?: string | null
+          committed_date?: string
+          conditions?: string | null
+          created_at?: string
+          created_by?: string | null
+          customer_id?: string | null
+          dealer_id?: string
+          description?: string
+          id?: string
+          fulfilled_on?: string | null
+          idempotency_key?: string
+          original_committed_date?: string
+          reschedule_reason?: string | null
+          sale_order_id?: string
+          status?: string
+          status_changed_at?: string | null
+          status_changed_by?: string | null
+          status_reason?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          vehicle_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_agreements_same_dealer_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "sale_agreements_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_agreements_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_agreements_assigned_to_fkey"
+            columns: ["assigned_to"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       sale_orders: {
         Row: {
           bank_origin_destination: string | null
@@ -4593,6 +4829,7 @@ export type Database = {
           description: string | null
           engine: string | null
           id: string
+          is_consigned: boolean
           list_currency: Database["public"]["Enums"]["currency"]
           list_price: number | null
           location: string | null
