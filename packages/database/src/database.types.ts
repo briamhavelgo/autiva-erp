@@ -564,6 +564,89 @@ export type Database = {
           },
         ]
       }
+      consignment_settlements: {
+        Row: {
+          commission_amount: number
+          commission_rate: number
+          consignment_id: string
+          created_at: string
+          created_by: string | null
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          id: string
+          owner_amount: number
+          sale_amount: number
+          sale_order_id: string
+          status: string
+          vehicle_id: string
+          void_reason: string | null
+          voided_at: string | null
+        }
+        Insert: {
+          commission_amount: number
+          commission_rate: number
+          consignment_id: string
+          created_at?: string
+          created_by?: string | null
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          id?: string
+          owner_amount: number
+          sale_amount: number
+          sale_order_id: string
+          status?: string
+          vehicle_id: string
+          void_reason?: string | null
+          voided_at?: string | null
+        }
+        Update: {
+          commission_amount?: number
+          commission_rate?: number
+          consignment_id?: string
+          created_at?: string
+          created_by?: string | null
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          id?: string
+          owner_amount?: number
+          sale_amount?: number
+          sale_order_id?: string
+          status?: string
+          vehicle_id?: string
+          void_reason?: string | null
+          voided_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "consignment_settlements_consignment_id_fkey"
+            columns: ["consignment_id"]
+            isOneToOne: false
+            referencedRelation: "consignments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "consignment_settlements_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "consignment_settlements_sale_order_id_fkey"
+            columns: ["sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "consignment_settlements_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       consignments: {
         Row: {
           agreed_amount: number | null
@@ -4880,6 +4963,14 @@ export type Database = {
       admin_update_dealer: {
         Args: { p_name?: string; p_plan?: string; p_status?: string; p_dealer_id: string; p_license_exempt?: boolean }
         Returns: undefined
+      }
+      create_consignment_settlement: {
+        Args: {
+          p_actor_id: string
+          p_dealer_id: string
+          p_sale_order_id: string
+        }
+        Returns: string
       }
       create_dealer: {
         Args: {

@@ -2,9 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient, type Currency } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { isValidCountryCode } from "@/lib/dgii-609-catalog";
 import { parseConsignmentTerms } from "@/lib/consignment-terms";
+import { settlementErrorMessage } from "@/lib/consignment-settlement";
 import { withPermission } from "@/lib/server-action";
 
 export interface ActionResult {
@@ -272,6 +274,48 @@ export const updateConsignmentTermsAction = withPermission("purchases", async (f
   await logAudit({ action: "update", entity: "consignment", entityId: consignmentId, dealerId });
   revalidatePath("/purchases");
   return { success: "Condiciones de la consignación actualizadas" };
+});
+
+// Calcula y guarda la liquidación al propietario de una unidad consignada ya vendida.
+// El cálculo vive en el RPC (precio de la orden − comisión de la consignación); es idempotente.
+export const createConsignmentSettlementAction = withPermission("finance", async (formData, dealerId, userId) => {
+  const consignmentId = String(formData.get("consignment_id") ?? "");
+  if (!consignmentId) return { error: "Consignación no encontrada" };
+
+  // Finanzas puede no leer órdenes de venta; la lectura va con el cliente de servicio, acotada al dealer.
+  const admin = createSupabaseAdminClient();
+  const { data: consignment } = await admin
+    .from("consignments")
+    .select("id, vehicle_id, status")
+    .eq("id", consignmentId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (!consignment) return { error: "Consignación no encontrada" };
+  if (consignment.status !== "sold") {
+    return { error: "La consignación aún no figura como vendida. Factura la orden antes de liquidar." };
+  }
+
+  const { data: order } = await admin
+    .from("sale_orders")
+    .select("id")
+    .eq("dealer_id", dealerId)
+    .eq("vehicle_id", consignment.vehicle_id)
+    .in("status", ["confirmed", "invoiced", "delivered"])
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!order) return { error: "No hay una orden de venta confirmada para esta unidad" };
+
+  const { data: settlementId, error } = await admin.rpc("create_consignment_settlement", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_sale_order_id: order.id
+  });
+  if (error || !settlementId) return { error: settlementErrorMessage(error) };
+
+  await logAudit({ action: "create", entity: "consignment_settlement", entityId: settlementId, dealerId, meta: { consignment_id: consignmentId, sale_order_id: order.id } });
+  revalidatePath("/purchases");
+  return { success: "Liquidación al propietario calculada" };
 });
 
 export const updateConsignmentStatusAction =withPermission("purchases", async (formData, dealerId) => {

@@ -15,6 +15,16 @@ export default async function PurchasesPage() {
     supabase.from("vehicles").select("id, stock_no, make, model, year").in("status", ["available", "in_stock", "in_transit"])
   ]);
 
+  const consignmentIds = (consignments ?? []).map((c) => c.id);
+  const { data: settlements } = consignmentIds.length
+    ? await supabase
+        .from("consignment_settlements")
+        .select("id, consignment_id, currency, sale_amount, commission_amount, owner_amount, status")
+        .in("consignment_id", consignmentIds)
+        .neq("status", "void")
+    : { data: [] };
+  const settlementByConsignment = new Map((settlements ?? []).map((s) => [s.consignment_id, s]));
+
   const vehicleOptions = (vehicles ?? []).map((v) => ({ id: v.id, label: `${v.stock_no} · ${v.make} ${v.model} ${v.year ?? ""}` }));
 
   return (
@@ -58,7 +68,8 @@ export default async function PurchasesPage() {
           sell_by: c.sell_by,
           notes: c.notes,
           commission_rate: c.commission_rate,
-          status: c.status
+          status: c.status,
+          settlement: settlementByConsignment.get(c.id) ?? null
         }))}
         suppliers={(suppliers ?? []).map((s) => ({
           id: s.id,

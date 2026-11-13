@@ -10,7 +10,8 @@ import { HelpLabel } from "@/components/help-label";
 import { COUNTRIES, countryName } from "@/lib/dgii-609-catalog";
 import { AUCTION_STATUS_LABELS, CONSIGNMENT_STATUS_LABELS, fmtMoney, fmtDate, PURCHASE_STATUS_LABELS } from "@/lib/format";
 import { REFERENCE_LINKS } from "@/lib/reference-links";
-import { createAuctionAction, createConsignmentAction, createPurchaseOrderAction, createSupplierAction, updateAuctionStatusAction, updateConsignmentStatusAction, updateConsignmentTermsAction, updatePurchaseOrderAction, updateSupplierAction } from "./actions";
+import { SETTLEMENT_STATUS_LABELS, type ConsignmentSettlementSummary } from "@/lib/consignment-settlement";
+import { createAuctionAction, createConsignmentAction, createConsignmentSettlementAction, createPurchaseOrderAction, createSupplierAction, updateAuctionStatusAction, updateConsignmentStatusAction, updateConsignmentTermsAction, updatePurchaseOrderAction, updateSupplierAction } from "./actions";
 
 export interface OrderRow {
   id: string;
@@ -51,6 +52,7 @@ export interface ConsignmentRow {
   notes: string | null;
   commission_rate: number;
   status: string;
+  settlement: ConsignmentSettlementSummary | null;
 }
 
 export interface SupplierRow {
@@ -287,10 +289,42 @@ const consignmentColumns = (role: string): Column<ConsignmentRow>[] => [
   { key: "commission_rate", header: "Comisión", className: "text-right", cell: (c) => `${c.commission_rate}%` },
   { key: "status", header: "Estado", cell: (c) => <span>{CONSIGNMENT_STATUS_LABELS[c.status] ?? c.status}</span> },
   {
+    key: "settlement",
+    header: "Saldo propietario",
+    className: "text-right",
+    sortValue: (c) => c.settlement?.owner_amount ?? 0,
+    cell: (c) =>
+      c.settlement ? (
+        <div title={`Venta ${fmtMoney(c.settlement.sale_amount, c.settlement.currency)} − comisión ${fmtMoney(c.settlement.commission_amount, c.settlement.currency)}`}>
+          <span className="font-semibold">{fmtMoney(c.settlement.owner_amount, c.settlement.currency)}</span>
+          <span className="block text-xs text-muted-foreground">{SETTLEMENT_STATUS_LABELS[c.settlement.status] ?? c.settlement.status}</span>
+        </div>
+      ) : (
+        "-"
+      )
+  },
+  {
     key: "actions",
     header: "",
     className: "text-right",
     cell: (c) => (
+      <>
+      <RoleGate role={role} module="finance">
+        {c.status === "sold" && !c.settlement && (
+          <FormDialog
+            title="Liquidar al propietario"
+            description={`Calcula lo que corresponde a ${c.owner_name} por la venta de ${c.vehicle}.`}
+            action={createConsignmentSettlementAction}
+            submitLabel="Calcular liquidación"
+            hiddenInputs={[{ name: "consignment_id", value: c.id }]}
+            trigger={<Button size="sm" className="mr-2">Liquidar</Button>}
+          >
+            <p className="text-sm text-muted-foreground">
+              Saldo del propietario = precio de venta de la orden − comisión ({c.commission_rate}%). El cálculo queda guardado y no incluye deducciones ni el pago al propietario.
+            </p>
+          </FormDialog>
+        )}
+      </RoleGate>
       <RoleGate role={role} module="purchases">
         {c.status === "in" && (
           <FormDialog
@@ -314,6 +348,7 @@ const consignmentColumns = (role: string): Column<ConsignmentRow>[] => [
           <ConsignmentStatusFields consignment={c} />
         </FormDialog>
       </RoleGate>
+      </>
     )
   }
 ];
