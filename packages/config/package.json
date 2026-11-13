@@ -10,7 +10,7 @@
     "./eslint": "./eslint/base.mjs"
   },
   "devDependencies": {
-    "@next/eslint-plugin-next": "^15.5.28",
+    "@next/eslint-plugin-next": "^15.5.29",
     "eslint": "^9.0.0",
     "typescript-eslint": "^8.72.1"
   }
