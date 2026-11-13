@@ -18,6 +18,7 @@ import { validateFiscalInvoice } from "@/lib/fiscal-accounting-validation";
 import { evaluateTraditionalNcfEmission } from "@/lib/ecf-lifecycle";
 import { salePriceFromListPrice, validateLeadQuoteHandoff, vehiclePriceBreakdown } from "@/lib/lead-quote-handoff";
 import { logEvent } from "@/lib/logger";
+import { isSellableVehicleStatus } from "@/lib/vehicle-sale-status";
 
 export interface ActionResult {
   error?: string;
@@ -115,7 +116,7 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     .eq("dealer_id", dealerId)
     .maybeSingle();
   if (!vehicle) return { error: "Vehículo no encontrado" };
-  if (vehicle.status !== "available" && vehicle.status !== "in_stock" && vehicle.status !== "reserved") {
+  if (!isSellableVehicleStatus(vehicle.status)) {
     return { error: "El vehículo no está disponible para venta" };
   }
 
@@ -375,6 +376,20 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
     .eq("dealer_id", dealerId)
     .maybeSingle();
   if (!vehicle) return { error: "Vehículo de la orden no encontrado" };
+
+  // La unidad es de un tercero. Qué se factura (el total o solo la comisión) y con
+  // qué comprobante depende de la política contable aún no aprobada.
+  const { data: consignment, error: consignmentError } = await createSupabaseAdminClient()
+    .from("consignments")
+    .select("id")
+    .eq("vehicle_id", order.vehicle_id)
+    .eq("dealer_id", dealerId)
+    .eq("status", "in")
+    .maybeSingle();
+  if (consignmentError) return { error: "No se pudo verificar la consignación del vehículo." };
+  if (consignment) {
+    return { error: "Este vehículo está en consignación. La facturación de unidades consignadas está pendiente de la política contable." };
+  }
   const price = Number(order.sale_price);
   const tasaCambio = Number(order.exchange_rate ?? 0);
 

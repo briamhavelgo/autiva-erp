@@ -2,10 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { getSession, logAudit } from "@autiva/auth";
 import { canAccessCRM } from "@/lib/permissions";
 import { isLeadAssignee } from "@/lib/lead-validation";
-import { evidenceStoragePath, validateEvidenceFile } from "@/lib/evidence-files";
+import { evidenceStoragePath, safeEvidenceFileName, validateEvidenceFile, validateEvidenceFileMetadata } from "@/lib/evidence-files";
 import {
   agreementFormSchema,
   agreementIdSchema,
@@ -20,6 +21,39 @@ import {
 export interface AgreementActionResult {
   error?: string;
   success?: string;
+}
+
+export interface EvidenceUploadInput {
+  fileName: string;
+  contentType: string;
+  size: number;
+  description: string;
+  stepId: string;
+}
+
+export interface EvidenceUploadUrlResult extends AgreementActionResult {
+  path?: string;
+  token?: string;
+}
+
+function parseEvidenceUploadInput(value: unknown): EvidenceUploadInput | null {
+  if (!value || typeof value !== "object") return null;
+  const input = value as Record<string, unknown>;
+  if (
+    typeof input.fileName !== "string" ||
+    typeof input.contentType !== "string" ||
+    typeof input.size !== "number" ||
+    !Number.isSafeInteger(input.size) ||
+    typeof input.description !== "string" ||
+    typeof input.stepId !== "string"
+  ) return null;
+  return {
+    fileName: input.fileName,
+    contentType: input.contentType,
+    size: input.size,
+    description: input.description,
+    stepId: input.stepId
+  };
 }
 
 function text(formData: FormData, name: string): string {
@@ -183,6 +217,44 @@ export async function updateSaleAgreementAction(agreementId: string, _prev: Agre
 
 const stepIdSchema = agreementIdSchema;
 
+async function evidenceTargetError(
+  supabase: Supabase,
+  dealerId: string,
+  agreementId: string,
+  stepId: string | null
+): Promise<string | null> {
+  const { data: agreement, error } = await supabase
+    .from("sale_agreements")
+    .select("id, status")
+    .eq("id", agreementId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (error) return error.message;
+  if (!agreement) return "Acuerdo no encontrado";
+  if (agreement.status === "cancelled") return "No se adjunta evidencia a un acuerdo cancelado";
+
+  if (stepId) {
+    const { data: step, error: stepError } = await supabase
+      .from("sale_agreement_steps")
+      .select("id")
+      .eq("id", stepId)
+      .eq("agreement_id", agreementId)
+      .eq("dealer_id", dealerId)
+      .maybeSingle();
+    if (stepError) return stepError.message;
+    if (!step) return "El paso no pertenece a este acuerdo";
+  }
+  return null;
+}
+
+async function removeUploadedEvidence(path: string): Promise<void> {
+  try {
+    await createSupabaseAdminClient().storage.from("agreement-evidence").remove([path]);
+  } catch {
+    // La limpieza no debe ocultar el error que impidió adjuntar la evidencia.
+  }
+}
+
 export async function addAgreementStepAction(agreementId: string, _prev: AgreementActionResult, formData: FormData): Promise<AgreementActionResult> {
   const context = await currentCrmContext();
   if ("error" in context) return { error: context.error };
@@ -274,60 +346,122 @@ export async function changeAgreementStatusAction(
   return { success: kind === "fulfill" ? "Acuerdo marcado como cumplido" : kind === "cancel" ? "Acuerdo cancelado" : "Acuerdo reabierto" };
 }
 
-export async function uploadAgreementEvidenceAction(agreementId: string, _prev: AgreementActionResult, formData: FormData): Promise<AgreementActionResult> {
+export async function prepareAgreementEvidenceUploadAction(
+  agreementId: string,
+  inputValue: unknown
+): Promise<EvidenceUploadUrlResult> {
   const context = await currentCrmContext();
   if ("error" in context) return { error: context.error };
   const id = agreementIdSchema.safeParse(agreementId);
   if (!id.success) return { error: "Acuerdo inválido" };
+  const input = parseEvidenceUploadInput(inputValue);
+  if (!input) return { error: "Datos del archivo inválidos" };
 
-  const file = formData.get("file");
-  if (!(file instanceof File) || file.size === 0) return { error: "Selecciona un archivo" };
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const invalid = validateEvidenceFile({ name: file.name, type: file.type, size: file.size, bytes });
+  const invalid = validateEvidenceFileMetadata({ name: input.fileName, type: input.contentType, size: input.size });
   if (invalid) return { error: invalid };
-
-  const description = text(formData, "description").trim();
+  const description = input.description.trim();
   if (description.length > 300) return { error: "La descripción no puede superar 300 caracteres" };
-  const stepRaw = text(formData, "step_id");
-  const stepId = stepRaw && stepRaw !== "__none" ? stepIdSchema.safeParse(stepRaw) : null;
+  const stepId = input.stepId ? stepIdSchema.safeParse(input.stepId) : null;
   if (stepId && !stepId.success) return { error: "Paso inválido" };
 
   const supabase = await createSupabaseServerClient();
-  const { data: agreement, error: agreementError } = await supabase
-    .from("sale_agreements")
-    .select("id, status")
-    .eq("id", id.data)
+  const targetError = await evidenceTargetError(supabase, context.dealerId, id.data, stepId?.success ? stepId.data : null);
+  if (targetError) return { error: targetError };
+
+  const path = evidenceStoragePath(context.dealerId, id.data, crypto.randomUUID(), input.fileName);
+  const { data, error } = await supabase.storage.from("agreement-evidence").createSignedUploadUrl(path);
+  if (error || !data) return { error: "No se pudo preparar la carga del archivo" };
+  return { path: data.path, token: data.token };
+}
+
+export async function completeAgreementEvidenceUploadAction(
+  agreementId: string,
+  inputValue: unknown
+): Promise<AgreementActionResult> {
+  const context = await currentCrmContext();
+  if ("error" in context) return { error: context.error };
+  const id = agreementIdSchema.safeParse(agreementId);
+  if (!id.success) return { error: "Acuerdo inválido" };
+  const input = parseEvidenceUploadInput(inputValue);
+  const path = inputValue && typeof inputValue === "object" ? (inputValue as Record<string, unknown>).path : null;
+  if (!input || typeof path !== "string") return { error: "Datos del archivo inválidos" };
+
+  const invalid = validateEvidenceFileMetadata({ name: input.fileName, type: input.contentType, size: input.size });
+  if (invalid) return { error: invalid };
+  const description = input.description.trim();
+  if (description.length > 300) return { error: "La descripción no puede superar 300 caracteres" };
+  const stepId = input.stepId ? stepIdSchema.safeParse(input.stepId) : null;
+  if (stepId && !stepId.success) return { error: "Paso inválido" };
+
+  const pathPrefix = `${context.dealerId}/${id.data}/`;
+  const objectName = path.startsWith(pathPrefix) ? path.slice(pathPrefix.length) : "";
+  const safeName = safeEvidenceFileName(input.fileName);
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}-.+$/i.test(objectName) ||
+    !objectName.endsWith(`-${safeName}`)
+  ) {
+    return { error: "La ruta de carga no corresponde a este acuerdo" };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data: existingEvidence, error: existingError } = await supabase
+    .from("sale_agreement_evidence")
+    .select("id")
     .eq("dealer_id", context.dealerId)
+    .eq("file_path", path)
     .maybeSingle();
-  if (agreementError) return { error: agreementError.message };
-  if (!agreement) return { error: "Acuerdo no encontrado" };
-  if (agreement.status === "cancelled") return { error: "No se adjunta evidencia a un acuerdo cancelado" };
+  if (existingError) return { error: existingError.message };
+  if (existingEvidence) return { error: "La evidencia ya fue adjuntada" };
 
-  const path = evidenceStoragePath(context.dealerId, id.data, crypto.randomUUID(), file.name);
-  const { error: uploadError } = await supabase.storage.from("agreement-evidence").upload(path, bytes, { contentType: file.type, upsert: false });
-  if (uploadError) return { error: "No se pudo guardar el archivo" };
+  const targetError = await evidenceTargetError(supabase, context.dealerId, id.data, stepId?.success ? stepId.data : null);
+  if (targetError) {
+    await removeUploadedEvidence(path);
+    return { error: targetError };
+  }
 
-  const { data, error } = await supabase
+  const { data: fileData, error: downloadError } = await supabase.storage.from("agreement-evidence").download(path);
+  if (downloadError || !fileData) {
+    await removeUploadedEvidence(path);
+    return { error: "No se pudo leer el archivo cargado" };
+  }
+  if (fileData.size !== input.size || fileData.type !== input.contentType) {
+    await removeUploadedEvidence(path);
+    return { error: "El archivo cargado no coincide con sus datos" };
+  }
+  const bytes = new Uint8Array(await fileData.arrayBuffer());
+  const fileError = validateEvidenceFile({ name: input.fileName, type: fileData.type, size: fileData.size, bytes });
+  if (fileError) {
+    await removeUploadedEvidence(path);
+    return { error: fileError };
+  }
+
+  const { data: evidence, error: insertError } = await supabase
     .from("sale_agreement_evidence")
     .insert({
       dealer_id: context.dealerId,
       agreement_id: id.data,
       step_id: stepId?.success ? stepId.data : null,
       file_path: path,
-      file_name: file.name.slice(0, 255),
-      content_type: file.type,
-      size_bytes: file.size,
+      file_name: input.fileName.slice(0, 255),
+      content_type: fileData.type,
+      size_bytes: fileData.size,
       description: description || null
     })
     .select("id")
     .single();
-  if (error) {
+  if (insertError) {
     // Si el registro falla, el archivo no se deja huérfano en el almacenamiento.
-    await supabase.storage.from("agreement-evidence").remove([path]);
-    return { error: error.message };
+    const { data: attached } = await supabase
+      .from("sale_agreement_evidence")
+      .select("id")
+      .eq("dealer_id", context.dealerId)
+      .eq("file_path", path)
+      .maybeSingle();
+    if (!attached) await removeUploadedEvidence(path);
+    return { error: insertError.message };
   }
 
-  await logAudit({ action: "create", entity: "sale_agreement_evidence", entityId: data.id, dealerId: context.dealerId, meta: { agreement_id: id.data, file_name: file.name } });
+  await logAudit({ action: "create", entity: "sale_agreement_evidence", entityId: evidence.id, dealerId: context.dealerId, meta: { agreement_id: id.data, file_name: input.fileName } });
   revalidatePath("/agreements");
   return { success: "Evidencia adjuntada" };
 }

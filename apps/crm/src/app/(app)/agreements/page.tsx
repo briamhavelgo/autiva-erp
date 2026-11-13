@@ -7,6 +7,8 @@ import { PageHeader } from "@/components/page-header";
 import { SaleAgreementFollowthrough } from "@/components/sale-agreement-followthrough";
 import { SaleAgreementForm } from "@/components/sale-agreement-form";
 import { isLeadAssignee } from "@/lib/lead-validation";
+import { santoDomingoDate } from "@/lib/lead-vehicle-quotes";
+import { paginateRows, readPaginatedRows } from "@/lib/agreement-pagination";
 import {
   AGREEMENT_STATUS_LABELS,
   AGREEMENT_TYPE_LABELS,
@@ -14,7 +16,6 @@ import {
   isAgreementOverdue,
   type AgreementType
 } from "@/lib/sale-agreements";
-import { paginateRows, readPaginatedRows } from "@/lib/read-paginated-rows";
 
 function groupByAgreement<T extends { agreement_id: string }>(rows: readonly T[]): Map<string, T[]> {
   const grouped = new Map<string, T[]>();
@@ -25,7 +26,6 @@ function groupByAgreement<T extends { agreement_id: string }>(rows: readonly T[]
   }
   return grouped;
 }
-import { santoDomingoDate } from "@/lib/lead-vehicle-quotes";
 
 export const metadata: Metadata = { title: "Acuerdos de venta | Autiva CRM" };
 
