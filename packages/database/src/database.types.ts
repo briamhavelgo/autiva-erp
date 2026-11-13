@@ -4829,6 +4829,7 @@ export type Database = {
           description: string | null
           engine: string | null
           id: string
+          is_consigned: boolean
           list_currency: Database["public"]["Enums"]["currency"]
           list_price: number | null
           location: string | null
