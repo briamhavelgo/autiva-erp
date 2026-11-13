@@ -74,8 +74,7 @@ values
   ('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000010', 'Synthetic test document', 'test_delivery');
 insert into public.invoices (id, dealer_id, invoice_no, ncf_type, ncf, customer_name, order_id)
 values ('ffffffff-ffff-4fff-8fff-000000000003', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'INV-608-3', 'B02', 'B0200000010', 'Cliente C', 'ffffffff-ffff-4fff-8fff-000000000010');
-update public.sale_orders set status = 'invoiced'
-where id = 'ffffffff-ffff-4fff-8fff-000000000010';
+update public.sale_orders set status = 'invoiced' where id = 'ffffffff-ffff-4fff-8fff-000000000010';
 insert into public.receivables (id, dealer_id, sale_order_id, total)
 values ('ffffffff-ffff-4fff-8fff-000000000011', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000010', 1000);
 insert into public.amortizations (id, dealer_id, receivable_id, due_date, amount, paid_amount, status)

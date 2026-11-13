@@ -14,6 +14,7 @@ import { isLeadAssignee } from "@/lib/lead-validation";
 import { fmtMoney } from "@/lib/format";
 import { LEAD_SOURCE_OPTIONS, type LeadStageConfig } from "@/lib/lead-pipeline";
 import { addCalendarDays, santoDomingoDate } from "@/lib/lead-vehicle-quotes";
+import { AGREEMENT_STATUS_LABELS, AGREEMENT_TYPE_LABELS, type AgreementType } from "@/lib/sale-agreements";
 
 export const metadata: Metadata = { title: "Prospecto | Autiva CRM" };
 
@@ -77,7 +78,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
       .eq("lead_id", lead.id)
       .order("created_at", { ascending: false }),
     supabase.from("crm_available_vehicles")
-      .select("id, dealer_id, stock_no, vin, make, model, year, color, mileage, engine, transmission, list_price, list_currency, location, description, photos")
+      .select("id, dealer_id, stock_no, vin, make, model, year, color, mileage, engine, transmission, list_price, list_currency, location, description, photos, is_consigned")
       .eq("dealer_id", dealerId)
       .order("make")
       .order("model")
@@ -89,6 +90,25 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
   if (historyFollowupsResult.error) throw historyFollowupsResult.error;
   if (quotesResult.error) throw quotesResult.error;
   if (vehiclesResult.error) throw vehiclesResult.error;
+  // Acuerdos de las ventas que nacieron de este prospecto.
+  const { data: leadOrders, error: leadOrdersError } = await supabase
+    .from("sale_orders")
+    .select("id, order_no")
+    .eq("dealer_id", dealerId)
+    .eq("lead_id", lead.id);
+  if (leadOrdersError) throw leadOrdersError;
+  const leadOrderIds = (leadOrders ?? []).map(({ id: orderId }) => orderId);
+  const leadAgreementsResult = leadOrderIds.length
+    ? await supabase
+        .from("sale_agreements")
+        .select("id, sale_order_id, agreement_type, description, committed_date, status")
+        .eq("dealer_id", dealerId)
+        .in("sale_order_id", leadOrderIds)
+        .order("committed_date", { ascending: true })
+    : { data: [], error: null };
+  if (leadAgreementsResult.error) throw leadAgreementsResult.error;
+  const leadAgreements = leadAgreementsResult.data ?? [];
+  const orderNumbers = new Map((leadOrders ?? []).map(({ id: orderId, order_no }) => [orderId, order_no]));
   const activities = activityResult.data;
   const followups = [...(pendingFollowupsResult.data ?? []), ...(historyFollowupsResult.data ?? [])]
     .sort((a, b) => b.scheduled_at.localeCompare(a.scheduled_at));
@@ -184,6 +204,34 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
           />
         </CardContent>
       </Card>
+      {leadOrderIds.length ? (
+        <Card>
+          <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+            <div>
+              <CardTitle>Acuerdos de la venta</CardTitle>
+              <CardDescription>Compromisos pactados con el cliente en {leadOrders?.map(({ order_no }) => order_no).join(", ")}.</CardDescription>
+            </div>
+            <Button asChild variant="outline" size="sm"><Link href={`/agreements?order=${leadOrderIds[0]}`}>Registrar acuerdo</Link></Button>
+          </CardHeader>
+          <CardContent>
+            {leadAgreements.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Sin acuerdos registrados.</p>
+            ) : (
+              <ul className="divide-y rounded-md border text-sm">
+                {leadAgreements.map((agreement) => (
+                  <li key={agreement.id} className="flex flex-wrap items-start justify-between gap-2 p-3">
+                    <div className="min-w-0">
+                      <p className="font-medium">{AGREEMENT_TYPE_LABELS[agreement.agreement_type as AgreementType] ?? agreement.agreement_type} · {orderNumbers.get(agreement.sale_order_id) ?? "Venta"}</p>
+                      <p className="whitespace-pre-line text-muted-foreground">{agreement.description}</p>
+                    </div>
+                    <p className="text-right">{agreement.committed_date}<br /><span className="text-muted-foreground">{AGREEMENT_STATUS_LABELS[agreement.status] ?? agreement.status}</span></p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
       <LeadActivity
         leadId={lead.id}
         activities={activities ?? []}
