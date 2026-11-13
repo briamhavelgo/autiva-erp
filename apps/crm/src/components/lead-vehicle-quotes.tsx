@@ -104,7 +104,7 @@ export function LeadVehicleQuotes({
               <SelectContent>
                 {vehicles.map((vehicle) => (
                   <SelectItem key={vehicle.id} value={vehicle.id}>
-                    {vehicle.year ?? "Año s/d"} {vehicle.make} {vehicle.model} · {vehicle.stock_no} · {vehicle.list_price == null ? "Precio no definido" : formatCommercialPrice(vehicle.list_price, vehicle.list_currency)}
+                    {vehicle.year ?? "Año s/d"} {vehicle.make} {vehicle.model} · {vehicle.stock_no}{vehicle.is_consigned ? " · Consignada" : ""} · {vehicle.list_price == null ? "Precio no definido" : formatCommercialPrice(vehicle.list_price, vehicle.list_currency)}
                   </SelectItem>
                 ))}
               </SelectContent>

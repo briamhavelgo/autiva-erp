@@ -19,7 +19,7 @@ export default async function CommercialInventoryPage({ searchParams }: { search
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
   const supabase = await createSupabaseServerClient();
   const { data, count, error } = await supabase.from("crm_available_vehicles")
-    .select("id, dealer_id, stock_no, vin, make, model, year, color, mileage, engine, transmission, list_price, list_currency, location, description, photos", { count: "exact" })
+    .select("id, dealer_id, stock_no, vin, make, model, year, color, mileage, engine, transmission, list_price, list_currency, location, description, photos, is_consigned", { count: "exact" })
     .eq("dealer_id", session.profile.dealer_id!)
     .order("make")
     .order("model")
@@ -49,7 +49,7 @@ export default async function CommercialInventoryPage({ searchParams }: { search
                   ) : (
                     <div className="flex h-full items-center justify-center text-muted-foreground"><Car className="h-10 w-10" aria-hidden="true" /><span className="sr-only">Sin foto disponible</span></div>
                   )}
-                  <Badge variant="success" className="absolute left-3 top-3">Disponible</Badge>
+                  <Badge variant={vehicle.is_consigned ? "info" : "success"} className="absolute left-3 top-3">{vehicle.is_consigned ? "Consignada" : "Disponible"}</Badge>
                 </div>
                 <CardContent className="space-y-3 p-4">
                   <div>
