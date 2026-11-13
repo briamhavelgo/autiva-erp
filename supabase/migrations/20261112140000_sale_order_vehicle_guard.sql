@@ -12,6 +12,10 @@ as $$
 declare
   v_status text;
 begin
+  if tg_op = 'INSERT' and new.status::text not in ('draft', 'confirmed') then
+    raise exception 'Las órdenes nuevas deben iniciar en borrador o confirmada' using errcode = '23514';
+  end if;
+
   if new.vehicle_id is null then
     return new;
   end if;

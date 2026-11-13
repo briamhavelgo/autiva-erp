@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(10);
+select plan(12);
 
 insert into public.dealers (id, name, slug, status, legal_name, issuer_document_type, issuer_document, address, phone, email) values
   ('f1111111-1111-4111-8111-111111111111', 'Guard Dealer A', 'guard-dealer-a', 'active', 'Guard A SRL', 'rnc', '132000005', 'Av. Guard 1', '8095550000', 'guard@example.test');
@@ -46,6 +46,19 @@ select lives_ok(
 select set_config('request.jwt.claims', '{"role":"authenticated","sub":"f1111111-1111-4111-8111-111111111110"}', true);
 select set_config('request.jwt.claim.sub', 'f1111111-1111-4111-8111-111111111110', true);
 set local role authenticated;
+
+select throws_ok(
+  $$insert into public.sale_orders (dealer_id, order_no, status)
+    values ('f1111111-1111-4111-8111-111111111111', 'OV-G-D1', 'invoiced')$$,
+  '23514', 'Las órdenes nuevas deben iniciar en borrador o confirmada',
+  'ventas no puede insertar una orden directamente facturada'
+);
+select throws_ok(
+  $$insert into public.sale_orders (dealer_id, order_no, status)
+    values ('f1111111-1111-4111-8111-111111111111', 'OV-G-D2', 'delivered')$$,
+  '23514', 'Las órdenes nuevas deben iniciar en borrador o confirmada',
+  'ventas no puede insertar una orden directamente entregada'
+);
 
 select throws_ok(
   $$insert into public.sale_orders (dealer_id, order_no, customer_id, vehicle_id, status, sale_price, sale_currency, subtotal, itbis, total)
