@@ -1,12 +1,13 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient, type Currency } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { isValidCountryCode } from "@/lib/dgii-609-catalog";
 import { parseConsignmentTerms } from "@/lib/consignment-terms";
-import { settlementErrorMessage } from "@/lib/consignment-settlement";
+import { parseSettlementPayment, settlementErrorMessage } from "@/lib/consignment-settlement";
 import { withPermission } from "@/lib/server-action";
 
 export interface ActionResult {
@@ -316,6 +317,76 @@ export const createConsignmentSettlementAction = withPermission("finance", async
   await logAudit({ action: "create", entity: "consignment_settlement", entityId: settlementId, dealerId, meta: { consignment_id: consignmentId, sale_order_id: order.id } });
   revalidatePath("/purchases");
   return { success: "Liquidación al propietario calculada" };
+});
+
+// Registra un pago (parcial o total) al propietario desde una caja abierta o una cuenta bancaria.
+export const payConsignmentSettlementAction = withPermission("finance", async (formData, dealerId, userId) => {
+  const parsed = parseSettlementPayment(formData, todayInDealerZone());
+  if (!parsed.ok) return { error: parsed.error };
+  const p = parsed.payment;
+
+  const admin = createSupabaseAdminClient();
+  const { error } = await admin.rpc("pay_consignment_settlement", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_payment_id: randomUUID(),
+    p_settlement_id: p.settlement_id,
+    p_amount: p.amount,
+    p_payment_date: p.payment_date,
+    p_method: p.method,
+    p_cash_box_id: p.cash_box_id,
+    p_bank_account_id: p.bank_account_id,
+    p_note: p.note
+  });
+  if (error) return { error: settlementErrorMessage(error, "No se pudo registrar el pago.") };
+
+  await logAudit({ action: "create", entity: "consignment_settlement_payment", dealerId, meta: { settlement_id: p.settlement_id, amount: p.amount, method: p.method } });
+  revalidatePath("/purchases");
+  revalidatePath("/finance");
+  return { success: "Pago al propietario registrado" };
+});
+
+// Anula un pago: reversa su movimiento de caja/banco y reabre la liquidación si estaba pagada.
+export const voidConsignmentSettlementPaymentAction = withPermission("finance", async (formData, dealerId, userId) => {
+  const paymentId = String(formData.get("payment_id") ?? "");
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!paymentId) return { error: "Selecciona el pago que se anula" };
+  if (reason.length < 5) return { error: "Indica un motivo de al menos cinco caracteres" };
+
+  const admin = createSupabaseAdminClient();
+  const { error } = await admin.rpc("void_consignment_settlement_payment", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_payment_id: paymentId,
+    p_reason: reason
+  });
+  if (error) return { error: settlementErrorMessage(error, "No se pudo anular el pago.") };
+
+  await logAudit({ action: "status_change", entity: "consignment_settlement_payment", entityId: paymentId, dealerId, meta: { status: "void", reason } });
+  revalidatePath("/purchases");
+  revalidatePath("/finance");
+  return { success: "Pago anulado" };
+});
+
+// Anula una liquidación sin pagos activos (p. ej. se calculó con datos erróneos).
+export const voidConsignmentSettlementAction = withPermission("finance", async (formData, dealerId, userId) => {
+  const settlementId = String(formData.get("settlement_id") ?? "");
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!settlementId) return { error: "Liquidación no encontrada" };
+  if (reason.length < 5) return { error: "Indica un motivo de al menos cinco caracteres" };
+
+  const admin = createSupabaseAdminClient();
+  const { error } = await admin.rpc("void_consignment_settlement", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_settlement_id: settlementId,
+    p_reason: reason
+  });
+  if (error) return { error: settlementErrorMessage(error, "No se pudo anular la liquidación.") };
+
+  await logAudit({ action: "status_change", entity: "consignment_settlement", entityId: settlementId, dealerId, meta: { status: "void", reason } });
+  revalidatePath("/purchases");
+  return { success: "Liquidación anulada" };
 });
 
 export const updateConsignmentStatusAction =withPermission("purchases", async (formData, dealerId) => {

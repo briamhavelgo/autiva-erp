@@ -1,6 +1,8 @@
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { PageHeader } from "@/components/page-header";
+import { canEditModule } from "@/lib/permissions";
 import { PurchasesClient } from "./purchases-client";
 
 export default async function PurchasesPage() {
@@ -23,7 +25,33 @@ export default async function PurchasesPage() {
         .in("consignment_id", consignmentIds)
         .neq("status", "void")
     : { data: [] };
-  const settlementByConsignment = new Map((settlements ?? []).map((s) => [s.consignment_id, s]));
+  const settlementIds = (settlements ?? []).map((s) => s.id);
+  const { data: settlementPayments } = settlementIds.length
+    ? await supabase
+        .from("consignment_settlement_payments")
+        .select("id, settlement_id, amount, payment_date, method, status, note, void_reason")
+        .in("settlement_id", settlementIds)
+        .order("created_at")
+    : { data: [] };
+  const paymentsBySettlement = new Map<string, NonNullable<typeof settlementPayments>>();
+  for (const p of settlementPayments ?? []) {
+    paymentsBySettlement.set(p.settlement_id, [...(paymentsBySettlement.get(p.settlement_id) ?? []), p]);
+  }
+  const settlementByConsignment = new Map(
+    (settlements ?? []).map((s) => [s.consignment_id, { ...s, payments: paymentsBySettlement.get(s.id) ?? [] }])
+  );
+
+  // Finanzas puede no leer cajas ni bancos por RLS: se leen con el cliente de servicio, acotadas al dealer.
+  const canPay = canEditModule(session.profile.role, "finance");
+  const dealerId = session.profile.dealer_id!;
+  const admin = canPay ? createSupabaseAdminClient() : null;
+  const [{ data: cashBoxes }, { data: bankAccounts }] = admin
+    ? await Promise.all([
+        admin.from("cash_boxes").select("id, name, currency, open_at, closed_at").eq("dealer_id", dealerId).eq("is_active", true),
+        admin.from("bank_accounts").select("id, name, currency").eq("dealer_id", dealerId).eq("is_active", true)
+      ])
+    : [{ data: [] }, { data: [] }];
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santo_Domingo" }).format(new Date());
 
   const vehicleOptions = (vehicles ?? []).map((v) => ({ id: v.id, label: `${v.stock_no} · ${v.make} ${v.model} ${v.year ?? ""}` }));
 
@@ -83,6 +111,9 @@ export default async function PurchasesPage() {
            country_code: s.country_code
         }))}
         vehicleOptions={vehicleOptions}
+        cashBoxes={(cashBoxes ?? []).filter((b) => "open_at" in b && b.open_at && !b.closed_at).map((b) => ({ id: b.id, name: b.name, currency: b.currency }))}
+        bankAccounts={(bankAccounts ?? []).map((b) => ({ id: b.id, name: b.name, currency: b.currency }))}
+        today={today}
       />
     </div>
   );

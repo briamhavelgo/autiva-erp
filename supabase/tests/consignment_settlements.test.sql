@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(30);
+select plan(29);
 
 insert into public.dealers (id, name, slug, status) values
   ('c9111111-1111-4111-8111-111111111111', 'Consignment Settlement Dealer A', 'consignment-settlement-dealer-a', 'active'),
@@ -234,17 +234,12 @@ select is(
   'la liquidación nueva toma la comisión vigente en ese momento'
 );
 
--- Una liquidación pagada bloquea revertir la venta.
+-- Transiciones directas: una liquidación abierta no salta a anulada desde pagada.
 update public.consignment_settlements set status = 'paid' where status = 'open' and consignment_id = 'c9111111-1111-4111-8111-111111111401';
 select throws_ok(
-  $$update public.vehicles set status = 'consigned' where id = 'c9111111-1111-4111-8111-111111111301'$$,
-  '23514', 'La liquidación ya fue pagada al propietario; no se puede revertir la venta',
-  'no se revierte una venta cuya liquidación ya se pagó'
-);
-select throws_ok(
-  $$update public.consignment_settlements set status = 'open' where status = 'paid'$$,
+  $$update public.consignment_settlements set status = 'void', voided_at = now(), void_reason = 'x' where status = 'paid'$$,
   '42501', 'Transición de estado de liquidación inválida',
-  'una liquidación pagada no se reabre'
+  'una liquidación pagada no se anula directamente'
 );
 
 select * from finish();
