@@ -3213,6 +3213,92 @@ export type Database = {
           },
         ]
       }
+      sale_agreements: {
+        Row: {
+          agreement_type: string
+          assigned_to: string | null
+          committed_date: string
+          conditions: string | null
+          created_at: string
+          created_by: string | null
+          customer_id: string | null
+          dealer_id: string
+          description: string
+          id: string
+          idempotency_key: string
+          sale_order_id: string
+          status: string
+          updated_at: string
+          updated_by: string | null
+          vehicle_id: string | null
+        }
+        Insert: {
+          agreement_type: string
+          assigned_to?: string | null
+          committed_date: string
+          conditions?: string | null
+          created_at?: string
+          created_by?: string | null
+          customer_id?: string | null
+          dealer_id: string
+          description: string
+          id?: string
+          idempotency_key: string
+          sale_order_id: string
+          status?: string
+          updated_at?: string
+          updated_by?: string | null
+          vehicle_id?: string | null
+        }
+        Update: {
+          agreement_type?: string
+          assigned_to?: string | null
+          committed_date?: string
+          conditions?: string | null
+          created_at?: string
+          created_by?: string | null
+          customer_id?: string | null
+          dealer_id?: string
+          description?: string
+          id?: string
+          idempotency_key?: string
+          sale_order_id?: string
+          status?: string
+          updated_at?: string
+          updated_by?: string | null
+          vehicle_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_agreements_same_dealer_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "sale_agreements_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_agreements_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_agreements_assigned_to_fkey"
+            columns: ["assigned_to"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       sale_orders: {
         Row: {
           bank_origin_destination: string | null
