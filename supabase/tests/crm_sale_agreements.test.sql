@@ -96,7 +96,7 @@ select throws_ok(
 );
 select throws_ok(
   $$update public.sale_agreements set status = 'fulfilled' where idempotency_key = 'f5111111-1111-4111-8111-111111111901'$$,
-  '42501', null, 'el estado no se cambia desde esta función'
+  '23514', null, 'cumplir un acuerdo sin la fecha real se rechaza (el cierre completo se prueba en crm_agreement_followthrough)'
 );
 select throws_ok(
   $$delete from public.sale_agreements where idempotency_key = 'f5111111-1111-4111-8111-111111111901'$$,

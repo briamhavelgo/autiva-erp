@@ -3,8 +3,14 @@ import {
   agreementFormSchema,
   agreementsByOrder,
   agreementUpdateSchema,
+  cancelSchema,
+  canReopenAgreement,
+  fulfilSchema,
   isAgreementOverdue,
-  isValidCalendarDate
+  isValidCalendarDate,
+  reopenSchema,
+  stepProgress,
+  stepTitleSchema
 } from "../src/lib/sale-agreements";
 
 const valid = {
@@ -58,6 +64,40 @@ describe("isAgreementOverdue", () => {
     expect(isAgreementOverdue("pending", "2026-11-12", "2026-11-12")).toBe(false);
     expect(isAgreementOverdue("fulfilled", "2026-11-10", "2026-11-12")).toBe(false);
     expect(isAgreementOverdue("cancelled", "2026-11-10", "2026-11-12")).toBe(false);
+  });
+});
+
+describe("seguimiento del acuerdo", () => {
+  it("solo gerencia puede reabrir", () => {
+    expect(canReopenAgreement("owner")).toBe(true);
+    expect(canReopenAgreement("admin")).toBe(true);
+    expect(canReopenAgreement("manager")).toBe(true);
+    expect(canReopenAgreement("sales")).toBe(false);
+    expect(canReopenAgreement(null)).toBe(false);
+  });
+
+  it("cuenta los pasos hechos y los pendientes", () => {
+    expect(stepProgress([])).toEqual({ done: 0, total: 0, pending: 0 });
+    expect(stepProgress([{ status: "done" }, { status: "pending" }, { status: "done" }])).toEqual({ done: 2, total: 3, pending: 1 });
+  });
+
+  it("el paso necesita texto y un máximo", () => {
+    expect(stepTitleSchema.safeParse("  ").success).toBe(false);
+    expect(stepTitleSchema.safeParse("x".repeat(301)).success).toBe(false);
+    expect(stepTitleSchema.parse("  Agendar taller ")).toBe("Agendar taller");
+  });
+
+  it("cumplir exige fecha real válida y permite un motivo vacío", () => {
+    expect(fulfilSchema.safeParse({ fulfilled_on: "2026-11-12", reason: "" }).success).toBe(true);
+    expect(fulfilSchema.safeParse({ fulfilled_on: "2026-02-30", reason: "" }).success).toBe(false);
+    expect(fulfilSchema.safeParse({ fulfilled_on: "", reason: "x" }).success).toBe(false);
+  });
+
+  it("cancelar y reabrir exigen motivo", () => {
+    expect(cancelSchema.safeParse({ reason: "   " }).success).toBe(false);
+    expect(cancelSchema.safeParse({ reason: "El cliente renunció" }).success).toBe(true);
+    expect(reopenSchema.safeParse({ reason: "" }).success).toBe(false);
+    expect(reopenSchema.safeParse({ reason: "x".repeat(1001) }).success).toBe(false);
   });
 });
 
