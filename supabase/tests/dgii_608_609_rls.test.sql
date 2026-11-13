@@ -47,7 +47,8 @@ insert into public.ecf_annulments (
 );
 -- Factura con venta financiada y cobro registrado
 insert into public.sale_orders (id, dealer_id, order_no, status)
-values ('ffffffff-ffff-4fff-8fff-000000000010', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'SO-608-1', 'invoiced');
+values ('ffffffff-ffff-4fff-8fff-000000000010', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'SO-608-1', 'draft');
+update public.sale_orders set status = 'invoiced' where id = 'ffffffff-ffff-4fff-8fff-000000000010';
 insert into public.invoices (id, dealer_id, invoice_no, ncf_type, ncf, customer_name, order_id)
 values ('ffffffff-ffff-4fff-8fff-000000000003', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'INV-608-3', 'B02', 'B0200000010', 'Cliente C', 'ffffffff-ffff-4fff-8fff-000000000010');
 insert into public.receivables (id, dealer_id, sale_order_id, total)
