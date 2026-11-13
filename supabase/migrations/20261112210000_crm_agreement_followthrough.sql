@@ -344,7 +344,8 @@ declare
 begin
   select a.status into v_status
   from public.sale_agreements a
-  where a.id = new.agreement_id and a.dealer_id = new.dealer_id;
+  where a.id = new.agreement_id and a.dealer_id = new.dealer_id
+  for update;
 
   if not found then
     raise exception 'El acuerdo no existe para este concesionario' using errcode = '23503';
@@ -439,7 +440,8 @@ declare
 begin
   select a.status into v_status
   from public.sale_agreements a
-  where a.id = new.agreement_id and a.dealer_id = new.dealer_id;
+  where a.id = new.agreement_id and a.dealer_id = new.dealer_id
+  for update;
 
   if not found then
     raise exception 'El acuerdo no existe para este concesionario' using errcode = '23503';

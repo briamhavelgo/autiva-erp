@@ -1,14 +1,16 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState, useTransition } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
 import {
   addAgreementStepAction,
+  completeAgreementEvidenceUploadAction,
   changeAgreementStatusAction,
+  prepareAgreementEvidenceUploadAction,
   setAgreementStepDoneAction,
-  uploadAgreementEvidenceAction,
   type AgreementActionResult
 } from "@/app/(app)/agreements/actions";
+import { createSupabaseBrowserClient } from "@autiva/database/supabase-browser";
 import { EVENT_LABELS, stepProgress } from "@/lib/sale-agreements";
 
 type Step = { id: string; title: string; status: string; assigned_to: string | null };
@@ -126,12 +128,51 @@ function StatusForm({
 
 function EvidenceUpload({ agreementId, steps }: { agreementId: string; steps: Step[] }) {
   const formRef = useRef<HTMLFormElement>(null);
-  const [state, action, pending] = useActionState(uploadAgreementEvidenceAction.bind(null, agreementId), {} as AgreementActionResult);
-  useEffect(() => {
-    if (state.success) formRef.current?.reset();
-  }, [state]);
+  const [state, setState] = useState<AgreementActionResult>({});
+  const [pending, setPending] = useState(false);
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    const file = formData.get("file");
+    if (!(file instanceof File) || file.size === 0) {
+      setState({ error: "Selecciona un archivo" });
+      return;
+    }
+    const input = {
+      fileName: file.name,
+      contentType: file.type,
+      size: file.size,
+      description: String(formData.get("description") ?? ""),
+      stepId: String(formData.get("step_id") ?? "").replace(/^__none$/, "")
+    };
+
+    setPending(true);
+    setState({});
+    try {
+      const prepared = await prepareAgreementEvidenceUploadAction(agreementId, input);
+      if (prepared.error || !prepared.path || !prepared.token) {
+        setState({ error: prepared.error ?? "No se pudo preparar la carga del archivo" });
+        return;
+      }
+      const { error: uploadError } = await createSupabaseBrowserClient()
+        .storage.from("agreement-evidence")
+        .uploadToSignedUrl(prepared.path, prepared.token, file, { contentType: file.type });
+      if (uploadError) {
+        setState({ error: "No se pudo guardar el archivo" });
+        return;
+      }
+      const result = await completeAgreementEvidenceUploadAction(agreementId, { ...input, path: prepared.path });
+      setState(result);
+      if (result.success) form.reset();
+    } catch {
+      setState({ error: "No se pudo guardar el archivo" });
+    } finally {
+      setPending(false);
+    }
+  };
   return (
-    <form ref={formRef} action={action} className="grid gap-2 rounded-md border p-3 sm:grid-cols-2">
+    <form ref={formRef} onSubmit={handleSubmit} className="grid gap-2 rounded-md border p-3 sm:grid-cols-2">
       <div className="grid gap-1">
         <Label htmlFor={`ev-file-${agreementId}`}>Archivo (PDF, JPEG, PNG o WEBP, máx. 10 MB)</Label>
         <Input id={`ev-file-${agreementId}`} name="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required />

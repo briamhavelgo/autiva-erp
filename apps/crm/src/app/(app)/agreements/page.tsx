@@ -7,6 +7,8 @@ import { PageHeader } from "@/components/page-header";
 import { SaleAgreementFollowthrough } from "@/components/sale-agreement-followthrough";
 import { SaleAgreementForm } from "@/components/sale-agreement-form";
 import { isLeadAssignee } from "@/lib/lead-validation";
+import { santoDomingoDate } from "@/lib/lead-vehicle-quotes";
+import { paginateRows, readPaginatedRows } from "@/lib/agreement-pagination";
 import {
   AGREEMENT_STATUS_LABELS,
   AGREEMENT_TYPE_LABELS,
@@ -24,11 +26,13 @@ function groupByAgreement<T extends { agreement_id: string }>(rows: readonly T[]
   }
   return grouped;
 }
-import { santoDomingoDate } from "@/lib/lead-vehicle-quotes";
 
 export const metadata: Metadata = { title: "Acuerdos de venta | Autiva CRM" };
 
 const STATUS_FILTERS = ["pending", "fulfilled", "cancelled"] as const;
+const AGREEMENTS_PER_PAGE = 50;
+const AGREEMENT_SELECT =
+  "id, sale_order_id, agreement_type, description, conditions, assigned_to, committed_date, status, fulfilled_on, status_reason, customers(full_name), vehicles(make, model, year), sale_orders!sale_agreements_same_dealer_order_fkey(order_no)";
 
 function dateLabel(value: string): string {
   return new Intl.DateTimeFormat("es-DO", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
@@ -41,7 +45,7 @@ function vehicleLabel(vehicle: { make: string; model: string; year: number | nul
 export default async function AgreementsPage({
   searchParams
 }: {
-  searchParams: Promise<{ q?: string; status?: string; order?: string }>;
+  searchParams: Promise<{ q?: string; status?: string; order?: string; page?: string }>;
 }) {
   const session = await requireActiveDealer();
   const dealerId = session.profile.dealer_id;
@@ -53,27 +57,53 @@ export default async function AgreementsPage({
   const today = santoDomingoDate();
   const supabase = await createSupabaseServerClient();
 
-  const [profilesResult, ordersResult, agreementsResult] = await Promise.all([
+  const [profilesResult, orders, allAgreements] = await Promise.all([
     supabase.from("profiles").select("id, dealer_id, full_name, role, is_active").eq("dealer_id", dealerId).order("full_name"),
-    supabase
+    readPaginatedRows((from, to) => supabase
       .from("sale_orders")
       .select("id, order_no, status, customers!sale_orders_same_dealer_customer_fkey(full_name), vehicles!sale_orders_same_dealer_vehicle_fkey(make, model, year)")
       .eq("dealer_id", dealerId)
       .neq("status", "cancelled")
       .order("created_at", { ascending: false })
-      .limit(100),
-    supabase
+      .order("id")
+      .range(from, to)),
+    // shortcut: related-field search scans all dealer agreements; move it to indexed SQL if volume strains memory.
+    readPaginatedRows((from, to) => supabase
       .from("sale_agreements")
-      .select("id, sale_order_id, agreement_type, description, conditions, assigned_to, committed_date, status, fulfilled_on, status_reason, customers(full_name), vehicles(make, model, year), sale_orders!sale_agreements_same_dealer_order_fkey(order_no)")
+      .select(AGREEMENT_SELECT)
       .eq("dealer_id", dealerId)
       .order("committed_date", { ascending: true })
-      .limit(200)
+      .order("id")
+      .range(from, to))
   ]);
   if (profilesResult.error) throw profilesResult.error;
-  if (ordersResult.error) throw ordersResult.error;
-  if (agreementsResult.error) throw agreementsResult.error;
+  const team = profilesResult.data ?? [];
+  const assignees = team.filter((profile) => isLeadAssignee(profile, dealerId));
+  const names = new Map(team.map((profile) => [profile.id, profile.full_name]));
+  const orderOptions = orders.map((order) => ({
+    id: order.id,
+    label: `${order.order_no} · ${order.customers?.full_name ?? "Sin cliente"} · ${vehicleLabel(order.vehicles)}`
+  }));
+  const defaultOrderId = orderOptions.some((order) => order.id === params.order) ? params.order : undefined;
 
-  const agreementIds = (agreementsResult.data ?? []).map(({ id }) => id);
+  const matchingAgreements = allAgreements.filter((agreement) => {
+    if (status && agreement.status !== status) return false;
+    if (!query) return true;
+    return [agreement.sale_orders?.order_no, agreement.customers?.full_name, agreement.description]
+      .some((value) => value?.toLowerCase().includes(query));
+  });
+  const requestedPage = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
+  const { rows: agreements, page, pageCount } = paginateRows(matchingAgreements, requestedPage, AGREEMENTS_PER_PAGE);
+  const pageHref = (targetPage: number) => {
+    const search = new URLSearchParams();
+    if (params.q) search.set("q", params.q);
+    if (status) search.set("status", status);
+    if (params.order) search.set("order", params.order);
+    search.set("page", String(targetPage));
+    return `/agreements?${search.toString()}`;
+  };
+
+  const agreementIds = agreements.map(({ id }) => id);
   const emptyResult = { data: [], error: null };
   const [stepsResult, evidenceResult, eventsResult] = agreementIds.length
     ? await Promise.all([
@@ -89,22 +119,6 @@ export default async function AgreementsPage({
   const evidenceByAgreement = groupByAgreement(evidenceResult.data ?? []);
   const eventsByAgreement = groupByAgreement(eventsResult.data ?? []);
   const canReopen = canReopenAgreement(session.profile.role);
-
-  const team = profilesResult.data ?? [];
-  const assignees = team.filter((profile) => isLeadAssignee(profile, dealerId));
-  const names = new Map(team.map((profile) => [profile.id, profile.full_name]));
-  const orderOptions = (ordersResult.data ?? []).map((order) => ({
-    id: order.id,
-    label: `${order.order_no} · ${order.customers?.full_name ?? "Sin cliente"} · ${vehicleLabel(order.vehicles)}`
-  }));
-  const defaultOrderId = orderOptions.some((order) => order.id === params.order) ? params.order : undefined;
-
-  const agreements = (agreementsResult.data ?? []).filter((agreement) => {
-    if (status && agreement.status !== status) return false;
-    if (!query) return true;
-    return [agreement.sale_orders?.order_no, agreement.customers?.full_name, agreement.description]
-      .some((value) => value?.toLowerCase().includes(query));
-  });
 
   return (
     <main className="mx-auto w-full max-w-5xl space-y-4">
@@ -219,6 +233,15 @@ export default async function AgreementsPage({
               })}
             </ul>
           )}
+          <nav aria-label="Paginación de acuerdos" className="flex items-center justify-between gap-3">
+            <p aria-live="polite" className="text-sm text-muted-foreground">
+              {matchingAgreements.length} acuerdo(s) · Página {page} de {pageCount}
+            </p>
+            <div className="flex gap-2">
+              {page > 1 ? <Button asChild variant="outline" size="sm"><Link href={pageHref(page - 1)}>Anterior</Link></Button> : null}
+              {page < pageCount ? <Button asChild variant="outline" size="sm"><Link href={pageHref(page + 1)}>Siguiente</Link></Button> : null}
+            </div>
+          </nav>
         </CardContent>
       </Card>
     </main>

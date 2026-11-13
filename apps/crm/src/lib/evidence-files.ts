@@ -5,12 +5,19 @@ function startsWith(bytes: Uint8Array, signature: number[]): boolean {
   return signature.every((byte, index) => bytes[index] === byte);
 }
 
-/** Valida tipo, tamaño y firma real del archivo de evidencia. Devuelve el error o null. */
-export function validateEvidenceFile(input: { name: string; type: string; size: number; bytes: Uint8Array }): string | null {
+/** Valida metadatos antes de crear una URL de carga. Devuelve el error o null. */
+export function validateEvidenceFileMetadata(input: { name: string; type: string; size: number }): string | null {
   if (!input.name.trim()) return "El archivo debe tener un nombre.";
   if (input.size <= 0) return "El archivo está vacío.";
   if (input.size > MAX_EVIDENCE_BYTES) return "El archivo supera el máximo de 10 MB.";
   if (!ALLOWED_EVIDENCE_MIME.has(input.type)) return "Solo se aceptan PDF, JPEG, PNG o WEBP.";
+  return null;
+}
+
+/** Valida tipo, tamaño y firma real del archivo de evidencia. Devuelve el error o null. */
+export function validateEvidenceFile(input: { name: string; type: string; size: number; bytes: Uint8Array }): string | null {
+  const metadataError = validateEvidenceFileMetadata(input);
+  if (metadataError) return metadataError;
   if (input.type === "application/pdf" && !startsWith(input.bytes, [0x25, 0x50, 0x44, 0x46, 0x2d])) {
     return "El archivo no contiene una firma PDF válida.";
   }
