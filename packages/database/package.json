@@ -20,7 +20,7 @@
     "@autiva/config": "workspace:*",
     "@opentelemetry/api": "^1.10.0",
     "@types/node": "^22.20.5",
-    "next": "^15.5.28",
+    "next": "^15.5.29",
     "typescript": "^5.7.0"
   }
 }
