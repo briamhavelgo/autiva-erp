@@ -85,7 +85,9 @@ export function VehicleForm({
   }, [vehicle]);
 
   const [acquisitionMode, setAcquisitionMode] = useState<AcquisitionMode>(initialMode);
-  const [acquiredAt, setAcquiredAt] = useState(vehicle?.acquired_at ?? "");
+  const [acquiredAt, setAcquiredAt] = useState(
+    vehicle?.acquired_at ?? new Date().toLocaleDateString("en-CA", { timeZone: "America/Santo_Domingo" })
+  );
   const [cifIssuedAt, setCifIssuedAt] = useState(vehicle?.cif_issued_at ?? "");
   const [arrivedAt, setArrivedAt] = useState(vehicle?.arrived_at ?? "");
   const [cifExchangeRate, setCifExchangeRate] = useState<number | undefined>(vehicle?.cif_exchange_rate ?? undefined);

@@ -41,7 +41,7 @@ export default async function ProfitabilityReportPage({
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Rentabilidad histórica" description="Margen congelado por VIN con costo validado o pendiente (política C-05 borrador)" />
+      <PageHeader title="Rentabilidad histórica" description="Margen congelado por VIN con costo validado o pendiente" />
 
       <Card>
         <CardHeader><CardTitle>Filtros</CardTitle></CardHeader>

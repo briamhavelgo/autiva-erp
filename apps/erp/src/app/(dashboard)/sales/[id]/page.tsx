@@ -4,7 +4,7 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
-import { FileText } from "lucide-react";
+import { ArrowLeft, FileText } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
 import {
   mergeCatalogRulesWithDatabase,
@@ -272,6 +272,13 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     <div className="space-y-6">
       <div className="flex items-start justify-between">
         <div>
+          <Link
+            href="/sales"
+            className="mb-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Volver a ventas
+          </Link>
           <h1 className="text-2xl font-semibold">Orden {order.order_no}</h1>
           <p className="text-sm text-muted-foreground">
             {fmtDate(order.sale_date)} · {order.customers?.full_name ?? "Sin cliente"}

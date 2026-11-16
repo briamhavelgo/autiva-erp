@@ -98,6 +98,7 @@ export function InventoryPie({ data }: { data: { status: string; value: number; 
 }
 
 export function WorkshopChart({ data }: { data: { label: string; ordenes: number }[] }) {
+  const hasOrders = data.some((d) => d.ordenes > 0);
   return (
     <Card>
       <CardHeader>
@@ -105,15 +106,21 @@ export function WorkshopChart({ data }: { data: { label: string; ordenes: number
         <CardDescription>Estado actual</CardDescription>
       </CardHeader>
       <CardContent>
-        <ChartContainer config={workshopConfig} className="h-[240px] w-full">
-          <BarChart data={data} accessibilityLayer layout="vertical">
-            <CartesianGrid horizontal={false} />
-            <XAxis type="number" tickLine={false} axisLine={false} allowDecimals={false} />
-            <YAxis type="category" dataKey="label" tickLine={false} axisLine={false} width={90} />
-            <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
-            <Bar dataKey="ordenes" fill="var(--color-chart-3)" radius={[0, 4, 4, 0]} />
-          </BarChart>
-        </ChartContainer>
+        {hasOrders ? (
+          <ChartContainer config={workshopConfig} className="h-[240px] w-full">
+            <BarChart data={data} accessibilityLayer layout="vertical">
+              <CartesianGrid horizontal={false} />
+              <XAxis type="number" tickLine={false} axisLine={false} allowDecimals={false} />
+              <YAxis type="category" dataKey="label" tickLine={false} axisLine={false} width={90} />
+              <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
+              <Bar dataKey="ordenes" fill="var(--color-chart-3)" radius={[0, 4, 4, 0]} />
+            </BarChart>
+          </ChartContainer>
+        ) : (
+          <div className="flex h-[240px] items-center justify-center rounded-lg border border-dashed text-center">
+            <p className="text-sm text-muted-foreground">Sin órdenes de taller registradas</p>
+          </div>
+        )}
       </CardContent>
     </Card>
   );
