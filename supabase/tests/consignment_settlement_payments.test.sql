@@ -23,6 +23,16 @@ update public.profiles set dealer_id = 'ca111111-1111-4111-8111-111111111111', r
 update public.profiles set dealer_id = 'ca222222-2222-4222-8222-222222222222', role = 'finance' where id = 'ca222222-2222-4222-8222-222222222220';
 select set_config('autiva.bypass_profile_trigger', 'false', true);
 
+insert into public.sale_document_policies (id, dealer_id, modality, version)
+values ('ca111111-1111-4111-8111-111111111405', 'ca111111-1111-4111-8111-111111111111', 'bank', 1);
+insert into public.sale_document_policy_requirements (dealer_id, policy_id, stage, document_code)
+values
+  ('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111405', 'before_confirm', 'test_confirm'),
+  ('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111405', 'before_invoice', 'test_invoice'),
+  ('ca111111-1111-4111-8111-111111111111', 'ca111111-1111-4111-8111-111111111405', 'before_delivery', 'test_delivery');
+select public.approve_sale_document_policy('ca111111-1111-4111-8111-111111111405', 'ca111111-1111-4111-8111-111111111110', 'Aprobador sintético', 'test://consignment-settlement-payments');
+select public.activate_sale_document_policy('ca111111-1111-4111-8111-111111111405', 'ca111111-1111-4111-8111-111111111110');
+
 insert into public.customers (id, dealer_id, full_name)
 values ('ca111111-1111-4111-8111-111111111201', 'ca111111-1111-4111-8111-111111111111', 'Comprador de prueba');
 
@@ -50,6 +60,11 @@ select public.create_sale_order_with_initial_payment(
   '{"order_no":"OV-PAY-01","customer_id":"ca111111-1111-4111-8111-111111111201","vehicle_id":"ca111111-1111-4111-8111-111111111301","sale_price":1000000,"sale_currency":"DOP","subtotal":847457.63,"itbis":152542.37,"total":1000000,"down_payment":0,"financed_amount":1000000,"sale_type":"financed"}'::jsonb,
   null, null, null, null);
 reset role;
+insert into public.documents (dealer_id, sale_order_id, name, sale_document_code)
+select 'ca111111-1111-4111-8111-111111111111', o.id, 'Synthetic test document', code
+from public.sale_orders o
+cross join (values ('test_confirm'), ('test_invoice'), ('test_delivery')) as required(code)
+where o.order_no = 'OV-PAY-01';
 update public.sale_orders set status = 'confirmed' where order_no = 'OV-PAY-01';
 update public.vehicles set status = 'sold' where id = 'ca111111-1111-4111-8111-111111111301';
 set local role service_role;

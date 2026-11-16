@@ -9,6 +9,9 @@ import { logAudit } from "@autiva/auth";
 import { P12Reader } from "dgii-ecf";
 import { ECF_SEQUENCE_TYPES, validateEcfSequence, type EcfSequenceType } from "@/lib/ecf-lifecycle";
 import { issuerSchema } from "@/lib/issuer-schema";
+import { isProfessionalApprovalPdf } from "@/lib/sale-fee-policy-evidence";
+import { buildSaleFeePolicyDraftRules, type SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
+import { isSellableVehicleStatus } from "@/lib/vehicle-sale-status";
 import { withPermission } from "@/lib/server-action";
 
 function isDateOnly(value: string): boolean {
@@ -368,6 +371,203 @@ export const updateAlertSettingsAction = withPermission("settings", async (formD
 
   revalidatePath("/settings");
   return { success: "Preferencias de alertas guardadas" };
+});
+
+const saleFeePolicyDraftSchema = z.object({
+  proposed_valid_from: z.string().nullable().refine((value) => value === null || isDateOnly(value), "Fecha inicial inválida"),
+  proposed_valid_until: z.string().nullable().refine((value) => value === null || isDateOnly(value), "Fecha final inválida")
+}).refine(
+  ({ proposed_valid_from, proposed_valid_until }) =>
+    !proposed_valid_from || !proposed_valid_until || proposed_valid_until >= proposed_valid_from,
+  { path: ["proposed_valid_until"], message: "La fecha final debe ser igual o posterior a la inicial" }
+);
+
+const SALE_FEE_ORIGIN_CLASSES = ["imported", "local", "dealer_purchase", "excluded"] as const satisfies readonly SaleFeeOriginClass[];
+const saleFeeOriginFormValue = z.enum(["", ...SALE_FEE_ORIGIN_CLASSES]);
+
+export const createSaleFeePolicyDraftAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+  const dateValue = (name: string) => {
+    const value = formData.get(name);
+    return value === "" || value === null ? null : value;
+  };
+  const parsed = saleFeePolicyDraftSchema.safeParse({
+    proposed_valid_from: dateValue("proposed_valid_from"),
+    proposed_valid_until: dateValue("proposed_valid_until")
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: vehicles, error: vehiclesError } = await supabase
+    .from("vehicles")
+    .select("source, status")
+    .eq("dealer_id", dealerId);
+  if (vehiclesError) return { error: vehiclesError.message };
+  const observedSources = [...new Set((vehicles ?? []).map(({ source }) => source))].sort();
+  if (observedSources.some((source) => !source.trim())) return { error: "Hay vehículos con un origen vacío; corrige su origen antes de crear el borrador." };
+
+  const submittedSources = formData.getAll("origin_source");
+  const submittedClasses = formData.getAll("origin_classification");
+  if (submittedSources.length !== observedSources.length || submittedClasses.length !== observedSources.length) {
+    return { error: "La lista de orígenes cambió; recarga Configuración e inténtalo de nuevo." };
+  }
+  const submittedRules = new Map<string, SaleFeeOriginClass | null>();
+  for (let index = 0; index < submittedSources.length; index += 1) {
+    const source = submittedSources[index];
+    const classification = saleFeeOriginFormValue.safeParse(submittedClasses[index]);
+    if (typeof source !== "string" || !classification.success || submittedRules.has(source)) {
+      return { error: "La clasificación de orígenes no es válida." };
+    }
+    submittedRules.set(source, classification.data || null);
+  }
+  if (observedSources.some((source) => !submittedRules.has(source))) {
+    return { error: "La lista de orígenes cambió; recarga Configuración e inténtalo de nuevo." };
+  }
+
+  const originRules = Object.fromEntries(observedSources.map((source) => [source, submittedRules.get(source) ?? null]));
+  const sellableSources = new Set(
+    (vehicles ?? [])
+      .filter(({ status }) => isSellableVehicleStatus(status))
+      .map(({ source }) => source)
+  );
+  const rules = {
+    ...buildSaleFeePolicyDraftRules(observedSources),
+    origin_rules: originRules,
+    concept_origin_mapping: [...sellableSources].every((source) => originRules[source] !== null) ? "complete" : "incomplete"
+  };
+
+  const { data, error } = await createSupabaseAdminClient().rpc("create_dealer_sale_fee_policy_draft", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_policy_rules: rules,
+    p_proposed_valid_from: parsed.data.proposed_valid_from,
+    p_proposed_valid_until: parsed.data.proposed_valid_until
+  });
+  if (error) return { error: error.message };
+  if (!data || typeof data !== "object" || Array.isArray(data) || typeof data.id !== "string" || typeof data.version !== "number") {
+    return { error: "No se pudo confirmar el borrador guardado." };
+  }
+
+  await logAudit({
+    action: "create",
+    entity: "dealer_sale_fee_policy",
+    entityId: data.id,
+    meta: { version: data.version, status: "draft" },
+    dealerId,
+    actorId: userId
+  });
+  revalidatePath("/settings");
+  return { success: "Borrador guardado; no afecta las ventas." };
+});
+
+const saleFeePolicyActivationSchema = z.object({
+  version_id: z.string().uuid("Versión inválida"),
+  approver_name: z.string().trim().min(2, "Indica el nombre del profesional").max(160),
+  approver_function: z.string().trim().min(2, "Indica la función del profesional").max(120),
+  approval_date: z.string().refine(isDateOnly, "La fecha de aprobación no es válida"),
+  evidence_reference: z.string().trim().min(1, "Indica la referencia del soporte").max(200)
+});
+
+export const activateSaleFeePolicyAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+  const parsed = saleFeePolicyActivationSchema.safeParse({
+    version_id: formData.get("version_id"),
+    approver_name: formData.get("approver_name"),
+    approver_function: formData.get("approver_function"),
+    approval_date: formData.get("approval_date"),
+    evidence_reference: formData.get("evidence_reference")
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos de activación inválidos" };
+  if (parsed.data.approval_date > todayInSantoDomingo()) return { error: "La fecha de aprobación no puede estar en el futuro." };
+
+  const admin = createSupabaseAdminClient();
+  const { data: version, error: versionError } = await admin
+    .from("dealer_sale_fee_policy_versions")
+    .select("id, version, status, rules")
+    .eq("id", parsed.data.version_id)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (versionError) return { error: versionError.message };
+  if (!version || version.status !== "draft") return { error: "Solo se puede activar un borrador de este concesionario." };
+
+  const policyRules = version.rules as {
+    schema_version?: unknown;
+    concept_origin_mapping?: unknown;
+    origin_rules?: unknown;
+    rules?: { additional?: { currently_blocked?: unknown } };
+  };
+  if (policyRules?.schema_version !== 2) return { error: "Solo se pueden activar borradores de política v2." };
+  if (
+    policyRules.concept_origin_mapping !== "complete"
+    || !policyRules.origin_rules
+    || typeof policyRules.origin_rules !== "object"
+    || (policyRules.rules?.additional?.currently_blocked !== true)
+  ) {
+    return { error: "Clasifica todos los orígenes vendibles y conserva los cargos adicionales bloqueados antes de activar." };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data: vehicles, error: vehiclesError } = await supabase
+    .from("vehicles")
+    .select("source, status")
+    .eq("dealer_id", dealerId);
+  if (vehiclesError) return { error: vehiclesError.message };
+  const originRules = policyRules.origin_rules as Record<string, unknown>;
+  const unclassifiedSource = [...new Set(
+    (vehicles ?? [])
+      .filter(({ status }) => isSellableVehicleStatus(status))
+      .map(({ source }) => source)
+  )].find((source) => {
+    const classification = originRules[source];
+    return typeof classification !== "string"
+      || !SALE_FEE_ORIGIN_CLASSES.includes(classification as SaleFeeOriginClass);
+  });
+  if (unclassifiedSource !== undefined) {
+    return { error: `Clasifica el origen vendible «${unclassifiedSource}» en un nuevo borrador antes de activar.` };
+  }
+
+  const file = formData.get("evidence_file");
+  if (!(file instanceof File) || !(await isProfessionalApprovalPdf(file))) {
+    return { error: "Adjunta el soporte profesional en PDF con cabecera válida (máximo 10 MB)." };
+  }
+
+  const evidenceFilePath = `${dealerId}/sale-fee-policy/${version.id}/${randomUUID()}.pdf`;
+  const { error: uploadError } = await admin.storage.from("tax-documents").upload(evidenceFilePath, file, {
+    contentType: "application/pdf",
+    upsert: false
+  });
+  if (uploadError) return { error: `No se pudo guardar el soporte PDF: ${uploadError.message}` };
+
+  const { data, error } = await admin.rpc("activate_dealer_sale_fee_policy", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_version_id: version.id,
+    p_approver_name: parsed.data.approver_name,
+    p_approver_function: parsed.data.approver_function,
+    p_approval_date: parsed.data.approval_date,
+    p_evidence_reference: parsed.data.evidence_reference,
+    p_evidence_file_path: evidenceFilePath
+  });
+  if (error) {
+    const { error: cleanupError } = await admin.storage.from("tax-documents").remove([evidenceFilePath]);
+    if (cleanupError) {
+      return { error: `La activación falló (${error.message}) y no se pudo limpiar el PDF cargado (${cleanupError.message}); no se confirmó la activación.` };
+    }
+    return { error: error.message };
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data) || data.id !== version.id || data.status !== "active") {
+    return { error: "La respuesta no confirmó la activación; revisa el estado de la versión antes de reintentar." };
+  }
+
+  await logAudit({
+    action: "status_change",
+    entity: "dealer_sale_fee_policy",
+    entityId: version.id,
+    meta: { version: version.version, status: "active", evidence: "declared" },
+    dealerId,
+    actorId: userId
+  });
+  revalidatePath("/settings");
+  revalidatePath("/sales/new");
+  return { success: `La versión ${version.version} quedó activa.` };
 });
 
 const financialEntitySchema = z.object({

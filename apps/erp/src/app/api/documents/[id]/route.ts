@@ -21,21 +21,23 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }
 
   const dealerId = session.dealer.id;
-  if (!canViewModule(session.profile.role, "branches")) {
-    await logDeniedDocumentDownload({ dealerId, actorId: session.user.id, documentId: id, reason: "missing_permission" });
-    return NextResponse.json({ error: "No tienes permiso para ver este documento." }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
-  }
-
   const supabase = await createSupabaseServerClient();
   const { data: document, error } = await supabase
     .from("documents")
-    .select("id, file_path")
+    .select("id, file_path, sale_order_id")
     .eq("id", id)
     .eq("dealer_id", dealerId)
     .maybeSingle();
   if (error || !document) {
     await logDeniedDocumentDownload({ dealerId, actorId: session.user.id, documentId: id, reason: "not_found_or_out_of_scope" });
     return NextResponse.json({ error: "No se encontró el documento." }, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  const canViewOfficeDocument = canViewModule(session.profile.role, "branches");
+  const canViewSaleDocument = document.sale_order_id !== null && canViewModule(session.profile.role, "sales");
+  if (!canViewOfficeDocument && !canViewSaleDocument) {
+    await logDeniedDocumentDownload({ dealerId, actorId: session.user.id, documentId: id, reason: "missing_permission" });
+    return NextResponse.json({ error: "No tienes permiso para ver este documento." }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }
 
   const storagePath = document.file_path?.startsWith("http")

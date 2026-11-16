@@ -6,6 +6,8 @@ import { EcfForm, type EcfCertMeta } from "./ecf-form";
 import { EcfPolicyForm } from "./ecf-policy-form";
 import { AlertSettingsForm } from "./alert-settings-form";
 import { SalesCatalogsCard, type FinancialEntity } from "./sales-catalogs-card";
+import { SaleFeePolicyDraftCard } from "./sale-fee-policy-draft-card";
+import { isSellableVehicleStatus } from "@/lib/vehicle-sale-status";
 
 function todayInSantoDomingo(): string {
   const parts = new Intl.DateTimeFormat("en", {
@@ -53,6 +55,26 @@ export default async function SettingsPage() {
       .order("name")
   ]);
   const canManageEcfPolicy = session.profile.role === "owner" || session.profile.role === "admin";
+  const saleFeePolicyData = canManageEcfPolicy
+    ? await Promise.all([
+        supabase
+          .from("vehicles")
+          .select("source, status")
+          .eq("dealer_id", dealerId),
+        supabase
+          .from("dealer_sale_fee_policy_versions")
+          .select("id, version, status, rules, proposed_valid_from, proposed_valid_until, created_at, activated_at")
+          .eq("dealer_id", dealerId)
+          .order("version", { ascending: false })
+      ])
+    : null;
+  const saleFeePolicySources = saleFeePolicyData
+    ? [...new Map((saleFeePolicyData[0].data ?? []).map(({ source, status }) => [
+        source,
+        { source, sellable: isSellableVehicleStatus(status) }
+      ])).values()].sort((a, b) => a.source.localeCompare(b.source))
+    : [];
+  const saleFeePolicyDrafts = saleFeePolicyData?.[1].data ?? [];
 
   return (
     <div className="space-y-6">
@@ -64,6 +86,7 @@ export default async function SettingsPage() {
       {dealer ? <IssuerForm issuer={dealer} /> : <p>No se encontró el concesionario.</p>}
       {dealer ? <AlertSettingsForm settings={dealer.settings} /> : null}
       <SalesCatalogsCard entities={(financialEntities ?? []) as FinancialEntity[]} />
+      {canManageEcfPolicy ? <SaleFeePolicyDraftCard drafts={saleFeePolicyDrafts} sources={saleFeePolicySources} today={todayInSantoDomingo()} /> : null}
       {dealer ? (
         <EcfForm
           enabled={dealer.ecf_enabled}

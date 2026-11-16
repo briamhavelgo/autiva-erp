@@ -35,12 +35,27 @@ insert into public.vehicles (id, dealer_id, stock_no, vin, make, model, status) 
 insert into public.ncf_sequences (dealer_id, ncf_type, prefix, current)
 values ('f1111111-1111-4111-8111-111111111111', 'B02', 'B02', 0);
 
+insert into public.sale_document_policies (id, dealer_id, modality, version)
+values ('f1111111-1111-4111-8111-111111111401', 'f1111111-1111-4111-8111-111111111111', 'bank_cash', 1);
+insert into public.sale_document_policy_requirements (dealer_id, policy_id, stage, document_code)
+values
+  ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111401', 'before_confirm', 'test_confirm'),
+  ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111401', 'before_invoice', 'test_invoice'),
+  ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111401', 'before_delivery', 'test_delivery');
+select public.approve_sale_document_policy('f1111111-1111-4111-8111-111111111401', 'f1111111-1111-4111-8111-111111111110', 'Aprobador sintético', 'test://sale-order-guard');
+select public.activate_sale_document_policy('f1111111-1111-4111-8111-111111111401', 'f1111111-1111-4111-8111-111111111110');
+
 -- Orden abierta válida (como postgres, igual que las pruebas existentes).
 select lives_ok(
   $$insert into public.sale_orders (id, dealer_id, order_no, customer_id, vehicle_id, status, sale_price, sale_currency, subtotal, itbis, total, sale_type, sale_date, due_date)
     values ('f1111111-1111-4111-8111-111111111501', 'f1111111-1111-4111-8111-111111111111', 'OV-G-1', 'f1111111-1111-4111-8111-111111111201', 'f1111111-1111-4111-8111-111111111301', 'draft', 100, 'DOP', 100, 0, 100, 'cash', '2026-11-12', '2026-11-12')$$,
   'una orden abierta sobre una unidad disponible se acepta'
 );
+insert into public.documents (dealer_id, sale_order_id, name, sale_document_code)
+values
+  ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111501', 'Synthetic test document', 'test_confirm'),
+  ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111501', 'Synthetic test document', 'test_invoice'),
+  ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111501', 'Synthetic test document', 'test_delivery');
 
 -- Ahora, como el usuario de ventas por la vía directa (RLS).
 select set_config('request.jwt.claims', '{"role":"authenticated","sub":"f1111111-1111-4111-8111-111111111110"}', true);

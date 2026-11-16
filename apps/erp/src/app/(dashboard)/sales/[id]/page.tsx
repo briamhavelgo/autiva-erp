@@ -7,10 +7,15 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@autiva
 import { FileText } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
 import { COMMISSION_STATUS_LABELS, fmtMoney, fmtDate, ORDER_STATUS_LABELS, ORDER_STATUS_VARIANTS } from "@/lib/format";
+import { canEditModule } from "@/lib/permissions";
+import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { OrderActions } from "./order-actions";
+import { SaleDocumentsPanel } from "./documents-panel";
+import { SaleTradeInPanel } from "./trade-in-panel";
 import { SaleAgreementsPanel } from "@/components/sale-agreements-panel";
 
 const FLOW = ["draft", "confirmed", "invoiced", "delivered"] as const;
+const FEE_LABELS: Record<string, string> = { placa: "Primera Placa", marbete: "Marbete", co2: "Emisiones CO2" };
 
 function OrderStepper({ status }: { status: string }) {
   const idx = FLOW.indexOf(status as (typeof FLOW)[number]);
@@ -55,17 +60,54 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
 
   const { data: order } = await supabase
     .from("sale_orders")
-    .select("*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(*), leads(name), profiles!sale_orders_salesperson_id_fkey(full_name), commissions(rate, amount, status)")
+    .select(`*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(id, dealer_id, branch_id, stock_no, vin, make, model, year, color, mileage, engine, transmission, status, source, lot_number, co2_g_km, list_price, list_currency, acquired_at, arrived_at, location, description, created_at, updated_at, photos), leads(name), profiles!sale_orders_salesperson_id_fkey(full_name), commissions(rate, amount, status)`)
     .eq("id", id)
     .maybeSingle();
   if (!order) notFound();
   const admin = createSupabaseAdminClient();
 
-  const [{ data: invoice }, { data: initialPayment }, { data: movements }] = await Promise.all([
+  const [{ data: invoice }, { data: initialPayment }, { data: movements }, { data: saleDocuments }, { data: feeLines }, { data: tradeInRecord }, { data: allVehicles }, { data: owners }] = await Promise.all([
     supabase.from("invoices").select("id, ncf, invoice_no, total, status").eq("order_id", id).maybeSingle(),
     admin.from("payments").select("id, amount, currency, method, date, record_status, void_reason").eq("dealer_id", dealerId).eq("sale_order_id", id).maybeSingle(),
-    admin.from("transactions").select("cash_box_id, bank_account_id, cash_boxes(name), bank_accounts(name)").eq("dealer_id", dealerId).eq("sale_order_id", id).order("created_at", { ascending: false }).limit(1)
+    admin.from("transactions").select("cash_box_id, bank_account_id, cash_boxes(name), bank_accounts(name)").eq("dealer_id", dealerId).eq("sale_order_id", id).order("created_at", { ascending: false }).limit(1),
+    supabase.from("documents").select("id, name, mime, size, created_at, sale_document_code").eq("dealer_id", dealerId).eq("sale_order_id", id).order("created_at", { ascending: false }),
+    supabase.from("sale_order_fees").select("concept, amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", id).order("sort_order"),
+    supabase.from("sale_trade_ins").select("id, vehicle_id, owner_id, document_id, agreed_value, currency, received_at").eq("dealer_id", dealerId).eq("sale_order_id", id).maybeSingle(),
+    supabase.from("vehicles").select("id, make, model, year, vin, stock_no, status").eq("dealer_id", dealerId).order("created_at", { ascending: false }).limit(500),
+    supabase.from("customers").select("id, full_name").eq("dealer_id", dealerId).order("full_name").limit(200)
   ]);
+  const feeGroups = groupSaleOrderFees(feeLines ?? []);
+  const tradeInVehicle = tradeInRecord ? allVehicles?.find((vehicle) => vehicle.id === tradeInRecord.vehicle_id) : null;
+  const tradeInOwner = tradeInRecord ? owners?.find((owner) => owner.id === tradeInRecord.owner_id) : null;
+  const tradeInDocument = tradeInRecord ? saleDocuments?.find((document) => document.id === tradeInRecord.document_id) : null;
+  const tradeInView = tradeInRecord ? {
+    id: tradeInRecord.id,
+    vehicleLabel: tradeInVehicle ? `${tradeInVehicle.make} ${tradeInVehicle.model} ${tradeInVehicle.year ?? ""} · ${tradeInVehicle.vin}` : tradeInRecord.vehicle_id,
+    ownerName: tradeInOwner?.full_name ?? tradeInRecord.owner_id,
+    documentId: tradeInRecord.document_id,
+    documentName: tradeInDocument?.name ?? "Documento adjunto",
+    agreedValue: Number(tradeInRecord.agreed_value),
+    currency: tradeInRecord.currency,
+    receivedAt: tradeInRecord.received_at
+  } : null;
+  const tradeInVehicles = (allVehicles ?? []).filter((vehicle) =>
+    vehicle.id !== order.vehicle_id && !["sold", "lost", "consigned"].includes(vehicle.status)
+  ).map((vehicle) => ({
+    id: vehicle.id,
+    make: vehicle.make,
+    model: vehicle.model,
+    year: vehicle.year,
+    vin: vehicle.vin,
+    stockNo: vehicle.stock_no
+  }));
+  const tradeInOwners = (owners ?? []).map((owner) => ({ id: owner.id, fullName: owner.full_name }));
+  const tradeInDocuments = (saleDocuments ?? []).map((document) => ({
+    id: document.id,
+    name: document.name,
+    saleDocumentCode: document.sale_document_code
+  }));
+  const canManageTradeIn = canEditModule(session.profile.role, "sales");
+  const today = new Date().toISOString().slice(0, 10);
   const initialMovement = movements?.[0];
   const initialPaymentMethodLabels: Record<string, string> = {
     cash: "Efectivo",
@@ -93,7 +135,23 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
 
       <OrderStepper status={order.status} />
 
-      <OrderActions orderId={order.id} status={order.status} ncfType={order.ncf_type} />
+      <OrderActions orderId={order.id} status={order.status} ncfType={order.ncf_type} hasTradeIn={Boolean(tradeInRecord)} />
+
+      <Card>
+        <CardHeader><CardTitle>Permuta</CardTitle></CardHeader>
+        <CardContent>
+          <SaleTradeInPanel
+            orderId={order.id}
+            canEdit={canManageTradeIn}
+            tradeIn={tradeInView}
+            orderStatus={order.status}
+            vehicles={tradeInVehicles}
+            owners={tradeInOwners}
+            documents={tradeInDocuments}
+            today={today}
+          />
+        </CardContent>
+      </Card>
 
       <div className="grid min-w-0 gap-6 lg:grid-cols-2 [&>*]:min-w-0">
         <Card>
@@ -105,17 +163,33 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               <span className="font-mono text-xs">{order.vehicles?.vin ?? "-"}</span></p>
             <p className="flex justify-between"><span className="text-muted-foreground">Precio vehículo</span>
               <b>{fmtMoney(order.sale_price, order.sale_currency)}</b></p>
-            {Number(order.placa_amount) > 0 ? (
-              <p className="flex justify-between"><span className="text-muted-foreground">Primera Placa</span>
-                <span>{fmtMoney(order.placa_amount, order.sale_currency)}</span></p>
+            {feeGroups.chargeable.map((fee) => (
+              <p key={`chargeable-${fee.concept}`} className="flex justify-between"><span className="text-muted-foreground">{FEE_LABELS[fee.concept] ?? fee.concept}</span>
+                <span>{fmtMoney(fee.amount, fee.currency)} · Cobrable</span></p>
+            ))}
+            {feeGroups.nonChargeable.length > 0 ? (
+              <div className="rounded-lg border border-dashed p-3 text-muted-foreground">
+                <p className="font-medium text-foreground">Conceptos no cobrables</p>
+                <p className="text-xs">Solo informan el cálculo; no suman al total de la orden.</p>
+                {feeGroups.nonChargeable.map((fee) => (
+                  <p key={`non-chargeable-${fee.concept}`} className="flex justify-between gap-3">
+                    <span>{FEE_LABELS[fee.concept] ?? fee.concept} · {fee.modeLabel}</span>
+                    <span>{fmtMoney(fee.amount, fee.currency)}</span>
+                  </p>
+                ))}
+              </div>
             ) : null}
-            {Number(order.marbete_amount) > 0 ? (
-              <p className="flex justify-between"><span className="text-muted-foreground">Marbete</span>
-                <span>{fmtMoney(order.marbete_amount, order.sale_currency)}</span></p>
-            ) : null}
-            {Number(order.co2_amount) > 0 ? (
-              <p className="flex justify-between"><span className="text-muted-foreground">Emisiones CO2</span>
-                <span>{fmtMoney(order.co2_amount, order.sale_currency)}</span></p>
+            {feeGroups.legacyPending.length > 0 ? (
+              <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-warning">
+                <p className="font-medium">Cargo legacy pendiente de clasificación</p>
+                <p className="text-xs">El importe histórico se conserva y no se recalcula; requiere clasificación antes de una nueva emisión.</p>
+                {feeGroups.legacyPending.map((fee) => (
+                  <p key={`legacy-${fee.concept}`} className="flex justify-between gap-3">
+                    <span>{FEE_LABELS[fee.concept] ?? fee.concept}</span>
+                    <span>{fmtMoney(fee.amount, fee.currency)}</span>
+                  </p>
+                ))}
+              </div>
             ) : null}
 
             <div className="rounded-lg bg-muted/50 p-3 space-y-1.5 border my-2">
@@ -216,6 +290,12 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         </Card>
       </div>
 
+      <Card>
+        <CardHeader><CardTitle>Expediente de la venta</CardTitle></CardHeader>
+        <CardContent>
+          <SaleDocumentsPanel orderId={order.id} documents={saleDocuments ?? []} />
+        </CardContent>
+      </Card>
       <SaleAgreementsPanel orderId={order.id} />
     </div>
   );

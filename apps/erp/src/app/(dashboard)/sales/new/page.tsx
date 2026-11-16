@@ -6,6 +6,7 @@ import { canViewModule } from "@/lib/permissions";
 import { buildEcfReadinessWarnings, certificateValidTo } from "@/lib/ecf-readiness";
 import { quoteListPrice } from "@/lib/consignment-sale-price";
 import { validateLeadQuoteHandoff } from "@/lib/lead-quote-handoff";
+import type { SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
 import { santoDomingoDate } from "@/lib/time-alerts";
 import { SELLABLE_VEHICLE_STATUSES, saleVehicleLabel } from "@/lib/vehicle-sale-status";
 import { z } from "zod";
@@ -30,7 +31,8 @@ export default async function NewOrderPage({
     { data: ecfSequences },
     { data: b17Sequence },
     { data: cashBoxes },
-    { data: bankAccounts }
+    { data: bankAccounts },
+    { data: activeSaleFeePolicy, error: saleFeePolicyError }
   ] = await Promise.all([
     supabase.from("customers").select("id, full_name").order("full_name"),
     admin
@@ -44,8 +46,26 @@ export default async function NewOrderPage({
     supabase.from("ecf_sequences").select("ecf_type, range_end, current, expires_at").eq("enabled", true),
     supabase.from("b17_sequences").select("range_end, current, valid_until").eq("enabled", true).maybeSingle(),
     admin.from("cash_boxes").select("id, name, currency, open_at, closed_at, is_active").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true),
-    admin.from("bank_accounts").select("id, name, currency").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true)
+    admin.from("bank_accounts").select("id, name, currency").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true),
+    admin.from("dealer_sale_fee_policy_versions").select("rules").eq("dealer_id", session.profile.dealer_id!).eq("status", "active").maybeSingle()
   ]);
+  const saleFeePolicyRules = activeSaleFeePolicy?.rules as {
+    schema_version?: unknown;
+    origin_rules?: unknown;
+    rules?: { additional?: { currently_blocked?: unknown } };
+  } | null;
+  const saleFeePolicyInvalid = Boolean(activeSaleFeePolicy && (
+    saleFeePolicyRules?.schema_version !== 2
+    || saleFeePolicyRules.rules?.additional?.currently_blocked !== true
+    || !saleFeePolicyRules.origin_rules
+    || typeof saleFeePolicyRules.origin_rules !== "object"
+    || Array.isArray(saleFeePolicyRules.origin_rules)
+  ));
+  const saleFeeOriginRules: Record<string, SaleFeeOriginClass | null> | null = activeSaleFeePolicy
+    ? saleFeePolicyInvalid
+      ? {}
+      : saleFeePolicyRules!.origin_rules as Record<string, SaleFeeOriginClass | null>
+    : null;
 
   let leadHandoff: {
     leadId: string;
@@ -174,6 +194,8 @@ export default async function NewOrderPage({
         cashBoxes={openCashBoxes}
         bankAccounts={bankAccounts ?? []}
         ecfWarnings={ecfWarnings}
+        saleFeeOriginRules={saleFeeOriginRules}
+        saleFeePolicyReadError={Boolean(saleFeePolicyError || saleFeePolicyInvalid)}
         showSettingsLink={canViewModule(session.profile.role, "settings")}
         showNcfLink={canViewModule(session.profile.role, "ncf")}
         leadHandoff={leadHandoff}

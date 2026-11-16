@@ -1,0 +1,2 @@
+"Fecha","Factura","Orden","VIN","Vehículo","Vendedor","Origen","Tipo","Moneda","Precio venta","Ingreso propio DOP","Costo DOP","Margen original DOP","Ajustes DOP","Margen ajustado DOP","Monto propietario DOP","Comisión DOP","Estado costo","Versión política","Asiento"
+"2026-11-11","F-1","OV-1","VIN-SINT-001","Toyota Corolla","Vendedor QA","purchase","Propia","DOP","900000","900000","800000","100000","-5000","105000","0","0","Validado","c05-draft-v1","42"
