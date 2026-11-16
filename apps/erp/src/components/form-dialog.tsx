@@ -20,6 +20,7 @@ export function FormDialog({
   action,
   children,
   submitLabel = "Guardar",
+  onSuccess,
   hiddenInputs = [],
   encType,
   defaultOpen = false
@@ -30,6 +31,7 @@ export function FormDialog({
   action: (prev: ActionResult, fd: FormData) => Promise<ActionResult>;
   children: ReactNode;
   submitLabel?: string;
+  onSuccess?: () => void;
   hiddenInputs?: { name: string; value: string }[];
   encType?: "multipart/form-data";
   defaultOpen?: boolean;
@@ -38,8 +40,11 @@ export function FormDialog({
   const [open, setOpen] = useState(defaultOpen);
 
   useEffect(() => {
-    if (state.success) setOpen(false);
-  }, [state.success]);
+    if (state.success) {
+      setOpen(false);
+      onSuccess?.();
+    }
+  }, [state.success, onSuccess]);
 
   useEffect(() => {
     setOpen(defaultOpen);

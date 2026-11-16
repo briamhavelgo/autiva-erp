@@ -1,9 +1,12 @@
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
-import { createSupabaseServerClient, decryptPii, piiHash } from "@autiva/database";
+import { createSupabaseServerClient, decryptPii } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { DownloadPdfButton, PrintButton } from "@/components/print-button";
 import { fmtMoney, fmtDate } from "@/lib/format";
 import { canViewModule } from "@/lib/permissions";
+import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
+import { createSupabaseArtifactStore } from "@/lib/sale-document-artifacts";
 
 export const metadata = { title: "Contrato de compraventa" };
 
@@ -31,7 +34,10 @@ function contractHtml(input: {
   dealerFinanced: string;
   dealerTerm: number;
   dealerRate: number;
-  fees: { placa: string; marbete: string; co2: string; placaAmount: number; marbeteAmount: number; co2Amount: number };
+  fees: {
+    chargeable: Array<{ label: string; amount: string }>;
+    nonChargeable: Array<{ label: string; amount: string; modeLabel: string }>;
+  };
   financingInstitution: string | null;
   salesperson: string | null;
 }) {
@@ -60,12 +66,11 @@ function contractHtml(input: {
   </ul>
 
   <h3 style="font-size: 13px; margin: 15px 0 8px;">SEGUNDO — PRECIO Y FORMA DE PAGO</h3>
-  <p style="margin: 10px 0;">El precio de venta del vehículo es de <b>${escapeHtml(input.price)}</b> (${escapeHtml(input.currency)}). Adicionalmente, el COMPRADOR asume las siguientes tasas regulatorias:</p>
-  <ul style="margin: 6px 0 12px; padding-left: 18px;">
-    ${input.fees.placaAmount > 0 ? `<li style="margin: 4px 0;">Primera Placa: ${escapeHtml(input.fees.placa)}</li>` : ""}
-    ${input.fees.marbeteAmount > 0 ? `<li style="margin: 4px 0;">Marbete: ${escapeHtml(input.fees.marbete)}</li>` : ""}
-    ${input.fees.co2Amount > 0 ? `<li style="margin: 4px 0;">Emisiones CO2: ${escapeHtml(input.fees.co2)}</li>` : ""}
-  </ul>
+  <p style="margin: 10px 0;">El precio de venta del vehículo es de <b>${escapeHtml(input.price)}</b> (${escapeHtml(input.currency)}).${input.fees.chargeable.length > 0 ? " Adicionalmente, el COMPRADOR asume los siguientes cargos cobrables:" : ""}</p>
+  ${input.fees.chargeable.length > 0 ? `<ul style="margin: 6px 0 12px; padding-left: 18px;">
+    ${input.fees.chargeable.map((fee) => `<li style="margin: 4px 0;">${escapeHtml(fee.label)}: ${escapeHtml(fee.amount)}</li>`).join("")}
+  </ul>` : ""}
+  ${input.fees.nonChargeable.length > 0 ? `<p style="margin: 10px 0; padding: 8px; border: 1px dashed #6b7280; font-size: 11px;">Conceptos no cobrables (solo informativos; no suman al precio): ${input.fees.nonChargeable.map((fee) => `${escapeHtml(fee.label)} ${escapeHtml(fee.amount)} (${escapeHtml(fee.modeLabel)})`).join(" · ")}</p>` : ""}
   <p style="margin: 10px 0;">La forma de pago es la siguiente:</p>
   <ul style="margin: 6px 0 12px; padding-left: 18px;">
     <li style="margin: 4px 0;">Cuota inicial: ${escapeHtml(input.downPayment)}</li>
@@ -100,14 +105,34 @@ export default async function ContractPage({ params }: { params: Promise<{ order
 
   const { data: order } = await supabase
     .from("sale_orders")
-    .select("*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(*), profiles!sale_orders_salesperson_id_fkey(full_name)")
+    .select(`*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(id, dealer_id, branch_id, stock_no, vin, make, model, year, color, mileage, engine, transmission, status, source, lot_number, co2_g_km, list_price, list_currency, acquired_at, arrived_at, location, description, created_at, updated_at, photos), profiles!sale_orders_salesperson_id_fkey(full_name)`)
     .eq("id", orderId)
     .maybeSingle();
   if (!order) notFound();
 
   const dealerId = session.profile.dealer_id!;
-  const { data: dealer } = await supabase.from("dealers").select("name, legal_name, rnc, address, logo_url").eq("id", dealerId).maybeSingle();
+  const [{ data: dealer }, { data: feeRows }] = await Promise.all([
+    supabase.from("dealers").select("name, legal_name, rnc, address, logo_url").eq("id", dealerId).maybeSingle(),
+    supabase.from("sale_order_fees").select("concept, amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("sort_order")
+  ]);
   if (!dealer) notFound();
+  const approvedTemplate = await createSupabaseArtifactStore(createSupabaseAdminClient()).findApprovedTemplateVersion(dealerId, "contrato_venta_vehiculo");
+  if (!approvedTemplate) {
+    return (
+      <main className="min-h-screen bg-muted/40 p-6" aria-label="Contrato no disponible">
+        <div className="mx-auto max-w-2xl rounded-lg border bg-card p-6 text-sm">
+          <h1 className="text-lg font-semibold">Contrato no disponible</h1>
+          <p className="mt-2 text-muted-foreground">Falta un modelo de contrato aprobado y vigente. La generación legal permanece bloqueada hasta registrar la aprobación correspondiente.</p>
+        </div>
+      </main>
+    );
+  }
+  const feeGroups = groupSaleOrderFees(feeRows ?? []);
+  const feeLabels: Record<string, string> = { placa: "Primera Placa", marbete: "Marbete", co2: "Emisiones CO2" };
+  const feeView = {
+    chargeable: feeGroups.chargeable.map((fee) => ({ label: feeLabels[fee.concept] ?? fee.concept, amount: fmtMoney(fee.amount, fee.currency) })),
+    nonChargeable: [...feeGroups.nonChargeable, ...feeGroups.legacyPending].map((fee) => ({ label: feeLabels[fee.concept] ?? fee.concept, amount: fmtMoney(fee.amount, fee.currency), modeLabel: fee.modeLabel }))
+  };
 
   let cedula: string | null = null;
   let rnc: string | null = null;
@@ -150,37 +175,10 @@ export default async function ContractPage({ params }: { params: Promise<{ order
     dealerFinanced: fmtMoney(order.dealer_financed_amount ?? 0, order.sale_currency),
     dealerTerm: order.dealer_term_months ?? 0,
     dealerRate: order.dealer_interest_rate ?? 0,
-    fees: {
-      placa: fmtMoney(order.placa_amount, order.sale_currency),
-      marbete: fmtMoney(order.marbete_amount, order.sale_currency),
-      co2: fmtMoney(order.co2_amount, order.sale_currency),
-      placaAmount: Number(order.placa_amount ?? 0),
-      marbeteAmount: Number(order.marbete_amount ?? 0),
-      co2Amount: Number(order.co2_amount ?? 0)
-    },
+    fees: feeView,
     financingInstitution: order.financing_institution ?? null,
     salesperson: order.profiles?.full_name ?? null
   });
-
-  // Persistir contrato (sin PII) + hash de integridad.
-  const contentHash = piiHash(`${order.order_no}|${order.customer_id}|${order.sale_price}`);
-  if (!order.contract_id) {
-    const { data: contract } = await supabase
-      .from("sale_contracts")
-      .insert({
-        dealer_id: dealerId,
-        sale_order_id: order.id,
-        contract_no: `C-${order.order_no}`,
-        template: "default",
-        content_hash: contentHash,
-        signer_name: order.customers?.full_name ?? null
-      })
-      .select("id")
-      .single();
-    if (contract) {
-      await supabase.from("sale_orders").update({ contract_id: contract.id }).eq("id", order.id);
-    }
-  }
 
   return (
     <main className="print-page min-h-screen bg-muted/40 p-6" aria-label="Contrato imprimible">

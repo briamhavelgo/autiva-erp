@@ -15,14 +15,45 @@ insert into auth.users (
   raw_app_meta_data, raw_user_meta_data, created_at, updated_at
 ) values
   ('00000000-0000-0000-0000-000000000000', 'a1100000-0000-4000-8000-000000000010', 'authenticated', 'authenticated', 'service-history@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"Service History"}', now(), now()),
-  ('00000000-0000-0000-0000-000000000000', 'a1100000-0000-4000-8000-000000000011', 'authenticated', 'authenticated', 'service-history-sales@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"Sales History"}', now(), now());
+  ('00000000-0000-0000-0000-000000000000', 'a1100000-0000-4000-8000-000000000011', 'authenticated', 'authenticated', 'service-history-sales@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"Sales History"}', now(), now()),
+  ('00000000-0000-0000-0000-000000000000', 'a1100000-0000-4000-8000-000000000012', 'authenticated', 'authenticated', 'service-history-approver-a@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"Synthetic Approver A"}', now(), now()),
+  ('00000000-0000-0000-0000-000000000000', 'a1100000-0000-4000-8000-000000000013', 'authenticated', 'authenticated', 'service-history-approver-b@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"Synthetic Approver B"}', now(), now());
 
 select set_config('autiva.bypass_profile_trigger', 'true', true);
 update public.profiles set dealer_id = 'a1100000-0000-4000-8000-000000000001', role = 'service'
 where id = 'a1100000-0000-4000-8000-000000000010';
 update public.profiles set dealer_id = 'a1100000-0000-4000-8000-000000000001', role = 'sales'
 where id = 'a1100000-0000-4000-8000-000000000011';
+update public.profiles set dealer_id = 'a1100000-0000-4000-8000-000000000001', role = 'admin'
+where id = 'a1100000-0000-4000-8000-000000000012';
+update public.profiles set dealer_id = 'a1100000-0000-4000-8000-000000000002', role = 'admin'
+where id = 'a1100000-0000-4000-8000-000000000013';
 select set_config('autiva.bypass_profile_trigger', 'false', true);
+
+create function pg_temp.create_active_sale_document_policy(
+  p_policy_id uuid, p_dealer_id uuid, p_actor_profile_id uuid
+) returns void language plpgsql as $function$
+begin
+  insert into public.sale_document_policies (id, dealer_id, modality, version)
+  values (p_policy_id, p_dealer_id, 'bank', 1);
+  insert into public.sale_document_policy_requirements (dealer_id, policy_id, stage, document_code)
+  values
+    (p_dealer_id, p_policy_id, 'before_confirm', 'test_confirm'),
+    (p_dealer_id, p_policy_id, 'before_invoice', 'test_invoice'),
+    (p_dealer_id, p_policy_id, 'before_delivery', 'test_delivery');
+  perform public.approve_sale_document_policy(p_policy_id, p_actor_profile_id, 'Aprobador sintético de prueba', 'test://service-customer-history');
+  perform public.activate_sale_document_policy(p_policy_id, p_actor_profile_id);
+end;
+$function$;
+
+create function pg_temp.attach_test_sale_documents(p_dealer_id uuid, p_order_id uuid)
+returns void language sql as $function$
+  insert into public.documents (dealer_id, sale_order_id, name, sale_document_code)
+  values
+    (p_dealer_id, p_order_id, 'Synthetic test document', 'test_confirm'),
+    (p_dealer_id, p_order_id, 'Synthetic test document', 'test_invoice'),
+    (p_dealer_id, p_order_id, 'Synthetic test document', 'test_delivery')
+$function$;
 
 insert into public.customers (id, dealer_id, full_name)
 values
@@ -32,16 +63,26 @@ values
 insert into public.vehicles (id, dealer_id, stock_no, vin, make, model, year)
 values
   ('a1100000-0000-4000-8000-000000000022', 'a1100000-0000-4000-8000-000000000001', 'SH-A-VEH', 'SERVICEHISTORY0001', 'Honda', 'Civic', 2022),
-  ('a1100000-0000-4000-8000-000000000023', 'a1100000-0000-4000-8000-000000000002', 'SH-B-VEH', 'SERVICEHISTORY0002', 'Toyota', 'Corolla', 2023);
+  ('a1100000-0000-4000-8000-000000000023', 'a1100000-0000-4000-8000-000000000002', 'SH-B-VEH', 'SERVICEHISTORY0002', 'Toyota', 'Corolla', 2023),
+  ('a1100000-0000-4000-8000-000000000024', 'a1100000-0000-4000-8000-000000000001', 'SH-A-XCUST', 'SERVICEHISTORY0003', 'Honda', 'Accord', 2021);
 
 insert into public.sale_orders (id, dealer_id, order_no, customer_id, vehicle_id, status, sale_price, financed_amount, interest_rate, sale_date)
 values
-  ('a1100000-0000-4000-8000-000000000030', 'a1100000-0000-4000-8000-000000000001', 'SH-A-001', 'a1100000-0000-4000-8000-000000000020', 'a1100000-0000-4000-8000-000000000022', 'delivered', 1000000, 400000, 9.5, current_date - 30),
-  ('a1100000-0000-4000-8000-000000000031', 'a1100000-0000-4000-8000-000000000002', 'SH-B-001', 'a1100000-0000-4000-8000-000000000021', 'a1100000-0000-4000-8000-000000000023', 'delivered', 2000000, 900000, 11.5, current_date - 30);
+  ('a1100000-0000-4000-8000-000000000030', 'a1100000-0000-4000-8000-000000000001', 'SH-A-001', 'a1100000-0000-4000-8000-000000000020', 'a1100000-0000-4000-8000-000000000022', 'confirmed', 1000000, 400000, 9.5, current_date - 30),
+  ('a1100000-0000-4000-8000-000000000031', 'a1100000-0000-4000-8000-000000000002', 'SH-B-001', 'a1100000-0000-4000-8000-000000000021', 'a1100000-0000-4000-8000-000000000023', 'confirmed', 2000000, 900000, 11.5, current_date - 30);
+
+select pg_temp.create_active_sale_document_policy(
+  'a1100000-0000-4000-8000-000000000050', 'a1100000-0000-4000-8000-000000000001', 'a1100000-0000-4000-8000-000000000012'
+);
+select pg_temp.create_active_sale_document_policy(
+  'a1100000-0000-4000-8000-000000000051', 'a1100000-0000-4000-8000-000000000002', 'a1100000-0000-4000-8000-000000000013'
+);
+select pg_temp.attach_test_sale_documents('a1100000-0000-4000-8000-000000000001', 'a1100000-0000-4000-8000-000000000030');
+select pg_temp.attach_test_sale_documents('a1100000-0000-4000-8000-000000000002', 'a1100000-0000-4000-8000-000000000031');
 
 select throws_ok(
   $$insert into public.sale_orders (dealer_id, order_no, customer_id, vehicle_id)
-    values ('a1100000-0000-4000-8000-000000000001', 'SH-A-CROSS-CUSTOMER', 'a1100000-0000-4000-8000-000000000021', 'a1100000-0000-4000-8000-000000000022')$$,
+    values ('a1100000-0000-4000-8000-000000000001', 'SH-A-CROSS-CUSTOMER', 'a1100000-0000-4000-8000-000000000021', 'a1100000-0000-4000-8000-000000000024')$$,
   '23503', null, 'sale orders reject customers from another dealer'
 );
 select throws_ok(
@@ -54,6 +95,13 @@ insert into public.invoices (id, dealer_id, invoice_no, order_id, ncf_type, ncf,
 values
   ('a1100000-0000-4000-8000-000000000040', 'a1100000-0000-4000-8000-000000000001', 'SH-INV-A-001', 'a1100000-0000-4000-8000-000000000030', 'B01', 'B0100000001', 'a1100000-0000-4000-8000-000000000020', 'Service Customer A', 1000000),
   ('a1100000-0000-4000-8000-000000000041', 'a1100000-0000-4000-8000-000000000002', 'SH-INV-B-001', 'a1100000-0000-4000-8000-000000000031', 'B01', 'B0100000002', 'a1100000-0000-4000-8000-000000000021', 'Service Customer B', 2000000);
+
+update public.sale_orders set status = 'invoiced'
+where id in ('a1100000-0000-4000-8000-000000000030', 'a1100000-0000-4000-8000-000000000031');
+update public.vehicles set status = 'sold'
+where id in ('a1100000-0000-4000-8000-000000000022', 'a1100000-0000-4000-8000-000000000023');
+update public.sale_orders set status = 'delivered'
+where id in ('a1100000-0000-4000-8000-000000000030', 'a1100000-0000-4000-8000-000000000031');
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', 'a1100000-0000-4000-8000-000000000010', true);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { salePriceFromListPrice, validateLeadQuoteHandoff, vehiclePriceBreakdown } from "../src/lib/lead-quote-handoff";
+import { resolveSaleFeeOrigin } from "../src/lib/sale-fee-policy-draft";
 
 const dealerId = "dealer-a";
 const leadId = "lead-a";
@@ -69,6 +70,24 @@ describe("validateLeadQuoteHandoff", () => {
     expect(salePriceFromListPrice(850000, "import", 25000)).toBe(825000);
     expect(salePriceFromListPrice(850000, "dealer_purchase", 25000)).toBe(850000);
     expect(salePriceFromListPrice(10000, "import", 25000)).toBe(0);
+  });
+
+  it("uses the policy-resolved origin class rather than the source string for price decomposition", () => {
+    expect(salePriceFromListPrice(850000, "trade_in", 25000, "imported")).toBe(825000);
+    expect(salePriceFromListPrice(850000, "auction_copart", 25000, "local")).toBe(850000);
+    expect(salePriceFromListPrice(850000, "custom_source", 25000, "dealer_purchase")).toBe(850000);
+  });
+
+  it("keeps the accepted CRM quote price while applying the policy class to the shared preview calculation", () => {
+    const handoff = validateLeadQuoteHandoff(validInput);
+    expect(handoff).toMatchObject({ ok: true, listPrice: 850000, currency: "DOP" });
+    if (!handoff.ok) return;
+
+    const policyOrigin = resolveSaleFeeOrigin("trade_in", {
+      origin_rules: { trade_in: "local" }
+    });
+    expect(policyOrigin).toBe("local");
+    expect(salePriceFromListPrice(handoff.listPrice, "trade_in", 25000, policyOrigin ?? undefined)).toBe(850000);
   });
 
   it("calculates invoice subtotal and ITBIS from the server-derived sale price", () => {

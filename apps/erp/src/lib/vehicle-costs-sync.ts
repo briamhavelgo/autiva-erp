@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Currency, Database } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
+import { resolveVehicleFees } from "./vehicle-fee-policy";
 
 export interface SyncVehicleBaseCostsParams {
   purchasePrice?: number | null;
@@ -9,8 +10,10 @@ export interface SyncVehicleBaseCostsParams {
   placaAmount?: number | null;
   placaCurrency?: Currency | string | null;
   marbeteAmount?: number | null;
+  marbeteCurrency?: Currency | string | null;
   co2Amount?: number | null;
   co2Currency?: Currency | string | null;
+  exchangeRate?: number | null;
   source?: string | null;
   date?: string | null;
 }
@@ -21,6 +24,12 @@ interface CostDefinition {
   amount: number;
   currency: Currency;
   note: string;
+}
+
+function feeAmountString(value: number | null | undefined): string {
+  const amount = value ?? 0;
+  if (!Number.isFinite(amount) || amount < 0) throw new Error("Monto de cargo inválido");
+  return (Math.round(amount * 100) / 100).toFixed(2);
 }
 
 /**
@@ -49,12 +58,30 @@ export async function syncVehicleBaseCosts(
       : new Date().toISOString().slice(0, 10);
 
     const purchaseCurr = ((params.purchaseCurrency as Currency) || "USD") as Currency;
-    const placaCurr = ((params.placaCurrency as Currency) || "DOP") as Currency;
-    const co2Curr = ((params.co2Currency as Currency) || "DOP") as Currency;
     const dealerPurchase = params.source === "dealer_purchase";
-    const totalFees = (Number(params.placaAmount) || 0) + (Number(params.marbeteAmount) || 0) + (Number(params.co2Amount) || 0);
+    const placaCurr = ((params.placaCurrency as Currency) || "DOP") as Currency;
+    const marbeteCurr = ((params.marbeteCurrency as Currency) || (dealerPurchase ? purchaseCurr : "DOP")) as Currency;
+    const co2Curr = ((params.co2Currency as Currency) || "DOP") as Currency;
+    const resolvedFees = dealerPurchase
+      ? resolveVehicleFees({
+          source: params.source ?? "dealer_purchase",
+          currency: purchaseCurr,
+          exchangeRate: params.exchangeRate == null ? null : String(params.exchangeRate),
+          fees: [
+            { concept: "placa", amount: feeAmountString(params.placaAmount), currency: placaCurr, mode: "included" },
+            { concept: "marbete", amount: feeAmountString(params.marbeteAmount), currency: marbeteCurr, mode: "included" },
+            { concept: "co2", amount: feeAmountString(params.co2Amount), currency: co2Curr, mode: "included" }
+          ]
+        })
+      : null;
+    const totalFeesCents = (resolvedFees?.fees ?? []).reduce(
+      (total, fee) => total + BigInt(fee.amount.replace(".", "")),
+      0n
+    );
+    if (totalFeesCents > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("El total de cargos supera el límite de cálculo seguro");
+    const totalFees = Number(totalFeesCents) / 100;
     const purchaseAmount = dealerPurchase
-      ? Math.max(0, (Number(params.purchasePrice) || 0) - totalFees)
+      ? Math.max(0, Math.round(((Number(params.purchasePrice) || 0) - totalFees) * 100) / 100)
       : Number(params.purchasePrice) || 0;
 
     const costsToSync: CostDefinition[] = [
@@ -76,7 +103,7 @@ export async function syncVehicleBaseCosts(
         sourceType: "vehicle_tax_marbete",
         type: "Marbete",
         amount: Number(params.marbeteAmount) || 0,
-        currency: "DOP",
+        currency: marbeteCurr,
         note: "Marbete DGII"
       },
       {
@@ -122,6 +149,7 @@ export async function syncVehicleBaseCosts(
 
           if (updateErr) {
             console.error(`[vehicle-costs-sync] Error updating ${cost.sourceType}:`, updateErr);
+            return { success: false, error: updateErr.message };
           }
         } else {
           const { error: insertErr } = await admin
@@ -140,15 +168,20 @@ export async function syncVehicleBaseCosts(
 
           if (insertErr) {
             console.error(`[vehicle-costs-sync] Error inserting ${cost.sourceType}:`, insertErr);
+            return { success: false, error: insertErr.message };
           }
         }
       } else if (existing) {
         // Si el monto pasó a ser 0 o nulo, removemos el registro automático anterior
-        await admin
+        const { error: deleteErr } = await admin
           .from("vehicle_costs")
           .delete()
           .eq("id", existing.id)
           .eq("dealer_id", dealerId);
+        if (deleteErr) {
+          console.error(`[vehicle-costs-sync] Error deleting ${cost.sourceType}:`, deleteErr);
+          return { success: false, error: deleteErr.message };
+        }
       }
     }
 

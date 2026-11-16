@@ -5,6 +5,7 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { canEditModule } from "@/lib/permissions";
 import { buildDgii607Text, Dgii607ValidationError, type Dgii607Invoice, type Dgii607PaymentSplit } from "@/lib/dgii-607";
+import { buildInvoice607PaymentSplit } from "@/lib/sale-trade-in";
 import { readPaginatedRows } from "@/lib/read-paginated-rows";
 
 export const runtime = "nodejs";
@@ -28,37 +29,21 @@ type SalesInvoiceRecord = {
   sale_orders: {
     sale_type: string;
     down_payment: number | null;
+    trade_in_amount: number | null;
     financed_amount: number | null;
     exchange_rate: number | null;
     payment_method: string | null;
   } | null;
 };
 
-function mapPaymentBucket(method: string): keyof Dgii607PaymentSplit {
-  const normalized = method
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-  if (normalized.includes("efectivo")) return "efectivo";
-  if (normalized.includes("transfer") || normalized.includes("cheque") || normalized.includes("deposito")) return "transferencia";
-  if (normalized.includes("tarjeta")) return "tarjeta";
-  if (normalized.includes("bono")) return "bonos";
-  if (normalized.includes("permuta") || normalized.includes("trueque")) return "permuta";
-  return "otras";
-}
-
 function paymentSplit(invoice: SalesInvoiceRecord): Dgii607PaymentSplit {
-  const payments: Record<keyof Dgii607PaymentSplit, number> = { efectivo: 0, transferencia: 0, tarjeta: 0, credito: 0, bonos: 0, permuta: 0, otras: 0 };
-  const total = Number(invoice.total);
-  const financed = invoice.sale_orders?.sale_type === "financed" ? Number(invoice.sale_orders.financed_amount ?? 0) : 0;
-  const bucket = mapPaymentBucket(invoice.payment_method ?? invoice.sale_orders?.payment_method ?? "");
-  if (financed > 0 && financed < total) {
-    payments.credito = financed;
-    payments[bucket] += Math.round((total - financed) * 100) / 100;
-  } else {
-    payments[bucket] += total;
-  }
-  return payments;
+  return buildInvoice607PaymentSplit({
+    total: Number(invoice.total),
+    saleType: invoice.sale_orders?.sale_type ?? null,
+    financedAmount: invoice.sale_orders?.financed_amount ?? null,
+    tradeInAmount: invoice.sale_orders?.trade_in_amount ?? null,
+    paymentMethod: invoice.payment_method ?? invoice.sale_orders?.payment_method ?? null
+  });
 }
 
 export async function GET(request: NextRequest) {
@@ -93,7 +78,7 @@ export async function GET(request: NextRequest) {
   let invoices: SalesInvoiceRecord[];
   try {
     invoices = await readPaginatedRows<SalesInvoiceRecord>((from, to) => supabase.from("invoices")
-      .select("id, ncf, ncf_type, issue_date, currency, total, payment_method, customer_snapshot, invoice_lines(amount, is_exempt), sale_orders!invoices_order_id_fkey(sale_type, down_payment, financed_amount, exchange_rate, payment_method)")
+      .select("id, ncf, ncf_type, issue_date, currency, total, payment_method, customer_snapshot, invoice_lines(amount, is_exempt), sale_orders!invoices_order_id_fkey(sale_type, down_payment, trade_in_amount, financed_amount, exchange_rate, payment_method)")
       .eq("dealer_id", dealerId)
       .eq("status", "emitted")
       .gte("issue_date", startDate)

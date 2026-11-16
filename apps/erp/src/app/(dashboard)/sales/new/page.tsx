@@ -4,8 +4,11 @@ import { PageHeader } from "@/components/page-header";
 import { requireModuleEdit } from "@/lib/module-access";
 import { canViewModule } from "@/lib/permissions";
 import { buildEcfReadinessWarnings, certificateValidTo } from "@/lib/ecf-readiness";
+import { quoteListPrice } from "@/lib/consignment-sale-price";
 import { validateLeadQuoteHandoff } from "@/lib/lead-quote-handoff";
+import type { SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
 import { santoDomingoDate } from "@/lib/time-alerts";
+import { SELLABLE_VEHICLE_STATUSES, saleVehicleLabel } from "@/lib/vehicle-sale-status";
 import { z } from "zod";
 import { OrderForm } from "./order-form";
 
@@ -28,22 +31,76 @@ export default async function NewOrderPage({
     { data: ecfSequences },
     { data: b17Sequence },
     { data: cashBoxes },
-    { data: bankAccounts }
+    { data: bankAccounts },
+    { data: tradeInCandidates },
+    { data: activeTradeIns },
+    { data: openOrders },
+    { data: activeSaleFeePolicy, error: saleFeePolicyError }
   ] = await Promise.all([
     supabase.from("customers").select("id, full_name").order("full_name"),
     admin
       .from("vehicles")
       .select("id, dealer_id, status, stock_no, make, model, year, source, cif_usd, cif_exchange_rate, co2_g_km, placa_amount, placa_currency, marbete_amount, co2_amount, co2_currency, list_price, list_currency")
       .eq("dealer_id", session.profile.dealer_id!)
-      .in("status", ["available", "in_stock", "reserved"]),
+      .in("status", [...SELLABLE_VEHICLE_STATUSES]),
     supabase.from("profiles").select("id, full_name").in("role", ["owner", "admin", "manager", "sales"]),
     supabase.from("dealer_financial_entities").select("id, kind, name").eq("is_active", true).order("name"),
     supabase.from("dealers").select("ecf_enabled, ecf_mandatory_at, ecf_cert_meta").maybeSingle(),
     supabase.from("ecf_sequences").select("ecf_type, range_end, current, expires_at").eq("enabled", true),
     supabase.from("b17_sequences").select("range_end, current, valid_until").eq("enabled", true).maybeSingle(),
     admin.from("cash_boxes").select("id, name, currency, open_at, closed_at, is_active").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true),
-    admin.from("bank_accounts").select("id, name, currency").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true)
+    admin.from("bank_accounts").select("id, name, currency").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true),
+    admin
+      .from("vehicles")
+      .select("id, stock_no, vin, make, model, year, purchase_price, purchase_currency, dealer_invoice_no")
+      .eq("dealer_id", session.profile.dealer_id!)
+      .eq("source", "trade_in")
+      .in("status", ["in_stock", "available"])
+      .order("created_at", { ascending: false }),
+    admin
+      .from("sale_trade_ins")
+      .select("vehicle_id")
+      .eq("dealer_id", session.profile.dealer_id!)
+      .eq("status", "active"),
+    admin
+      .from("sale_orders")
+      .select("vehicle_id")
+      .eq("dealer_id", session.profile.dealer_id!)
+      .neq("status", "cancelled")
+      .not("vehicle_id", "is", null),
+    admin.from("dealer_sale_fee_policy_versions").select("rules").eq("dealer_id", session.profile.dealer_id!).eq("status", "active").maybeSingle()
   ]);
+  const saleFeePolicyRules = activeSaleFeePolicy?.rules as {
+    schema_version?: unknown;
+    origin_rules?: unknown;
+    rules?: { additional?: { currently_blocked?: unknown } };
+  } | null;
+  const saleFeePolicyInvalid = Boolean(activeSaleFeePolicy && (
+    saleFeePolicyRules?.schema_version !== 2
+    || saleFeePolicyRules.rules?.additional?.currently_blocked !== true
+    || !saleFeePolicyRules.origin_rules
+    || typeof saleFeePolicyRules.origin_rules !== "object"
+    || Array.isArray(saleFeePolicyRules.origin_rules)
+  ));
+  const saleFeeOriginRules: Record<string, SaleFeeOriginClass | null> | null = activeSaleFeePolicy
+    ? saleFeePolicyInvalid
+      ? {}
+      : saleFeePolicyRules!.origin_rules as Record<string, SaleFeeOriginClass | null>
+    : null;
+
+  const blockedTradeInIds = new Set([
+    ...(activeTradeIns ?? []).map((row) => row.vehicle_id),
+    ...(openOrders ?? []).map((row) => row.vehicle_id).filter((id): id is string => Boolean(id))
+  ]);
+  const tradeInVehicles = (tradeInCandidates ?? [])
+    .filter((v) => !blockedTradeInIds.has(v.id))
+    .map((v) => ({
+      id: v.id,
+      label: `${v.stock_no} · ${v.make} ${v.model} ${v.year ?? ""} (${v.vin})`,
+      purchase_price: v.purchase_price,
+      purchase_currency: v.purchase_currency,
+      dealer_invoice_no: v.dealer_invoice_no
+    }));
 
   let leadHandoff: {
     leadId: string;
@@ -72,7 +129,18 @@ export default async function NewOrderPage({
       if (leadError || quoteError) {
         leadHandoffError = "No se pudo verificar el prospecto y su cotización.";
       } else {
-        const vehicle = (vehicles ?? []).find((row) => row.id === quote?.vehicle_id);
+        const rawVehicle = (vehicles ?? []).find((row) => row.id === quote?.vehicle_id);
+        // En una unidad consignada el precio vigente es el pactado con el propietario.
+        const consignment = rawVehicle?.status === "consigned"
+          ? (await admin
+            .from("consignments")
+            .select("list_price, agreed_currency")
+            .eq("dealer_id", session.profile.dealer_id!)
+            .eq("vehicle_id", rawVehicle.id)
+            .eq("status", "in")
+            .maybeSingle()).data
+          : null;
+        const vehicle = rawVehicle ? quoteListPrice(rawVehicle, consignment) : undefined;
         const validation = validateLeadQuoteHandoff({
           dealerId: session.profile.dealer_id!,
           leadId,
@@ -141,7 +209,7 @@ export default async function NewOrderPage({
         customers={customers ?? []}
          vehicles={(vehicles ?? []).map((v) => ({
            id: v.id,
-           label: `${v.stock_no} · ${v.make} ${v.model} ${v.year ?? ""}`,
+           label: saleVehicleLabel(v),
            source: v.source,
            cif_usd: v.cif_usd,
           cif_exchange_rate: v.cif_exchange_rate,
@@ -160,7 +228,10 @@ export default async function NewOrderPage({
         banks={banks}
         cashBoxes={openCashBoxes}
         bankAccounts={bankAccounts ?? []}
+        tradeInVehicles={tradeInVehicles}
         ecfWarnings={ecfWarnings}
+        saleFeeOriginRules={saleFeeOriginRules}
+        saleFeePolicyReadError={Boolean(saleFeePolicyError || saleFeePolicyInvalid)}
         showSettingsLink={canViewModule(session.profile.role, "settings")}
         showNcfLink={canViewModule(session.profile.role, "ncf")}
         leadHandoff={leadHandoff}

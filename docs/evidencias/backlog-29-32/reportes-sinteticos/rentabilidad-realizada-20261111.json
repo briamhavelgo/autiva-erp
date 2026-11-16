@@ -1,0 +1,51 @@
+{
+  "stamp": "20261111",
+  "vin": "QA1RENT0000000001",
+  "dealer": "Concesionario Demo",
+  "synthetic": true,
+  "policy": "c05-draft-v1 (no aprobada)",
+  "projection": {
+    "listPrice": 1100000,
+    "saleNetOfItbis": 932203.39,
+    "capitalizedCosts": 820000,
+    "margin": 112203.39
+  },
+  "realized": {
+    "invoice": "QA-RENT-INV-20261111",
+    "order": "QA-RENT-20261111",
+    "revenue": 1000000,
+    "cost": 820000,
+    "margin": 180000,
+    "adjustment": 10000,
+    "adjustedMargin": 170000,
+    "costStatus": "validated",
+    "journalEntry": 920
+  },
+  "journal": [
+    {
+      "entryNo": 920,
+      "type": "invoice_revenue",
+      "status": "posted",
+      "debit": 1000000,
+      "credit": 1000000,
+      "baseDebit": 1000000,
+      "baseCredit": 1000000
+    },
+    {
+      "entryNo": 921,
+      "type": "invoice_cost",
+      "status": "posted",
+      "debit": 820000,
+      "credit": 820000,
+      "baseDebit": 820000,
+      "baseCredit": 820000
+    }
+  ],
+  "checks": [
+    "proyección y realizado son distintos",
+    "margen original 180,000.00 DOP",
+    "margen ajustado 170,000.00 DOP tras ajuste de 10,000.00",
+    "costo del snapshot coincide con el asiento de costo 820,000.00",
+    "ambos asientos están balanceados y enlazados por factura"
+  ]
+}

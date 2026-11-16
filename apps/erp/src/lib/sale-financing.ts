@@ -1,19 +1,23 @@
 /**
  * Reparto del financiamiento de una venta entre la institución financiera y el
- * dealer. Puro: el formulario y la Server Action usan el mismo cálculo.
+ * dealer, considerando un vehículo recibido en permuta como parte de pago.
+ * Puro: el formulario y la Server Action usan el mismo cálculo.
  *
- * La factura no cambia: `inicial + banco + dealer = total`. La porción del
- * banco es el remanente después de la inicial y el financiamiento directo.
+ * La factura no cambia: `inicial + permuta + banco + dealer = total`. La porción
+ * del banco es el remanente después de la inicial en dinero, la permuta y el
+ * financiamiento directo.
  */
 
 export interface FinancingSplitInput {
   total: number;
   downPayment: number;
+  tradeInAmount?: number;
   dealerAmount: number;
   saleType: "cash" | "financed";
 }
 
 export interface FinancingSplit {
+  tradeInAmount: number;
   bankAmount: number;
   dealerAmount: number;
   financedAmount: number;
@@ -33,31 +37,70 @@ const round2 = (value: number) => Math.round(value * 100) / 100;
 
 export function splitSaleFinancing(input: FinancingSplitInput): FinancingSplit {
   const total = Math.max(0, round2(input.total));
-  if (input.saleType === "cash") {
-    return { bankAmount: 0, dealerAmount: 0, financedAmount: 0, difference: round2(total - round2(input.downPayment)) };
-  }
-
+  const tradeInAmount = Math.max(0, round2(input.tradeInAmount ?? 0));
   const downPayment = Math.max(0, round2(input.downPayment));
   const dealerAmount = Math.max(0, round2(input.dealerAmount));
-  const bankAmount = round2(total - downPayment - dealerAmount);
+
+  if (tradeInAmount - total > 0.005) {
+    const activeDealer = input.saleType === "cash" ? 0 : dealerAmount;
+    return {
+      tradeInAmount,
+      bankAmount: 0,
+      dealerAmount: activeDealer,
+      financedAmount: activeDealer,
+      difference: round2(total - downPayment - tradeInAmount - activeDealer),
+      error: "El valor de la permuta no puede superar el total de la venta."
+    };
+  }
+
+  if (input.saleType === "cash") {
+    const difference = round2(total - downPayment - tradeInAmount);
+    if (difference < -0.005) {
+      return {
+        tradeInAmount,
+        bankAmount: 0,
+        dealerAmount: 0,
+        financedAmount: 0,
+        difference,
+        error: "El cobro en dinero más la permuta supera el total de la venta."
+      };
+    }
+    if (tradeInAmount > 0 && difference > 0.005) {
+      return {
+        tradeInAmount,
+        bankAmount: 0,
+        dealerAmount: 0,
+        financedAmount: 0,
+        difference,
+        error: "El cobro en dinero más la permuta debe cubrir el total de la venta al contado."
+      };
+    }
+    return { tradeInAmount, bankAmount: 0, dealerAmount: 0, financedAmount: 0, difference };
+  }
+
+  const bankAmount = round2(total - downPayment - tradeInAmount - dealerAmount);
 
   if (bankAmount < -0.01) {
     return {
+      tradeInAmount,
       bankAmount: 0,
       dealerAmount,
       financedAmount: dealerAmount,
-      difference: round2(total - downPayment - dealerAmount),
-      error: "La cuota inicial más el financiamiento del dealer supera el total de la venta."
+      difference: bankAmount,
+      error: tradeInAmount > 0
+        ? "La cuota inicial, la permuta y el financiamiento del dealer superan el total de la venta."
+        : "La cuota inicial más el financiamiento del dealer supera el total de la venta."
     };
   }
 
   const normalizedBank = Math.max(0, bankAmount);
   const financedAmount = round2(normalizedBank + dealerAmount);
   return {
+    tradeInAmount,
     bankAmount: normalizedBank,
     dealerAmount,
     financedAmount,
-    difference: round2(total - downPayment - financedAmount)
+    difference: round2(total - downPayment - tradeInAmount - financedAmount)
   };
 }
 

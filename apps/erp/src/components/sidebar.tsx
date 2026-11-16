@@ -6,17 +6,19 @@ import { usePathname } from "next/navigation";
 import {
   Car, ShoppingCart, BadgeDollarSign, Users, Wrench, Wallet, BookOpenCheck,
   FileText, Building2, ShieldCheck, LayoutDashboard, Target, Settings,
-  ClipboardList, ChevronsLeft, ChevronsRight, type LucideIcon
+  ClipboardList, ChevronsLeft, ChevronsRight, Landmark, BarChart3, type LucideIcon
 } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
 import { Button, Sheet, SheetContent, SheetTitle } from "@autiva/ui/components";
 import { canViewModule, canAccessCRMForPlan, type Module } from "@/lib/permissions";
+import { canViewAnyReport } from "@/lib/reports-catalog";
 
 interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
   module?: Module;
+  canView?: (role: string | null | undefined) => boolean;
 }
 
 const NAV: { section: string; items: NavItem[] }[] = [
@@ -39,8 +41,13 @@ const NAV: { section: string; items: NavItem[] }[] = [
     section: "Administración",
     items: [
       { href: "/finance", label: "Finanzas", icon: Wallet, module: "finance" },
+      { href: "/accounting", label: "Contabilidad", icon: Landmark, module: "finance" },
       { href: "/ncf", label: "NCF / Facturación", icon: FileText, module: "ncf" }
     ]
+  },
+  {
+    section: "Reportes",
+    items: [{ href: "/reports", label: "Reportes", icon: BarChart3, canView: canViewAnyReport }]
   },
   {
     section: "Organización",
@@ -89,7 +96,9 @@ function SidebarNav({ plan, role, collapsed, onMobileClose }: { plan?: string; r
         </div>
       ) : null}
       {NAV.map((group) => {
-        const visibleItems = group.items.filter(item => !item.module || canViewModule(role, item.module));
+        const visibleItems = group.items.filter((item) =>
+          item.canView ? item.canView(role) : !item.module || canViewModule(role, item.module)
+        );
         if (visibleItems.length === 0) return null;
 
         return (

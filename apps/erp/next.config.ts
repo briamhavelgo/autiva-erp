@@ -12,6 +12,11 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  experimental: {
+    serverActions: {
+      bodySizeLimit: "11mb"
+    }
+  },
   transpilePackages: ["@autiva/ui", "@autiva/database", "@autiva/auth"],
   images: {
     remotePatterns: [

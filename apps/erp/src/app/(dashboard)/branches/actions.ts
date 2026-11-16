@@ -160,12 +160,13 @@ export const deleteDocumentAction = withPermission("branches", async (formData: 
   const supabase = await createSupabaseServerClient();
   const { data: doc, error: fetchError } = await supabase
     .from("documents")
-    .select("id, file_path")
+    .select("id, file_path, sale_order_id")
     .eq("id", docId)
     .eq("dealer_id", dealerId)
     .single();
 
   if (fetchError || !doc) return { error: "Documento no encontrado" };
+  if (doc.sale_order_id) return { error: "Este documento pertenece a una venta y no se puede eliminar." };
 
   if (doc.file_path) {
     const storagePath = doc.file_path.startsWith("http")
