@@ -57,7 +57,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
 
   const { data: order } = await supabase
     .from("sale_orders")
-    .select("*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(*), leads(name), profiles!sale_orders_salesperson_id_fkey(full_name), commissions(rate, amount, status)")
+    .select("*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(id, make, model, year, vin), leads(name), profiles!sale_orders_salesperson_id_fkey(full_name), commissions(rate, amount, status)")
     .eq("id", id)
     .maybeSingle();
   if (!order) notFound();

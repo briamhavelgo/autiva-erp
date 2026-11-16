@@ -258,9 +258,9 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   financingInstitution = financingInstitutionForPortion(split.bankAmount, dealerFinanced, financingInstitution);
   
   const orderNo = await nextOrderNo(supabase, dealerId);
-  const { subtotal: vehicleSubtotal, itbis: vehicleItbis } = vehiclePriceBreakdown(salePrice);
-  const orderSubtotal = Math.round((vehicleSubtotal + finalPlaca + finalMarbete + co2Final) * 100) / 100;
-  const orderTotal = Math.round((orderSubtotal + vehicleItbis) * 100) / 100;
+  const { itbis: vehicleItbis } = vehiclePriceBreakdown(salePrice);
+  const orderTotal = totalVenta;
+  const orderSubtotal = Math.round((orderTotal - vehicleItbis) * 100) / 100;
 
   const initialPaymentMethod = downPayment > 0 ? d.initial_payment_method || null : null;
   const initialPaymentSourceId = downPayment > 0 ? toNull(d.initial_payment_source_id) : null;
