@@ -29,6 +29,91 @@ describe("sale financing split", () => {
     expect(split.bankAmount).toBe(0);
     expect(split.dealerAmount).toBe(0);
     expect(split.financedAmount).toBe(0);
+    expect(split.tradeInAmount).toBe(0);
+  });
+
+  it("applies trade-in on cash sales without simulating cash for the trade-in portion", () => {
+    const split = splitSaleFinancing({
+      total: 1_180_000,
+      downPayment: 780_000,
+      tradeInAmount: 400_000,
+      dealerAmount: 0,
+      saleType: "cash"
+    });
+    expect(split.error).toBeUndefined();
+    expect(split.tradeInAmount).toBe(400_000);
+    expect(split.bankAmount).toBe(0);
+    expect(split.dealerAmount).toBe(0);
+    expect(split.financedAmount).toBe(0);
+    expect(split.difference).toBe(0);
+  });
+
+  it("splits bank + dealer + trade-in + cash down payment on financed sales", () => {
+    const split = splitSaleFinancing({
+      total: 1_180_000,
+      downPayment: 100_000,
+      tradeInAmount: 300_000,
+      dealerAmount: 150_000,
+      saleType: "financed"
+    });
+    expect(split.error).toBeUndefined();
+    expect(split.tradeInAmount).toBe(300_000);
+    expect(split.bankAmount).toBe(630_000);
+    expect(split.dealerAmount).toBe(150_000);
+    expect(split.financedAmount).toBe(780_000);
+    expect(split.difference).toBe(0);
+  });
+
+  it("supports trade-in covering the entire initial payment with 0% and 18% dealer rates", () => {
+    const split = splitSaleFinancing({
+      total: 1_180_000,
+      downPayment: 0,
+      tradeInAmount: 250_000,
+      dealerAmount: 150_000,
+      saleType: "financed"
+    });
+    expect(split.error).toBeUndefined();
+    expect(split.bankAmount).toBe(780_000);
+    expect(split.dealerAmount).toBe(150_000);
+    expect(split.financedAmount).toBe(930_000);
+
+    const bankPortion = buildFinancingPortion(split.bankAmount, 12, 48);
+    const dealerZero = buildFinancingPortion(split.dealerAmount, 0, 12);
+    const dealerInterest = buildFinancingPortion(split.dealerAmount, 18, 12);
+    expect(bankPortion.payment).toBe(20_540.39);
+    expect(dealerZero.payment).toBe(12_500);
+    expect(dealerZero.interest).toBe(0);
+    expect(dealerInterest.payment).toBe(13_752);
+    expect(dealerInterest.interest).toBe(15_024);
+  });
+
+  it("rejects trade-in exceeding sale total or over-allocated financed combinations", () => {
+    const overTotalCash = splitSaleFinancing({
+      total: 1_000_000,
+      downPayment: 0,
+      tradeInAmount: 1_050_000,
+      dealerAmount: 0,
+      saleType: "cash"
+    });
+    expect(overTotalCash.error).toMatch(/superar el total/);
+
+    const underPaidCash = splitSaleFinancing({
+      total: 1_180_000,
+      downPayment: 700_000,
+      tradeInAmount: 400_000,
+      dealerAmount: 0,
+      saleType: "cash"
+    });
+    expect(underPaidCash.error).toMatch(/cubrir el total/);
+
+    const overAllocatedFinanced = splitSaleFinancing({
+      total: 1_180_000,
+      downPayment: 200_000,
+      tradeInAmount: 400_000,
+      dealerAmount: 600_000,
+      saleType: "financed"
+    });
+    expect(overAllocatedFinanced.error).toMatch(/superan el total/);
   });
 });
 

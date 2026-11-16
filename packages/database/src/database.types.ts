@@ -4594,6 +4594,7 @@ export type Database = {
           subtotal: number
           term_months: number
           total: number
+          trade_in_amount: number
           updated_at: string
           vehicle_id: string | null
         }
@@ -4635,6 +4636,7 @@ export type Database = {
           subtotal?: number
           term_months?: number
           total?: number
+          trade_in_amount?: number
           updated_at?: string
           vehicle_id?: string | null
         }
@@ -4676,6 +4678,7 @@ export type Database = {
           subtotal?: number
           term_months?: number
           total?: number
+          trade_in_amount?: number
           updated_at?: string
           vehicle_id?: string | null
         }
@@ -4799,39 +4802,122 @@ export type Database = {
       }
       sale_trade_ins: {
         Row: {
+          acquisition_doc_ref: string
           agreed_value: number
+          applied_amount: number
+          created_at: string
+          created_by: string | null
           currency: Database["public"]["Enums"]["currency"]
           dealer_id: string
-          document_id: string
+          exchange_rate: number | null
           id: string
+          notes: string | null
+          owner_authorization_ref: string | null
           owner_id: string
+          purchase_order_id: string
           received_at: string
           sale_order_id: string
+          status: string
           vehicle_id: string
+          void_reason: string | null
+          voided_at: string | null
+          voided_by: string | null
         }
         Insert: {
+          acquisition_doc_ref: string
           agreed_value: number
+          applied_amount: number
+          created_at?: string
+          created_by?: string | null
           currency: Database["public"]["Enums"]["currency"]
           dealer_id: string
-          document_id: string
+          exchange_rate?: number | null
           id?: string
+          notes?: string | null
+          owner_authorization_ref?: string | null
           owner_id: string
-          received_at: string
+          purchase_order_id: string
+          received_at?: string
           sale_order_id: string
+          status?: string
           vehicle_id: string
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
         }
         Update: {
+          acquisition_doc_ref?: string
           agreed_value?: number
+          applied_amount?: number
+          created_at?: string
+          created_by?: string | null
           currency?: Database["public"]["Enums"]["currency"]
           dealer_id?: string
-          document_id?: string
+          exchange_rate?: number | null
           id?: string
+          notes?: string | null
+          owner_authorization_ref?: string | null
           owner_id?: string
+          purchase_order_id?: string
           received_at?: string
           sale_order_id?: string
+          status?: string
           vehicle_id?: string
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "sale_trade_ins_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_trade_ins_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_trade_ins_same_dealer_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "sale_trade_ins_same_dealer_owner_fkey"
+            columns: ["dealer_id", "owner_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "sale_trade_ins_same_dealer_po_fkey"
+            columns: ["dealer_id", "purchase_order_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_orders"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "sale_trade_ins_same_dealer_vehicle_fkey"
+            columns: ["dealer_id", "vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "sale_trade_ins_voided_by_fkey"
+            columns: ["voided_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       sale_document_artifacts: {
         Row: {
@@ -6362,7 +6448,24 @@ export type Database = {
         }
         Returns: Json
       }
-      register_sale_trade_in: { Args: { p_sale_order_id: string; p_vehicle_id: string; p_owner_id: string; p_document_id: string; p_agreed_value: number; p_currency: Database["public"]["Enums"]["currency"]; p_received_at: string }; Returns: string }
+      register_sale_trade_in: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_order_id: string
+          p_trade_in: Json
+        }
+        Returns: string
+      }
+      void_sale_trade_in: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_order_id: string
+          p_reason: string
+        }
+        Returns: Json
+      }
       approve_sale_document_policy: { Args: { p_policy_id: string; p_approver_profile_id: string; p_approver_function: string; p_evidence_reference: string }; Returns: string }
       activate_sale_document_policy: { Args: { p_policy_id: string; p_actor_profile_id: string }; Returns: string }
       retire_sale_document_policy: { Args: { p_policy_id: string; p_actor_profile_id: string }; Returns: string }

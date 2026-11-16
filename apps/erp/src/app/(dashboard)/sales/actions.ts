@@ -4,12 +4,13 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { createSupabaseServerClient, decryptPii, encryptPii, type Currency } from "@autiva/database";
+import { createSupabaseServerClient, decryptPii, encryptPii, type Currency, type Json } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { calcularFacturaDgii } from "@/lib/dgii-tax";
 import { splitSaleFinancing, buildFinancingPortion, buildAmortizationSchedule, financingInstitutionForPortion } from "@/lib/sale-financing";
+import { parseSaleTradeInForm, tradeInErrorMessage } from "@/lib/sale-trade-in";
 import { transmitEcfInvoice } from "@/lib/ecf-transmission";
 import { verifyCustomerDocuments } from "@/lib/document-verification";
 import { missingIssuerFields } from "@/lib/fiscal-document";
@@ -314,6 +315,18 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     : vehicle.source === "dealer_purchase";
   const hasCif = policyOrigin === "local" ? false : Boolean(vehicle.cif_usd);
   const tasaCambio = d.tasa_cambio || (vehicle.cif_exchange_rate ?? 0);
+  const tradeInParsed = parseSaleTradeInForm(formData, {
+    saleCurrency: d.sale_currency as "DOP" | "USD",
+    customerId: d.customer_id,
+    soldVehicleId: d.vehicle_id,
+    exchangeRate: tasaCambio > 0 ? tasaCambio : null,
+    today: santoDomingoDate()
+  });
+  if (!tradeInParsed.ok) return { error: tradeInParsed.error };
+  const tradeIn = tradeInParsed.tradeIn;
+  const tradeInAmount = tradeIn ? tradeIn.applied_amount : 0;
+  const hasCrossCurrencyTradeIn = Boolean(tradeIn && tradeIn.currency !== d.sale_currency);
+
   const storedCurrencyMismatch = isDealerPurchase
     && [vehicle.placa_currency || "DOP", "DOP", vehicle.co2_currency || "DOP"].some((currency) => currency !== d.sale_currency);
   if ((d.sale_currency === "USD" || hasCif || storedCurrencyMismatch) && tasaCambio <= 0) {
@@ -370,9 +383,17 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
       ? d.sale_price
       : salePriceFromListPrice(acceptedQuotePrice, vehicle.source, finalPlaca + finalMarbete + baseCo2);
   const totalVenta = Math.round((salePrice + finalPlaca + finalMarbete + baseCo2) * 100) / 100;
-  const downPayment = d.sale_type === "cash" ? totalVenta : Math.round((d.down_payment ?? 0) * 100) / 100;
+  const downPayment = d.sale_type === "cash"
+    ? Math.max(0, Math.round((totalVenta - tradeInAmount) * 100) / 100)
+    : Math.round((d.down_payment ?? 0) * 100) / 100;
   const dealerFinanced = d.sale_type === "cash" ? 0 : Math.round((d.dealer_financed_amount ?? 0) * 100) / 100;
-  const split = splitSaleFinancing({ total: totalVenta, downPayment, dealerAmount: dealerFinanced, saleType: d.sale_type });
+  const split = splitSaleFinancing({
+    total: totalVenta,
+    downPayment,
+    tradeInAmount,
+    dealerAmount: dealerFinanced,
+    saleType: d.sale_type
+  });
   if (split.error) return { error: split.error };
   if (d.sale_type === "financed" && split.bankAmount > 0 && d.term_months <= 0) {
     return { error: "Indica el plazo del financiamiento bancario." };
@@ -415,9 +436,9 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   financingInstitution = financingInstitutionForPortion(split.bankAmount, dealerFinanced, financingInstitution);
   
   const orderNo = await nextOrderNo(supabase, dealerId);
-  const { subtotal: vehicleSubtotal, itbis: vehicleItbis } = vehiclePriceBreakdown(salePrice);
-  const orderSubtotal = Math.round((vehicleSubtotal + finalPlaca + finalMarbete + co2Final) * 100) / 100;
-  const orderTotal = Math.round((orderSubtotal + vehicleItbis) * 100) / 100;
+  const { itbis: vehicleItbis } = vehiclePriceBreakdown(salePrice);
+  const orderTotal = totalVenta;
+  const orderSubtotal = Math.round((orderTotal - vehicleItbis) * 100) / 100;
 
   const initialPaymentMethod = downPayment > 0 ? d.initial_payment_method || null : null;
   const initialPaymentSourceId = downPayment > 0 ? toNull(d.initial_payment_source_id) : null;
@@ -438,6 +459,7 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     itbis: vehicleItbis,
     total: orderTotal,
     down_payment: downPayment,
+    trade_in_amount: tradeInAmount,
     financed_amount: financedAmount,
     dealer_financed_amount: dealerFinanced,
     dealer_term_months: d.sale_type === "cash" ? 0 : d.dealer_term_months,
@@ -447,7 +469,11 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     placa_amount: finalPlaca,
     marbete_amount: finalMarbete,
     co2_amount: co2Final,
-    exchange_rate: d.sale_currency === "USD" || hasCif || storedCurrencyMismatch ? tasaCambio : null,
+    exchange_rate: d.sale_currency === "USD" || hasCif || storedCurrencyMismatch
+      ? tasaCambio
+      : hasCrossCurrencyTradeIn
+        ? tradeIn?.exchange_rate ?? null
+        : null,
     financing_institution: financingInstitution,
     financing_institution_id: d.sale_type === "cash" ? null : financingInstitutionId,
     origin_bank_id: originBankId,
@@ -455,10 +481,13 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     sale_date: d.sale_date || new Date().toISOString().slice(0, 10),
     sale_type: d.sale_type,
     due_date: d.due_date || null,
-    payment_method: toNull(d.payment_method),
+    payment_method: d.sale_type === "cash" && downPayment === 0 && tradeInAmount > 0
+      ? "permuta"
+      : toNull(d.payment_method),
     bank_origin_destination: bankOrigin,
     notes: toNull(d.notes),
     ncf_type: d.ncf_type ?? null,
+    trade_in: tradeIn ? (tradeIn as unknown as Json) : null,
     ...(activePolicy ? {
       fee_policy_id: activePolicy.id,
       expected_vehicle_updated_at: vehicle.updated_at
@@ -481,7 +510,7 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
       p_fees: feePayload
     })
     : await admin.rpc("create_sale_order_with_initial_payment_and_fees", { ...rpcArgs, p_fees: feePayload });
-  if (error || !orderId) return { error: error?.message ?? "No se pudo crear la orden." };
+  if (error || !orderId) return { error: tradeInErrorMessage(error, error?.message ?? "No se pudo crear la orden.") };
 
   if (d.save_doc_to_customer && d.customer_doc) {
     const doc = d.customer_doc.replace(/\D/g, "");
@@ -506,9 +535,10 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     }
   }
 
-  await logAudit({ action: "create", entity: "sale_order", entityId: orderId, meta: { initial_payment: downPayment > 0, initial_payment_method: initialPaymentMethod }, dealerId });
+  await logAudit({ action: "create", entity: "sale_order", entityId: orderId, meta: { initial_payment: downPayment > 0, initial_payment_method: initialPaymentMethod, trade_in_amount: tradeInAmount }, dealerId });
   revalidatePath("/sales");
   revalidatePath("/inventory");
+  revalidatePath("/purchases");
   revalidatePath("/finance");
   redirect(`/sales/${orderId}`);
 });
@@ -538,11 +568,12 @@ export const cancelSaleOrderAction = withPermission("sales", async (formData: Fo
     p_actor_id: userId,
     p_order_id: orderId
   });
-  if (error) return { error: error.message };
+  if (error) return { error: tradeInErrorMessage(error, error.message) };
   await logAudit({ action: "update", entity: "sale_order", entityId: orderId, meta: { to: "cancelled" }, dealerId });
   revalidatePath(`/sales/${orderId}`);
   revalidatePath("/sales");
   revalidatePath("/inventory");
+  revalidatePath("/purchases");
   revalidatePath("/finance");
   return { success: "Orden cancelada" };
 });
@@ -692,7 +723,7 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
     fecha_emision: order.sale_date,
     fecha_vencimiento: order.due_date,
     condicion_pago: order.sale_type === "financed" ? "Crédito" : "Contado",
-    metodo_pago: order.payment_method,
+    metodo_pago: order.payment_method || (order.sale_type === "cash" && Number(order.down_payment ?? 0) === 0 && Number(order.trade_in_amount ?? 0) > 0 ? "permuta" : undefined),
     monto_inicial: order.down_payment,
     monto_financiar: order.financed_amount,
     entidad_financiera: financingInstitution,
@@ -795,6 +826,7 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
   await logAudit({ action: "ncf", entity: "invoice", entityId: rpcData.invoice_id, meta: { ncf: rpcData.ncf }, dealerId });
   revalidatePath(`/sales/${orderId}`);
   revalidatePath("/sales");
+  revalidatePath("/inventory");
   revalidatePath("/ncf");
   revalidatePath("/accounts");
 
@@ -845,4 +877,91 @@ export const deliverSaleOrderAction = withPermission("sales", async (formData: F
   await logAudit({ action: "update", entity: "sale_order", entityId: orderId, meta: { to: "delivered" }, dealerId });
   revalidatePath(`/sales/${orderId}`);
   return { success: "Entrega registrada" };
+});
+
+export const registerSaleTradeInAction = withPermission("sales", async (formData: FormData, dealerId: string, userId: string): Promise<ActionResult> => {
+  const orderId = String(formData.get("order_id") ?? "").trim();
+  if (!z.uuid().safeParse(orderId).success) {
+    return { error: "Orden de venta inválida." };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data: order, error: orderError } = await supabase
+    .from("sale_orders")
+    .select("id, dealer_id, customer_id, vehicle_id, sale_currency, exchange_rate, status")
+    .eq("id", orderId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (orderError) return { error: orderError.message };
+  if (!order) return { error: "Orden de venta no encontrada." };
+  if (order.status !== "draft" && order.status !== "confirmed") {
+    return { error: "Solo puedes registrar permutas en órdenes sin factura." };
+  }
+  if (!order.customer_id) {
+    return { error: "La orden debe tener un cliente asignado para vincular la permuta." };
+  }
+
+  const parsed = parseSaleTradeInForm(formData, {
+    saleCurrency: order.sale_currency as "DOP" | "USD",
+    customerId: order.customer_id,
+    soldVehicleId: order.vehicle_id ?? undefined,
+    exchangeRate: order.exchange_rate ? Number(order.exchange_rate) : null,
+    today: santoDomingoDate(),
+    requireEnabled: true
+  });
+  if (!parsed.ok) return { error: parsed.error };
+  if (!parsed.tradeIn) return { error: "Completa los datos de la permuta." };
+
+  const { error } = await createSupabaseAdminClient().rpc("register_sale_trade_in", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_order_id: order.id,
+    p_trade_in: parsed.tradeIn as unknown as Json
+  });
+  if (error) return { error: tradeInErrorMessage(error) };
+
+  await logAudit({
+    action: "update",
+    entity: "sale_order",
+    entityId: order.id,
+    meta: { trade_in: "registered", applied_amount: parsed.tradeIn.applied_amount },
+    dealerId
+  });
+  revalidatePath(`/sales/${order.id}`);
+  revalidatePath("/sales");
+  revalidatePath("/inventory");
+  revalidatePath("/purchases");
+  return { success: "Permuta registrada y vinculada a la orden." };
+});
+
+export const voidSaleTradeInAction = withPermission("sales", async (formData: FormData, dealerId: string, userId: string): Promise<ActionResult> => {
+  const orderId = String(formData.get("order_id") ?? "").trim();
+  const reason = String(formData.get("void_reason") ?? "").trim();
+  if (!z.uuid().safeParse(orderId).success) {
+    return { error: "Orden de venta inválida." };
+  }
+  if (reason.length < 5 || reason.length > 300) {
+    return { error: "Indica un motivo de anulación entre 5 y 300 caracteres." };
+  }
+
+  const { error } = await createSupabaseAdminClient().rpc("void_sale_trade_in", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_order_id: orderId,
+    p_reason: reason
+  });
+  if (error) return { error: tradeInErrorMessage(error) };
+
+  await logAudit({
+    action: "update",
+    entity: "sale_order",
+    entityId: orderId,
+    meta: { trade_in: "void", reason },
+    dealerId
+  });
+  revalidatePath(`/sales/${orderId}`);
+  revalidatePath("/sales");
+  revalidatePath("/inventory");
+  revalidatePath("/purchases");
+  return { success: "Permuta anulada y saldos actualizados." };
 });
