@@ -14,6 +14,20 @@ export default async function PurchasesPage() {
     supabase.from("consignments").select("*, vehicles(make, model, year)").order("created_at", { ascending: false }).limit(50),
     supabase.from("vehicles").select("id, stock_no, make, model, year").in("status", ["available", "in_stock", "in_transit"])
   ]);
+  const orderIds = (orders ?? []).map((order) => order.id);
+  const { data: supportDocuments } = orderIds.length
+    ? await supabase.from("purchase_order_support_documents")
+      .select("id, purchase_order_id, support_type, reference, status, created_at, void_reason")
+      .eq("dealer_id", session.dealer!.id)
+      .in("purchase_order_id", orderIds)
+      .order("created_at", { ascending: false })
+    : { data: [] };
+  const supportsByOrder = new Map<string, NonNullable<typeof supportDocuments>[number][]>();
+  for (const support of supportDocuments ?? []) {
+    const documents = supportsByOrder.get(support.purchase_order_id) ?? [];
+    documents.push(support);
+    supportsByOrder.set(support.purchase_order_id, documents);
+  }
 
   const vehicleOptions = (vehicles ?? []).map((v) => ({ id: v.id, label: `${v.stock_no} · ${v.make} ${v.model} ${v.year ?? ""}` }));
 
@@ -34,7 +48,8 @@ export default async function PurchasesPage() {
           currency: o.currency,
           dealer_invoice_no: o.dealer_invoice_no,
           notes: o.notes,
-          status: o.status
+          status: o.status,
+          supportDocuments: supportsByOrder.get(o.id) ?? []
         }))}
         auctions={(auctions ?? []).map((a) => ({
           id: a.id,

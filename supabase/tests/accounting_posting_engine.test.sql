@@ -6,6 +6,10 @@ select plan(48);
 insert into public.dealers (id, name, slug, status)
 values ('b9444444-4444-4444-8444-000000000001', 'Posting A', 'posting-a', 'active');
 
+insert into public.dealer_accounting_profiles
+  (dealer_id, version, status, legal_name, document_number, framework_code, framework_name, effective_from, approved_at, approver_name, approver_function, evidence_reference)
+values ('b9444444-4444-4444-8444-000000000001', 1, 'active', 'Posting A', '000000001', 'niif_pymes', 'NIIF para Pymes', current_date, now(), 'QA', 'QA', 'test');
+
 insert into public.sale_orders (id, dealer_id, order_no, status)
 values ('b9444444-4444-4444-8444-000000000051', 'b9444444-4444-4444-8444-000000000001', 'POST-A-1', 'confirmed');
 

@@ -1,7 +1,8 @@
 # Task 12 — Verificación técnica y estado de aceptación
 
-**Fecha:** 2026-11-11  
-**Estado:** build y suites técnicos aprobados en verificaciones previas; reejecución de Tasks 3–5 aprobada. Aceptación Trello/QA y aprobaciones D/F/C pendientes.
+**Fecha:** 2026-11-13
+
+**Estado:** suites técnicas y build aprobados en stack local; aceptación Trello/QA y aprobaciones D/F/C pendientes.
 
 ## Verificación integral previa al gate de cargos — 2026-11-11
 
@@ -38,6 +39,63 @@
 - Migraciones nuevas (`sale_document_artifacts`, `sale_fee_legacy_compat`, `accounting_posting_engine`, `accounting_event_triggers`, `accounting_adjustment_events`, `accounting_source_reversals`, `accounting_year_close`, `accounting_posting_locks`, `accounting_cash_sale_events`, `accounting_usd_withholding_events`, `accounting_tax_receivable_side`, `accounting_optional_settlement`) aplicadas solo al stack local. No hubo migración remota.
 - Capturas UI en `capturas-ui/`: los 10 reportes, contabilidad, conciliación, expediente incompleto/con documento y contrato bloqueado. La captura detectó y corrigió `vehicles(*)` y la lectura de `vehicle_costs` sin grant.
 - Matriz de compatibilidad y secuencia de despliegue: [`task-12-compatibilidad-migracion.md`](./task-12-compatibilidad-migracion.md).
+
+## Reejecución final con permuta y rentabilidad — 2026-11-11
+
+- `supabase test db` → **57 archivos / 1,099 pruebas PASS**, incluida `sale_trade_ins.test.sql` 26/26 y `sale_profitability.test.sql` 16/16.
+- `pnpm build` → **3/3 paquetes** (`landing`, `crm`, `erp`); `/sales/[id]` incluye el panel de permuta y `/reports/profitability` la rentabilidad.
+- `pnpm test` → ERP 65 archivos / 442 pruebas; CRM 9 / 43; Landing 1 / 3.
+- `pnpm typecheck` y `pnpm lint` → 3/3 paquetes.
+- Migraciones nuevas `20261111194555_sale_trade_ins.sql`, `20261111202839_sale_trade_ins_read.sql` y `20261111203712_sale_trade_in_invoice_guard.sql` aplicadas **solo al stack local**. No hubo migración remota, PR ni merge.
+- Evidencia funcional: `task-8-permuta-ui.md` y capturas `permuta-formulario-qa.png`, `permuta-registrada-qa.png`, `permuta-bloqueos-qa.png`; rentabilidad en `task-10-proyeccion-vs-realizado.md`.
+- Validación Trello aplicada: #29 2/8; #30 3/9; #31 8/9; #32 6/9. Se añadieron comentarios de validación técnica y no se movieron tarjetas ni se registraron aceptaciones D/F/C.
+
+## Reejecución de reanudación — 2026-11-11 16:59 (UTC-4)
+
+- `pnpm typecheck` → 3/3 paquetes.
+- `pnpm lint` → 3/3 paquetes.
+- `pnpm test` → ERP 65 archivos / 442 pruebas; CRM 9 / 43; Landing 1 / 3.
+- `supabase test db` → 57 archivos / 1,099 pruebas PASS, incluidas `sale_trade_ins.test.sql` 26/26, `sale_profitability.test.sql` 16/16 y `sales_607_reports_rls.test.sql`.
+- `pnpm build` → 3/3 paquetes, sin servidor dev en el puerto 3002; `/sales/[id]` incluye el panel de permuta y `/reports/profitability` la rentabilidad.
+- `git diff --check` → solo avisos preexistentes LF/CRLF.
+- Estado del plan: 71/79 tareas. Quedan 8 gates: cierre de #32 con F, revisión/aprobación documental, split de intereses/compra mixta/permuta/consignación en contabilidad, apertura real, terceros y bloqueo de cierre, evidencia de apertura aprobada y movimiento de tarjetas.
+
+## Configuración contable por dealer — 2026-11-11
+
+- `supabase test db` → **58 archivos / 1,115 pruebas PASS**, incluida `accounting_profiles.test.sql` 16/16.
+- `pnpm test` → ERP **66 archivos / 448 pruebas**; CRM 9 / 43; Landing 1 / 3.
+- `pnpm build` → 3/3; `/accounting/settings` incluida.
+- `typecheck` y `lint` → PASS.
+- Perfil 1:1 por dealer con versión, marco configurable, monedas, vigencia y aprobador; gate DB para posteo/períodos; UI y captura en `task-9-configuracion-contable.md`.
+- El perfil QA del dealer demo usa aprobador sintético; no es aprobación real. No se movió #30 ni se marcaron checks.
+
+## Cobertura contable general y gate de cierre — 2026-11-13
+
+- `pnpm typecheck` → 3/3 paquetes.
+- `pnpm lint` → 3/3 paquetes.
+- `pnpm test` → ERP 68 archivos / 458 pruebas; CRM 9 / 43; Landing 1 / 3.
+- `supabase test db` → 60 archivos / 1,147 pruebas antes de añadir la aserción de unicidad de apertura; `accounting_opening_import.test.sql` focal → 9/9 tras la migración local `20261113150000`.
+- `pnpm build` → 3/3 paquetes.
+- Incluye CSV de catálogo/apertura/auxiliares con previsualización y validación servidor, snapshots auxiliares versionados, conciliación al corte, bloqueo del cierre por faltantes/diferencias, exportaciones CSV/PDF y paginación. Límite: los importes almacenados son DOP; el perfil permite base USD, pero el motor no convierte DOP a USD.
+- La migración `20261113124220_accounting_auxiliary_reconciliation.sql` y la migración de unicidad de apertura se aplicaron solo al stack local. `git diff --check` se registrará tras la revisión final.
+- Los fixtures y ensayos son sintéticos; no validan saldos reales, política contable aprobada ni aceptación de QA/Producto. #30 permanece en 3/9 y no se modificó Trello ni el proyecto remoto.
+
+## Verificación final posterior a la restricción de apertura — 2026-11-13
+
+- `supabase test db` → **60 archivos / 1,148 pruebas PASS**; `accounting_opening_import.test.sql` → 9/9.
+- `pnpm typecheck` → 3/3 paquetes; `pnpm lint` → 3/3; `pnpm test` → ERP 68/458, CRM 9/43, Landing 1/3.
+- `pnpm build` → 3/3 paquetes.
+- Límites contables pendientes: apertura mixta DOP/USD requiere confirmar contrato; base USD no está soportada por las conversiones actuales, que almacenan valores en DOP.
+- `git diff --check` → PASS; solo avisos de normalización LF/CRLF.
+- Las dos migraciones recientes se aplicaron solo en local; sin aceptación C, QA/Producto, Trello ni migración remota.
+
+## Verificación tras las reglas de moneda — 2026-11-13
+
+- `supabase test db` → **60 archivos / 1,151 pruebas PASS**; `accounting_profiles.test.sql` → 17/17; `accounting_opening_import.test.sql` → 11/11, incluida apertura mixta balanceada en DOP.
+- `pnpm test` → ERP 68/460, CRM 9/43, Landing 1/3; `pnpm typecheck` y `pnpm lint` → 3/3 paquetes.
+- `pnpm build` → 3/3 paquetes, incluida `/accounting/settings`.
+- Las migraciones `20261113160000` y `20261113170000` están aplicadas solo al stack local. El lock por dealer se conserva; no se transformaron datos.
+- Fixtures sintéticos; no acredita apertura/conciliación real, aceptación de QA/Producto ni aprobación contable. No hubo Trello, migración remota, commit ni push.
 
 ## Git y CI
 

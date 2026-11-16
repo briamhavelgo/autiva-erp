@@ -7,9 +7,11 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@autiva
 import { FileText } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
 import { COMMISSION_STATUS_LABELS, fmtMoney, fmtDate, ORDER_STATUS_LABELS, ORDER_STATUS_VARIANTS } from "@/lib/format";
+import { canEditModule } from "@/lib/permissions";
 import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { OrderActions } from "./order-actions";
 import { SaleDocumentsPanel } from "./documents-panel";
+import { SaleTradeInPanel } from "./trade-in-panel";
 
 const FLOW = ["draft", "confirmed", "invoiced", "delivered"] as const;
 const FEE_LABELS: Record<string, string> = { placa: "Primera Placa", marbete: "Marbete", co2: "Emisiones CO2" };
@@ -63,14 +65,48 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   if (!order) notFound();
   const admin = createSupabaseAdminClient();
 
-  const [{ data: invoice }, { data: initialPayment }, { data: movements }, { data: saleDocuments }, { data: feeLines }] = await Promise.all([
+  const [{ data: invoice }, { data: initialPayment }, { data: movements }, { data: saleDocuments }, { data: feeLines }, { data: tradeInRecord }, { data: allVehicles }, { data: owners }] = await Promise.all([
     supabase.from("invoices").select("id, ncf, invoice_no, total, status").eq("order_id", id).maybeSingle(),
     admin.from("payments").select("id, amount, currency, method, date, record_status, void_reason").eq("dealer_id", dealerId).eq("sale_order_id", id).maybeSingle(),
     admin.from("transactions").select("cash_box_id, bank_account_id, cash_boxes(name), bank_accounts(name)").eq("dealer_id", dealerId).eq("sale_order_id", id).order("created_at", { ascending: false }).limit(1),
-    supabase.from("documents").select("id, name, mime, size, created_at").eq("dealer_id", dealerId).eq("sale_order_id", id).order("created_at", { ascending: false }),
-    supabase.from("sale_order_fees").select("concept, amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", id).order("sort_order")
+    supabase.from("documents").select("id, name, mime, size, created_at, sale_document_code").eq("dealer_id", dealerId).eq("sale_order_id", id).order("created_at", { ascending: false }),
+    supabase.from("sale_order_fees").select("concept, amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", id).order("sort_order"),
+    supabase.from("sale_trade_ins").select("id, vehicle_id, owner_id, document_id, agreed_value, currency, received_at").eq("dealer_id", dealerId).eq("sale_order_id", id).maybeSingle(),
+    supabase.from("vehicles").select("id, make, model, year, vin, stock_no, status").eq("dealer_id", dealerId).order("created_at", { ascending: false }).limit(500),
+    supabase.from("customers").select("id, full_name").eq("dealer_id", dealerId).order("full_name").limit(200)
   ]);
   const feeGroups = groupSaleOrderFees(feeLines ?? []);
+  const tradeInVehicle = tradeInRecord ? allVehicles?.find((vehicle) => vehicle.id === tradeInRecord.vehicle_id) : null;
+  const tradeInOwner = tradeInRecord ? owners?.find((owner) => owner.id === tradeInRecord.owner_id) : null;
+  const tradeInDocument = tradeInRecord ? saleDocuments?.find((document) => document.id === tradeInRecord.document_id) : null;
+  const tradeInView = tradeInRecord ? {
+    id: tradeInRecord.id,
+    vehicleLabel: tradeInVehicle ? `${tradeInVehicle.make} ${tradeInVehicle.model} ${tradeInVehicle.year ?? ""} · ${tradeInVehicle.vin}` : tradeInRecord.vehicle_id,
+    ownerName: tradeInOwner?.full_name ?? tradeInRecord.owner_id,
+    documentId: tradeInRecord.document_id,
+    documentName: tradeInDocument?.name ?? "Documento adjunto",
+    agreedValue: Number(tradeInRecord.agreed_value),
+    currency: tradeInRecord.currency,
+    receivedAt: tradeInRecord.received_at
+  } : null;
+  const tradeInVehicles = (allVehicles ?? []).filter((vehicle) =>
+    vehicle.id !== order.vehicle_id && !["sold", "lost", "consigned"].includes(vehicle.status)
+  ).map((vehicle) => ({
+    id: vehicle.id,
+    make: vehicle.make,
+    model: vehicle.model,
+    year: vehicle.year,
+    vin: vehicle.vin,
+    stockNo: vehicle.stock_no
+  }));
+  const tradeInOwners = (owners ?? []).map((owner) => ({ id: owner.id, fullName: owner.full_name }));
+  const tradeInDocuments = (saleDocuments ?? []).map((document) => ({
+    id: document.id,
+    name: document.name,
+    saleDocumentCode: document.sale_document_code
+  }));
+  const canManageTradeIn = canEditModule(session.profile.role, "sales");
+  const today = new Date().toISOString().slice(0, 10);
   const initialMovement = movements?.[0];
   const initialPaymentMethodLabels: Record<string, string> = {
     cash: "Efectivo",
@@ -98,7 +134,23 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
 
       <OrderStepper status={order.status} />
 
-      <OrderActions orderId={order.id} status={order.status} ncfType={order.ncf_type} />
+      <OrderActions orderId={order.id} status={order.status} ncfType={order.ncf_type} hasTradeIn={Boolean(tradeInRecord)} />
+
+      <Card>
+        <CardHeader><CardTitle>Permuta</CardTitle></CardHeader>
+        <CardContent>
+          <SaleTradeInPanel
+            orderId={order.id}
+            canEdit={canManageTradeIn}
+            tradeIn={tradeInView}
+            orderStatus={order.status}
+            vehicles={tradeInVehicles}
+            owners={tradeInOwners}
+            documents={tradeInDocuments}
+            today={today}
+          />
+        </CardContent>
+      </Card>
 
       <div className="grid min-w-0 gap-6 lg:grid-cols-2 [&>*]:min-w-0">
         <Card>

@@ -3,6 +3,7 @@ import {
   detectDuplicateSources,
   isBalanced,
   missingRequiredEvents,
+  reconcileAuxiliaryControls,
   reconcileInvoiceTotals,
   trialBalance,
   type InvoiceTotalInput,
@@ -103,6 +104,44 @@ describe("trialBalance", () => {
         { accountId: "cash", debit: null as unknown as string, credit: "0.00" }
       ])
     ).toThrow("Importe inválido");
+  });
+});
+
+describe("reconcileAuxiliaryControls", () => {
+  it("reconciles at a dealer-specific cutoff with exact cent tolerance", () => {
+    const input = {
+      dealerId: "dealer-a",
+      mappings: [
+        { dealerId: "dealer-a", role: "accounts_receivable" as const, accountId: "ar" },
+        { dealerId: "dealer-a", role: "accounts_payable" as const, accountId: "ap" }
+      ],
+      auxiliary: [
+        { dealerId: "dealer-a", role: "accounts_receivable" as const, baseAmount: "100.00" },
+        { dealerId: "dealer-a", role: "accounts_payable" as const, baseAmount: "50.00" },
+        { dealerId: "dealer-b", role: "accounts_receivable" as const, baseAmount: "900.00" }
+      ],
+      control: [
+        { dealerId: "dealer-a", accountId: "ar", debit: "100.00", credit: "0.00" },
+        { dealerId: "dealer-a", accountId: "ap", debit: "0.00", credit: "49.99" },
+        { dealerId: "dealer-b", accountId: "ar", debit: "900.00", credit: "0.00" }
+      ]
+    };
+
+    const rows = reconcileAuxiliaryControls(input);
+
+    expect(rows.find((row) => row.role === "accounts_receivable")).toMatchObject({
+      auxiliaryCents: 10000n,
+      controlCents: 10000n,
+      differenceCents: 0n,
+      balanced: true
+    });
+    expect(rows.find((row) => row.role === "accounts_payable")).toMatchObject({
+      auxiliaryCents: 5000n,
+      controlCents: 4999n,
+      differenceCents: -1n,
+      balanced: false
+    });
+    expect(rows.filter((row) => row.role !== "accounts_receivable" && row.role !== "accounts_payable").every((row) => !row.balanced)).toBe(true);
   });
 });
 

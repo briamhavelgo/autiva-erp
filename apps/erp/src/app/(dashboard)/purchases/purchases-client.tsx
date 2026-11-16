@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button, Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger, Textarea } from "@autiva/ui/components";
 import { Pencil, Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
@@ -10,7 +11,23 @@ import { HelpLabel } from "@/components/help-label";
 import { COUNTRIES, countryName } from "@/lib/dgii-609-catalog";
 import { AUCTION_STATUS_LABELS, CONSIGNMENT_STATUS_LABELS, fmtMoney, fmtDate, PURCHASE_STATUS_LABELS } from "@/lib/format";
 import { REFERENCE_LINKS } from "@/lib/reference-links";
-import { createAuctionAction, createConsignmentAction, createPurchaseOrderAction, createSupplierAction, updateAuctionStatusAction, updateConsignmentStatusAction, updateConsignmentTermsAction, updatePurchaseOrderAction, updateSupplierAction } from "./actions";
+import { createAuctionAction, createConsignmentAction, createPurchaseOrderAction, createPurchaseOrderSupportDownloadUrlAction, createSupplierAction, uploadPurchaseOrderSupportAction, updateAuctionStatusAction, updateConsignmentStatusAction, updateConsignmentTermsAction, updatePurchaseOrderAction, updateSupplierAction, voidPurchaseOrderSupportAction } from "./actions";
+
+const SUPPORT_TYPE_LABELS: Record<string, string> = {
+  dealer_invoice: "Factura del dealer",
+  purchase_agreement: "Contrato de compra",
+  other: "Otro soporte"
+};
+
+type PurchaseOrderSupportRow = {
+  id: string;
+  purchase_order_id: string;
+  support_type: string;
+  reference: string | null;
+  status: "active" | "voided";
+  created_at: string;
+  void_reason: string | null;
+};
 
 export interface OrderRow {
   id: string;
@@ -25,6 +42,7 @@ export interface OrderRow {
   dealer_invoice_no: string | null;
   notes: string | null;
   status: string;
+  supportDocuments: PurchaseOrderSupportRow[];
 }
 
 export interface AuctionRow {
@@ -221,6 +239,102 @@ function ConsignmentStatusFields({ consignment }: { consignment: ConsignmentRow 
   );
 }
 
+function PurchaseOrderSupports({ order }: { order: OrderRow }) {
+  const router = useRouter();
+  const uploadForm = useRef<HTMLFormElement>(null);
+  const [uploadState, uploadAction, uploading] = useActionState(uploadPurchaseOrderSupportAction, {});
+  const [voidState, voidAction, voiding] = useActionState(voidPurchaseOrderSupportAction, {});
+  const [downloadState, downloadAction, downloading] = useActionState(createPurchaseOrderSupportDownloadUrlAction, {});
+
+  useEffect(() => {
+    if (!uploadState.success) return;
+    uploadForm.current?.reset();
+    router.refresh();
+  }, [uploadState, router]);
+
+  useEffect(() => {
+    if (voidState.success) router.refresh();
+  }, [voidState, router]);
+
+  useEffect(() => {
+    if (downloadState.signedUrl) window.location.assign(downloadState.signedUrl);
+  }, [downloadState]);
+
+  return (
+    <details className="text-left">
+      <summary className="cursor-pointer select-none rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted">
+        Soportes ({order.supportDocuments.length})
+      </summary>
+      <div className="mt-2 w-80 max-w-[calc(100vw-2rem)] space-y-3 rounded-md border bg-background p-3 shadow-sm">
+        {order.supportDocuments.length ? (
+          <ul className="divide-y">
+            {order.supportDocuments.map((document) => (
+              <li key={document.id} className="space-y-2 py-3 first:pt-0 last:pb-0">
+                <div>
+                  <p className="text-sm font-medium">{SUPPORT_TYPE_LABELS[document.support_type] ?? document.support_type}</p>
+                  {document.reference ? <p className="text-xs text-muted-foreground">{document.reference}</p> : null}
+                  <p className={document.status === "active" ? "text-xs text-emerald-700" : "text-xs text-muted-foreground"}>
+                    {document.status === "active" ? "Activo" : `Anulado${document.void_reason ? ` · ${document.void_reason}` : ""}`}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-end gap-2">
+                  <form action={downloadAction}>
+                    <input type="hidden" name="support_document_id" value={document.id} />
+                    <Button type="submit" size="sm" variant="outline" disabled={downloading}>
+                      {downloading ? "Preparando…" : "Descargar"}
+                    </Button>
+                  </form>
+                  {document.status === "active" ? (
+                    <form action={voidAction} className="flex min-w-0 flex-1 items-end gap-2">
+                      <input type="hidden" name="support_document_id" value={document.id} />
+                      <div className="min-w-0 flex-1">
+                        <label htmlFor={`support-reason-${document.id}`} className="sr-only">Motivo para anular el soporte</label>
+                        <Input id={`support-reason-${document.id}`} name="reason" placeholder="Motivo de anulación" minLength={5} maxLength={1000} required />
+                      </div>
+                      <Button type="submit" size="sm" variant="ghost" disabled={voiding}>
+                        {voiding ? "Anulando…" : "Anular"}
+                      </Button>
+                    </form>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-sm text-muted-foreground">Todavía no hay soportes adjuntos.</p>}
+
+        {downloadState.error ? <p role="alert" className="text-xs text-destructive">{downloadState.error}</p> : null}
+        {voidState.error ? <p role="alert" className="text-xs text-destructive">{voidState.error}</p> : null}
+        {voidState.success ? <p role="status" className="text-xs text-emerald-700">{voidState.success}</p> : null}
+
+        <form action={uploadAction} ref={uploadForm} className="space-y-2 border-t pt-3">
+          <input type="hidden" name="purchase_order_id" value={order.id} />
+          <div className="grid gap-1">
+            <label htmlFor={`support-type-${order.id}`} className="text-xs font-medium">Tipo de soporte</label>
+            <select id={`support-type-${order.id}`} name="support_type" defaultValue="purchase_agreement" className="h-9 rounded-md border bg-background px-2 text-sm">
+              <option value="dealer_invoice">Factura del dealer</option>
+              <option value="purchase_agreement">Contrato de compra</option>
+              <option value="other">Otro soporte</option>
+            </select>
+          </div>
+          <div className="grid gap-1">
+            <label htmlFor={`support-reference-${order.id}`} className="text-xs font-medium">Referencia (opcional)</label>
+            <Input id={`support-reference-${order.id}`} name="reference" maxLength={200} placeholder="Número o descripción" />
+          </div>
+          <div className="grid gap-1">
+            <label htmlFor={`support-file-${order.id}`} className="text-xs font-medium">Archivo (PDF, XML, JPG o PNG; máximo 10 MB)</label>
+            <input id={`support-file-${order.id}`} name="file" type="file" accept=".pdf,.xml,.jpg,.jpeg,.png" required className="block w-full text-xs file:mr-2 file:rounded-md file:border-0 file:bg-muted file:px-2 file:py-1.5" />
+          </div>
+          {uploadState.error ? <p role="alert" className="text-xs text-destructive">{uploadState.error}</p> : null}
+          {uploadState.success ? <p role="status" className="text-xs text-emerald-700">{uploadState.success}</p> : null}
+          <Button type="submit" size="sm" disabled={uploading} className="w-full">
+            {uploading ? "Guardando soporte…" : "Adjuntar soporte"}
+          </Button>
+        </form>
+      </div>
+    </details>
+  );
+}
+
 const orderColumns = (role: string, suppliers: SupplierRow[]): Column<OrderRow>[] => [
   { key: "po_no", header: "PO", sortValue: (o) => o.po_no, cell: (o) => <span className="font-medium">{o.po_no}</span> },
   { key: "supplier", header: "Proveedor", sortValue: (o) => o.supplier ?? "", cell: (o) => o.supplier ?? "-" },
@@ -236,16 +350,19 @@ const orderColumns = (role: string, suppliers: SupplierRow[]): Column<OrderRow>[
     className: "text-right",
     cell: (o) => (
       <RoleGate role={role} module="purchases">
-        <FormDialog
-          title={`Gestionar ${o.po_no}`}
-          description="Actualiza los datos y el estado operativo de la orden de compra."
-          action={updatePurchaseOrderAction}
-          submitLabel="Guardar orden"
-          hiddenInputs={[{ name: "purchase_order_id", value: o.id }]}
-          trigger={<Button size="sm" variant="outline"><Pencil className="mr-1.5 h-3.5 w-3.5" />Gestionar</Button>}
-        >
-          <PurchaseOrderFields order={o} suppliers={suppliers} />
-        </FormDialog>
+        <div className="flex flex-col items-end gap-2">
+          <FormDialog
+            title={`Gestionar ${o.po_no}`}
+            description="Actualiza los datos y el estado operativo de la orden de compra."
+            action={updatePurchaseOrderAction}
+            submitLabel="Guardar orden"
+            hiddenInputs={[{ name: "purchase_order_id", value: o.id }]}
+            trigger={<Button size="sm" variant="outline"><Pencil className="mr-1.5 h-3.5 w-3.5" />Gestionar</Button>}
+          >
+            <PurchaseOrderFields order={o} suppliers={suppliers} />
+          </FormDialog>
+          <PurchaseOrderSupports order={o} />
+        </div>
       </RoleGate>
     )
   }

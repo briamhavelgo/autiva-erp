@@ -109,7 +109,13 @@ export interface TrialBalanceCsvRow {
 }
 
 function csvCell(value: string | number): string {
-  return `"${String(value).replaceAll('"', '""')}"`;
+  const raw = String(value);
+  const safe = typeof value === "string" && /^[\t\r\n ]*[=+\-@]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replaceAll('"', '""')}"`;
+}
+
+function csvRows(rows: Array<Array<string | number>>) {
+  return rows.map((line) => line.map(csvCell).join(",")).join("\r\n");
 }
 
 export function toTrialBalanceCsv(rows: TrialBalanceCsvRow[], accounts: AccountingAccountMeta[]): string {
@@ -119,7 +125,63 @@ export function toTrialBalanceCsv(rows: TrialBalanceCsvRow[], accounts: Accounti
     const account = byId.get(row.accountId);
     return [account?.code ?? row.accountId, account?.name ?? "", row.debit, row.credit, row.balance];
   });
-  return [header, ...lines].map((line) => line.map(csvCell).join(",")).join("\r\n");
+  return csvRows([header, ...lines]);
+}
+
+export function toAccountingStatementsCsv(report: {
+  accounts: AccountingAccountMeta[];
+  trial: {
+    rows: Array<{ accountId: string; debitCents: bigint; creditCents: bigint; balanceCents: bigint }>;
+    totalDebitCents: bigint;
+    totalCreditCents: bigint;
+    balanced: boolean;
+  };
+  income: IncomeStatement;
+  balance: BalanceSheet;
+}, currency = "DOP"): string {
+  const incomeRows: Array<Array<string | number>> = [
+    [`Estado de resultados (${currency})`],
+    ["Tipo", "Código", "Cuenta", "Monto"],
+    ...report.income.income.map((row) => ["Ingreso", row.account.code, row.account.name, row.amount]),
+    ...report.income.expenses.map((row) => ["Gasto", row.account.code, row.account.name, row.amount]),
+    ["Total ingresos", "", "", report.income.incomeTotal],
+    ["Total gastos y costo", "", "", report.income.expenseTotal],
+    ["Resultado neto", "", "", report.income.netIncome]
+  ];
+  const balanceRows: Array<Array<string | number>> = [
+    [`Situación financiera (${currency})`],
+    ["Tipo", "Código", "Cuenta", "Saldo"],
+    ...report.balance.assetRows.map((row) => ["Activo", row.account.code, row.account.name, row.balance]),
+    ...report.balance.liabilityRows.map((row) => ["Pasivo", row.account.code, row.account.name, row.balance]),
+    ...report.balance.equityRows.map((row) => ["Patrimonio", row.account.code, row.account.name, row.balance]),
+    ["Total activos", "", "", report.balance.assets],
+    ["Total pasivos", "", "", report.balance.liabilities],
+    ["Patrimonio + resultado", "", "", report.balance.equity],
+    ["Balanceado", "", "", report.balance.balanced ? "Sí" : "No"]
+  ];
+  const accountsById = new Map(report.accounts.map((account) => [account.id, account]));
+  const trialRows: Array<Array<string | number>> = [
+    [`Balance de comprobación (${currency})`],
+    ["Código", "Cuenta", "Débito", "Crédito", "Saldo"],
+    ...report.trial.rows.map((row) => {
+      const account = accountsById.get(row.accountId);
+      return [
+        account?.code ?? row.accountId,
+        account?.name ?? "",
+        Number(row.debitCents) / 100,
+        Number(row.creditCents) / 100,
+        Number(row.balanceCents) / 100
+      ];
+    }),
+    [
+      "Totales",
+      "",
+      Number(report.trial.totalDebitCents) / 100,
+      Number(report.trial.totalCreditCents) / 100,
+      report.trial.balanced ? "OK" : "Diferencia"
+    ]
+  ];
+  return [csvRows(incomeRows), csvRows(balanceRows), csvRows(trialRows)].join("\r\n\r\n");
 }
 
 export function buildBalanceSheet(accounts: AccountingAccountMeta[], lines: AccountingReportLine[]): BalanceSheet {

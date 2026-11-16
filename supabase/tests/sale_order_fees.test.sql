@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(13);
+select plan(15);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -78,6 +78,12 @@ select is(
   'all three fee modes are persisted'
 );
 select is(
+  (select min(policy_version) from public.sale_order_fees
+   where sale_order_id = (select id from public.sale_orders where order_no = 'FEE-ORDER-1')),
+  'd1-manual-v1',
+  'without an active version the legacy policy marker is preserved'
+);
+select is(
   (select mode from public.sale_order_fees where sale_order_id = (select id from public.sale_orders where order_no = 'FEE-ORDER-1') and concept = 'placa'),
   'informational',
   'the informational mode persists for placa'
@@ -119,6 +125,11 @@ select is(
   jsonb_array_length((select fee_breakdown from public.invoices where invoice_no = 'FEE-INV-1')),
   3,
   'the invoice freezes the full fee breakdown'
+);
+select is(
+  (select fee_breakdown -> 0 ->> 'policy_version' from public.invoices where invoice_no = 'FEE-INV-1'),
+  'd1-manual-v1',
+  'the existing invoice snapshot keeps its original legacy version reference'
 );
 
 select throws_ok(

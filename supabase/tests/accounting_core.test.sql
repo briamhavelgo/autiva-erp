@@ -8,6 +8,12 @@ values
   ('e6111111-1111-4111-8111-000000000001', 'Accounting A', 'accounting-a', 'active'),
   ('e6222222-2222-4222-8222-000000000002', 'Accounting B', 'accounting-b', 'active');
 
+insert into public.dealer_accounting_profiles
+  (dealer_id, version, status, legal_name, document_number, framework_code, framework_name, effective_from, approved_at, approver_name, approver_function, evidence_reference)
+values
+  ('e6111111-1111-4111-8111-000000000001', 1, 'active', 'Accounting A', '000000001', 'niif_pymes', 'NIIF para Pymes', current_date, now(), 'QA', 'QA', 'test'),
+  ('e6222222-2222-4222-8222-000000000002', 1, 'active', 'Accounting B', '000000002', 'niif_pymes', 'NIIF para Pymes', current_date, now(), 'QA', 'QA', 'test');
+
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
   confirmation_token, recovery_token, email_change_token_new, email_change,

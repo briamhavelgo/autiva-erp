@@ -6,6 +6,10 @@ select plan(4);
 insert into public.dealers (id, name, slug, status)
 values ('c9444444-4444-4444-8444-000000000001', 'Opening A', 'opening-a', 'active');
 
+insert into public.dealer_accounting_profiles
+  (dealer_id, version, status, legal_name, document_number, framework_code, framework_name, effective_from, approved_at, approver_name, approver_function, evidence_reference)
+values ('c9444444-4444-4444-8444-000000000001', 1, 'active', 'Opening A', '000000001', 'niif_pymes', 'NIIF para Pymes', current_date, now(), 'QA', 'QA', 'test');
+
 insert into public.accounting_accounts (id, dealer_id, code, name, type)
 values
   ('c9444444-4444-4444-8444-000000000101', 'c9444444-4444-4444-8444-000000000001', '1100', 'Caja apertura', 'asset'),

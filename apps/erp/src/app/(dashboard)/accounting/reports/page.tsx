@@ -11,26 +11,41 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
   const session = await requireActiveDealer();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
-
-  const report = await fetchAccountingReportData(supabase, dealerId, {
-    from: filters.from,
-    to: filters.to,
-    sourceType: filters.source_type,
-    accountId: filters.account_id
-  });
+  const [{ data: profile }, report] = await Promise.all([
+    supabase.from("dealer_accounting_profiles").select("base_currency")
+      .eq("dealer_id", dealerId).eq("status", "active").maybeSingle(),
+    fetchAccountingReportData(supabase, dealerId, {
+      from: filters.from,
+      to: filters.to,
+      sourceType: filters.source_type,
+      accountId: filters.account_id
+    })
+  ]);
+  const baseCurrency = profile?.base_currency ?? "DOP";
   const { accounts: accountList, entries, lines, trial, income, balance } = report;
   const accountsById = new Map(accountList.map((account) => [account.id, account]));
   const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
-  const exportParams = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) if (value) exportParams.set(key, value);
+  const csvParams = new URLSearchParams();
+  const pdfParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) {
+      csvParams.set(key, value);
+      pdfParams.set(key, value);
+    }
+  }
+  csvParams.set("format", "csv");
+  pdfParams.set("format", "pdf");
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Estados financieros" description="Balance de comprobación, resultados y situación financiera desde asientos contabilizados" />
+      <PageHeader title="Estados financieros" description="Balance de comprobación, resultados y situación financiera en la moneda base del dealer" />
       <div className="flex flex-wrap gap-2">
         <Button asChild variant="outline" size="sm"><Link href="/accounting">Volver a contabilidad</Link></Button>
         <Button asChild variant="outline" size="sm">
-          <Link href={`/api/accounting/reports/export?${exportParams.toString()}`}>Exportar CSV</Link>
+          <Link href={`/api/accounting/reports/export?${csvParams.toString()}`}>Exportar CSV</Link>
+        </Button>
+        <Button asChild variant="outline" size="sm">
+          <Link href={`/api/accounting/reports/export?${pdfParams.toString()}`}>Exportar PDF</Link>
         </Button>
       </div>
 
@@ -63,21 +78,21 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
         <Card>
           <CardHeader><CardTitle>Resultados</CardTitle></CardHeader>
           <CardContent className="space-y-3 text-sm">
-            <p className="flex justify-between"><span>Ingresos</span><b>{fmtMoney(income.incomeTotal, "DOP")}</b></p>
-            <p className="flex justify-between"><span>Gastos y costo</span><b>{fmtMoney(income.expenseTotal, "DOP")}</b></p>
-            <p className="flex justify-between border-t pt-2 text-base"><span>Resultado neto</span><b>{fmtMoney(income.netIncome, "DOP")}</b></p>
-            {income.income.map((row) => <p key={row.account.id} className="flex justify-between text-muted-foreground"><span>{row.account.code} · {row.account.name}</span><span>{fmtMoney(row.amount, "DOP")}</span></p>)}
-            {income.expenses.map((row) => <p key={row.account.id} className="flex justify-between text-muted-foreground"><span>{row.account.code} · {row.account.name}</span><span>{fmtMoney(row.amount, "DOP")}</span></p>)}
+            <p className="flex justify-between"><span>Ingresos</span><b>{fmtMoney(income.incomeTotal, baseCurrency)}</b></p>
+            <p className="flex justify-between"><span>Gastos y costo</span><b>{fmtMoney(income.expenseTotal, baseCurrency)}</b></p>
+            <p className="flex justify-between border-t pt-2 text-base"><span>Resultado neto</span><b>{fmtMoney(income.netIncome, baseCurrency)}</b></p>
+            {income.income.map((row) => <p key={row.account.id} className="flex justify-between text-muted-foreground"><span>{row.account.code} · {row.account.name}</span><span>{fmtMoney(row.amount, baseCurrency)}</span></p>)}
+            {income.expenses.map((row) => <p key={row.account.id} className="flex justify-between text-muted-foreground"><span>{row.account.code} · {row.account.name}</span><span>{fmtMoney(row.amount, baseCurrency)}</span></p>)}
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader><CardTitle>Situación financiera</CardTitle></CardHeader>
           <CardContent className="space-y-3 text-sm">
-            <p className="flex justify-between"><span>Activos</span><b>{fmtMoney(balance.assets, "DOP")}</b></p>
-            <p className="flex justify-between"><span>Pasivos</span><b>{fmtMoney(balance.liabilities, "DOP")}</b></p>
-            <p className="flex justify-between"><span>Patrimonio + resultado</span><b>{fmtMoney(balance.equity, "DOP")}</b></p>
-            <p className="flex justify-between border-t pt-2"><span>Resultado incorporado</span><b>{fmtMoney(balance.netIncome, "DOP")}</b></p>
+            <p className="flex justify-between"><span>Activos</span><b>{fmtMoney(balance.assets, baseCurrency)}</b></p>
+            <p className="flex justify-between"><span>Pasivos</span><b>{fmtMoney(balance.liabilities, baseCurrency)}</b></p>
+            <p className="flex justify-between"><span>Patrimonio + resultado</span><b>{fmtMoney(balance.equity, baseCurrency)}</b></p>
+            <p className="flex justify-between border-t pt-2"><span>Resultado incorporado</span><b>{fmtMoney(balance.netIncome, baseCurrency)}</b></p>
             <Badge variant={balance.balanced ? "default" : "destructive"}>{balance.balanced ? "Balanceado" : "Descuadrado"}</Badge>
           </CardContent>
         </Card>
@@ -91,10 +106,10 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
             <tbody>
               {trial.rows.map((row) => {
                 const account = accountsById.get(row.accountId);
-                return <tr key={row.accountId} className="border-b"><td className="p-2">{account ? `${account.code} · ${account.name}` : row.accountId}</td><td className="p-2 text-right">{fmtMoney(Number(row.debitCents) / 100, "DOP")}</td><td className="p-2 text-right">{fmtMoney(Number(row.creditCents) / 100, "DOP")}</td><td className="p-2 text-right">{fmtMoney(Number(row.balanceCents) / 100, "DOP")}</td></tr>;
+                return <tr key={row.accountId} className="border-b"><td className="p-2">{account ? `${account.code} · ${account.name}` : row.accountId}</td><td className="p-2 text-right">{fmtMoney(Number(row.debitCents) / 100, baseCurrency)}</td><td className="p-2 text-right">{fmtMoney(Number(row.creditCents) / 100, baseCurrency)}</td><td className="p-2 text-right">{fmtMoney(Number(row.balanceCents) / 100, baseCurrency)}</td></tr>;
               })}
             </tbody>
-            <tfoot><tr className="font-semibold"><td className="p-2">Totales</td><td className="p-2 text-right">{fmtMoney(Number(trial.totalDebitCents) / 100, "DOP")}</td><td className="p-2 text-right">{fmtMoney(Number(trial.totalCreditCents) / 100, "DOP")}</td><td className="p-2 text-right">{trial.balanced ? "OK" : "Diferencia"}</td></tr></tfoot>
+            <tfoot><tr className="font-semibold"><td className="p-2">Totales</td><td className="p-2 text-right">{fmtMoney(Number(trial.totalDebitCents) / 100, baseCurrency)}</td><td className="p-2 text-right">{fmtMoney(Number(trial.totalCreditCents) / 100, baseCurrency)}</td><td className="p-2 text-right">{trial.balanced ? "OK" : "Diferencia"}</td></tr></tfoot>
           </table>
         </CardContent>
       </Card>

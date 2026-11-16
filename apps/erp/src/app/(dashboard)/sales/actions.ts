@@ -20,6 +20,7 @@ import { quoteListPrice } from "@/lib/consignment-sale-price";
 import { salePriceFromListPrice, validateLeadQuoteHandoff, vehiclePriceBreakdown } from "@/lib/lead-quote-handoff";
 import { logEvent } from "@/lib/logger";
 import { isSellableVehicleStatus } from "@/lib/vehicle-sale-status";
+import { resolveSaleFeeOrigin, type SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
 
 export interface ActionResult {
   error?: string;
@@ -108,6 +109,88 @@ const orderSchema = z.object({
   save_doc_to_customer: z.coerce.boolean().optional()
 });
 
+const SALE_FEE_ORIGIN_CLASSES = ["imported", "local", "dealer_purchase", "excluded"] as const satisfies readonly SaleFeeOriginClass[];
+
+function isSaleFeeOriginClass(value: unknown): value is SaleFeeOriginClass {
+  return typeof value === "string" && SALE_FEE_ORIGIN_CLASSES.includes(value as SaleFeeOriginClass);
+}
+
+function decimalCents(value: unknown): bigint | null {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(value));
+  const whole = match?.[1];
+  const fraction = match?.[2] ?? "";
+  return whole === undefined
+    ? null
+    : BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"));
+}
+
+async function validateDealerPurchaseEvidence(
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+  dealerId: string,
+  vehicle: { id: string; purchase_price: number | null; purchase_currency: string | null }
+): Promise<string | null> {
+  const purchasePrice = decimalCents(vehicle.purchase_price);
+  if (purchasePrice === null || purchasePrice <= 0n || !vehicle.purchase_currency) {
+    return "La compra a dealer requiere un precio de adquisición pactado.";
+  }
+
+  const { data: items, error: itemsError } = await admin
+    .from("purchase_order_items")
+    .select("amount, itbis, currency, purchase_order_id")
+    .eq("dealer_id", dealerId)
+    .eq("vehicle_id", vehicle.id);
+  if (itemsError) return "No se pudo verificar la partida de compra del vehículo.";
+  if (!items || items.length !== 1 || !items[0]) return "La compra a dealer requiere una única partida vinculada al vehículo.";
+
+  const item = items[0];
+  const amount = decimalCents(item.amount);
+  const itbis = decimalCents(item.itbis ?? 0);
+  if (
+    amount === null
+    || itbis === null
+    || amount + itbis !== purchasePrice
+    || item.currency !== vehicle.purchase_currency
+  ) {
+    return "La partida de compra debe coincidir exactamente con el precio y moneda de adquisición.";
+  }
+
+  const { data: order, error: orderError } = await admin
+    .from("purchase_orders")
+    .select("id, currency, dealer_invoice_no")
+    .eq("id", item.purchase_order_id)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (orderError || !order || order.currency !== vehicle.purchase_currency) {
+    return "La orden de compra debe coincidir con la moneda de adquisición del vehículo.";
+  }
+
+  const [{ data: supportDocuments, error: supportError }, { data: supplierDocuments, error: supplierError }] = await Promise.all([
+    admin.from("purchase_order_support_documents")
+      .select("status, source_file_path")
+      .eq("dealer_id", dealerId)
+      .eq("purchase_order_id", order.id)
+      .eq("status", "active"),
+    admin.from("supplier_tax_documents")
+      .select("ncf, record_status, source_file_path")
+      .eq("dealer_id", dealerId)
+      .eq("purchase_order_id", order.id)
+      .eq("record_status", "active")
+  ]);
+  if (supportError || supplierError) return "No se pudo verificar el soporte activo de compra a dealer.";
+
+  const hasPurchaseSupport = (supportDocuments ?? []).some(
+    (document) => document.status === "active" && Boolean(document.source_file_path)
+  );
+  const hasMatchingTaxDocument = Boolean(order.dealer_invoice_no) && (supplierDocuments ?? []).some(
+    (document) => document.record_status === "active"
+      && document.ncf === order.dealer_invoice_no
+      && Boolean(document.source_file_path)
+  );
+  return hasPurchaseSupport || hasMatchingTaxDocument
+    ? null
+    : "La compra a dealer requiere soporte activo vinculado a la misma orden.";
+}
+
 async function nextOrderNo(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>, dealerId: string): Promise<string> {
   for (let i = 0; i < 5; i++) {
     const { count } = await supabase.from("sale_orders").select("*", { count: "exact", head: true }).eq("dealer_id", dealerId);
@@ -123,24 +206,67 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
   const d = parsed.data;
-  if ([d.fee_mode_placa, d.fee_mode_marbete, d.fee_mode_co2].includes("additional")) {
+  const admin = createSupabaseAdminClient();
+  const { data: activePolicy, error: policyError } = await admin
+    .from("dealer_sale_fee_policy_versions")
+    .select("id, rules")
+    .eq("dealer_id", dealerId)
+    .eq("status", "active")
+    .maybeSingle();
+  if (policyError) return { error: "No se pudo consultar la política activa de cargos." };
+  if (!activePolicy && [d.fee_mode_placa, d.fee_mode_marbete, d.fee_mode_co2].includes("additional")) {
     return { error: "Los cargos adicionales requieren autorización de Finanzas." };
   }
-  if ([d.fee_mode_placa, d.fee_mode_marbete, d.fee_mode_co2].includes("included")) {
+  if (!activePolicy && [d.fee_mode_placa, d.fee_mode_marbete, d.fee_mode_co2].includes("included")) {
     return { error: "Los cargos incluidos requieren soporte de compra y precio pactado." };
   }
   const supabase = await createSupabaseServerClient();
 
   // Validar que el vehículo siga disponible.
-  const { data: vehicle } = await createSupabaseAdminClient()
+  const { data: vehicle } = await admin
     .from("vehicles")
-    .select("id, dealer_id, status, source, cif_usd, cif_exchange_rate, co2_g_km, year, placa_amount, placa_currency, marbete_amount, co2_amount, co2_currency, list_price, list_currency")
+    .select("id, dealer_id, status, source, cif_usd, cif_exchange_rate, co2_g_km, year, placa_amount, placa_currency, marbete_amount, co2_amount, co2_currency, list_price, list_currency, updated_at, purchase_price, purchase_currency")
     .eq("id", d.vehicle_id)
     .eq("dealer_id", dealerId)
     .maybeSingle();
   if (!vehicle) return { error: "Vehículo no encontrado" };
   if (!isSellableVehicleStatus(vehicle.status)) {
     return { error: "El vehículo no está disponible para venta" };
+  }
+
+  let policyOrigin: SaleFeeOriginClass | null = null;
+  if (activePolicy) {
+    const policyRules = activePolicy.rules as {
+      schema_version?: unknown;
+      origin_rules?: unknown;
+      rules?: { additional?: { currently_blocked?: unknown } };
+    };
+    if (
+      policyRules?.schema_version !== 2
+      || !policyRules.origin_rules
+      || typeof policyRules.origin_rules !== "object"
+      || Array.isArray(policyRules.origin_rules)
+      || policyRules.rules?.additional?.currently_blocked !== true
+    ) {
+      return { error: "La política activa no contiene reglas v2 válidas; no se puede crear la venta." };
+    }
+    const originRules = policyRules.origin_rules as Record<string, SaleFeeOriginClass | null>;
+    const submittedOrigin = originRules[vehicle.source];
+    if (!isSaleFeeOriginClass(submittedOrigin)) {
+      return { error: "El origen del vehículo no está clasificado en la política activa." };
+    }
+    policyOrigin = resolveSaleFeeOrigin(vehicle.source, { origin_rules: originRules });
+    if (policyOrigin === "excluded") {
+      return { error: "El origen del vehículo está excluido de la venta bajo la política activa." };
+    }
+    if (!policyOrigin) return { error: "El origen del vehículo no está clasificado en la política activa." };
+    if (!Number.isFinite(d.list_price) || (d.list_price ?? 0) <= 0) {
+      return { error: "Indica el precio de lista pactado para esta venta." };
+    }
+    if (policyOrigin === "dealer_purchase") {
+      const purchaseError = await validateDealerPurchaseEvidence(admin, dealerId, vehicle);
+      if (purchaseError) return { error: purchaseError };
+    }
   }
 
   let acceptedQuotePrice: number | null = null;
@@ -183,28 +309,36 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   }
 
   // Tasas DGII (fuente de verdad en el servidor).
-  const hasCif = Boolean(vehicle.cif_usd);
+  const isDealerPurchase = policyOrigin
+    ? policyOrigin === "dealer_purchase"
+    : vehicle.source === "dealer_purchase";
+  const hasCif = policyOrigin === "local" ? false : Boolean(vehicle.cif_usd);
   const tasaCambio = d.tasa_cambio || (vehicle.cif_exchange_rate ?? 0);
-  const storedCurrencyMismatch = vehicle.source === "dealer_purchase"
+  const storedCurrencyMismatch = isDealerPurchase
     && [vehicle.placa_currency || "DOP", "DOP", vehicle.co2_currency || "DOP"].some((currency) => currency !== d.sale_currency);
   if ((d.sale_currency === "USD" || hasCif || storedCurrencyMismatch) && tasaCambio <= 0) {
     return { error: "Tasa de cambio requerida para esta venta" };
   }
 
+  const policyFeeMode = policyOrigin === "dealer_purchase" ? "included" : "informational";
   const factura = calcularFacturaDgii({
     cifUsd: vehicle.cif_usd,
     tasaCambio,
     co2GPerKm: vehicle.co2_g_km,
     anioFabricacion: vehicle.year,
     anioActual: new Date().getFullYear(),
-    precioVenta: acceptedQuotePrice ?? d.sale_price,
+    precioVenta: acceptedQuotePrice ?? (activePolicy ? d.list_price! : d.sale_price),
     moneda: d.sale_currency as "DOP" | "USD",
-    feeModes: {
+    feeModes: activePolicy ? {
+      placa: policyFeeMode,
+      marbete: policyFeeMode,
+      co2: policyFeeMode
+    } : {
       placa: d.fee_mode_placa,
       marbete: d.fee_mode_marbete,
       co2: d.fee_mode_co2
     },
-    tasasGuardadas: vehicle.source === "dealer_purchase" ? {
+    tasasGuardadas: isDealerPurchase ? {
       placa: { amount: vehicle.placa_amount, currency: (vehicle.placa_currency || "DOP") as "DOP" | "USD" },
       marbete: { amount: vehicle.marbete_amount, currency: "DOP" },
       co2: { amount: vehicle.co2_amount, currency: (vehicle.co2_currency || "DOP") as "DOP" | "USD" }
@@ -215,7 +349,7 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   const finalPlaca = placa;
   const finalMarbete = marbete;
   const baseCo2 = co2;
-  const feePayload = factura.feeLines
+  const feePayload = (policyOrigin === "local" ? [] : factura.feeLines)
     .filter((fee) => Number(fee.amount) > 0)
     .map((fee, index) => ({
       concept: fee.concept,
@@ -224,13 +358,17 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
       mode: fee.mode,
       base_amount: fee.currency === "USD" ? Math.round(Number(fee.amount) * tasaCambio * 100) / 100 : Number(fee.amount),
       exchange_rate: fee.currency === "USD" ? tasaCambio : null,
-      policy_version: "d1-manual-v1",
+      policy_version: activePolicy?.id ?? "d1-manual-v1",
       sort_order: index + 1
     }));
 
-  const salePrice = acceptedQuotePrice === null
-    ? d.sale_price
-    : salePriceFromListPrice(acceptedQuotePrice, vehicle.source, finalPlaca + finalMarbete + baseCo2);
+  const saleListPrice = acceptedQuotePrice ?? d.list_price ?? vehicle.list_price ?? 0;
+  const feeTotal = factura.feeLines.reduce((total, fee) => total + Number(fee.amount), 0);
+  const salePrice = activePolicy
+    ? salePriceFromListPrice(saleListPrice, vehicle.source, feeTotal, policyOrigin!)
+    : acceptedQuotePrice === null
+      ? d.sale_price
+      : salePriceFromListPrice(acceptedQuotePrice, vehicle.source, finalPlaca + finalMarbete + baseCo2);
   const totalVenta = Math.round((salePrice + finalPlaca + finalMarbete + baseCo2) * 100) / 100;
   const downPayment = d.sale_type === "cash" ? totalVenta : Math.round((d.down_payment ?? 0) * 100) / 100;
   const dealerFinanced = d.sale_type === "cash" ? 0 : Math.round((d.dealer_financed_amount ?? 0) * 100) / 100;
@@ -320,7 +458,11 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     payment_method: toNull(d.payment_method),
     bank_origin_destination: bankOrigin,
     notes: toNull(d.notes),
-    ncf_type: d.ncf_type ?? null
+    ncf_type: d.ncf_type ?? null,
+    ...(activePolicy ? {
+      fee_policy_id: activePolicy.id,
+      expected_vehicle_updated_at: vehicle.updated_at
+    } : {})
   };
   const rpcArgs = {
     p_dealer_id: dealerId,
@@ -331,9 +473,8 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     p_cash_box_id: initialPaymentMethod === "cash" ? initialPaymentSourceId : null,
     p_bank_account_id: initialPaymentMethod && initialPaymentMethod !== "cash" ? initialPaymentSourceId : null
   };
-  const admin = createSupabaseAdminClient();
   const { data: orderId, error } = d.lead_id && d.quote_id
-    ? await admin.rpc("create_sale_order_with_initial_payment_from_lead_with_quote_and_fees", {
+    ? await admin.rpc("create_sale_order_from_lead_with_quote_and_fees", {
       ...rpcArgs,
       p_lead_id: d.lead_id,
       p_quote_id: d.quote_id,

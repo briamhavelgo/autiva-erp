@@ -7,6 +7,10 @@ create temp table cc_ids as
 select
   gen_random_uuid() as dealer_id,
   gen_random_uuid() as cash_id,
+  gen_random_uuid() as ar_id,
+  gen_random_uuid() as ap_id,
+  gen_random_uuid() as bank_id,
+  gen_random_uuid() as inventory_id,
   gen_random_uuid() as income_id,
   gen_random_uuid() as expense_id,
   gen_random_uuid() as result_id,
@@ -21,14 +25,30 @@ select
 insert into public.dealers (id, name, slug, status)
 select dealer_id, 'Close concurrency', 'cc-' || dealer_id::text, 'active' from cc_ids;
 
+insert into public.dealer_accounting_profiles
+  (dealer_id, version, status, legal_name, document_number, framework_code, framework_name, effective_from, approved_at, approver_name, approver_function, evidence_reference)
+select dealer_id, 1, 'active', 'Close concurrency', '000000001', 'niif_pymes', 'NIIF para Pymes', current_date, now(), 'QA', 'QA', 'test'
+from cc_ids;
+
 insert into public.accounting_accounts (id, dealer_id, code, name, type)
 select cash_id, dealer_id, '1100', 'Caja', 'asset'::public.accounting_account_type from cc_ids
+union all select ar_id, dealer_id, '1200', 'CxC', 'asset'::public.accounting_account_type from cc_ids
+union all select ap_id, dealer_id, '2100', 'CxP', 'liability'::public.accounting_account_type from cc_ids
+union all select bank_id, dealer_id, '1110', 'Banco', 'asset'::public.accounting_account_type from cc_ids
+union all select inventory_id, dealer_id, '1300', 'Inventario', 'asset'::public.accounting_account_type from cc_ids
 union all select income_id, dealer_id, '4100', 'Ingresos', 'income'::public.accounting_account_type from cc_ids
 union all select expense_id, dealer_id, '5100', 'Gastos', 'expense'::public.accounting_account_type from cc_ids
 union all select result_id, dealer_id, '3100', 'Resultado', 'equity'::public.accounting_account_type from cc_ids;
 
 insert into public.accounting_periods (id, dealer_id, name, starts_on, ends_on, status)
 select period_id, dealer_id, '2026', '2026-01-01', '2026-12-31', 'open' from cc_ids;
+
+insert into public.accounting_posting_rules (dealer_id, event_type, role, account_id)
+select dealer_id, 'sale_credit', 'accounts_receivable', ar_id from cc_ids
+union all select dealer_id, 'purchase_credit', 'accounts_payable', ap_id from cc_ids
+union all select dealer_id, 'transfer', 'cash', cash_id from cc_ids
+union all select dealer_id, 'transfer', 'bank', bank_id from cc_ids
+union all select dealer_id, 'purchase_credit', 'inventory', inventory_id from cc_ids;
 
 insert into public.journal_entries (id, dealer_id, entry_date, description, source_type, source_id)
 select income_entry_id, dealer_id, '2026-06-01'::date, 'Ingreso cierre', 'test_income', income_source_id from cc_ids
@@ -72,6 +92,20 @@ end;
 $$;
 
 select set_config('request.jwt.claims', '{"role":"service_role"}', false);
+select public.import_accounting_auxiliaries(
+  (select dealer_id from cc_ids),
+  null,
+  (select period_id from cc_ids),
+  '2026-12-31',
+  '[
+    {"role":"accounts_receivable","reference":"AR-0","amount":"0","currency":"DOP","exchange_rate":null},
+    {"role":"accounts_payable","reference":"AP-0","amount":"0","currency":"DOP","exchange_rate":null},
+    {"role":"cash","reference":"CASH-0","amount":"200","currency":"DOP","exchange_rate":null},
+    {"role":"bank","reference":"BANK-0","amount":"0","currency":"DOP","exchange_rate":null},
+    {"role":"inventory","reference":"INV-0","amount":"0","currency":"DOP","exchange_rate":null}
+  ]'::jsonb,
+  'close-concurrency-aux'
+);
 select is(dblink_connect('cc_a', pg_temp.cc_conn('cc_a')), 'OK', 'close session connects');
 select is(dblink_connect('cc_b', pg_temp.cc_conn('cc_b')), 'OK', 'posting session connects');
 select is(dblink_exec('cc_a', 'set request.jwt.claims = ''{"role":"service_role"}'''), 'SET', 'close session is service_role');

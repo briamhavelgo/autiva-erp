@@ -1,8 +1,16 @@
-# Task 12 — Estado por criterio (2026-11-11)
+# Task 12 — Estado por criterio (2026-11-13)
 
-**Entorno:** stack local Supabase (`127.0.0.1:54322`), Node 24, rama `feature/backlog-autiva-29-32`.  
-**Fecha:** 2026-11-11 (America/La_Paz).  
+**Entorno:** stack local Supabase (`127.0.0.1:54322`), Node 24, rama `feature/backlog-autiva-29-32`.
+**Fecha:** 2026-11-13 (America/La_Paz).
 **Regla:** una prueba verde no equivale a aceptación funcional, revisión visual ni aprobación profesional.
+
+**Antecedente previo a las reglas de moneda (2026-11-13):** `supabase test db` → 60 archivos / 1,147 pruebas PASS antes de la aserción adicional de apertura; prueba focal posterior `accounting_opening_import.test.sql` → 9/9. `pnpm build` → 3/3; `pnpm test` → ERP 68/458, CRM 9/43, Landing 1/3; `typecheck` y `lint` PASS. Incluía importaciones CSV, snapshots versionados, conciliación al corte, gate de cierre y exportaciones financieras CSV/PDF. En ese momento la base USD podía etiquetar importes DOP; el hallazgo se corrigió en la actualización siguiente. Son pruebas sintéticas; no constituyen aceptación ni aprobación D/F/C.
+
+**Reejecución posterior a la restricción de apertura (2026-11-13):** `supabase test db` → 60 archivos / 1,148 pruebas PASS; `accounting_opening_import.test.sql` → 9/9.
+
+**Actualización tras las reglas de moneda (2026-11-13):** base USD bloqueada en UI/servidor/DB; el parser, RPC y posteo aceptan apertura mixta cuando los importes convertidos a DOP balancean. `supabase test db` → 60/1,151; perfiles 17/17; apertura importada 11/11. `pnpm test` → ERP 68/460, CRM 9/43, Landing 1/3; build/typecheck/lint 3/3. Las dos migraciones se aplicaron solo en local; no se convirtió data existente ni hay aprobación/aceptación humana.
+
+**Validación Trello 2026-11-11:** #29 2/8; #30 3/9 (pasos técnicos 1–3); #31 8/9 (solo falta aprobación C-05); #32 6/9 (faltan matriz F, conciliación XML/e-CF y aprobadores de excepciones). Las cuatro siguen en Backlog; no se movieron tarjetas.
 
 **Fuentes:** D1 = [`docs/documento-funcional-tecnico.md`](../../documento-funcional-tecnico.md); D2 = inventario/expediente documental en `docs/evidencias/backlog-29-32/task-4-inventario-modelos.md`; C = [`docs/diseno-contabilidad-general.md`](../../diseno-contabilidad-general.md); F = matriz fiscal pendiente en `task-3-matriz-fiscal.md`.
 
@@ -33,27 +41,27 @@
 | Check ARI | Criterio | Fuente/sección | Implementación | Prueba técnica (cambio → resultado) | Revisión visual | Aceptación | Aprobación | Activación | Evidencia |
 |---|---|---|---|---|---|---|---|---|
 | `6aedf92fd65d8aa1dceb54a1` | Mapear compras/pagos/notas/ajustes | D1 contabilidad / C-01–C-14 / plan Task 7–9 | Sí | `accounting_posting_engine.test.sql` → 48/48 | Pendiente UI | Pendiente | C pendiente | No | `task-7-8-posting-matrix.md` |
-| `6aedf931a6b683c6d80540ca` | Cierres/apertura/estados | D1 contabilidad / C-01–C-14 / plan Task 7–9 | Sí (sintético) | Apertura 4/4; importación idempotente 8/8; cierre anual 5/5; reportes 3/3 | Captura UI (demo) | Pendiente | C pendiente | No | `task-9-contabilidad.md` |
-| `6aedf9327f5b5c3333fb883d` | Conciliar auxiliares con diario/mayor | D1 contabilidad / C-01–C-14 / plan Task 7–9 | Parcial | Página + helpers 37/37; sin datos reales | Pendiente | Pendiente | C pendiente | No | `task-9-contabilidad.md` |
+| `6aedf931a6b683c6d80540ca` | Cierres/apertura/estados | D1 contabilidad / C-01–C-14 / plan Task 7–9 | Parcial (sintético; conversión base USD pendiente) | Apertura 4/4; importación idempotente; apertura única por dealer; cierre anual 5/5; reportes paginados CSV/PDF | Captura UI (demo) | Pendiente | C pendiente | No | `task-9-contabilidad.md` |
+| `6aedf9327f5b5c3333fb883d` | Conciliar auxiliares con diario/mayor | D1 contabilidad / C-01–C-14 / plan Task 7–9 | Parcial (técnico sintético en DOP) | Snapshots versionados por dealer; gate exige cinco roles y diferencia 0.00; pgTAP/unit tests PASS; conversión base USD pendiente | Captura UI (demo) | Pendiente | C pendiente | No | `task-9-contabilidad.md` |
 | `6aedf93361f4c5aec2501e46` | Ejemplos y aprobación del contador | D1 contabilidad / C-01–C-14 / plan Task 7–9 | No | Sin ejemplos aprobados | N/A | Pendiente | C pendiente | No | — |
-| `6af32753d3be600b0887fcf7` | Designar contador/catálogo/monedas | D1 contabilidad / C-01–C-14 / plan Task 7–9 | No | Sin designación | N/A | Pendiente | C pendiente | No | — |
+| `6af32753d3be600b0887fcf7` | Designar contador/catálogo/monedas | D1 contabilidad / C-01–C-14 / plan Task 7–9 | Parcial | Perfil contable por dealer 17/17; sin contador real | Captura UI | Pendiente | C pendiente | No | `task-9-configuracion-contable.md` |
 | `6af327549ae0f1a2e50c4ade` | Compras/pagos/notas con reglas aprobadas | D1 contabilidad / C-01–C-14 / plan Task 7–9 | Sí (motor) | 48/48 incluye compra, retención, nota y reverso | Pendiente | Pendiente | C pendiente | No | `task-7-8-posting.md` |
 | `6af32754ad9d69491226ffdc` | Fecha de corte/saldos iniciales | D1 contabilidad / C-01–C-14 / plan Task 7–9 | No | Sin fecha ni saldos aprobados | N/A | Pendiente | C pendiente | No | — |
 | `6af32755387befe25dc2c707` | Conciliar CxC/CxP/caja/bancos/inventario | D1 contabilidad / C-01–C-14 / plan Task 7–9 | Parcial | Reportes + volumen 3/3; conciliación real pendiente | Pendiente | Pendiente | C pendiente | No | `task-11-reportes.md` |
-| `6af32756dc68b5e77700352e` | Validar estados/cierre con contador | D1 contabilidad / C-01–C-14 / plan Task 7–9 | Sí (técnico) | `accounting-report-query.test.ts` 2/2; cierre concurrente 15/15 | Pendiente | Pendiente | C pendiente | No | `task-9-contabilidad.md` |
+| `6af32756dc68b5e77700352e` | Validar estados/cierre con contador | D1 contabilidad / C-01–C-14 / plan Task 7–9 | Parcial (validación C pendiente) | `accounting-report-query.test.ts` 2/2; cierre concurrente 15/15; CSV/PDF y reportes DOP | Pendiente | Pendiente | C pendiente | No | `task-9-contabilidad.md` |
 
 ## #31 — Rentabilidad
 
 | Check ARI | Criterio | Fuente/sección | Implementación | Prueba técnica (cambio → resultado) | Revisión visual | Aceptación | Aprobación | Activación | Evidencia |
 |---|---|---|---|---|---|---|---|---|
 | `6aedf937200866274c43b313` | Costo histórico al vender | D1 §9 / C-05 / plan Task 10 | Sí | `sale_profitability.test.sql` → 16/16 | Pendiente | Pendiente | C pendiente | No | `task-10-rentabilidad.md` |
-| `6aedf938dd3d4e854e3407de` | Margen proyectado vs realizado | D1 §9 / C-05 / plan Task 10 | Sí | Snapshot 16/16; cambio posterior no reescribe | Pendiente | Pendiente | C pendiente | No | `task-10-rentabilidad.md` |
+| `6aedf938dd3d4e854e3407de` | Margen proyectado vs realizado | D1 §9 / C-05 / plan Task 10 | Sí | Snapshot QA: proyección 112,203.39 vs realizado 180,000.00; ajuste → 170,000.00 | Capturado (PNG) | Pendiente | C pendiente | No | `task-10-proyeccion-vs-realizado.md` |
 | `6aedf9390ffbd3ab62d9aa2a` | Filtros fecha/origen/estado/responsable | D1 §9 / C-05 / plan Task 10 | Sí | `profitability-report.test.ts` → 3/3; orden estable | Pendiente | Pendiente | N/A | No | `task-10-rentabilidad.md` |
-| `6aedf93aa1806d287b6fab29` | Conciliar resultados/exportación | D1 §9 / C-05 / plan Task 10 | Parcial | CSV y tabla comparten filas; falta enlace al diario | Pendiente | Pendiente | C pendiente | No | `task-10-rentabilidad.md` |
+| `6aedf93aa1806d287b6fab29` | Conciliar resultados/exportación | D1 §9 / C-05 / plan Task 10 | Sí (técnico) | CSV de ruta = CSV compartido; asiento #920; asientos balanceados | Capturado (PNG) | Pendiente | C pendiente | No | `task-10-proyeccion-vs-realizado.md` |
 | `6af327543bc706a18295927f` | Aprobar capitalización/tasa histórica | D1 §9 / C-05 / plan Task 10 | No | Sin aprobación | N/A | Pendiente | C pendiente | No | — |
 | `6af3275476886ebc9ce4d065` | Original y ajustes sin repricing | D1 §9 / C-05 / plan Task 10 | Sí | Ajuste +10,000/-5,000 → 195,000 | Pendiente | Pendiente | C pendiente | No | `task-10-rentabilidad.md` |
 | `6af32754ac1696e7ffb91463` | Separar propios y terceros | D1 §9 / C-05 / plan Task 10 | Sí | Consignación 50,000/950,000 en 16/16 | Pendiente | Pendiente | C pendiente | No | `task-10-rentabilidad.md` |
-| `6af327557048fdb54b6ed13e` | Conciliar factura/costo VIN y consignación | D1 §9 / C-05 / plan Task 10 | Parcial | Snapshot 16/16; falta enlace al asiento | Pendiente | Pendiente | C pendiente | No | `task-10-rentabilidad.md` |
+| `6af327557048fdb54b6ed13e` | Conciliar factura/costo VIN y consignación | D1 §9 / C-05 / plan Task 10 | Sí (técnico) | Costo VIN 820,000 = asiento #921; snapshot enlazado a #920 | Capturado (PNG) | Pendiente | C pendiente | No | `task-10-proyeccion-vs-realizado.md` |
 | `6af327557a1bc3ad0ffc77b7` | Excluir recuperaciones | D1 §9 / C-05 / plan Task 10 | N/A | Alcance autorizado fuera de #27/#28 | N/A | N/A | N/A | No | Plan vigente |
 
 ## #32 — Cargos

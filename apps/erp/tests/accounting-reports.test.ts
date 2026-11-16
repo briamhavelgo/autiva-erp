@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildBalanceSheet, buildIncomeStatement, toTrialBalanceCsv, type AccountingAccountMeta } from "@/lib/accounting-reports";
+import {
+  buildBalanceSheet,
+  buildIncomeStatement,
+  toAccountingStatementsCsv,
+  toTrialBalanceCsv,
+  type AccountingAccountMeta
+} from "@/lib/accounting-reports";
 
 const accounts: AccountingAccountMeta[] = [
   { id: "cash", code: "1100", name: "Caja", type: "asset" },
@@ -52,5 +58,35 @@ describe("accounting reports", () => {
     expect(balance.assets).toBe(100.1);
     expect(balance.equity).toBe(100);
     expect(balance.balanced).toBe(false);
+  });
+
+  it("exports all three statements together and neutralizes spreadsheet formulas in text fields", () => {
+    const hostileAccounts = accounts.map((account) => account.id === "cash"
+      ? { ...account, name: '=HYPERLINK("https://bad.example")' }
+      : account);
+    const lines = [
+      { accountId: "cash", debit: "100.00", credit: "0.00" },
+      { accountId: "equity", debit: "0.00", credit: "100.00" },
+      { accountId: "income", debit: "0.00", credit: "10.00" },
+      { accountId: "expense", debit: "5.00", credit: "0.00" }
+    ];
+    const income = buildIncomeStatement(hostileAccounts, lines);
+    const balance = buildBalanceSheet(hostileAccounts, lines);
+    const csv = toAccountingStatementsCsv({
+      accounts: hostileAccounts,
+      trial: {
+        rows: [{ accountId: "cash", debitCents: 10000n, creditCents: 0n, balanceCents: 10000n }],
+        totalDebitCents: 10000n,
+        totalCreditCents: 10000n,
+        balanced: true
+      },
+      income,
+      balance
+    }, "USD");
+
+    expect(csv).toContain('"Estado de resultados (USD)"');
+    expect(csv).toContain('"Situación financiera (USD)"');
+    expect(csv).toContain('"Balance de comprobación (USD)"');
+    expect(csv).toContain(`"'=HYPERLINK(""https://bad.example"")"`);
   });
 });

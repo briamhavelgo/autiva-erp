@@ -10,12 +10,13 @@ export default async function AccountingPage() {
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: accounts }, { data: periods }, { data: entries }, { data: postingRules }, { data: accountingEvents }] = await Promise.all([
+  const [{ data: accounts }, { data: periods }, { data: entries }, { data: postingRules }, { data: accountingEvents }, { data: activeProfile }] = await Promise.all([
     supabase.from("accounting_accounts").select("id, code, name, type, is_active, is_postable").eq("dealer_id", dealerId).order("code"),
     supabase.from("accounting_periods").select("id, name, starts_on, ends_on, status").eq("dealer_id", dealerId).order("starts_on", { ascending: false }),
     supabase.from("journal_entries").select("id, entry_no, entry_date, description, status, reversal_of").eq("dealer_id", dealerId).order("entry_no", { ascending: false }).limit(100),
     supabase.from("accounting_posting_rules").select("id, event_type, role, side, account_id").eq("dealer_id", dealerId).order("event_type").order("role"),
-    supabase.from("accounting_event_outbox").select("id, event_type, source_type, source_id, status, attempts, last_error, created_at").eq("dealer_id", dealerId).order("created_at", { ascending: false }).limit(50)
+    supabase.from("accounting_event_outbox").select("id, event_type, source_type, source_id, status, attempts, last_error, created_at").eq("dealer_id", dealerId).order("created_at", { ascending: false }).limit(50),
+    supabase.from("dealer_accounting_profiles").select("version, framework_name, effective_from").eq("dealer_id", dealerId).eq("status", "active").maybeSingle()
   ]);
 
   const entryIds = (entries ?? []).map((entry) => entry.id);
@@ -44,8 +45,19 @@ export default async function AccountingPage() {
   return (
     <div>
       <PageHeader title="Contabilidad" description="Catálogo de cuentas, períodos y asientos de doble partida" />
+      {!activeProfile ? (
+        <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+          <p className="font-medium">Contabilidad bloqueada</p>
+          <p className="text-muted-foreground">Configura y activa el perfil contable del dealer antes de contabilizar o cerrar períodos.</p>
+          <Button asChild size="sm" variant="outline" className="mt-2"><Link href="/accounting/settings">Configurar contabilidad</Link></Button>
+        </div>
+      ) : (
+        <p className="mb-4 text-xs text-muted-foreground">Perfil activo: v{activeProfile.version} · {activeProfile.framework_name} · vigente desde {activeProfile.effective_from ?? "—"}</p>
+      )}
       <div className="mb-4 flex flex-wrap gap-2">
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/settings">Configuración contable</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/catalog">Importar catálogo contable</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/imports">Importar apertura y auxiliares</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/reports">Estados financieros</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/reconciliation">Conciliación</Link></Button>
       </div>

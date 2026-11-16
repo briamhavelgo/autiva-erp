@@ -21,7 +21,8 @@
 | Transferencia | evento directo | Banco, caja | Banco | Caja | `manual_transfer` |
 | Nota crédito E34 | `ecf_adjustments` aceptada | Ingresos, ITBIS, CxC | Ingreso + ITBIS | CxC | `credit_note` |
 | Nota débito E33 | `ecf_adjustments` aceptada | CxC, ingresos, ITBIS | CxC | Ingreso + ITBIS | `debit_note` |
-| Consignación | `sale_profitability` consignment | Ingreso comisión; sin inventario/costo propio | — | — | `invoice_cost` omitido |
+| Consignación (costo) | `sale_profitability` consignment | Sin inventario/costo propio | — | — | `invoice_cost` omitido |
+| Consignación (factura) | `invoices` | **Pendiente C-14**: hoy `sale_credit` reconoce el total de la factura como ingreso propio; falta separar comisión propia y obligación al tercero | — | — | Requiere decisión C |
 | Reverso por anulación | pago/nota anulada | Inverso del original | Créditos | Débitos | `<origen>:reversal` |
 | Período cerrado | cualquier evento | — | — | — | Queda `failed` visible |
 | USD sin tasa | factura/cobro USD | — | — | — | Queda `failed` visible; no inventa base |
@@ -60,6 +61,7 @@
 - La UI permite guardar reglas y reintentar; no activa cuentas ni política productiva.
 - Un comprobante fiscal ligado a `purchase_order_id` no genera compra duplicada.
 - La permuta permanece bloqueada: ver [`task-8-permuta-dependency.md`](./task-8-permuta-dependency.md).
+- La factura de consignación aún no separa el ingreso propio de la obligación al tercero; el costo propio sí se omite. No se declara conciliada la cuenta de consignación hasta la decisión C-14.
 
 ## Evidencia
 

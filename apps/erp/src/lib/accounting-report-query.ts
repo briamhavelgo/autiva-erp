@@ -3,6 +3,10 @@ import { buildBalanceSheet, buildIncomeStatement, type AccountingAccountMeta } f
 import { trialBalance } from "@/lib/accounting-reconciliation";
 
 type SupabaseClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
+type AccountingReportQueryLine = AccountingReportData["lines"][number] & {
+  base_debit: number;
+  base_credit: number;
+};
 
 export interface AccountingReportFilters {
   from?: string;
@@ -25,45 +29,80 @@ export async function fetchAccountingReportData(
   dealerId: string,
   filters: AccountingReportFilters
 ): Promise<AccountingReportData> {
-  const { data: accounts } = await supabase
+  const { data: accounts, error: accountsError } = await supabase
     .from("accounting_accounts")
     .select("id, code, name, type")
     .eq("dealer_id", dealerId)
     .order("code");
+  if (accountsError) throw new Error(`No se pudo cargar el catálogo contable: ${accountsError.message}`);
 
-  let entryQuery = supabase
-    .from("journal_entries")
-    .select("id, entry_date, description, status, source_type")
-    .eq("dealer_id", dealerId)
-    .in("status", ["posted", "reversed"])
-    .order("entry_date", { ascending: false })
-    .limit(2000);
-  if (filters.from) entryQuery = entryQuery.gte("entry_date", filters.from);
-  if (filters.to) entryQuery = entryQuery.lte("entry_date", filters.to);
-  if (filters.sourceType) entryQuery = entryQuery.eq("source_type", filters.sourceType);
-  const { data: entries } = await entryQuery;
+  const entries: AccountingReportData["entries"] = [];
+  for (let offset = 0; ; offset += 1000) {
+    let entryQuery = supabase
+      .from("journal_entries")
+      .select("id, entry_date, description, status, source_type")
+      .eq("dealer_id", dealerId)
+      .in("status", ["posted", "reversed"])
+      .order("entry_date", { ascending: false })
+      .order("id", { ascending: true });
+    if (filters.from) entryQuery = entryQuery.gte("entry_date", filters.from);
+    if (filters.to) entryQuery = entryQuery.lte("entry_date", filters.to);
+    if (filters.sourceType) entryQuery = entryQuery.eq("source_type", filters.sourceType);
+    const { data, error } = await entryQuery.range(offset, offset + 999);
+    if (error) throw new Error(`No se pudieron cargar los asientos: ${error.message}`);
+    const page = data ?? [];
+    entries.push(...page);
+    if (page.length < 1000) break;
+  }
 
-  const entryIds = (entries ?? []).map((entry) => entry.id);
-  let lineQuery = supabase
-    .from("journal_lines")
-    .select("entry_id, account_id, debit, credit, currency")
-    .eq("dealer_id", dealerId)
-    .in("entry_id", entryIds.length ? entryIds : ["00000000-0000-0000-0000-000000000000"]);
-  if (filters.accountId) lineQuery = lineQuery.eq("account_id", filters.accountId);
-  const { data: lines } = await lineQuery;
+  const entryIds = entries.map((entry) => entry.id);
+  const allLines: AccountingReportQueryLine[] = [];
+  for (let start = 0; start < entryIds.length; start += 500) {
+    const batchIds = entryIds.slice(start, start + 500);
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await supabase
+        .from("journal_lines")
+        .select("id, entry_id, account_id, debit, credit, base_debit, base_credit, currency")
+        .eq("dealer_id", dealerId)
+        .in("entry_id", batchIds)
+        .order("id", { ascending: true })
+        .range(offset, offset + 999);
+      if (error) throw new Error(`No se pudieron cargar las líneas contables: ${error.message}`);
+      const page = data ?? [];
+      allLines.push(...page);
+      if (page.length < 1000) break;
+    }
+  }
 
   const accountList = (accounts ?? []) as AccountingAccountMeta[];
-  const reportLines = (lines ?? []).map((line) => ({
+  const reportLines = allLines.map((line) => ({
     accountId: line.account_id,
-    debit: String(line.debit),
-    credit: String(line.credit)
+    debit: String(line.base_debit),
+    credit: String(line.base_credit)
   }));
+  const trialLines = filters.accountId
+    ? allLines.filter((line) => line.account_id === filters.accountId)
+    : allLines;
+  const reportTrialLines = trialLines.map((line) => ({
+    accountId: line.account_id,
+    debit: String(line.base_debit),
+    credit: String(line.base_credit)
+  }));
+  const selectedLines = filters.accountId
+    ? allLines.filter((line) => line.account_id === filters.accountId)
+    : allLines;
 
   return {
     accounts: accountList,
-    entries: entries ?? [],
-    lines: lines ?? [],
-    trial: trialBalance(reportLines),
+    entries,
+    lines: selectedLines.map(({ entry_id, account_id, debit, credit, currency }) => ({
+      entry_id,
+      account_id,
+      debit,
+      credit,
+      currency
+    })),
+    trial: trialBalance(reportTrialLines),
     income: buildIncomeStatement(accountList, reportLines),
     balance: buildBalanceSheet(accountList, reportLines)
   };

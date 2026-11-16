@@ -26,7 +26,7 @@
 - `supabase/tests/sale_fee_policy.test.sql` (16 pruebas): duplicado activo por vehículo, vehículo vendido, factura antes de estado facturado/entregado, cancelación posterior a emisión y orden sin vehículo.
 - Fixtures actualizados para seguir la secuencia válida factura → `invoiced` → `sold` → `delivered` en `service_customer_sales_history.test.sql` y `dgii_608_609_rls.test.sql`.
 - `supabase test db` → 39 archivos, 686 pruebas aprobadas.
-- Reejecución actual: `pnpm test` → ERP 59 archivos / 422 pruebas; CRM 9 / 43 y Landing 1 / 3; `pnpm typecheck` y `pnpm lint` → 3/3 paquetes; `pnpm build` → 3/3.
+- Reejecución 2026-11-11 16:59 (UTC-4): `pnpm test` → ERP 65 archivos / 442 pruebas; CRM 9 / 43 y Landing 1 / 3; `pnpm typecheck` y `pnpm lint` → 3/3 paquetes; `pnpm build` → 3/3; `supabase test db` → 57 archivos / 1,099 pruebas PASS, incluidas ventas, financiación, 607 y e-CF.
 - Presentación separada: `sale-fee-presentation.test.ts` 3/3. La orden, el contrato y la factura muestran los conceptos `informational`/`included` fuera del total cobrable; los legacy pendientes se muestran aparte. No se generan líneas fiscales ni XML por esos conceptos.
 - Compatibilidad legacy: `20261111162020_sale_fee_legacy_compat.sql` añade `classification_status` y `legacy_source`, preserva los importes históricos como `mode = legacy` y `pending_classification`, y rechaza `legacy` en las RPC de ventas nuevas. `sale_fee_legacy_compat.test.sql` → 6/6.
 - Evidencia sintética: [`task-3-capturas-sinteticas.md`](./task-3-capturas-sinteticas.md) y [`task-3-reconciliacion.md`](./task-3-reconciliacion.md); PDF 920,000, local 900,000 y recepción, todos con “BORRADOR DE PRUEBA”.
@@ -53,4 +53,11 @@
 - Sigue pendiente aplicar defaults diferenciados por origen en una política aprobada: importado `informational`, local sin automatismo y compra a dealer `included` solo con soporte/precio pactado. También siguen pendientes motivo/auditoría de excepciones y aprobación fiscal/e-CF; la ruta no es desplegable como política productiva.
 - Las migraciones previas de integridad/modos/documentos se aplicaron solo al stack local (`supabase migration up`). No se creó ni aplicó una migración para este gate; no hubo migración remota ni cambio de estado/checklist Trello. El comentario técnico previo a #29 no implica aceptación. Sin commit ni push.
 - El reset de `seed-demo` en este stack quedó bloqueado por `lead_activities`, que revoca `DELETE` incluso a `service_role`; es una limitación previa del entorno local y no se relajó la inmutabilidad. La secuencia de emisión/entrega del seed está cubierta por las pruebas pgTAP.
+
+## Borradores versionados por dealer — 2026-11-13
+
+- `supabase/migrations/20261113155205_dealer_sale_fee_policy_drafts.sql` agrega versiones tenant-scoped, con RLS de lectura para owner/admin del dealer y creación mediante RPC `service_role` que vuelve a comprobar el actor. La versión se asigna bajo lock del dealer; la tabla solo admite `draft` y no concede escritura directa.
+- Configuración permite guardar versiones con fechas propuestas y registra auditoría. F-01/F-02 se almacenan como propuesta sin efecto, con revisión profesional pendiente y mapeo por concepto/origen incompleto. No hay acción de activación y el flujo de ventas no lee esta tabla.
+- Verificación focal: `pnpm --filter @autiva/erp test -- tests/sale-fee-policy-draft.test.ts tests/sale-fee-policy.test.ts` → 2 archivos / 10 pruebas; `pnpm --filter @autiva/erp typecheck` y `pnpm --filter @autiva/erp lint` pasan. `supabase test db` → 61 archivos / 1,168 pruebas PASS, incluido el pgTAP de borradores (17). Migración aplicada solo al stack local.
+- No se aplicó migración remota, no se modificó Trello y #32 permanece abierto hasta completar el mapeo y obtener aprobación fiscal-contable profesional.
 

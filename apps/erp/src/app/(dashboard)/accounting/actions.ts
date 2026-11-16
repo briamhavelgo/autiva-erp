@@ -1,9 +1,15 @@
 "use server";
 
+import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseServerClient, type Json } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
+import {
+  parseAccountingAuxiliaryCsv,
+  parseAccountingOpeningCsv,
+  type AccountingImportIssue
+} from "@/lib/accounting-imports";
 import { withPermission } from "@/lib/server-action";
 
 const ACCOUNT_TYPES = ["asset", "liability", "equity", "income", "expense"] as const;
@@ -17,6 +23,110 @@ function isIsoDate(value: string) {
 function round2(value: number) {
   return Math.round(value * 100) / 100;
 }
+
+const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
+
+function importError(issues: AccountingImportIssue[]) {
+  return issues.slice(0, 20).map((issue) => `Línea ${issue.line}: ${issue.message}`).join("\n")
+    + (issues.length > 20 ? `\n… y ${issues.length - 20} errores más.` : "");
+}
+
+function fileKey(dealerId: string, scope: string, fileBytes: Uint8Array) {
+  return createHash("sha256")
+    .update(dealerId)
+    .update(":")
+    .update(scope)
+    .update(":")
+    .update(fileBytes)
+    .digest("hex");
+}
+
+function isCsvFile(file: FormDataEntryValue | null): file is File {
+  return file instanceof File && file.size > 0 && file.size <= MAX_IMPORT_BYTES;
+}
+
+export const importAccountingOpeningAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const file = formData.get("file");
+  const cutDate = String(formData.get("cut_date") ?? "");
+  if (!isCsvFile(file)) return { error: "Selecciona un CSV de hasta 2 MB." };
+  if (!isIsoDate(cutDate)) return { error: "Fecha de corte inválida." };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: accounts, error: accountsError } = await supabase
+    .from("accounting_accounts")
+    .select("id, code, is_active, is_postable")
+    .eq("dealer_id", dealerId);
+  if (accountsError) return { error: `No se pudo leer el catálogo: ${accountsError.message}` };
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const parsed = parseAccountingOpeningCsv(new TextDecoder().decode(bytes), accounts ?? []);
+  if (parsed.errors.length > 0) return { error: importError(parsed.errors) };
+  if (parsed.rows.length === 0) return { error: "El archivo no contiene líneas de apertura." };
+
+  const { data: entryId, error } = await createSupabaseAdminClient().rpc("import_accounting_opening", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_cut_date: cutDate,
+    p_lines: parsed.rows as unknown as Json,
+    p_idempotency_key: fileKey(dealerId, cutDate, bytes)
+  });
+  if (error || !entryId) return { error: `No se importó la apertura: ${error?.message ?? "sin asiento resultante"}` };
+
+  await logAudit({
+    action: "create",
+    entity: "accounting_opening_import",
+    entityId: entryId,
+    meta: { cut_date: cutDate, count: parsed.rows.length, source: file.name },
+    dealerId,
+    actorId: userId
+  });
+  revalidatePath("/accounting");
+  revalidatePath("/accounting/reports");
+  return { success: `Apertura importada: ${parsed.rows.length} línea(s)` };
+});
+
+export const importAccountingAuxiliariesAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const file = formData.get("file");
+  const periodId = String(formData.get("period_id") ?? "");
+  if (!isCsvFile(file)) return { error: "Selecciona un CSV de hasta 2 MB." };
+  if (!periodId) return { error: "Selecciona un período abierto." };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: period, error: periodError } = await supabase
+    .from("accounting_periods")
+    .select("id, ends_on, status")
+    .eq("dealer_id", dealerId)
+    .eq("id", periodId)
+    .maybeSingle();
+  if (periodError || !period) return { error: `No se encontró el período: ${periodError?.message ?? ""}` };
+  if (period.status !== "open") return { error: "Solo se pueden importar auxiliares a un período abierto." };
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const parsed = parseAccountingAuxiliaryCsv(new TextDecoder().decode(bytes));
+  if (parsed.errors.length > 0) return { error: importError(parsed.errors) };
+
+  const { data: importId, error } = await createSupabaseAdminClient().rpc("import_accounting_auxiliaries", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_period_id: period.id,
+    p_cut_date: period.ends_on,
+    p_lines: parsed.rows as unknown as Json,
+    p_idempotency_key: fileKey(dealerId, `${period.id}:${period.ends_on}`, bytes)
+  });
+  if (error || !importId) return { error: `No se importaron los auxiliares: ${error?.message ?? "sin importación resultante"}` };
+
+  await logAudit({
+    action: "create",
+    entity: "accounting_auxiliary_import",
+    entityId: importId,
+    meta: { period_id: period.id, cut_date: period.ends_on, count: parsed.rows.length, source: file.name },
+    dealerId,
+    actorId: userId
+  });
+  revalidatePath("/accounting");
+  revalidatePath("/accounting/reconciliation");
+  return { success: `Auxiliares importados al ${period.ends_on}: ${parsed.rows.length} línea(s)` };
+});
 
 export const createAccountingAccountAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
   const code = String(formData.get("code") ?? "").trim();

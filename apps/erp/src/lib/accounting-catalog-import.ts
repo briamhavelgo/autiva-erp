@@ -84,12 +84,12 @@ function normalize(value: string) {
   return value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 
-interface CsvRecord {
+export interface CsvRecord {
   values: string[];
   line: number;
 }
 
-function parseCsvRecords(text: string): { records: CsvRecord[]; error?: string } {
+export function parseCsvRecords(text: string): { records: CsvRecord[]; error?: string } {
   const records: CsvRecord[] = [];
   const input = text.replace(/^\uFEFF/, "");
   let field = "";

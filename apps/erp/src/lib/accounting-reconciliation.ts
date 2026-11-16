@@ -53,6 +53,33 @@ export interface PostedInvoiceLine {
   credit: string;
 }
 
+export const ACCOUNTING_CONTROL_ROLES = [
+  "accounts_receivable",
+  "accounts_payable",
+  "cash",
+  "bank",
+  "inventory"
+] as const;
+
+export type AccountingControlRole = (typeof ACCOUNTING_CONTROL_ROLES)[number];
+
+export interface AuxiliaryControlBalanceInput {
+  dealerId: string;
+  mappings: Array<{ dealerId: string; role: AccountingControlRole; accountId: string }>;
+  auxiliary: Array<{ dealerId: string; role: AccountingControlRole; baseAmount: string }>;
+  control: Array<{ dealerId: string; accountId: string; debit: string; credit: string }>;
+}
+
+export interface AuxiliaryControlBalanceRow {
+  role: AccountingControlRole;
+  auxiliaryCents: bigint;
+  controlCents: bigint;
+  differenceCents: bigint;
+  hasSnapshot: boolean;
+  hasMapping: boolean;
+  balanced: boolean;
+}
+
 export interface InvoiceReconciliationRow {
   dealerId: string;
   sourceType: string;
@@ -194,6 +221,37 @@ export function reconcileInvoiceTotals(
       invoiceTotalCents,
       postedCents,
       differenceCents: invoiceTotalCents - postedCents
+    };
+  });
+}
+
+export function reconcileAuxiliaryControls(input: AuxiliaryControlBalanceInput): AuxiliaryControlBalanceRow[] {
+  return ACCOUNTING_CONTROL_ROLES.map((role) => {
+    const auxiliaryLines = input.auxiliary.filter((line) => line.dealerId === input.dealerId && line.role === role);
+    const accountIds = new Set(
+      input.mappings
+        .filter((mapping) => mapping.dealerId === input.dealerId && mapping.role === role)
+        .map((mapping) => mapping.accountId)
+    );
+    let auxiliaryCents = 0n;
+    let controlCents = 0n;
+    for (const line of auxiliaryLines) auxiliaryCents += toCents(line.baseAmount, `${role}.auxiliary`);
+    for (const line of input.control) {
+      if (line.dealerId !== input.dealerId || !accountIds.has(line.accountId)) continue;
+      controlCents += toCents(line.debit, `${role}.debit`) - toCents(line.credit, `${role}.credit`);
+    }
+    if (role === "accounts_payable") controlCents = -controlCents;
+    const differenceCents = controlCents - auxiliaryCents;
+    const hasSnapshot = auxiliaryLines.length > 0;
+    const hasMapping = accountIds.size > 0;
+    return {
+      role,
+      auxiliaryCents,
+      controlCents,
+      differenceCents,
+      hasSnapshot,
+      hasMapping,
+      balanced: hasSnapshot && hasMapping && differenceCents === 0n
     };
   });
 }
