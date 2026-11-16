@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger, Textarea } from "@autiva/ui/components";
 import { Pencil, Plus } from "lucide-react";
@@ -28,6 +28,8 @@ type PurchaseOrderSupportRow = {
   created_at: string;
   void_reason: string | null;
 };
+import { getOrCreateSettlementPaymentId, resetSettlementPaymentId, SETTLEMENT_PAYMENT_METHOD_LABELS, SETTLEMENT_STATUS_LABELS, settlementBalance, type ConsignmentSettlementSummary } from "@/lib/consignment-settlement";
+import { createConsignmentSettlementAction, payConsignmentSettlementAction, voidConsignmentSettlementAction, voidConsignmentSettlementPaymentAction } from "./actions";
 
 export interface OrderRow {
   id: string;
@@ -69,6 +71,7 @@ export interface ConsignmentRow {
   notes: string | null;
   commission_rate: number;
   status: string;
+  settlement: ConsignmentSettlementSummary | null;
 }
 
 export interface SupplierRow {
@@ -394,7 +397,171 @@ const auctionColumns = (role: string): Column<AuctionRow>[] => [
   }
 ];
 
-const consignmentColumns = (role: string): Column<ConsignmentRow>[] => [
+interface MoneySource {
+  id: string;
+  name: string;
+  currency: string;
+}
+
+function SettlementPayFields({ settlement, cashBoxes, bankAccounts, today }: { settlement: ConsignmentSettlementSummary; cashBoxes: MoneySource[]; bankAccounts: MoneySource[]; today: string }) {
+  const [method, setMethod] = useState("cash");
+  const { pending } = settlementBalance(settlement.owner_amount, settlement.payments);
+  const boxes = cashBoxes.filter((b) => b.currency === settlement.currency);
+  const banks = bankAccounts.filter((b) => b.currency === settlement.currency);
+  const prefix = "pay-" + settlement.id;
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        Pendiente con el propietario: <span className="font-semibold text-foreground">{fmtMoney(pending, settlement.currency)}</span>
+      </p>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={prefix + "-amount"} help="Monto que se entrega ahora. Puede ser un pago parcial.">Monto *</HelpLabel>
+          <Input id={prefix + "-amount"} name="amount" type="number" min={0.01} max={pending} step="0.01" defaultValue={pending} required />
+        </div>
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={prefix + "-date"} help="Fecha en que se entregó el dinero.">Fecha *</HelpLabel>
+          <Input id={prefix + "-date"} name="payment_date" type="date" max={today} defaultValue={today} required />
+        </div>
+      </div>
+      <div className="grid gap-2">
+        <HelpLabel htmlFor={prefix + "-method"} help="Cómo sale el dinero: efectivo desde una caja abierta, o transferencia o cheque desde una cuenta bancaria.">Medio de pago *</HelpLabel>
+        <Select name="method" value={method} onValueChange={setMethod}>
+          <SelectTrigger id={prefix + "-method"} aria-label="Medio de pago"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="cash">Efectivo (caja)</SelectItem>
+            <SelectItem value="transfer">Transferencia (banco)</SelectItem>
+            <SelectItem value="check">Cheque (banco)</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      {method === "cash" ? (
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={prefix + "-box"} help="Solo se listan cajas abiertas en la misma moneda de la liquidación.">Caja *</HelpLabel>
+          <Select name="cash_box_id">
+            <SelectTrigger id={prefix + "-box"} aria-label="Caja"><SelectValue placeholder="Selecciona una caja" /></SelectTrigger>
+            <SelectContent>
+              {boxes.length ? boxes.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>) : <SelectEmpty>No hay una caja abierta en {settlement.currency}.</SelectEmpty>}
+            </SelectContent>
+          </Select>
+        </div>
+      ) : (
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={prefix + "-bank"} help="Solo se listan cuentas activas en la misma moneda de la liquidación.">Cuenta bancaria *</HelpLabel>
+          <Select name="bank_account_id">
+            <SelectTrigger id={prefix + "-bank"} aria-label="Cuenta bancaria"><SelectValue placeholder="Selecciona una cuenta" /></SelectTrigger>
+            <SelectContent>
+              {banks.length ? banks.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>) : <SelectEmpty>No hay una cuenta activa en {settlement.currency}.</SelectEmpty>}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+      <div className="grid gap-2">
+        <HelpLabel htmlFor={prefix + "-note"} help="Referencia opcional: número de transferencia, cheque o recibo.">Nota</HelpLabel>
+        <Textarea id={prefix + "-note"} name="note" rows={2} maxLength={500} />
+      </div>
+    </div>
+  );
+}
+
+function SettlementPaymentDialog({ settlement, ownerName, cashBoxes, bankAccounts, today }: { settlement: ConsignmentSettlementSummary; ownerName: string; cashBoxes: MoneySource[]; bankAccounts: MoneySource[]; today: string }) {
+  const [paymentId, setPaymentId] = useState("");
+
+  useEffect(() => {
+    setPaymentId(getOrCreateSettlementPaymentId(sessionStorage, settlement.id, () => crypto.randomUUID()));
+  }, [settlement.id]);
+
+  const rotatePaymentId = useCallback(() => {
+    setPaymentId(resetSettlementPaymentId(sessionStorage, settlement.id, () => crypto.randomUUID()));
+  }, [settlement.id]);
+
+  useEffect(() => {
+    if (paymentId && settlement.payments.some((payment) => payment.id === paymentId)) rotatePaymentId();
+  }, [paymentId, rotatePaymentId, settlement.payments]);
+
+  return (
+    <FormDialog
+      title="Pagar al propietario"
+      description={"Registra un pago a " + ownerName + ". Sale de una caja abierta o de una cuenta bancaria y queda en su historial."}
+      action={payConsignmentSettlementAction}
+      submitLabel="Registrar pago"
+      onSuccess={rotatePaymentId}
+      hiddenInputs={[
+        { name: "settlement_id", value: settlement.id },
+        { name: "payment_id", value: paymentId }
+      ]}
+      trigger={<Button size="sm" className="mr-2">Pagar</Button>}
+    >
+      <SettlementPayFields settlement={settlement} cashBoxes={cashBoxes} bankAccounts={bankAccounts} today={today} />
+    </FormDialog>
+  );
+}
+
+function SettlementPaymentsPanel({ settlement, cashBoxes }: { settlement: ConsignmentSettlementSummary; cashBoxes: MoneySource[] }) {
+  const active = settlement.payments.filter((p) => p.status === "active");
+  const prefix = "void-" + settlement.id;
+  const { paid, pending } = settlementBalance(settlement.owner_amount, settlement.payments);
+  const [selectedPaymentId, setSelectedPaymentId] = useState(active.at(-1)?.id ?? "");
+  const selectedPayment = active.find((payment) => payment.id === selectedPaymentId) ?? active.at(-1);
+  const reversalCashBoxes = cashBoxes.filter((box) => box.currency === settlement.currency);
+  const requiresReversalCashBox = selectedPayment?.method === "cash"
+    && !cashBoxes.some((box) => box.id === selectedPayment.cash_box_id);
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        Pagado {fmtMoney(paid, settlement.currency)} · Pendiente {fmtMoney(pending, settlement.currency)}
+      </p>
+      <ul className="divide-y rounded-md border text-sm">
+        {settlement.payments.map((p) => (
+          <li key={p.id} className="flex items-start justify-between gap-3 p-2">
+            <span>
+              {fmtDate(p.payment_date)} · {SETTLEMENT_PAYMENT_METHOD_LABELS[p.method] ?? p.method}
+              {p.note ? <span className="block text-xs text-muted-foreground">{p.note}</span> : null}
+              {p.status === "void" ? <span className="block text-xs text-destructive">Anulado: {p.void_reason}</span> : null}
+            </span>
+            <span className={p.status === "void" ? "font-medium text-muted-foreground line-through" : "font-semibold"}>{fmtMoney(p.amount, settlement.currency)}</span>
+          </li>
+        ))}
+      </ul>
+      {active.length ? (
+        <>
+          <div className="grid gap-2">
+            <HelpLabel htmlFor={prefix + "-payment"} help="Anular un pago reversa su movimiento de caja o banco y reabre la liquidación.">Pago a anular</HelpLabel>
+            <Select name="payment_id" value={selectedPayment?.id ?? ""} onValueChange={setSelectedPaymentId}>
+              <SelectTrigger id={prefix + "-payment"} aria-label="Pago a anular"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {active.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>{fmtDate(p.payment_date) + " · " + (SETTLEMENT_PAYMENT_METHOD_LABELS[p.method] ?? p.method) + " · " + fmtMoney(p.amount, settlement.currency)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {requiresReversalCashBox ? (
+            <div className="grid gap-2">
+              <HelpLabel htmlFor={prefix + "-reversal-box"} help="La caja original ya cerró; la reversa se registra como ingreso en una caja abierta y no modifica el arqueo anterior.">Caja abierta para la reversa *</HelpLabel>
+              <Select name="reversal_cash_box_id" required>
+                <SelectTrigger id={prefix + "-reversal-box"} aria-label="Caja abierta para la reversa"><SelectValue placeholder="Selecciona una caja" /></SelectTrigger>
+                <SelectContent>
+                  {reversalCashBoxes.length ? reversalCashBoxes.map((box) => (
+                    <SelectItem key={box.id} value={box.id}>{box.name}</SelectItem>
+                  )) : <SelectEmpty>No hay una caja abierta en {settlement.currency}.</SelectEmpty>}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
+          <div className="grid gap-2">
+            <HelpLabel htmlFor={prefix + "-reason"} help="Queda registrado en el pago y en la auditoría.">Motivo *</HelpLabel>
+            <Input id={prefix + "-reason"} name="reason" minLength={5} maxLength={200} required />
+          </div>
+        </>
+      ) : (
+        <p className="text-sm text-muted-foreground">No hay pagos activos que anular.</p>
+      )}
+    </div>
+  );
+}
+
+const consignmentColumns = (role: string, cashBoxes: MoneySource[], bankAccounts: MoneySource[], today: string): Column<ConsignmentRow>[] => [
   { key: "vehicle", header: "Vehículo", cell: (c) => c.vehicle },
   { key: "owner_name", header: "Propietario", cell: (c) => c.owner_name },
   { key: "received_at", header: "Recepción", hideOnMobile: true, sortValue: (c) => c.received_at, cell: (c) => fmtDate(c.received_at) },
@@ -404,10 +571,74 @@ const consignmentColumns = (role: string): Column<ConsignmentRow>[] => [
   { key: "commission_rate", header: "Comisión", className: "text-right", cell: (c) => `${c.commission_rate}%` },
   { key: "status", header: "Estado", cell: (c) => <span>{CONSIGNMENT_STATUS_LABELS[c.status] ?? c.status}</span> },
   {
+    key: "settlement",
+    header: "Saldo propietario",
+    className: "text-right",
+    sortValue: (c) => c.settlement?.owner_amount ?? 0,
+    cell: (c) =>
+      c.settlement ? (
+        <div title={`Venta ${fmtMoney(c.settlement.sale_amount, c.settlement.currency)} − comisión ${fmtMoney(c.settlement.commission_amount, c.settlement.currency)}`}>
+          <span className="font-semibold">{fmtMoney(c.settlement.owner_amount, c.settlement.currency)}</span>
+          <span className="block text-xs text-muted-foreground">
+            {SETTLEMENT_STATUS_LABELS[c.settlement.status] ?? c.settlement.status}
+            {c.settlement.payments.length ? " · pendiente " + fmtMoney(settlementBalance(c.settlement.owner_amount, c.settlement.payments).pending, c.settlement.currency) : ""}
+          </span>
+        </div>
+      ) : (
+        "-"
+      )
+  },
+  {
     key: "actions",
     header: "",
     className: "text-right",
     cell: (c) => (
+      <>
+      <RoleGate role={role} module="finance">
+        {c.status === "sold" && !c.settlement && (
+          <FormDialog
+            title="Liquidar al propietario"
+            description={`Calcula lo que corresponde a ${c.owner_name} por la venta de ${c.vehicle}.`}
+            action={createConsignmentSettlementAction}
+            submitLabel="Calcular liquidación"
+            hiddenInputs={[{ name: "consignment_id", value: c.id }]}
+            trigger={<Button size="sm" className="mr-2">Liquidar</Button>}
+          >
+            <p className="text-sm text-muted-foreground">
+              Saldo del propietario = precio de venta de la orden − comisión ({c.commission_rate}%). El cálculo queda guardado y no incluye deducciones ni el pago al propietario.
+            </p>
+          </FormDialog>
+        )}
+        {c.settlement?.status === "open" && (
+            <SettlementPaymentDialog settlement={c.settlement} ownerName={c.owner_name} cashBoxes={cashBoxes} bankAccounts={bankAccounts} today={today} />
+        )}
+        {c.settlement && c.settlement.payments.length > 0 && (
+          <FormDialog
+            title="Pagos al propietario"
+            description="Historial de pagos de esta liquidación. Un pago anulado reversa su movimiento y reabre el saldo."
+            action={voidConsignmentSettlementPaymentAction}
+            submitLabel="Anular pago seleccionado"
+            trigger={<Button size="sm" variant="outline" className="mr-2">Pagos</Button>}
+          >
+            <SettlementPaymentsPanel settlement={c.settlement} cashBoxes={cashBoxes} />
+          </FormDialog>
+        )}
+        {c.settlement?.status === "open" && !c.settlement.payments.some((p) => p.status === "active") && (
+          <FormDialog
+            title="Anular liquidación"
+            description="Solo se puede anular una liquidación sin pagos activos. Después se puede calcular de nuevo."
+            action={voidConsignmentSettlementAction}
+            submitLabel="Anular liquidación"
+            hiddenInputs={[{ name: "settlement_id", value: c.settlement.id }]}
+            trigger={<Button size="sm" variant="outline" className="mr-2">Anular</Button>}
+          >
+            <div className="grid gap-2">
+              <HelpLabel htmlFor={"void-settlement-" + c.settlement.id} help="Queda registrado en la liquidación y en la auditoría.">Motivo *</HelpLabel>
+              <Input id={"void-settlement-" + c.settlement.id} name="reason" minLength={5} maxLength={200} required />
+            </div>
+          </FormDialog>
+        )}
+      </RoleGate>
       <RoleGate role={role} module="purchases">
         {c.status === "in" && (
           <FormDialog
@@ -431,6 +662,7 @@ const consignmentColumns = (role: string): Column<ConsignmentRow>[] => [
           <ConsignmentStatusFields consignment={c} />
         </FormDialog>
       </RoleGate>
+      </>
     )
   }
 ];
@@ -441,6 +673,9 @@ export function PurchasesClient({
   consignments,
   suppliers,
   vehicleOptions,
+  cashBoxes,
+  bankAccounts,
+  today,
   role
 }: {
   orders: OrderRow[];
@@ -448,6 +683,9 @@ export function PurchasesClient({
   consignments: ConsignmentRow[];
   suppliers: SupplierRow[];
   vehicleOptions: { id: string; label: string }[];
+  cashBoxes: MoneySource[];
+  bankAccounts: MoneySource[];
+  today: string;
   role: string;
 }) {
   const supplierColumns: Column<SupplierRow>[] = [
@@ -576,7 +814,7 @@ export function PurchasesClient({
       <TabsContent value="consignments" className="space-y-4">
         <DataTable
           data={consignments}
-          columns={consignmentColumns(role)}
+          columns={consignmentColumns(role, cashBoxes, bankAccounts, today)}
           emptyTitle="Sin consignaciones"
           pageSize={10}
           toolbar={

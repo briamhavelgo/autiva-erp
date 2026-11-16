@@ -12,6 +12,7 @@ import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { OrderActions } from "./order-actions";
 import { SaleDocumentsPanel } from "./documents-panel";
 import { SaleTradeInPanel } from "./trade-in-panel";
+import { SaleAgreementsPanel } from "@/components/sale-agreements-panel";
 
 const FLOW = ["draft", "confirmed", "invoiced", "delivered"] as const;
 const FEE_LABELS: Record<string, string> = { placa: "Primera Placa", marbete: "Marbete", co2: "Emisiones CO2" };
@@ -295,6 +296,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           <SaleDocumentsPanel orderId={order.id} documents={saleDocuments ?? []} />
         </CardContent>
       </Card>
+      <SaleAgreementsPanel orderId={order.id} />
     </div>
   );
 }

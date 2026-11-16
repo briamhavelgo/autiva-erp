@@ -10,6 +10,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { VerifyDocumentsForm } from "./verify-documents-form";
 import { CustomerActions } from "./customer-actions";
 import { PostSaleForm } from "./post-sale-form";
+import { SaleAgreementsPanel } from "@/components/sale-agreements-panel";
 
 interface InvoiceRecord {
   id: string;
@@ -275,6 +276,8 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
       </Card>
 
       {/* Formulario de Calificación y Encuesta de Satisfacción Post-Venta */}
+      <SaleAgreementsPanel customerId={customer.id} />
+
       <PostSaleForm
         customerId={customer.id}
         initial={{
