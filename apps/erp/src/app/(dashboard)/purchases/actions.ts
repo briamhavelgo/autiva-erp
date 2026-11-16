@@ -1,22 +1,127 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient, type Currency } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
+import { z } from "zod";
 import { isValidCountryCode } from "@/lib/dgii-609-catalog";
 import { parseConsignmentTerms } from "@/lib/consignment-terms";
+import { validateSaleFeePolicyEvidenceFile } from "@/lib/sale-fee-policy-evidence";
 import { parseSettlementPayment, settlementErrorMessage } from "@/lib/consignment-settlement";
 import { withPermission } from "@/lib/server-action";
 
 export interface ActionResult {
   error?: string;
   success?: string;
+  signedUrl?: string;
 }
 
 function toNull(v: string | undefined): string | null {
   return v && v.trim() ? v.trim() : null;
 }
+
+const purchaseOrderSupportType = z.enum(["dealer_invoice", "purchase_agreement", "other"]);
+
+export const uploadPurchaseOrderSupportAction = withPermission("purchases", async (formData, dealerId, userId): Promise<ActionResult> => {
+  const purchaseOrderId = String(formData.get("purchase_order_id") ?? "");
+  const supportType = purchaseOrderSupportType.safeParse(formData.get("support_type"));
+  const reference = String(formData.get("reference") ?? "").trim();
+  const file = formData.get("file");
+  if (!z.string().uuid().safeParse(purchaseOrderId).success) return { error: "Orden de compra inválida" };
+  if (!supportType.success) return { error: "Tipo de soporte inválido" };
+  if (reference.length > 200) return { error: "La referencia no puede superar 200 caracteres" };
+  if (!(file instanceof File)) return { error: "Adjunta un archivo en PDF, XML, JPG o PNG (máximo 10 MB)" };
+
+  const validatedFile = await validateSaleFeePolicyEvidenceFile(file);
+  if (!validatedFile) return { error: "Formato no válido; adjunta un PDF, XML, JPG o PNG de máximo 10 MB" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: purchaseOrder } = await supabase.from("purchase_orders")
+    .select("id")
+    .eq("id", purchaseOrderId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (!purchaseOrder) return { error: "La orden de compra no pertenece a este concesionario" };
+
+  const id = randomUUID();
+  const path = `${dealerId}/purchases/${purchaseOrderId}/${id}.${validatedFile.extension}`;
+  const admin = createSupabaseAdminClient();
+  const { error: uploadError } = await admin.storage.from("tax-documents").upload(path, file, {
+    contentType: validatedFile.mime,
+    upsert: false
+  });
+  if (uploadError) return { error: `No se pudo guardar el soporte: ${uploadError.message}` };
+
+  const { data, error } = await admin.from("purchase_order_support_documents").insert({
+    id,
+    dealer_id: dealerId,
+    purchase_order_id: purchaseOrderId,
+    support_type: supportType.data,
+    reference: reference || null,
+    source_file_path: path,
+    source_mime: validatedFile.mime,
+    status: "active",
+    created_by: userId
+  }).select("id").maybeSingle();
+  if (error || !data) {
+    const { error: cleanupError } = await admin.storage.from("tax-documents").remove([path]);
+    if (cleanupError) return { error: `No se guardó el registro (${error?.message ?? "sin confirmación"}) y no se pudo limpiar el archivo temporal (${cleanupError.message}).` };
+    return { error: error?.message ?? "No se pudo confirmar el registro del soporte" };
+  }
+
+  await logAudit({ action: "create", entity: "purchase_order_support_document", entityId: id, dealerId });
+  revalidatePath("/purchases");
+  return { success: "Soporte agregado a la orden" };
+});
+
+export const voidPurchaseOrderSupportAction = withPermission("purchases", async (formData, dealerId, userId): Promise<ActionResult> => {
+  const id = String(formData.get("support_document_id") ?? "");
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!z.string().uuid().safeParse(id).success) return { error: "Soporte no encontrado" };
+  if (reason.length < 5 || reason.length > 1000) return { error: "Indica un motivo de anulación de 5 a 1000 caracteres" };
+
+  const admin = createSupabaseAdminClient();
+  const { data, error } = await admin.from("purchase_order_support_documents").update({
+    status: "voided",
+    void_reason: reason,
+    voided_at: new Date().toISOString(),
+    voided_by: userId
+  })
+    .eq("id", id)
+    .eq("dealer_id", dealerId)
+    .eq("status", "active")
+    .select("id")
+    .maybeSingle();
+  if (error) return { error: error.message };
+  if (!data) return { error: "El soporte no existe o ya fue anulado" };
+
+  await logAudit({ action: "status_change", entity: "purchase_order_support_document", entityId: id, meta: { status: "voided", reason }, dealerId });
+  revalidatePath("/purchases");
+  return { success: "Soporte anulado; el archivo se conserva" };
+});
+
+export const createPurchaseOrderSupportDownloadUrlAction: (previousState: ActionResult, formData: FormData) => Promise<ActionResult> = withPermission("purchases", async (formData, dealerId): Promise<ActionResult> => {
+  const id = String(formData.get("support_document_id") ?? "");
+  if (!z.string().uuid().safeParse(id).success) return { error: "Soporte no encontrado" };
+
+  const admin = createSupabaseAdminClient();
+  const { data: document, error } = await admin.from("purchase_order_support_documents")
+    .select("source_file_path")
+    .eq("id", id)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (error || !document) return { error: error?.message ?? "Soporte no encontrado" };
+  if (!document.source_file_path.startsWith(`${dealerId}/purchases/`)) {
+    return { error: "La ruta del soporte no pertenece a este concesionario" };
+  }
+
+  const { data, error: signedUrlError } = await admin.storage.from("tax-documents")
+    .createSignedUrl(document.source_file_path, 60, { download: true });
+  if (signedUrlError || !data) return { error: signedUrlError?.message ?? "No se pudo preparar la descarga" };
+  return { signedUrl: data.signedUrl };
+});
 
 export const createSupplierAction = withPermission("purchases", async (formData, dealerId) => {
   const name = String(formData.get("name") ?? "");

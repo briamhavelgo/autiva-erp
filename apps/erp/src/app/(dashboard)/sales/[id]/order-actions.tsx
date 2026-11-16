@@ -6,7 +6,7 @@ import {
   cancelSaleOrderAction, confirmSaleOrderAction, deliverSaleOrderAction, emitInvoiceAction
 } from "../actions";
 
-export function OrderActions({ orderId, status, ncfType }: { orderId: string; status: string; ncfType?: string | null }) {
+export function OrderActions({ orderId, status, ncfType, hasTradeIn = false }: { orderId: string; status: string; ncfType?: string | null; hasTradeIn?: boolean }) {
   const confirm = useToastAction(confirmSaleOrderAction);
   const cancel = useToastAction(cancelSaleOrderAction);
   const invoice = useToastAction(emitInvoiceAction);
@@ -22,10 +22,14 @@ export function OrderActions({ orderId, status, ncfType }: { orderId: string; st
       ) : null}
 
       {status === "confirmed" ? (
-        <form action={invoice.submit}>
-          <input type="hidden" name="order_id" value={orderId} />
-          <Button type="submit" variant="brand" disabled={invoice.pending}>Emitir factura NCF ({ncfType ?? "B01"})</Button>
-        </form>
+        hasTradeIn ? (
+          <p className="self-center text-xs text-muted-foreground">Emisión bloqueada: el valor de la permuta aún no se aplica a la venta.</p>
+        ) : (
+          <form action={invoice.submit}>
+            <input type="hidden" name="order_id" value={orderId} />
+            <Button type="submit" variant="brand" disabled={invoice.pending}>Emitir factura NCF ({ncfType ?? "B01"})</Button>
+          </form>
+        )
       ) : null}
 
       {status === "invoiced" ? (
@@ -36,10 +40,14 @@ export function OrderActions({ orderId, status, ncfType }: { orderId: string; st
       ) : null}
 
       {status === "draft" || status === "confirmed" ? (
-        <form action={cancel.submit}>
-          <input type="hidden" name="order_id" value={orderId} />
-          <Button type="submit" variant="outline" disabled={cancel.pending}>Cancelar</Button>
-        </form>
+        hasTradeIn ? (
+          <p className="self-center text-xs text-muted-foreground">Cancelación bloqueada: hay una permuta registrada.</p>
+        ) : (
+          <form action={cancel.submit}>
+            <input type="hidden" name="order_id" value={orderId} />
+            <Button type="submit" variant="outline" disabled={cancel.pending}>Cancelar</Button>
+          </form>
+        )
       ) : null}
     </div>
   );

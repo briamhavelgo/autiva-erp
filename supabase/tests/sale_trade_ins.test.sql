@@ -52,6 +52,41 @@ update public.profiles set dealer_id = 'a9111111-1111-4111-8111-111111111111', r
 update public.profiles set dealer_id = 'a9222222-2222-4222-8222-222222222222', role = 'sales' where id = 'a9222222-2222-4222-8222-222222222210';
 select set_config('autiva.bypass_profile_trigger', 'false', true);
 
+create function pg_temp.create_active_sale_document_policy(
+  p_policy_id uuid, p_dealer_id uuid, p_modality text, p_actor_profile_id uuid
+) returns void language plpgsql as $function$
+begin
+  insert into public.sale_document_policies (id, dealer_id, modality, version)
+  values (p_policy_id, p_dealer_id, p_modality, 1);
+  insert into public.sale_document_policy_requirements (dealer_id, policy_id, stage, document_code)
+  values
+    (p_dealer_id, p_policy_id, 'before_confirm', 'test_confirm'),
+    (p_dealer_id, p_policy_id, 'before_invoice', 'test_invoice'),
+    (p_dealer_id, p_policy_id, 'before_delivery', 'test_delivery');
+  perform public.approve_sale_document_policy(p_policy_id, p_actor_profile_id, 'Aprobador sintético de prueba', 'test://sale-trade-ins');
+  perform public.activate_sale_document_policy(p_policy_id, p_actor_profile_id);
+end;
+$function$;
+
+create function pg_temp.attach_test_sale_documents(p_dealer_id uuid, p_order_id uuid)
+returns void language sql as $function$
+  insert into public.documents (dealer_id, sale_order_id, name, sale_document_code)
+  values
+    (p_dealer_id, p_order_id, 'Synthetic test document', 'test_confirm'),
+    (p_dealer_id, p_order_id, 'Synthetic test document', 'test_invoice'),
+    (p_dealer_id, p_order_id, 'Synthetic test document', 'test_delivery')
+$function$;
+
+select pg_temp.create_active_sale_document_policy(
+  'a9111111-1111-4111-8111-111111111801', 'a9111111-1111-4111-8111-111111111111', 'bank_cash', 'a9111111-1111-4111-8111-111111111110'
+);
+select pg_temp.create_active_sale_document_policy(
+  'a9111111-1111-4111-8111-111111111802', 'a9111111-1111-4111-8111-111111111111', 'bank_additional', 'a9111111-1111-4111-8111-111111111110'
+);
+select pg_temp.create_active_sale_document_policy(
+  'a9111111-1111-4111-8111-111111111803', 'a9111111-1111-4111-8111-111111111111', 'bank', 'a9111111-1111-4111-8111-111111111110'
+);
+
 insert into public.ncf_sequences (dealer_id, ncf_type, prefix, current) values
   ('a9111111-1111-4111-8111-111111111111', 'B02', 'B02', 0);
 
@@ -275,6 +310,8 @@ select is(
 );
 
 -- 19-20. Facturar OV-PERM-01 y OV-PERM-02: crea 2 CxC independientes y libera vehículos recibidos a available
+select pg_temp.attach_test_sale_documents('a9111111-1111-4111-8111-111111111111', (select id from public.sale_orders where order_no = 'OV-PERM-01'));
+select pg_temp.attach_test_sale_documents('a9111111-1111-4111-8111-111111111111', (select id from public.sale_orders where order_no = 'OV-PERM-02'));
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 set local role service_role;
 select lives_ok(

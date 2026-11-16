@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   Car, ShoppingCart, BadgeDollarSign, Users, Wrench, Wallet, BookOpenCheck,
   FileText, Building2, ShieldCheck, LayoutDashboard, Target, Settings,
-  ClipboardList, ChevronsLeft, ChevronsRight, type LucideIcon
+  ClipboardList, ChevronsLeft, ChevronsRight, Landmark, TrendingUp, type LucideIcon
 } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
 import { Button, Sheet, SheetContent, SheetTitle } from "@autiva/ui/components";
@@ -39,7 +39,24 @@ const NAV: { section: string; items: NavItem[] }[] = [
     section: "Administración",
     items: [
       { href: "/finance", label: "Finanzas", icon: Wallet, module: "finance" },
+      { href: "/accounting", label: "Contabilidad", icon: Landmark, module: "finance" },
+      { href: "/reports/profitability", label: "Rentabilidad", icon: TrendingUp, module: "finance" },
       { href: "/ncf", label: "NCF / Facturación", icon: FileText, module: "ncf" }
+    ]
+  },
+  {
+    section: "Reportes",
+    items: [
+      { href: "/reports/sales", label: "Reporte de ventas", icon: BadgeDollarSign, module: "sales" },
+      { href: "/reports/receivables", label: "Cuentas por cobrar", icon: Wallet, module: "finance" },
+      { href: "/reports/receivables-aging", label: "Antigüedad de saldos", icon: Wallet, module: "finance" },
+      { href: "/reports/receivables-statement", label: "Estado de cuenta", icon: Wallet, module: "finance" },
+      { href: "/reports/receivables-receipts", label: "Recibos y anticipos", icon: Wallet, module: "finance" },
+      { href: "/reports/receivables-by-client", label: "Saldo por cliente", icon: Wallet, module: "finance" },
+      { href: "/reports/inventory", label: "Inventario propio", icon: Car, module: "inventory" },
+      { href: "/reports/consignments", label: "Consignaciones", icon: ShoppingCart, module: "purchases" },
+      { href: "/reports/cost-of-sales", label: "Costo de venta", icon: BadgeDollarSign, module: "finance" },
+      { href: "/reports/vehicle-history", label: "Historial por vehículo", icon: Car, module: "finance" }
     ]
   },
   {

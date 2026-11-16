@@ -1,5 +1,6 @@
 // Cálculo de tasas regulatorias DGII + totales de factura (docs/dgii-vehicle-tax-spec.md).
 // Puro: mismo código en cliente (preview del form) y servidor (fuente de verdad).
+import { resolveVehicleFees, type FeeMode, type VehicleFee, type VehicleFeeConcept } from "./vehicle-fee-policy";
 
 export interface FacturaDgiiInput {
   cifUsd: number | null | undefined;
@@ -10,6 +11,7 @@ export interface FacturaDgiiInput {
   precioVenta: number; // precio del vehículo con ITBIS en la moneda de la venta
   moneda: "DOP" | "USD";
   tasasGuardadas?: StoredVehicleTaxes;
+  feeModes?: Partial<Record<VehicleFeeConcept, FeeMode>>;
 }
 
 export interface StoredTaxAmount {
@@ -30,12 +32,15 @@ export interface FacturaDgii {
   vehicleSubtotal: number;  // precio del vehículo SIN ITBIS
   vehicleItbis: number;    // = vehicleSubtotal × 0.18
   totalRedondo: number;    // = vehicleSubtotal + vehicleItbis + placa + marbete + co2
+  feeLines: VehicleFee[];
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-function toMoneda(dop: number, tasa: number, moneda: "DOP" | "USD"): number {
-  return moneda === "USD" && tasa > 0 ? round2(dop / tasa) : dop;
+function feeAmount(amount: number | null | undefined): string {
+  if (amount == null) return "0.00";
+  if (!Number.isFinite(amount) || amount < 0) throw new Error("Monto de cargo inválido");
+  return round2(amount).toFixed(2);
 }
 
 function convertCurrency(amount: number, from: "DOP" | "USD", to: "DOP" | "USD", tasa: number): number {
@@ -52,14 +57,19 @@ export function calcularMarbete(anioFabricacion: number | null | undefined, anio
 
 export function calcularFacturaDgii(p: FacturaDgiiInput): FacturaDgii {
   const tasa = p.tasaCambio ?? 0;
-  let placaSC: number;
-  let marbeteSC: number;
-  let co2SC: number;
+  const modes = {
+    placa: p.feeModes?.placa ?? "additional",
+    marbete: p.feeModes?.marbete ?? "additional",
+    co2: p.feeModes?.co2 ?? "additional"
+  };
+  let fees: VehicleFee[];
 
   if (p.tasasGuardadas) {
-    placaSC = convertCurrency(Number(p.tasasGuardadas.placa.amount) || 0, p.tasasGuardadas.placa.currency, p.moneda, tasa);
-    marbeteSC = convertCurrency(Number(p.tasasGuardadas.marbete.amount) || 0, p.tasasGuardadas.marbete.currency, p.moneda, tasa);
-    co2SC = convertCurrency(Number(p.tasasGuardadas.co2.amount) || 0, p.tasasGuardadas.co2.currency, p.moneda, tasa);
+    fees = [
+      { concept: "placa", amount: feeAmount(p.tasasGuardadas.placa.amount), currency: p.tasasGuardadas.placa.currency, mode: modes.placa },
+      { concept: "marbete", amount: feeAmount(p.tasasGuardadas.marbete.amount), currency: p.tasasGuardadas.marbete.currency, mode: modes.marbete },
+      { concept: "co2", amount: feeAmount(p.tasasGuardadas.co2.amount), currency: p.tasasGuardadas.co2.currency, mode: modes.co2 }
+    ];
   } else {
     const cifDop = (p.cifUsd ?? 0) * tasa;
     const placa = cifDop > 0 ? round2(cifDop * 0.17) : 0;
@@ -72,13 +82,27 @@ export function calcularFacturaDgii(p: FacturaDgiiInput): FacturaDgii {
     const co2 = cifDop > 0 ? round2(cifDop * pctCo2) : 0;
     const marbete = calcularMarbete(p.anioFabricacion, p.anioActual);
 
-    // Convertir tasas a la moneda de la venta antes de sumar.
-    placaSC = toMoneda(placa, tasa, p.moneda);
-    marbeteSC = toMoneda(marbete, tasa, p.moneda);
-    co2SC = toMoneda(co2, tasa, p.moneda);
+    fees = [
+      { concept: "placa", amount: feeAmount(placa), currency: "DOP", mode: modes.placa },
+      { concept: "marbete", amount: feeAmount(marbete), currency: "DOP", mode: modes.marbete },
+      { concept: "co2", amount: feeAmount(co2), currency: "DOP", mode: modes.co2 }
+    ];
   }
 
-  const feesSC = placaSC + marbeteSC + co2SC;
+  // Legacy rows have no saved mode; preserve the current invoice behavior until policy is approved and persisted.
+  const resolvedFees = resolveVehicleFees({
+    source: p.tasasGuardadas ? "dealer_purchase" : "import",
+    currency: p.moneda,
+    exchangeRate: p.tasaCambio == null ? null : String(p.tasaCambio),
+    fees
+  });
+  const amountByConcept = new Map(
+    resolvedFees.fees.filter((fee) => fee.mode === "additional").map((fee) => [fee.concept, Number(fee.amount)])
+  );
+  const placaSC = amountByConcept.get("placa") ?? 0;
+  const marbeteSC = amountByConcept.get("marbete") ?? 0;
+  const co2SC = amountByConcept.get("co2") ?? 0;
+  const feesSC = Number(resolvedFees.additionalTotal);
 
   // precioVenta ya incluye ITBIS; extraer el precio sin ITBIS y el ITBIS del vehículo.
   const precioVehiculo = round2(p.precioVenta / 1.18);
@@ -96,7 +120,8 @@ export function calcularFacturaDgii(p: FacturaDgiiInput): FacturaDgii {
     co2: co2SC,
     vehicleSubtotal: precioVehiculo,
     vehicleItbis,
-    totalRedondo
+    totalRedondo,
+    feeLines: resolvedFees.fees
   };
 }
 

@@ -25,6 +25,32 @@ function vehicleLookup() {
   };
 }
 
+function baseCostSyncClient(insertError: { message: string } | null = null) {
+  const insertedRows: any[] = [];
+  const client = {
+    from: vi.fn().mockImplementation((table: string) => {
+      if (table === "vehicle_costs") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                in: vi.fn().mockResolvedValue({ data: [], error: null })
+              })
+            })
+          }),
+          insert: vi.fn().mockImplementation((payload) => {
+            insertedRows.push(payload);
+            return Promise.resolve({ error: insertError });
+          })
+        };
+      }
+      if (table === "vehicles") return vehicleLookup();
+      return {};
+    })
+  } as unknown as SupabaseClient<Database>;
+  return { client, insertedRows };
+}
+
 describe("syncVehicleBaseCosts", () => {
   it("deduce las tasas DGII del costo de compra cuando source es dealer_purchase", async () => {
     const insertedRows: any[] = [];
@@ -144,6 +170,65 @@ describe("syncVehicleBaseCosts", () => {
     const purchase = insertedRows.find((r) => r.source_type === "vehicle_purchase");
     expect(purchase.amount).toBe(15000);
     expect(purchase.note).toBe("Costo de adquisición del vehículo");
+  });
+
+  it("convierte los costos incluidos a la moneda de compra antes de deducirlos", async () => {
+    const { client, insertedRows } = baseCostSyncClient();
+    bindAdminClient(client);
+
+    const result = await syncVehicleBaseCosts("dealer-123", "veh-456", {
+      purchasePrice: 20000,
+      purchaseCurrency: "USD",
+      exchangeRate: 60,
+      placaAmount: 120000,
+      placaCurrency: "DOP",
+      marbeteAmount: 3000,
+      marbeteCurrency: "DOP",
+      co2Amount: 6000,
+      co2Currency: "DOP",
+      source: "dealer_purchase"
+    });
+
+    expect(result.success).toBe(true);
+    const purchase = insertedRows.find((row) => row.source_type === "vehicle_purchase");
+    expect(purchase).toBeDefined();
+    expect(purchase.amount).toBe(17850);
+    expect(insertedRows.find((row) => row.source_type === "vehicle_tax_placa")).toMatchObject({ amount: 120000, currency: "DOP" });
+    expect(insertedRows.find((row) => row.source_type === "vehicle_tax_marbete")).toMatchObject({ amount: 3000, currency: "DOP" });
+  });
+
+  it("falla antes de escribir si falta la tasa para deducir costos en otra moneda", async () => {
+    const { client, insertedRows } = baseCostSyncClient();
+    bindAdminClient(client);
+
+    const result = await syncVehicleBaseCosts("dealer-123", "veh-456", {
+      purchasePrice: 20000,
+      purchaseCurrency: "USD",
+      placaAmount: 120000,
+      placaCurrency: "DOP",
+      marbeteAmount: 3000,
+      marbeteCurrency: "DOP",
+      co2Amount: 6000,
+      co2Currency: "DOP",
+      source: "dealer_purchase"
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/tasa de cambio/i);
+    expect(insertedRows).toHaveLength(0);
+  });
+
+  it("devuelve los errores de persistencia en lugar de confirmar la sincronización", async () => {
+    const { client } = baseCostSyncClient({ message: "database unavailable" });
+    bindAdminClient(client);
+
+    const result = await syncVehicleBaseCosts("dealer-123", "veh-456", {
+      purchasePrice: 20000,
+      purchaseCurrency: "USD",
+      source: "import"
+    });
+
+    expect(result).toEqual({ success: false, error: "database unavailable" });
   });
 
   it("updates existing costs and deletes costs whose amount was reduced to 0", async () => {

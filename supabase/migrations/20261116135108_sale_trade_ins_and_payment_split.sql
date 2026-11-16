@@ -21,6 +21,19 @@ alter table public.sale_orders
     and (trade_in_amount = 0 or trade_in_amount <= total)
   );
 
+drop trigger if exists invoices_trade_in_guard on public.invoices;
+drop trigger if exists sale_trade_in_cancellation_guard on public.sale_orders;
+drop trigger if exists sale_distinct_trade_in_vehicle on public.sale_orders;
+drop trigger if exists sale_trade_ins_not_invoiced on public.sale_trade_ins;
+drop trigger if exists trade_in_distinct_vehicle on public.sale_trade_ins;
+drop function if exists public.guard_invoice_with_trade_in();
+drop function if exists public.guard_trade_in_invoiced_sale();
+drop function if exists public.guard_sale_trade_in_cancellation();
+drop function if exists public.guard_sale_trade_in_vehicle();
+drop function if exists public.guard_trade_in_vehicle();
+drop function if exists public.register_sale_trade_in(uuid, uuid, uuid, uuid, numeric, public.currency, timestamptz);
+drop table if exists public.sale_trade_ins cascade;
+
 create table public.sale_trade_ins (
   id uuid primary key default gen_random_uuid(),
   dealer_id uuid not null references public.dealers (id) on delete cascade,

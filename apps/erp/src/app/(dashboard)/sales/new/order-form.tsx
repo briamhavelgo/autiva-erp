@@ -10,6 +10,7 @@ import { calcularFacturaDgii, calcularImpuestosVehiculo } from "@/lib/dgii-tax";
 import { buildFinancingPortion, splitSaleFinancing } from "@/lib/sale-financing";
 import { convertTradeInToSaleCurrency } from "@/lib/sale-trade-in";
 import { salePriceFromListPrice } from "@/lib/lead-quote-handoff";
+import { resolveSaleFeeOrigin, type SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
 import { HelpLabel } from "@/components/help-label";
 import { REFERENCE_LINKS } from "@/lib/reference-links";
 
@@ -66,13 +67,15 @@ interface Props {
   bankAccounts: { id: string; name: string; currency: string }[];
   tradeInVehicles?: TradeInVehicleOption[];
   ecfWarnings: EcfReadinessWarning[];
+  saleFeeOriginRules: Record<string, SaleFeeOriginClass | null> | null;
+  saleFeePolicyReadError: boolean;
   showSettingsLink: boolean;
   showNcfLink: boolean;
   leadHandoff?: LeadHandoff | null;
   leadHandoffError?: string;
 }
 
-export function OrderForm({ customers, vehicles, salespeople, financingEntities, banks, cashBoxes, bankAccounts, tradeInVehicles = [], ecfWarnings, showSettingsLink, showNcfLink, leadHandoff, leadHandoffError }: Props) {
+export function OrderForm({ customers, vehicles, salespeople, financingEntities, banks, cashBoxes, bankAccounts, tradeInVehicles = [], ecfWarnings, saleFeeOriginRules, saleFeePolicyReadError, showSettingsLink, showNcfLink, leadHandoff, leadHandoffError }: Props) {
   const [state, action, pending] = useActionState(createSaleOrderAction, initialState);
   const [customerId, setCustomerId] = useState("");
   const [vehicleId, setVehicleId] = useState(leadHandoff?.vehicleId ?? "");
@@ -127,6 +130,12 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   const requiresTradeInOwnerAuth = Boolean(
     hasTradeIn && customerId && effectiveTradeInOwnerId && effectiveTradeInOwnerId !== customerId
   );
+  const hasActiveSaleFeePolicy = saleFeeOriginRules !== null;
+  const policyOrigin = hasActiveSaleFeePolicy && vehicle
+    ? resolveSaleFeeOrigin(vehicle.source, { origin_rules: saleFeeOriginRules })
+    : null;
+  const hasValidPolicyOrigin = policyOrigin === "imported" || policyOrigin === "local" || policyOrigin === "dealer_purchase";
+  const policyPreviewBlocked = saleFeePolicyReadError || (hasActiveSaleFeePolicy && (!vehicle || !hasValidPolicyOrigin));
 
   const handleCustomerChange = (nextCustomerId: string) => {
     if (!nextCustomerId) return;
@@ -184,14 +193,20 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
 
   // Cálculo de tasas del vehículo (en moneda de venta)
   const taxes = useMemo(() => {
-    if (!vehicle) {
+    if (!vehicle || saleFeePolicyReadError || (hasActiveSaleFeePolicy && (!hasValidPolicyOrigin || policyOrigin === "local"))) {
       return { placa: 0, marbete: 0, co2: 0, totalTasas: 0 };
     }
 
     const cur = saleCurrency as "DOP" | "USD";
     const tasa = tasaCambio || (vehicle.cif_exchange_rate ?? 0);
+    const isDealerPurchase = hasActiveSaleFeePolicy
+      ? policyOrigin === "dealer_purchase"
+      : vehicle.source === "dealer_purchase";
 
-    if (vehicle.source === "dealer_purchase") {
+    if (isDealerPurchase) {
+      if (!(tasa > 0) && [vehicle.placa_currency || "DOP", "DOP", vehicle.co2_currency || "DOP"].some((currency) => currency !== cur)) {
+        return { placa: 0, marbete: 0, co2: 0, totalTasas: 0 };
+      }
       const calc = calcularFacturaDgii({
         cifUsd: null,
         tasaCambio: tasa,
@@ -236,25 +251,36 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
 
     const totalTasas = Math.round((placaDop + marbeteDop + co2Dop) * 100) / 100;
     return { placa: placaDop, marbete: marbeteDop, co2: co2Dop, totalTasas };
-  }, [vehicle, saleCurrency, tasaCambio]);
+  }, [vehicle, saleCurrency, tasaCambio, saleFeePolicyReadError, hasActiveSaleFeePolicy, hasValidPolicyOrigin, policyOrigin]);
+
+  const additionalTaxes = 0;
+  const nonAdditionalTaxes = taxes.totalTasas;
 
   const requiresExchangeRate = Boolean(
     (vehicle && (
       saleCurrency === "USD"
       || vehicle.cif_usd
-      || (vehicle.source === "dealer_purchase"
+      || ((hasActiveSaleFeePolicy ? policyOrigin === "dealer_purchase" : vehicle.source === "dealer_purchase")
         && [vehicle.placa_currency || "DOP", "DOP", vehicle.co2_currency || "DOP"].some((currency) => currency !== saleCurrency))
     ))
-    || (hasTradeIn && tradeInCurrency !== cur)
+    || (hasTradeIn && tradeInCurrency !== saleCurrency)
   );
 
   // En importados se quitan las tasas del precio público; en compras a dealer ya se guardó limpio.
-  const precioVentaLimpio = salePriceFromListPrice(listPrice, vehicle?.source ?? "", taxes.totalTasas);
+  const precioVentaLimpio = policyPreviewBlocked
+    ? 0
+    : salePriceFromListPrice(listPrice, vehicle?.source ?? "", taxes.totalTasas, hasActiveSaleFeePolicy ? policyOrigin ?? undefined : undefined);
   const baseImponible = Math.round((precioVentaLimpio / 1.18) * 100) / 100;
   const itbisVehiculo = Math.round((baseImponible * 0.18) * 100) / 100;
 
   // Financiamiento: inicial + permuta + banco + dealer = total (la factura no cambia).
-  const totalVenta = Math.round((vehicle?.source === "dealer_purchase" ? listPrice + taxes.totalTasas : listPrice) * 100) / 100;
+  const totalVenta = policyPreviewBlocked
+    ? 0
+    : hasActiveSaleFeePolicy
+      ? precioVentaLimpio
+      : Math.round((vehicle?.source === "dealer_purchase"
+        ? listPrice + additionalTaxes
+        : listPrice - nonAdditionalTaxes) * 100) / 100;
   const tradeInConversion = useMemo(() => {
     if (!hasTradeIn || tradeInAgreedValue <= 0) return null;
     return convertTradeInToSaleCurrency({
@@ -309,14 +335,12 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   const selectedBank = banks.find((entity) => entity.id === originBankId);
   const bankName = originBankId === "custom" ? customBank.trim() : selectedBank?.name ?? "";
   const hasDestructiveEcfWarning = ecfWarnings.some((warning) => warning.tone === "destructive");
+  const feeModeLabel = hasActiveSaleFeePolicy && policyOrigin === "dealer_purchase" ? "Incluido" : "Informativo";
 
   return (
     <form action={action} className="space-y-6">
       {/* Campos ocultos enviados a la Server Action */}
       <input type="hidden" name="sale_price" value={precioVentaLimpio} />
-      <input type="hidden" name="placa_amount" value={taxes.placa} />
-      <input type="hidden" name="marbete_amount" value={taxes.marbete} />
-      <input type="hidden" name="co2_amount" value={taxes.co2} />
       <input type="hidden" name="financed_amount" value={split.financedAmount} />
       <input type="hidden" name="financing_institution" value={institutionName} />
       <input type="hidden" name="bank_origin_destination" value={bankName} />
@@ -382,6 +406,15 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
       {leadHandoffError ? (
         <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {leadHandoffError} Abre una cotización aceptada y vigente desde el CRM o continúa con una venta nueva sin el enlace.
+        </div>
+      ) : null}
+      {saleFeePolicyReadError || (hasActiveSaleFeePolicy && vehicle && !hasValidPolicyOrigin) ? (
+        <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          {saleFeePolicyReadError
+            ? "No se pudo verificar la política activa de cargos; no se puede previsualizar ni crear esta venta."
+            : policyOrigin === "excluded"
+              ? "El origen de este vehículo está excluido de la política activa."
+              : "El origen de este vehículo no está clasificado en la política activa."}
         </div>
       ) : null}
       {leadHandoff ? (
@@ -962,21 +995,35 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
       </div>
 
       {/* Resumen Fiscal y Facturación NCF */}
-      <div className="rounded-lg border bg-card/60 p-4 text-sm shadow-sm space-y-3">
+      {!policyPreviewBlocked ? <div className="rounded-lg border bg-card/60 p-4 text-sm shadow-sm space-y-3">
         <h4 className="font-semibold">Resumen de Facturación e Impuestos DGII</h4>
+        <p className="text-xs text-muted-foreground">
+          {feeModeLabel === "Incluido"
+            ? "Los conceptos aplicables quedan incluidos en el precio pactado y requieren soporte activo de compra."
+            : "Los cargos adicionales siguen bloqueados y los cargos informativos no aumentan el total cobrable."}
+        </p>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <p className="flex justify-between border-b pb-1 sm:border-0 sm:pb-0">
+          <div className="flex items-center justify-between gap-2 border-b pb-1 sm:border-0 sm:pb-0">
             <span className="text-muted-foreground">Primera Placa</span>
-            <b>{fmtMoneyDecimal(taxes.placa, cur)}</b>
-          </p>
-          <p className="flex justify-between border-b pb-1 sm:border-0 sm:pb-0">
+            <span className="flex items-center gap-2">
+              <b>{fmtMoneyDecimal(taxes.placa, cur)}</b>
+              {taxes.placa > 0 ? <span className="text-xs text-muted-foreground">{feeModeLabel}</span> : null}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2 border-b pb-1 sm:border-0 sm:pb-0">
             <span className="text-muted-foreground">Marbete</span>
-            <b>{fmtMoneyDecimal(taxes.marbete, cur)}</b>
-          </p>
-          <p className="flex justify-between border-b pb-1 sm:border-0 sm:pb-0">
+            <span className="flex items-center gap-2">
+              <b>{fmtMoneyDecimal(taxes.marbete, cur)}</b>
+              {taxes.marbete > 0 ? <span className="text-xs text-muted-foreground">{feeModeLabel}</span> : null}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2 border-b pb-1 sm:border-0 sm:pb-0">
             <span className="text-muted-foreground">Emisiones CO2</span>
-            <b>{fmtMoneyDecimal(taxes.co2, cur)}</b>
-          </p>
+            <span className="flex items-center gap-2">
+              <b>{fmtMoneyDecimal(taxes.co2, cur)}</b>
+              {taxes.co2 > 0 ? <span className="text-xs text-muted-foreground">{feeModeLabel}</span> : null}
+            </span>
+          </div>
           <p className="flex justify-between border-b pb-1 sm:border-0 sm:pb-0">
             <span className="text-muted-foreground">Vehículo (con ITBIS)</span>
             <span className="text-right">
@@ -987,11 +1034,14 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
         </div>
 
         <div className="border-t pt-2 flex flex-wrap items-center justify-between font-medium">
-          <span className="text-muted-foreground">Total Factura (= Vehículo + tasas):</span>
+          <span className="text-muted-foreground">Total de la venta:</span>
           <span className="text-base font-bold text-primary">
             {fmtMoney(totalVenta, cur)}
           </span>
         </div>
+        {nonAdditionalTaxes > 0 && feeModeLabel !== "Incluido" ? (
+          <p className="text-xs text-muted-foreground">Los cargos marcados como informativos no suman al total cobrable.</p>
+        ) : null}
         {isFinanced || split.tradeInAmount > 0 ? (
           <p className="text-xs text-muted-foreground">
             Reparto: {fmtMoney(downPayment, cur)} cobro inicial
@@ -1011,10 +1061,10 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
             </b>
           </div>
         ) : null}
-      </div>
+      </div> : null}
 
       {state.error ? <p className="text-sm font-medium text-destructive">{state.error}</p> : null}
-      <Button type="submit" disabled={pending || Boolean(split.error) || Boolean(leadHandoffError) || Boolean(hasTradeIn && tradeInAgreedValue > 0 && tradeInConversion && !tradeInConversion.ok)}>{pending ? "Creando…" : "Crear orden (borrador)"}</Button>
+      <Button type="submit" disabled={pending || Boolean(split.error) || Boolean(leadHandoffError) || policyPreviewBlocked || Boolean(hasTradeIn && tradeInAgreedValue > 0 && tradeInConversion && !tradeInConversion.ok)}>{pending ? "Creando…" : "Crear orden (borrador)"}</Button>
     </form>
   );
 }

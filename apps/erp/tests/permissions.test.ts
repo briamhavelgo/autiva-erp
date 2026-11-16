@@ -12,6 +12,13 @@ describe("RBAC module matrix", () => {
     expect(canEditModule("viewer", "purchases")).toBe(false);
   });
 
+  it("keeps profitability restricted to finance roles", () => {
+    expect(canViewModule("finance", "finance")).toBe(true);
+    expect(canViewModule("owner", "finance")).toBe(true);
+    expect(canViewModule("sales", "finance")).toBe(false);
+    expect(canViewModule("mechanic", "finance")).toBe(false);
+  });
+
   it("keeps viewers read-only and outside user management", () => {
     expect(canViewModule("viewer", "inventory")).toBe(true);
     expect(canEditModule("viewer", "inventory")).toBe(false);

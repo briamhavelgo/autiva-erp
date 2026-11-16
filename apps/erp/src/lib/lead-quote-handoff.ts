@@ -1,3 +1,5 @@
+import type { SaleFeeOriginClass } from "./sale-fee-policy-draft";
+
 type HandoffInput = {
   dealerId: string;
   leadId: string;
@@ -60,8 +62,13 @@ export function validateLeadQuoteHandoff(_input: HandoffInput): HandoffResult {
   return { ok: true, vehicleId: vehicle.id, listPrice, currency: quote.currency };
 }
 
-export function salePriceFromListPrice(listPrice: number, source: string, totalTaxes: number): number {
-  return source === "dealer_purchase"
+export function salePriceFromListPrice(
+  listPrice: number,
+  source: string,
+  totalTaxes: number,
+  policyOrigin?: SaleFeeOriginClass
+): number {
+  return policyOrigin === "local" || policyOrigin === "dealer_purchase" || (!policyOrigin && source === "dealer_purchase")
     ? listPrice
     : Math.max(0, Math.round((listPrice - totalTaxes) * 100) / 100);
 }

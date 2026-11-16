@@ -146,6 +146,46 @@ describe("calcularFacturaDgii", () => {
     expect(factura.co2).toBe(30000);
     expect(factura.totalRedondo).toBe(1042000);
   });
+
+  it("respeta cargos informativos e incluidos sin sumarlos al total", () => {
+    const factura = calcularFacturaDgii({
+      cifUsd: 10000,
+      tasaCambio: 60,
+      co2GPerKm: 150,
+      anioFabricacion: 2022,
+      anioActual: 2026,
+      precioVenta: 889000,
+      moneda: "DOP",
+      feeModes: { placa: "informational", marbete: "included", co2: "additional" }
+    });
+
+    expect(factura.placa).toBe(0);
+    expect(factura.marbete).toBe(0);
+    expect(factura.co2).toBe(6000);
+    expect(factura.totalRedondo).toBe(895000);
+    expect(factura.feeLines).toEqual([
+      { concept: "placa", amount: "102000.00", currency: "DOP", mode: "informational" },
+      { concept: "marbete", amount: "3000.00", currency: "DOP", mode: "included" },
+      { concept: "co2", amount: "6000.00", currency: "DOP", mode: "additional" }
+    ]);
+  });
+
+  it("rechaza una conversión de cargos si falta la tasa de cambio", () => {
+    expect(() => calcularFacturaDgii({
+      cifUsd: null,
+      tasaCambio: null,
+      co2GPerKm: null,
+      anioFabricacion: 2022,
+      anioActual: 2026,
+      precioVenta: 1000,
+      moneda: "USD",
+      tasasGuardadas: {
+        placa: { amount: 100, currency: "DOP" },
+        marbete: { amount: 0, currency: "DOP" },
+        co2: { amount: 0, currency: "DOP" }
+      }
+    })).toThrow(/tasa de cambio/i);
+  });
 });
 
 describe("calcularPrecioCompraDealer", () => {

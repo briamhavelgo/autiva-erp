@@ -23,6 +23,16 @@ update public.profiles set dealer_id = 'c9111111-1111-4111-8111-111111111111', r
 update public.profiles set dealer_id = 'c9222222-2222-4222-8222-222222222222', role = 'finance' where id = 'c9222222-2222-4222-8222-222222222220';
 select set_config('autiva.bypass_profile_trigger', 'false', true);
 
+insert into public.sale_document_policies (id, dealer_id, modality, version)
+values ('c9111111-1111-4111-8111-111111111501', 'c9111111-1111-4111-8111-111111111111', 'bank', 1);
+insert into public.sale_document_policy_requirements (dealer_id, policy_id, stage, document_code)
+values
+  ('c9111111-1111-4111-8111-111111111111', 'c9111111-1111-4111-8111-111111111501', 'before_confirm', 'test_confirm'),
+  ('c9111111-1111-4111-8111-111111111111', 'c9111111-1111-4111-8111-111111111501', 'before_invoice', 'test_invoice'),
+  ('c9111111-1111-4111-8111-111111111111', 'c9111111-1111-4111-8111-111111111501', 'before_delivery', 'test_delivery');
+select public.approve_sale_document_policy('c9111111-1111-4111-8111-111111111501', 'c9111111-1111-4111-8111-111111111110', 'Aprobador sintético', 'test://consignment-settlement');
+select public.activate_sale_document_policy('c9111111-1111-4111-8111-111111111501', 'c9111111-1111-4111-8111-111111111110');
+
 insert into public.customers (id, dealer_id, full_name)
 values ('c9111111-1111-4111-8111-111111111201', 'c9111111-1111-4111-8111-111111111111', 'Comprador de prueba');
 
@@ -62,6 +72,12 @@ select lives_ok(
   'se crea la orden de la unidad propia'
 );
 reset role;
+
+insert into public.documents (dealer_id, sale_order_id, name, sale_document_code)
+select 'c9111111-1111-4111-8111-111111111111', o.id, 'Synthetic test document', code
+from public.sale_orders o
+cross join (values ('test_confirm'), ('test_invoice'), ('test_delivery')) as required(code)
+where o.order_no in ('OV-LIQ-01', 'OV-LIQ-02');
 
 -- Rechazos antes de que la venta exista como tal.
 set local role service_role;

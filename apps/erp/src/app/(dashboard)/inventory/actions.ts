@@ -92,6 +92,7 @@ type VehicleFinancials = {
   placaAmount: number;
   placaCurrency: Currency;
   marbeteAmount: number;
+  marbeteCurrency: Currency;
   co2Amount: number;
   co2Currency: Currency;
   listPrice: number | null;
@@ -132,6 +133,7 @@ function calculateVehicleFinancials(d: z.infer<typeof vehicleSchema>): VehicleFi
       placaAmount: d.placa_amount ?? 0,
       placaCurrency: placaCurr,
       marbeteAmount,
+      marbeteCurrency: marbeteCurr as Currency,
       co2Amount: d.co2_amount ?? 0,
       co2Currency: co2Curr,
       listPrice: d.list_price ?? d.purchase_price ?? financials.precioLimpioConItbis,
@@ -152,6 +154,7 @@ function calculateVehicleFinancials(d: z.infer<typeof vehicleSchema>): VehicleFi
     placaAmount: d.placa_amount !== undefined && !isNaN(d.placa_amount) ? d.placa_amount : impuestos.placa,
     placaCurrency: (d.placa_currency as Currency) || "DOP",
     marbeteAmount: impuestos.marbete,
+    marbeteCurrency: "DOP",
     co2Amount: d.co2_amount !== undefined && !isNaN(d.co2_amount) ? d.co2_amount : impuestos.co2,
     co2Currency: (d.co2_currency as Currency) || "DOP",
     listPrice: d.list_price ?? null,
@@ -494,21 +497,23 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
     }
   }
 
-  await syncVehicleBaseCosts(dealerId, data.id, {
+  const costSync = await syncVehicleBaseCosts(dealerId, data.id, {
     purchasePrice: d.purchase_price,
     purchaseCurrency: d.purchase_currency,
+    exchangeRate: d.cif_exchange_rate,
     placaAmount: financials.placaAmount,
     placaCurrency: financials.placaCurrency,
     marbeteAmount: financials.marbeteAmount,
+    marbeteCurrency: financials.marbeteCurrency,
     co2Amount: financials.co2Amount,
     co2Currency: financials.co2Currency,
     source: d.source,
     date: d.acquired_at
   });
-
   await logAudit({ action: "create", entity: "vehicle", entityId: data.id, dealerId });
   revalidatePath("/inventory");
   revalidatePath("/purchases");
+  if (!costSync.success) return { error: `Vehículo ${d.stock_no} creado, pero sus costos no se sincronizaron: ${costSync.error}` };
   redirect(`/inventory/${data.id}`);
 });
 
@@ -586,22 +591,24 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
     if (purchaseOrder.error && d.source === "dealer_purchase") return purchaseOrder;
   }
 
-  await syncVehicleBaseCosts(dealerId, vehicleId, {
+  const costSync = await syncVehicleBaseCosts(dealerId, vehicleId, {
     purchasePrice: d.purchase_price,
     purchaseCurrency: d.purchase_currency,
+    exchangeRate: d.cif_exchange_rate,
     placaAmount: financials.placaAmount,
     placaCurrency: financials.placaCurrency,
     marbeteAmount: financials.marbeteAmount,
+    marbeteCurrency: financials.marbeteCurrency,
     co2Amount: financials.co2Amount,
     co2Currency: financials.co2Currency,
     source: d.source,
     date: d.acquired_at
   });
-
   await logAudit({ action: "update", entity: "vehicle", entityId: vehicleId, dealerId });
   revalidatePath(`/inventory/${vehicleId}`);
   revalidatePath("/inventory");
   revalidatePath("/purchases");
+  if (!costSync.success) return { error: `Vehículo actualizado, pero sus costos no se sincronizaron: ${costSync.error}` };
   return { success: "Vehículo actualizado" };
 });
 

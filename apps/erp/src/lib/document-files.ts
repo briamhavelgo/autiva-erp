@@ -35,6 +35,14 @@ export function validateDocumentFile(input: {
   if (input.type === "image/png" && !startsWith(input.bytes, [0x89, 0x50, 0x4e, 0x47])) {
     return "El archivo no contiene una imagen PNG válida.";
   }
+  // shortcut: checks ZIP magic only; inspect package entries before server-side parsing/rendering.
+  if (
+    (input.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      || input.type === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    && !startsWith(input.bytes, [0x50, 0x4b, 0x03, 0x04])
+  ) {
+    return "El archivo no contiene una firma ZIP válida.";
+  }
   if (input.type === "image/webp") {
     const riff = startsWith(input.bytes, [0x52, 0x49, 0x46, 0x46]);
     const webp = input.bytes[8] === 0x57 && input.bytes[9] === 0x45 && input.bytes[10] === 0x42 && input.bytes[11] === 0x50;
