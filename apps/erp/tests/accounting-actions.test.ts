@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   serverFrom: vi.fn(),
   adminFrom: vi.fn(),
   rpc: vi.fn(),
+  adminRpc: vi.fn(),
   logAudit: vi.fn(),
   revalidatePath: vi.fn()
 }));
@@ -33,7 +34,7 @@ vi.mock("@autiva/database", () => ({
   createSupabaseServerClient: async () => ({ from: mocks.serverFrom, rpc: mocks.rpc })
 }));
 vi.mock("@autiva/database/supabase-admin", () => ({
-  createSupabaseAdminClient: () => ({ from: mocks.adminFrom })
+  createSupabaseAdminClient: () => ({ from: mocks.adminFrom, rpc: mocks.adminRpc })
 }));
 vi.mock("@autiva/auth", () => ({ logAudit: mocks.logAudit }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -49,6 +50,7 @@ import {
   createJournalEntryAction,
   postJournalEntryAction,
   reopenAccountingPeriodAction,
+  retryAccountingEventAction,
   reverseJournalEntryAction
 } from "@/app/(dashboard)/accounting/actions";
 
@@ -69,6 +71,7 @@ describe("accounting actions", () => {
       operation === "insert" ? { data: { id: "created-1" }, error: null } : { data: null, error: null }
     ));
     mocks.rpc.mockResolvedValue({ data: "entry-1", error: null });
+    mocks.adminRpc.mockResolvedValue({ data: "entry-1", error: null });
   });
 
   it("rechaza un tipo de cuenta inválido", async () => {
@@ -154,5 +157,14 @@ describe("accounting actions", () => {
     const result = await reopenAccountingPeriodAction({}, form({ period_id: "period-1", reason: "Ajuste autorizado" }));
     expect(result).toEqual({ success: "Período reabierto" });
     expect(mocks.rpc).toHaveBeenCalledWith("reopen_accounting_period", { p_period_id: "period-1", p_reason: "Ajuste autorizado" });
+  });
+
+  it("no procesa un evento contable que no pertenece al dealer", async () => {
+    mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: null, error: null })));
+
+    const result = await retryAccountingEventAction({}, form({ event_id: "foreign-event" }));
+
+    expect(result).toEqual({ error: "Evento no encontrado" });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
   });
 });

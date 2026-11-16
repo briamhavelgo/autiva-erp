@@ -286,6 +286,15 @@ export const retryAccountingEventAction = withPermission("finance", async (formD
   const eventId = String(formData.get("event_id") ?? "");
   if (!eventId) return { error: "Evento no encontrado" };
 
+  const supabase = await createSupabaseServerClient();
+  const { data: event, error: eventError } = await supabase
+    .from("accounting_event_outbox")
+    .select("id")
+    .eq("id", eventId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (eventError || !event) return { error: eventError?.message ?? "Evento no encontrado" };
+
   const admin = createSupabaseAdminClient();
   const { data: entryId, error } = await admin.rpc("process_accounting_event", { p_outbox_id: eventId });
   if (error) return { error: error.message };
