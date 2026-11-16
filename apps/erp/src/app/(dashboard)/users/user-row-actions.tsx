@@ -4,7 +4,7 @@ import { Button, HelpTooltip, Select, SelectContent, SelectItem, SelectTrigger, 
 import { useToastAction } from "@/lib/use-toast-action";
 import { toggleUserActiveAction, updateUserRoleAction } from "./actions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { ROLES } from "@/lib/permissions";
+import { ROLE_LABELS, ROLES } from "@/lib/permissions";
 import { cn } from "@autiva/ui/lib/utils";
 
 export function UserRowActions({
@@ -24,7 +24,7 @@ export function UserRowActions({
   const activeState = useToastAction(toggleUserActiveAction);
 
   if (!canManage) {
-    return <span className="text-sm capitalize">{role}</span>;
+    return <span className="text-sm text-muted-foreground">{ROLE_LABELS[role] ?? role}</span>;
   }
 
   const isSelf = user.id === currentUserId;

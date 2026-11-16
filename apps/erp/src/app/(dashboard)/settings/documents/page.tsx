@@ -49,6 +49,8 @@ export default async function DocumentTemplatesPage() {
             ? "Modo SuperAdmin: administra las plantillas maestras globales por familia, variante y proceso operativo."
             : "Catálogo maestro global del sistema integrado con tus procesos de venta, financiamiento, entrega, trámites y recuperación."
         }
+        backHref="/settings"
+        backLabel="Volver a configuración"
       />
       <DocumentTemplatesClient
         isSuperadmin={isSuperadmin}

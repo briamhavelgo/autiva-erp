@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
@@ -118,11 +120,29 @@ export default async function ContractPage({ params }: { params: Promise<{ order
   if (!dealer) notFound();
   const approvedTemplate = await createSupabaseArtifactStore(createSupabaseAdminClient()).findApprovedTemplateVersion(dealerId, "contrato_venta_vehiculo");
   if (!approvedTemplate) {
+    const canConfigureDocs = canViewModule(session.profile.role, "settings");
     return (
       <main className="min-h-screen bg-muted/40 p-6" aria-label="Contrato no disponible">
         <div className="mx-auto max-w-2xl rounded-lg border bg-card p-6 text-sm">
           <h1 className="text-lg font-semibold">Contrato no disponible</h1>
           <p className="mt-2 text-muted-foreground">Falta un modelo de contrato aprobado y vigente. La generación legal permanece bloqueada hasta registrar la aprobación correspondiente.</p>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Link
+              href={`/sales/${orderId}`}
+              className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-accent"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Volver a la orden
+            </Link>
+            {canConfigureDocs ? (
+              <Link
+                href="/settings/documents"
+                className="inline-flex items-center rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:opacity-90"
+              >
+                Configurar plantillas
+              </Link>
+            ) : null}
+          </div>
         </div>
       </main>
     );
