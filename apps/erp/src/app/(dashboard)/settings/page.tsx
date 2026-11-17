@@ -1,3 +1,6 @@
+import Link from "next/link";
+import { Files } from "lucide-react";
+import { Button } from "@autiva/ui/components";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
@@ -78,7 +81,15 @@ export default async function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Configuración" description="Datos del concesionario, logo e identidad del emisor." />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <PageHeader title="Configuración" description="Datos del concesionario, logo e identidad del emisor." />
+        <Button asChild variant="outline" className="w-full sm:w-auto">
+          <Link href="/settings/documents">
+            <Files className="mr-2 h-4 w-4" />
+            Plantillas documentales
+          </Link>
+        </Button>
+      </div>
       <div className="mb-6">
         <h2 className="text-lg font-semibold">Perfil e Identidad Fiscal del Concesionario</h2>
         <p className="text-sm text-muted-foreground">Configura el logo, color del sistema y datos fiscales para facturas y contratos.</p>

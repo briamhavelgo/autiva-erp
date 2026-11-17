@@ -293,3 +293,81 @@ export function ReceiptPdf({ dealer, orderNo, date, customer, vehicle, salespers
     </Document>
   );
 }
+
+function renderBoldInlineText(text: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <Text key={idx} style={{ fontFamily: "Helvetica-Bold" }}>
+          {part.slice(2, -2)}
+        </Text>
+      );
+    }
+    return <Text key={idx}>{part}</Text>;
+  });
+}
+
+export type TemplateMarkdownPdfProps = {
+  dealer: Dealer;
+  title: string;
+  orderNo: string;
+  date: string;
+  markdownContent: string;
+  draftLabel?: string | null;
+};
+
+export function TemplateMarkdownPdf({
+  dealer,
+  title,
+  orderNo,
+  date,
+  markdownContent,
+  draftLabel = null
+}: TemplateMarkdownPdfProps) {
+  const lines = markdownContent.replace(/\r\n/g, "\n").split("\n");
+  return (
+    <Document title={`${title} ${orderNo}`} author={dealer.name || "Autiva"}>
+      <Page size="LETTER" style={styles.page}>
+        <DealerHeader dealer={dealer} />
+        <DraftBanner label={draftLabel} />
+        <Text style={styles.centered}>Orden No. {orderNo} · {date}</Text>
+        <View style={{ marginTop: 10 }}>
+          {lines.map((rawLine, index) => {
+            const line = rawLine.trim();
+            if (!line) return <View key={index} style={{ height: 5 }} />;
+            if (/^[-*_]{3,}$/.test(line)) {
+              return <View key={index} style={{ borderBottom: "1px solid #cbd5e1", marginVertical: 8 }} />;
+            }
+            if (line.startsWith("# ")) {
+              return (
+                <Text key={index} style={styles.title}>
+                  {line.slice(2).trim()}
+                </Text>
+              );
+            }
+            if (line.startsWith("## ") || line.startsWith("### ")) {
+              return (
+                <Text key={index} style={styles.sectionTitle}>
+                  {line.replace(/^#{2,3}\s+/, "")}
+                </Text>
+              );
+            }
+            if (/^[-*]\s+/.test(line)) {
+              return (
+                <Text key={index} style={styles.listItem}>
+                  • {renderBoldInlineText(line.replace(/^[-*]\s+/, ""))}
+                </Text>
+              );
+            }
+            return (
+              <Text key={index} style={[styles.paragraph, { lineHeight: 1.45 }]}>
+                {renderBoldInlineText(line)}
+              </Text>
+            );
+          })}
+        </View>
+      </Page>
+    </Document>
+  );
+}

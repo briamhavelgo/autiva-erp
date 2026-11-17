@@ -8,11 +8,16 @@ export interface TemplateVersionRecord {
   status: string;
   effective_from: string | null;
   variables: Record<string, unknown>;
+  file_path?: string;
+  mime?: string | null;
+  version_no?: number;
 }
 
 export interface TemplateRecord {
   code: string;
   status: string;
+  scope?: string;
+  fulfillment_mode?: string;
 }
 
 export interface ArtifactRecord {
@@ -131,35 +136,58 @@ export function createSupabaseArtifactStore(admin: AdminClient): ArtifactStore {
     async getTemplateVersion(dealerId, versionId) {
       const { data } = await admin
         .from("document_template_versions")
-        .select("id, template_id, status, effective_from, variables")
-        .eq("dealer_id", dealerId)
+        .select("id, template_id, status, effective_from, variables, file_path, mime, version_no")
         .eq("id", versionId)
+        .or(`dealer_id.eq.${dealerId},dealer_id.is.null`)
         .maybeSingle();
       return data ? { ...data, variables: (data.variables ?? {}) as Record<string, unknown> } : null;
     },
     async getTemplate(dealerId, templateId) {
       const { data } = await admin
         .from("document_templates")
-        .select("code, status")
-        .eq("dealer_id", dealerId)
+        .select("code, status, scope, fulfillment_mode")
         .eq("id", templateId)
+        .or(`dealer_id.eq.${dealerId},scope.eq.global`)
         .maybeSingle();
       return data ?? null;
     },
     async findApprovedTemplateVersion(dealerId, documentCode) {
-      const { data: template } = await admin
+      const { data: dealerTemplate } = await admin
         .from("document_templates")
         .select("id")
         .eq("dealer_id", dealerId)
         .eq("code", documentCode)
         .eq("status", "active")
         .maybeSingle();
-      if (!template) return null;
+      if (dealerTemplate) {
+        const { data } = await admin
+          .from("document_template_versions")
+          .select("id, template_id, status, effective_from, variables, file_path, mime, version_no")
+          .eq("dealer_id", dealerId)
+          .eq("template_id", dealerTemplate.id)
+          .eq("status", "approved")
+          .is("retired_at", null)
+          .order("version_no", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (data) return { ...data, variables: (data.variables ?? {}) as Record<string, unknown> };
+      }
+
+      const { data: globalTemplate } = await admin
+        .from("document_templates")
+        .select("id")
+        .eq("scope", "global")
+        .is("dealer_id", null)
+        .eq("code", documentCode)
+        .eq("status", "active")
+        .maybeSingle();
+      if (!globalTemplate) return null;
+
       const { data } = await admin
         .from("document_template_versions")
-        .select("id, template_id, status, effective_from, variables")
-        .eq("dealer_id", dealerId)
-        .eq("template_id", template.id)
+        .select("id, template_id, status, effective_from, variables, file_path, mime, version_no")
+        .is("dealer_id", null)
+        .eq("template_id", globalTemplate.id)
         .eq("status", "approved")
         .is("retired_at", null)
         .order("version_no", { ascending: false })

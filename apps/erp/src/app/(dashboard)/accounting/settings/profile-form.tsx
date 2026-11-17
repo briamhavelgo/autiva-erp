@@ -176,7 +176,7 @@ export function AccountingProfileForm({
               </div>
               <div className="space-y-2">
                 <Label htmlFor="accounting-approver-function">Función / entidad</Label>
-                <Input id="accounting-approver-function" name="approver_function" required minLength={2} maxLength={120} placeholder="Contador independiente, Alfa Global…" />
+                <Input id="accounting-approver-function" name="approver_function" required minLength={2} maxLength={120} placeholder="Contador independiente, Financiera…" />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="accounting-evidence">Evidencia de aprobación</Label>

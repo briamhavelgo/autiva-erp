@@ -8,6 +8,7 @@ const ALLOWED_DOCUMENT_MIME = new Set([
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   "text/plain",
+  "text/markdown",
   "text/csv"
 ]);
 
