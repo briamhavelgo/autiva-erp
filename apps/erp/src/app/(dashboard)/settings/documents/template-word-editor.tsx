@@ -329,7 +329,7 @@ export function TemplateWordEditor({
             </div>
           ) : null}
 
-          <div className={`rounded-b-md border bg-slate-100 p-4 sm:p-8 ${previewMode ? "rounded-t-md" : ""}`}>
+          <div className={`rounded-b-md border bg-slate-100 dark:bg-muted/30 p-4 sm:p-8 ${previewMode ? "rounded-t-md" : ""}`}>
             {previewMode ? (
               <div
                 className="mx-auto min-h-[38rem] max-w-3xl rounded-sm border bg-white p-8 text-sm leading-relaxed text-slate-900 shadow-sm sm:p-12 [&_h1]:mb-3 [&_h1]:text-xl [&_h1]:font-bold [&_h2]:mb-2 [&_h2]:mt-4 [&_h2]:text-base [&_h2]:font-semibold [&_h3]:mb-1.5 [&_h3]:mt-3 [&_h3]:text-sm [&_h3]:font-semibold [&_hr]:my-4 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:mb-2.5 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6"
@@ -398,10 +398,10 @@ export function TemplateWordEditor({
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => insertVariableAtCursor(item.key)}
-                    className="flex items-center justify-between rounded-md border border-blue-200/80 bg-blue-50/50 px-2.5 py-1.5 text-left transition-colors hover:bg-blue-100/80"
+                    className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-2.5 py-2 text-left transition-colors hover:border-primary/40 hover:bg-accent"
                   >
-                    <span className="text-xs font-medium text-blue-950">+ {item.label}</span>
-                    <span className="truncate pl-2 text-[11px] text-muted-foreground">Ej: {item.sampleValue}</span>
+                    <span className="text-xs font-medium text-foreground">+ {item.label}</span>
+                    <span className="truncate text-[11px] text-muted-foreground">Ej: {item.sampleValue}</span>
                   </button>
                 ))}
               </div>
