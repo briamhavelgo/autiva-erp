@@ -40,7 +40,11 @@ export const SALE_DOCUMENT_LABELS: Record<string, string> = {
   poder_retiro_matricula_original: "Poder de autorización para retiro de matrícula original",
   autorizacion_incautar_vehiculo: "Autorización de incautar vehículo (solo recuperación)",
   autorizacion_venta_entrega_voluntaria: "Autorización de venta por entrega voluntaria (solo recuperación)",
-  autorizacion_saldar_prestamo_vehiculo: "Autorización de saldar préstamo de vehículo"
+  autorizacion_saldar_prestamo_vehiculo: "Autorización de saldar préstamo de vehículo",
+  evidencia_aprobacion_bancaria: "Carta de aprobación emitida por el banco",
+  evidencia_comprobante_deposito: "Comprobante de depósito / transferencia del cliente",
+  evidencia_placa_provisional: "Placa provisional emitida por la DGII",
+  evidencia_autorizacion_pago_dgii: "Autorización de pago de impuestos DGII"
 };
 
 interface LiteralDocumentList {

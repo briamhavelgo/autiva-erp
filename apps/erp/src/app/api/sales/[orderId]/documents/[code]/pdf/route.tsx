@@ -3,18 +3,22 @@ import { renderToBuffer } from "@react-pdf/renderer";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
-import { CuadrePdf, ReceiptPdf, TemplateMarkdownPdf } from "@/lib/pdf-documents";
+import { CuadrePdf, TemplateMarkdownPdf } from "@/lib/pdf-documents";
 import { documentFileName } from "@/lib/document-file-name";
 import {
+  computeDocumentFingerprint,
   computeOperationFingerprint,
-  findGlobalDocumentDefinition
+  findGlobalDocumentDefinition,
+  validateManualFieldsInput
 } from "@/lib/document-process-rules";
 import { extractDocxText, extractTemplateVariables } from "@/lib/document-template-studio";
 import { fmtDate } from "@/lib/format";
 import { canEditModule, canViewModule } from "@/lib/permissions";
 import {
+  buildFingerprintDataFromVariables,
   buildSaleDocumentVariables,
   findMissingTemplateVariables,
+  formatMissingVariablesGuidance,
   interpolateTemplateContent
 } from "@/lib/sale-document-data";
 import { SALE_DOCUMENT_LABELS } from "@/lib/sale-document-requirements";
@@ -23,25 +27,75 @@ import { createSupabaseArtifactStore, generateSaleDocumentArtifact } from "@/lib
 
 export const runtime = "nodejs";
 
-const LEGACY_REQUIRED: Record<string, string[]> = {
-  cuadre_operacion: ["order_no", "customer_name", "vehicle_vin", "sale_price", "currency"],
-  declaracion_responsabilidad_recepcion: ["order_no", "customer_name", "vehicle_vin", "currency"]
-};
-
 const AUTHORIZED_LENDER_APPROVAL_ROLES = new Set(["owner", "admin", "manager", "finance"]);
 
-function parseExtraOverrides(url: URL): Record<string, string> {
-  const extras: Record<string, string> = {};
-  for (const [k, v] of url.searchParams.entries()) {
-    if (k.startsWith("var_") && v.trim() !== "") {
-      extras[k.slice(4)] = v.trim();
-    }
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ orderId: string; code: string }> }
+) {
+  const { orderId, code } = await context.params;
+  const globalDef = findGlobalDocumentDefinition(code);
+  const label = globalDef?.name ?? SALE_DOCUMENT_LABELS[code];
+  if (!label) return new Response("Documento no soportado", { status: 404 });
+
+  const session = await requireActiveDealer();
+  if (!canViewModule(session.profile.role, "sales")) {
+    return new Response("No autorizado", { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }
-  return extras;
+
+  const supabase = await createSupabaseServerClient();
+  const dealerId = session.profile.dealer_id!;
+  const { data: order } = await supabase
+    .from("sale_orders")
+    .select("id, order_no, customers!sale_orders_same_dealer_customer_fkey(full_name)")
+    .eq("id", orderId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (!order) return new Response("Orden no encontrada", { status: 404 });
+
+  const url = new URL(request.url);
+  const artifactId = url.searchParams.get("artifact_id");
+  const admin = createSupabaseAdminClient();
+  const store = createSupabaseArtifactStore(admin);
+
+  let targetArtifact = null;
+  if (artifactId) {
+    const { data: specific } = await admin
+      .from("sale_document_artifacts")
+      .select("id, dealer_id, sale_order_id, document_code, version_no, request_id, file_path, file_name, mime, size, sha256, snapshot, generated_at")
+      .eq("id", artifactId)
+      .eq("dealer_id", dealerId)
+      .eq("sale_order_id", orderId)
+      .eq("document_code", code)
+      .maybeSingle();
+    targetArtifact = specific ? { ...specific, snapshot: (specific.snapshot ?? {}) as Record<string, unknown> } : null;
+  } else {
+    targetArtifact = await store.findLatestArtifact(dealerId, orderId, code);
+  }
+
+  if (!targetArtifact) {
+    return new Response("Aún no existe una emisión histórica para este documento.", {
+      status: 404,
+      headers: { "Cache-Control": "private, no-store" }
+    });
+  }
+
+  try {
+    const bytes = await store.downloadArtifact(targetArtifact.file_path);
+    return pdfResponse(bytes, order.order_no, order.customers?.full_name ?? "Cliente", code, label, targetArtifact.id);
+  } catch {
+    return new Response("No se pudo recuperar el archivo histórico del documento.", {
+      status: 500,
+      headers: { "Cache-Control": "private, no-store" }
+    });
+  }
 }
 
-export async function GET(request: Request, { params }: { params: Promise<{ orderId: string; code: string }> }) {
-  const { orderId, code } = await params;
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ orderId: string; code: string }> }
+) {
+  const { orderId, code } = await context.params;
   const globalDef = findGlobalDocumentDefinition(code);
   const label = globalDef?.name ?? SALE_DOCUMENT_LABELS[code];
   if (!label) return new Response("Documento no soportado", { status: 404 });
@@ -54,8 +108,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
   }
 
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "sales")) {
-    return new Response("No autorizado", { status: 403, headers: { "Cache-Control": "private, no-store" } });
+  if (!canEditModule(session.profile.role, "sales")) {
+    return new Response("Sin permisos para emitir nuevos documentos.", { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }
   if (code === "carta_aprobacion_prestamo" && !AUTHORIZED_LENDER_APPROVAL_ROLES.has(session.profile.role ?? "")) {
     return new Response("Solo un emisor autorizado de crédito puede generar la carta de aprobación de préstamo.", {
@@ -64,18 +118,34 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
     });
   }
 
+  let body: { requestId?: unknown; manualFields?: Record<string, unknown> } = {};
+  try {
+    body = (await request.json()) as { requestId?: unknown; manualFields?: Record<string, unknown> };
+  } catch {
+    body = {};
+  }
+
+  const { valid: validManualFields, errors: manualErrors } = validateManualFieldsInput(code, body.manualFields);
+  if (manualErrors.length > 0) {
+    return new Response(manualErrors.join(" "), { status: 400, headers: { "Cache-Control": "private, no-store" } });
+  }
+
   const supabase = await createSupabaseServerClient();
   const dealerId = session.profile.dealer_id!;
   const [{ data: order }, { data: dealer }, { data: feeRows }, { data: tradeIn }, { data: payments }] = await Promise.all([
     supabase
       .from("sale_orders")
-      .select(`*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(id, dealer_id, branch_id, stock_no, vin, make, model, year, color, mileage, engine, transmission, status, source, lot_number, co2_g_km, list_price, list_currency, acquired_at, arrived_at, location, description, created_at, updated_at, photos), profiles!sale_orders_salesperson_id_fkey(full_name)`)
+      .select("*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(*), profiles!sale_orders_salesperson_id_fkey(full_name)")
       .eq("id", orderId)
       .eq("dealer_id", dealerId)
       .maybeSingle(),
-    supabase.from("dealers").select("name, legal_name, rnc, address, phone, email, logo_url").eq("id", dealerId).maybeSingle(),
+    supabase
+      .from("dealers")
+      .select("name, legal_name, legal_representative, rnc, address, phone, email, logo_url, default_warranty_days, default_warranty_months, default_warranty_mileage, default_warranty_coverage")
+      .eq("id", dealerId)
+      .maybeSingle(),
     supabase.from("sale_order_fees").select("concept, amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("sort_order"),
-    supabase.from("sale_trade_ins").select("vehicle_id, owner_id, agreed_value, currency").eq("dealer_id", dealerId).eq("sale_order_id", orderId).maybeSingle(),
+    supabase.from("sale_trade_ins").select("vehicle_id, owner_id, agreed_value, currency, settlement_mode, has_pending_loan, pending_loan_amount").eq("dealer_id", dealerId).eq("sale_order_id", orderId).maybeSingle(),
     supabase.from("payments").select("amount, currency, method, date, record_status").eq("dealer_id", dealerId).eq("sale_order_id", orderId).eq("record_status", "active")
   ]);
   if (!order || !dealer) return new Response("Orden no encontrada", { status: 404 });
@@ -90,30 +160,44 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
     });
   }
 
-  const url = new URL(request.url);
-  const shouldGenerate = url.searchParams.get("generate") === "1";
-  if (!shouldGenerate) {
-    const latest = await store.findLatestArtifact(dealerId, orderId, code);
-    if (latest) {
-      try {
-        const bytes = await store.downloadArtifact(latest.file_path);
-        return pdfResponse(bytes, order.order_no, order.customers?.full_name ?? "Cliente", code, label, latest.id);
-      } catch {
-        return new Response("No se pudo recuperar el documento emitido.", { status: 500, headers: { "Cache-Control": "private, no-store" } });
-      }
-    }
+  if (!templateVersion.file_path || !/\.(md|txt|docx)$/i.test(templateVersion.file_path)) {
+    return new Response(`La versión aprobada de ${label} no tiene un archivo de plantilla compatible (.md, .txt o .docx).`, {
+      status: 422,
+      headers: { "Cache-Control": "private, no-store" }
+    });
   }
 
-  if (!canEditModule(session.profile.role, "sales")) {
-    return new Response("Sin permisos para emitir nuevos documentos.", { status: 403, headers: { "Cache-Control": "private, no-store" } });
+  let templateMarkdown = "";
+  try {
+    const fileBytes = await store.downloadArtifact(templateVersion.file_path);
+    templateMarkdown = /\.docx$/i.test(templateVersion.file_path)
+      ? extractDocxText(fileBytes)
+      : new TextDecoder("utf-8").decode(fileBytes);
+  } catch {
+    return new Response(`No se pudo leer el archivo aprobado de la plantilla ${label}.`, {
+      status: 422,
+      headers: { "Cache-Control": "private, no-store" }
+    });
   }
 
-  const [tradeInVehicleRes, tradeInOwnerRes] = tradeIn
-    ? await Promise.all([
-        supabase.from("vehicles").select("make, model, year, vin, color, mileage").eq("id", tradeIn.vehicle_id).eq("dealer_id", dealerId).maybeSingle(),
-        supabase.from("customers").select("full_name, address, cedula_enc, rnc_enc").eq("id", tradeIn.owner_id).eq("dealer_id", dealerId).maybeSingle()
-      ])
-    : [{ data: null }, { data: null }];
+  if (!templateMarkdown.trim()) {
+    return new Response(`El archivo aprobado de la plantilla ${label} está vacío o corrupto.`, {
+      status: 422,
+      headers: { "Cache-Control": "private, no-store" }
+    });
+  }
+
+  const [creditorRes, tradeInVehicleRes, tradeInOwnerRes] = await Promise.all([
+    order.financing_institution_id
+      ? supabase.from("dealer_financial_entities").select("name, rnc").eq("id", order.financing_institution_id).eq("dealer_id", dealerId).maybeSingle()
+      : Promise.resolve({ data: null }),
+    tradeIn
+      ? supabase.from("vehicles").select("make, model, year, vin, color, mileage, plate, vehicle_type").eq("id", tradeIn.vehicle_id).eq("dealer_id", dealerId).maybeSingle()
+      : Promise.resolve({ data: null }),
+    tradeIn
+      ? supabase.from("customers").select("full_name, address, cedula_enc, rnc_enc").eq("id", tradeIn.owner_id).eq("dealer_id", dealerId).maybeSingle()
+      : Promise.resolve({ data: null })
+  ]);
 
   const customerName = order.customers?.full_name ?? "Cliente";
   const currency = order.sale_currency;
@@ -129,14 +213,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
     .map((p) => `${p.date}: ${p.currency} ${Number(p.amount).toLocaleString("es-DO")} (${p.method})`)
     .join("; ");
 
-  const extras = parseExtraOverrides(url);
   const variables = buildSaleDocumentVariables({
-    order,
+    order: {
+      ...order,
+      operation_context: (order.operation_context ?? {}) as Record<string, unknown>
+    },
     chargeableFeesTotal: feeGroups.chargeableTotal,
     dealer,
+    creditor: creditorRes.data,
     customer: {
       full_name: customerName,
       document: customerDocument,
+      nationality: order.customers?.nationality,
+      civil_status: order.customers?.civil_status,
       address: order.customers?.address,
       phone: order.customers?.phone,
       email: order.customers?.email
@@ -149,7 +238,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
           vehicleModel: tradeInVehicleRes.data?.model,
           vehicleYear: tradeInVehicleRes.data?.year,
           vehicleVin: tradeInVehicleRes.data?.vin,
+          vehiclePlate: tradeInVehicleRes.data?.plate,
           vehicleColor: tradeInVehicleRes.data?.color,
+          vehicleType: tradeInVehicleRes.data?.vehicle_type,
           vehicleMileage: tradeInVehicleRes.data?.mileage,
           ownerName: tradeInOwnerRes.data?.full_name,
           ownerDocument: readableDocument(tradeInOwnerRes.data ?? null),
@@ -160,11 +251,21 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
       : null,
     paymentsSummary,
     feesSummary: allFees.map((f) => `${f.label}: ${f.amount}`).join(", "),
-    extras
+    extras: validManualFields
   });
 
+  const requiredVars = extractTemplateVariables(templateMarkdown);
+  const missingVars = findMissingTemplateVariables(requiredVars, variables);
+  if (missingVars.length > 0) {
+    const guided = formatMissingVariablesGuidance(missingVars);
+    return new Response(
+      `No se puede emitir el documento final. Faltan datos obligatorios: ${guided.join("; ")}.`,
+      { status: 409, headers: { "Cache-Control": "private, no-store" } }
+    );
+  }
+
   const totalAmount = Number(order.total || Math.round((Number(order.sale_price) + feeGroups.chargeableTotal) * 100) / 100);
-  const fingerprint = computeOperationFingerprint({
+  const opFingerprint = computeOperationFingerprint({
     customerId: order.customer_id ?? "",
     vehicleId: order.vehicle_id,
     salePrice: Number(order.sale_price),
@@ -178,48 +279,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
     tradeInVehicleId: tradeIn?.vehicle_id ?? null,
     tradeInAgreedValue: tradeIn ? Number(tradeIn.agreed_value) : null
   });
-
-  // Resolve template markdown content when available for full rendering
-  let templateMarkdown = "";
-  if (templateVersion.file_path && /\.(md|txt|docx)$/i.test(templateVersion.file_path)) {
-    try {
-      const fileBytes = await store.downloadArtifact(templateVersion.file_path);
-      if (/\.docx$/i.test(templateVersion.file_path)) {
-        templateMarkdown = extractDocxText(fileBytes);
-      } else {
-        templateMarkdown = new TextDecoder("utf-8").decode(fileBytes);
-      }
-    } catch {
-      templateMarkdown = "";
-    }
-  }
-
-  const versionVars = Array.isArray((templateVersion.variables as { required?: unknown })?.required)
-    ? ((templateVersion.variables as { required: unknown[] }).required).map(String)
-    : [];
-  const requiredVars =
-    code in LEGACY_REQUIRED
-      ? LEGACY_REQUIRED[code]!
-      : templateMarkdown
-        ? extractTemplateVariables(templateMarkdown)
-        : versionVars;
-
-  if (code !== "cuadre_operacion" && code !== "declaracion_responsabilidad_recepcion") {
-    const missingVars = findMissingTemplateVariables(requiredVars, variables);
-    if (missingVars.length > 0) {
-      return new Response(
-        `No se puede generar el documento final: faltan datos por completar (${missingVars.join(", ")}).`,
-        { status: 409, headers: { "Cache-Control": "private, no-store" } }
-      );
-    }
-  }
+  const docFingerprint = computeDocumentFingerprint(code, buildFingerprintDataFromVariables(variables, validManualFields));
 
   const snapshot: Record<string, unknown> = {
     ...variables,
-    _operation_fingerprint: fingerprint,
+    _operation_fingerprint: opFingerprint,
+    _doc_fingerprint: docFingerprint,
+    _manual_fields: validManualFields,
     _template_version_id: templateVersion.id,
     _template_version_no: templateVersion.version_no ?? null
   };
+
+  const requestId = validRequestId(typeof body.requestId === "string" ? body.requestId : null);
+  const useStructuredCuadre = code === "cuadre_operacion" && (templateVersion.variables as { renderer?: string })?.renderer === "structured_cuadre";
 
   let rendered: Uint8Array | null = null;
   try {
@@ -230,12 +302,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
       saleOrderId: orderId,
       documentCode: code,
       templateVersionId: templateVersion.id,
-      requestId: validRequestId(url.searchParams.get("request_id")),
+      requestId,
       data: snapshot,
-      requiredVariables: code in LEGACY_REQUIRED ? LEGACY_REQUIRED[code]! : [],
+      requiredVariables: requiredVars,
       render: async () => {
         let buffer: Buffer;
-        if (code === "cuadre_operacion") {
+        if (useStructuredCuadre) {
           buffer = await renderToBuffer(
             <CuadrePdf
               dealer={dealerView(dealer)}
@@ -253,28 +325,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
               notes={order.notes}
             />
           );
-        } else if (code === "declaracion_responsabilidad_recepcion" && !templateMarkdown) {
-          buffer = await renderToBuffer(
-            <ReceiptPdf
-              dealer={dealerView(dealer)}
-              orderNo={order.order_no}
-              date={fmtDate(order.sale_date)}
-              customer={{
-                fullName: customerName,
-                document: customerDocument,
-                address: order.customers?.address ?? null,
-                phone: order.customers?.phone ?? null
-              }}
-              vehicle={vehicleView(order.vehicles)}
-              salesperson={order.profiles?.full_name ?? null}
-              notes={order.notes}
-            />
-          );
         } else {
-          const interpolated = interpolateTemplateContent(
-            templateMarkdown || `# ${label}\n\nCliente: ${customerName}\nOrden: ${order.order_no}\nTotal: ${currency} ${variables.total_amount}`,
-            variables
-          );
+          const interpolated = interpolateTemplateContent(templateMarkdown, variables);
           if (/\{\{\s*[a-zA-Z0-9_]+\s*\}\}/.test(interpolated)) {
             throw new Error("El documento contiene variables sin resolver.");
           }
@@ -292,7 +344,26 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
         return rendered;
       }
     });
-    if (!rendered) throw new Error("El documento generado está vacío.");
+
+    if (!rendered) {
+      rendered = await store.downloadArtifact(artifact.file_path);
+    }
+
+    const nextComplianceStatus = globalDef?.requiresSignature ? "pending_signature" : "generated";
+    await admin.from("sale_document_compliance").upsert(
+      {
+        dealer_id: dealerId,
+        sale_order_id: orderId,
+        document_code: code,
+        status: nextComplianceStatus,
+        latest_artifact_id: artifact.id,
+        is_stale: false,
+        stale_reason: null,
+        updated_at: new Date().toISOString()
+      },
+      { onConflict: "dealer_id,sale_order_id,document_code" }
+    );
+
     return pdfResponse(rendered, order.order_no, customerName, code, label, artifact.id);
   } catch (error) {
     const message = error instanceof Error ? error.message : "No se pudo generar el documento.";

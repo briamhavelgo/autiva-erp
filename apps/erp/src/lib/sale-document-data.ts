@@ -1,3 +1,4 @@
+import type { DocumentFingerprintData } from "./document-process-rules";
 import { extractTemplateVariables } from "./document-template-studio-shared";
 
 export interface BuildSaleDocumentVariablesInput {
@@ -15,16 +16,28 @@ export interface BuildSaleDocumentVariablesInput {
     notes?: string | null;
     term_months?: number | null;
     interest_rate?: number | string | null;
+    dealer_term_months?: number | null;
+    dealer_interest_rate?: number | string | null;
+    operation_context?: Record<string, unknown> | null;
   };
   chargeableFeesTotal: number;
   dealer: {
     name: string;
     legal_name?: string | null;
+    legal_representative?: string | null;
     rnc?: string | null;
     address?: string | null;
     phone?: string | null;
     email?: string | null;
+    default_warranty_days?: number | null;
+    default_warranty_months?: number | null;
+    default_warranty_mileage?: number | null;
+    default_warranty_coverage?: string | null;
   };
+  creditor?: {
+    name?: string | null;
+    rnc?: string | null;
+  } | null;
   customer: {
     full_name: string;
     document?: string;
@@ -62,6 +75,7 @@ export interface BuildSaleDocumentVariablesInput {
     currency?: string;
   } | null;
   paymentsSummary?: string;
+  disbursedTotal?: number;
   feesSummary?: string;
   extras?: Record<string, string | null | undefined>;
 }
@@ -82,18 +96,79 @@ function splitDateParts(isoDate: string): { day: string; month: string; year: st
   return { year: match[1]!, month: MONTHS_ES[monthIdx] ?? match[2]!, day: String(Number(match[3])) };
 }
 
+function strOrEmpty(val: unknown): string {
+  if (val === null || val === undefined) return "";
+  return String(val).trim();
+}
+
+export const MISSING_VARIABLE_GUIDANCE: Record<string, string> = {
+  dealer_legal_name: "Configuración > Empresa (Razón social)",
+  dealer_rnc: "Configuración > Empresa (RNC)",
+  dealer_address: "Configuración > Empresa (Dirección)",
+  dealer_manager_name: "Configuración > Empresa (Representante legal)",
+  creditor_legal_name: "Orden de venta / Configuración > Financieras",
+  creditor_rnc: "Configuración > Financieras (RNC de la financiera)",
+  lender_name: "Orden de venta / Configuración > Financieras",
+  customer_document: "Ficha del Cliente (Cédula o RNC)",
+  customer_address: "Ficha del Cliente (Dirección)",
+  customer_nationality: "Ficha del Cliente (Nacionalidad)",
+  customer_civil_status: "Ficha del Cliente (Estado civil)",
+  buyer_document: "Ficha del Cliente (Cédula o RNC)",
+  buyer_address: "Ficha del Cliente (Dirección)",
+  buyer_nationality: "Ficha del Cliente (Nacionalidad)",
+  buyer_civil_status: "Ficha del Cliente (Estado civil)",
+  grantor_document: "Ficha del Cliente (Cédula o RNC)",
+  grantor_address: "Ficha del Cliente (Dirección)",
+  grantor_nationality: "Ficha del Cliente (Nacionalidad)",
+  grantor_civil_status: "Ficha del Cliente (Estado civil)",
+  vehicle_make: "Ficha del Vehículo (Marca)",
+  vehicle_model: "Ficha del Vehículo (Modelo)",
+  vehicle_year: "Ficha del Vehículo (Año)",
+  vehicle_color: "Ficha del Vehículo (Color)",
+  vehicle_vin: "Ficha del Vehículo (VIN / Chasis)",
+  vehicle_plate: "Ficha del Vehículo (Placa)",
+  vehicle_type: "Ficha del Vehículo (Tipo)",
+  delivery_date: "Orden de Venta (Fecha de entrega)",
+  warranty_days: "Orden de Venta / Configuración > Garantía (Días)",
+  warranty_months: "Orden de Venta / Configuración > Garantía (Meses)",
+  warranty_mileage: "Orden de Venta / Configuración > Garantía (Kilometraje)",
+  warranty_coverage: "Orden de Venta / Configuración > Garantía (Cobertura)",
+  default_grace_days: "Orden de Venta (Días de gracia)",
+  trade_in_vehicle_plate: "Vehículo recibido (Placa)",
+  trade_in_vehicle_type: "Vehículo recibido (Tipo)",
+  trade_in_owner_document: "Propietario del vehículo recibido (Documento)"
+};
+
 export function buildSaleDocumentVariables(input: BuildSaleDocumentVariablesInput): Record<string, string> {
   const salePrice = Number(input.order.sale_price ?? 0);
   const downPayment = Number(input.order.down_payment ?? 0);
   const financedAmount = Number(input.order.financed_amount ?? 0);
   const dealerFinanced = Number(input.order.dealer_financed_amount ?? 0);
+  const bankFinanced = Math.max(0, financedAmount - dealerFinanced);
   const totalAmount = Number(input.order.total || Math.round((salePrice + input.chargeableFeesTotal) * 100) / 100);
   const issueDate = new Date().toISOString().slice(0, 10);
-  const saleDateStr = input.order.sale_date ?? issueDate;
+  const saleDateStr = input.order.sale_date ?? "";
   const saleParts = splitDateParts(saleDateStr);
   const issueParts = splitDateParts(issueDate);
   const dealerLegal = input.dealer.legal_name || input.dealer.name;
   const currency = input.order.sale_currency || "DOP";
+  const ctx = (input.order.operation_context ?? {}) as Record<string, unknown>;
+
+  const isInternalOnlyFinancing = dealerFinanced > 0 && bankFinanced <= 0;
+  const creditorName = isInternalOnlyFinancing
+    ? dealerLegal
+    : (input.creditor?.name || input.order.financing_institution || "");
+  const creditorRnc = isInternalOnlyFinancing
+    ? (input.dealer.rnc ?? "")
+    : (input.creditor?.rnc ?? "");
+
+  const warrantyDays = strOrEmpty(ctx.warranty_days ?? input.dealer.default_warranty_days);
+  const warrantyMonths = strOrEmpty(ctx.warranty_months ?? input.dealer.default_warranty_months);
+  const warrantyMileage = strOrEmpty(ctx.warranty_mileage ?? input.dealer.default_warranty_mileage);
+  const warrantyCoverage = strOrEmpty(ctx.warranty_coverage ?? input.dealer.default_warranty_coverage);
+  const graceDays = strOrEmpty(ctx.default_grace_days);
+
+  const pendingDisbursement = Math.max(0, financedAmount - Number(input.disbursedTotal ?? 0));
 
   const base: Record<string, string> = {
     order_no: input.order.order_no,
@@ -105,23 +180,30 @@ export function buildSaleDocumentVariables(input: BuildSaleDocumentVariablesInpu
     issue_day: issueParts.day,
     issue_month: issueParts.month,
     issue_year: issueParts.year,
-    delivery_date: input.order.delivery_date ?? issueDate,
+    delivery_date: input.order.delivery_date ?? "",
     sale_currency: currency,
     currency,
+    loan_currency: currency,
+    payment_currency: currency,
     sale_price: fmtMoneyVal(salePrice),
     authorized_additional_fees_total: fmtMoneyVal(input.chargeableFeesTotal),
     total_amount: fmtMoneyVal(totalAmount),
     initial_payment: fmtMoneyVal(downPayment),
     financed_amount: fmtMoneyVal(financedAmount),
+    approved_loan_amount: fmtMoneyVal(financedAmount),
     dealer_financed_amount: fmtMoneyVal(dealerFinanced),
-    lender_name: input.order.financing_institution ?? dealerLegal,
-    creditor_legal_name: input.order.financing_institution ?? dealerLegal,
-    creditor_rnc: input.dealer.rnc ?? "",
+    interest_rate: input.order.interest_rate != null ? String(input.order.interest_rate) : "",
+    term_months: input.order.term_months != null ? String(input.order.term_months) : "",
+    dealer_interest_rate: input.order.dealer_interest_rate != null ? String(input.order.dealer_interest_rate) : "",
+    dealer_term_months: input.order.dealer_term_months != null ? String(input.order.dealer_term_months) : "",
+    lender_name: creditorName,
+    creditor_legal_name: creditorName,
+    creditor_rnc: creditorRnc,
     salesperson_name: input.salespersonName ?? "",
 
     customer_name: input.customer.full_name,
     customer_document: input.customer.document ?? "",
-    customer_nationality: input.customer.nationality ?? "Dominicana",
+    customer_nationality: input.customer.nationality ?? "",
     customer_civil_status: input.customer.civil_status ?? "",
     customer_address: input.customer.address ?? "",
     customer_phone: input.customer.phone ?? "",
@@ -129,12 +211,12 @@ export function buildSaleDocumentVariables(input: BuildSaleDocumentVariablesInpu
     buyer_name: input.customer.full_name,
     buyer_document: input.customer.document ?? "",
     buyer_address: input.customer.address ?? "",
-    buyer_nationality: input.customer.nationality ?? "Dominicana",
+    buyer_nationality: input.customer.nationality ?? "",
     buyer_civil_status: input.customer.civil_status ?? "",
     grantor_name: input.customer.full_name,
     grantor_document: input.customer.document ?? "",
     grantor_address: input.customer.address ?? "",
-    grantor_nationality: input.customer.nationality ?? "Dominicana",
+    grantor_nationality: input.customer.nationality ?? "",
     grantor_civil_status: input.customer.civil_status ?? "",
 
     seller_name: dealerLegal,
@@ -145,30 +227,32 @@ export function buildSaleDocumentVariables(input: BuildSaleDocumentVariablesInpu
     dealer_address: input.dealer.address ?? "",
     dealer_phone: input.dealer.phone ?? "",
     dealer_email: input.dealer.email ?? "",
-    dealer_manager_name: input.salespersonName ?? input.dealer.name,
-    prepared_by: input.salespersonName ?? input.dealer.name,
+    dealer_manager_name: input.dealer.legal_representative ?? "",
+    prepared_by: input.salespersonName ?? "",
 
     vehicle_make: input.vehicle?.make ?? "",
     vehicle_model: input.vehicle?.model ?? "",
     vehicle_year: input.vehicle?.year ? String(input.vehicle.year) : "",
-    vehicle_type: input.vehicle?.vehicle_type ?? "Automóvil",
+    vehicle_type: input.vehicle?.vehicle_type ?? "",
     vehicle_color: input.vehicle?.color ?? "",
     vehicle_vin: input.vehicle?.vin ?? "",
-    vehicle_plate: input.vehicle?.plate ?? "En trámite",
+    vehicle_plate: input.vehicle?.plate ?? "",
     vehicle_stock_no: input.vehicle?.stock_no ?? "",
-    vehicle_mileage: input.vehicle?.mileage != null ? input.vehicle.mileage.toLocaleString("es-DO") : "0",
+    vehicle_mileage: input.vehicle?.mileage != null ? input.vehicle.mileage.toLocaleString("es-DO") : "",
 
     settlement_summary: `Precio ${currency} ${fmtMoneyVal(salePrice)} + cargos ${currency} ${fmtMoneyVal(input.chargeableFeesTotal)} = Total ${currency} ${fmtMoneyVal(totalAmount)}. ${input.feesSummary ?? ""}`.trim(),
-    verified_payments_summary: input.paymentsSummary || `Inicial registrado: ${currency} ${fmtMoneyVal(downPayment)}.`,
-    pending_disbursements_summary: financedAmount > 0 ? `Financiado pendiente de desembolso/cuotas: ${currency} ${fmtMoneyVal(financedAmount)}.` : "Sin desembolsos pendientes.",
+    verified_payments_summary: input.paymentsSummary || "Sin pagos verificados registrados.",
+    pending_disbursements_summary: pendingDisbursement > 0
+      ? `Financiado pendiente de desembolso: ${currency} ${fmtMoneyVal(pendingDisbursement)}.`
+      : "Sin desembolsos pendientes.",
     closing_conditions: input.order.notes ?? "Operación conforme al cuadre aprobado en el ERP.",
 
-    warranty_days: "90",
-    warranty_months: "3",
-    warranty_mileage: "8,000",
-    warranty_coverage: "Motor y transmisión",
-    default_grace_days: "30",
-    overdue_balance: fmtMoneyVal(financedAmount)
+    warranty_days: warrantyDays,
+    warranty_months: warrantyMonths,
+    warranty_mileage: warrantyMileage ? Number(warrantyMileage).toLocaleString("es-DO") : "",
+    warranty_coverage: warrantyCoverage,
+    default_grace_days: graceDays,
+    overdue_balance: fmtMoneyVal(pendingDisbursement)
   };
 
   if (input.tradeIn) {
@@ -176,13 +260,13 @@ export function buildSaleDocumentVariables(input: BuildSaleDocumentVariablesInpu
     base.trade_in_vehicle_model = input.tradeIn.vehicleModel ?? "";
     base.trade_in_vehicle_year = input.tradeIn.vehicleYear ? String(input.tradeIn.vehicleYear) : "";
     base.trade_in_vehicle_vin = input.tradeIn.vehicleVin ?? "";
-    base.trade_in_vehicle_plate = input.tradeIn.vehiclePlate ?? "En trámite";
+    base.trade_in_vehicle_plate = input.tradeIn.vehiclePlate ?? "";
     base.trade_in_vehicle_color = input.tradeIn.vehicleColor ?? "";
-    base.trade_in_vehicle_type = input.tradeIn.vehicleType ?? "Automóvil";
-    base.trade_in_vehicle_mileage = input.tradeIn.vehicleMileage != null ? input.tradeIn.vehicleMileage.toLocaleString("es-DO") : "0";
-    base.trade_in_owner_name = input.tradeIn.ownerName ?? input.customer.full_name;
-    base.trade_in_owner_document = input.tradeIn.ownerDocument ?? input.customer.document ?? "";
-    base.trade_in_owner_address = input.tradeIn.ownerAddress ?? input.customer.address ?? "";
+    base.trade_in_vehicle_type = input.tradeIn.vehicleType ?? "";
+    base.trade_in_vehicle_mileage = input.tradeIn.vehicleMileage != null ? input.tradeIn.vehicleMileage.toLocaleString("es-DO") : "";
+    base.trade_in_owner_name = input.tradeIn.ownerName ?? "";
+    base.trade_in_owner_document = input.tradeIn.ownerDocument ?? "";
+    base.trade_in_owner_address = input.tradeIn.ownerAddress ?? "";
     base.trade_in_buyer_name = dealerLegal;
     base.trade_in_buyer_document = input.dealer.rnc ?? "";
     base.trade_in_buyer_address = input.dealer.address ?? "";
@@ -197,13 +281,78 @@ export function buildSaleDocumentVariables(input: BuildSaleDocumentVariablesInpu
 
   if (input.extras) {
     for (const [k, v] of Object.entries(input.extras)) {
-      if (typeof v === "string" && v.trim() !== "") {
+      if (typeof v === "string" && v.trim() !== "" && !Object.prototype.hasOwnProperty.call(base, k)) {
         base[k] = v.trim();
       }
     }
   }
 
   return base;
+}
+
+export function buildFingerprintDataFromVariables(
+  vars: Record<string, string>,
+  extras?: Record<string, string>
+): DocumentFingerprintData {
+  return {
+    parties: {
+      customer_name: vars.customer_name,
+      customer_document: vars.customer_document,
+      customer_address: vars.customer_address,
+      customer_nationality: vars.customer_nationality,
+      customer_civil_status: vars.customer_civil_status,
+      dealer_legal_name: vars.dealer_legal_name,
+      dealer_rnc: vars.dealer_rnc,
+      dealer_manager_name: vars.dealer_manager_name
+    },
+    vehicle: {
+      vehicle_make: vars.vehicle_make,
+      vehicle_model: vars.vehicle_model,
+      vehicle_year: vars.vehicle_year,
+      vehicle_type: vars.vehicle_type,
+      vehicle_color: vars.vehicle_color,
+      vehicle_vin: vars.vehicle_vin,
+      vehicle_plate: vars.vehicle_plate,
+      vehicle_mileage: vars.vehicle_mileage
+    },
+    pricing: {
+      sale_currency: vars.sale_currency,
+      sale_price: vars.sale_price,
+      authorized_additional_fees_total: vars.authorized_additional_fees_total,
+      total_amount: vars.total_amount,
+      initial_payment: vars.initial_payment,
+      settlement_summary: vars.settlement_summary
+    },
+    financing: {
+      financed_amount: vars.financed_amount,
+      dealer_financed_amount: vars.dealer_financed_amount,
+      creditor_legal_name: vars.creditor_legal_name,
+      creditor_rnc: vars.creditor_rnc,
+      interest_rate: vars.interest_rate,
+      term_months: vars.term_months,
+      dealer_interest_rate: vars.dealer_interest_rate,
+      dealer_term_months: vars.dealer_term_months
+    },
+    warranty: {
+      warranty_days: vars.warranty_days,
+      warranty_months: vars.warranty_months,
+      warranty_mileage: vars.warranty_mileage,
+      warranty_coverage: vars.warranty_coverage
+    },
+    tradeIn: {
+      trade_in_vehicle_vin: vars.trade_in_vehicle_vin,
+      trade_in_vehicle_plate: vars.trade_in_vehicle_plate,
+      trade_in_owner_name: vars.trade_in_owner_name,
+      trade_in_owner_document: vars.trade_in_owner_document,
+      trade_in_agreed_value: vars.trade_in_agreed_value,
+      trade_in_currency: vars.trade_in_currency
+    },
+    dates: {
+      sale_date: vars.sale_date,
+      delivery_date: vars.delivery_date
+    },
+    manualExtras: extras ?? {}
+  };
 }
 
 export function findMissingTemplateVariables(
@@ -214,6 +363,13 @@ export function findMissingTemplateVariables(
   return keys.filter((key) => {
     const val = values[key];
     return val === undefined || val === null || val.trim() === "";
+  });
+}
+
+export function formatMissingVariablesGuidance(missingKeys: string[]): string[] {
+  return missingKeys.map((key) => {
+    const hint = MISSING_VARIABLE_GUIDANCE[key];
+    return hint ? `${key} (completar en ${hint})` : key;
   });
 }
 

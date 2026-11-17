@@ -28,6 +28,36 @@ export type FulfillmentMode = "generable" | "pending_content" | "external_eviden
 export type VehicleOrigin = "import" | "purchase" | "consignment" | "trade_in";
 export type PaymentMode = "cash" | "bank" | "internal_financing";
 export type TradeInMode = "none" | "agreed_value" | "consignment_for_initial";
+export type FingerprintScope = "parties" | "vehicle" | "pricing" | "financing" | "warranty" | "tradeIn" | "dates" | "manualExtras";
+export type ComplianceStatus =
+  | "pending_generation"
+  | "generated"
+  | "pending_signature"
+  | "signed_pending_review"
+  | "accepted"
+  | "rejected"
+  | "outdated"
+  | "pending_evidence";
+
+export const COMPLIANCE_STATUS_LABELS: Record<ComplianceStatus, string> = {
+  pending_generation: "Pendiente de generación",
+  generated: "Generado",
+  pending_signature: "Pendiente de firma",
+  signed_pending_review: "Firmado / Pendiente de revisión",
+  accepted: "Revisado y aceptado",
+  rejected: "Rechazado",
+  outdated: "Desactualizado",
+  pending_evidence: "Pendiente de evidencia"
+};
+
+export interface ManualFieldRule {
+  label: string;
+  type: "text" | "number" | "date";
+  minLength?: number;
+  maxLength?: number;
+  pattern?: RegExp;
+  required?: boolean;
+}
 
 export interface SaleOperationContext {
   process: "sale" | "recovery";
@@ -702,10 +732,13 @@ export const EXTERNAL_EVIDENCES_CATALOG: ExternalEvidenceSpec[] = [
   }
 ];
 
-export function resolveApplicableDocuments(context: SaleOperationContext): GlobalDocumentDefinition[] {
+export function resolveApplicableDocuments(
+  context: SaleOperationContext,
+  catalog: GlobalDocumentDefinition[] = GLOBAL_DOCUMENT_CATALOG
+): GlobalDocumentDefinition[] {
   const seen = new Set<string>();
   const resolved: GlobalDocumentDefinition[] = [];
-  for (const doc of GLOBAL_DOCUMENT_CATALOG) {
+  for (const doc of catalog) {
     if (seen.has(doc.code)) continue;
     if (doc.applies(context)) {
       seen.add(doc.code);
@@ -762,4 +795,344 @@ export function isArtifactStale(
   if (!snapshot) return false;
   const saved = snapshot._operation_fingerprint;
   return typeof saved === "string" && saved.length > 0 && saved !== currentFingerprint;
+}
+
+export const PROTECTED_ERP_FIELDS = new Set<string>([
+  "order_no",
+  "sale_date",
+  "delivery_date",
+  "sale_currency",
+  "currency",
+  "sale_price",
+  "authorized_additional_fees_total",
+  "total_amount",
+  "initial_payment",
+  "financed_amount",
+  "dealer_financed_amount",
+  "lender_name",
+  "creditor_legal_name",
+  "creditor_rnc",
+  "salesperson_name",
+  "customer_name",
+  "customer_document",
+  "customer_nationality",
+  "customer_civil_status",
+  "customer_address",
+  "customer_phone",
+  "customer_email",
+  "buyer_name",
+  "buyer_document",
+  "buyer_address",
+  "buyer_nationality",
+  "buyer_civil_status",
+  "grantor_name",
+  "grantor_document",
+  "grantor_address",
+  "grantor_nationality",
+  "grantor_civil_status",
+  "seller_name",
+  "seller_document",
+  "seller_address",
+  "dealer_legal_name",
+  "dealer_rnc",
+  "dealer_address",
+  "dealer_phone",
+  "dealer_email",
+  "dealer_manager_name",
+  "vehicle_make",
+  "vehicle_model",
+  "vehicle_year",
+  "vehicle_type",
+  "vehicle_color",
+  "vehicle_vin",
+  "vehicle_plate",
+  "vehicle_stock_no",
+  "vehicle_mileage",
+  "interest_rate",
+  "term_months",
+  "dealer_interest_rate",
+  "dealer_term_months",
+  "warranty_days",
+  "warranty_months",
+  "warranty_mileage",
+  "warranty_coverage",
+  "default_grace_days",
+  "overdue_balance",
+  "trade_in_vehicle_make",
+  "trade_in_vehicle_model",
+  "trade_in_vehicle_year",
+  "trade_in_vehicle_vin",
+  "trade_in_vehicle_plate",
+  "trade_in_vehicle_color",
+  "trade_in_vehicle_type",
+  "trade_in_vehicle_mileage",
+  "trade_in_owner_name",
+  "trade_in_owner_document",
+  "trade_in_owner_address",
+  "trade_in_buyer_name",
+  "trade_in_buyer_document",
+  "trade_in_buyer_address",
+  "trade_in_currency",
+  "trade_in_agreed_value"
+]);
+
+export const COMMON_MANUAL_FIELDS: Record<string, ManualFieldRule> = {
+  city: { label: "Ciudad de emisión", type: "text", minLength: 2, maxLength: 100 },
+  notary_name: { label: "Nombre del notario", type: "text", minLength: 3, maxLength: 140 },
+  notary_exequatur: { label: "Exequátur del notario", type: "text", minLength: 2, maxLength: 40 },
+  notary_jurisdiction: { label: "Jurisdicción notarial", type: "text", minLength: 2, maxLength: 120 },
+  witness_1_name: { label: "Testigo 1", type: "text", minLength: 3, maxLength: 120 },
+  witness_2_name: { label: "Testigo 2", type: "text", minLength: 3, maxLength: 120 },
+  received_by: { label: "Recibido por", type: "text", minLength: 3, maxLength: 120 }
+};
+
+export const MANUAL_FIELDS_BY_DOCUMENT: Record<string, Record<string, ManualFieldRule>> = {
+  carta_aprobacion_prestamo: {
+    loan_approval_reference: { label: "Referencia de aprobación", type: "text", minLength: 2, maxLength: 80, required: true },
+    loan_approval_conditions: { label: "Condiciones de entrega y desembolso", type: "text", minLength: 3, maxLength: 400 },
+    registration_delivery_deadline: { label: "Plazo entrega matrícula original", type: "text", minLength: 2, maxLength: 80 },
+    creditor_authorized_signer: { label: "Firmante autorizado del acreedor", type: "text", minLength: 3, maxLength: 120 },
+    creditor_signer_position: { label: "Cargo del firmante", type: "text", minLength: 2, maxLength: 80 }
+  },
+  carta_autorizacion_deposito: {
+    creditor_bank_name: { label: "Banco del acreedor", type: "text", minLength: 2, maxLength: 100 },
+    creditor_bank_account: { label: "Cuenta bancaria del acreedor", type: "text", minLength: 4, maxLength: 60 },
+    creditor_collections_phone: { label: "Teléfono de cobros", type: "text", minLength: 7, maxLength: 30 },
+    creditor_notification_channel: { label: "Canal de notificación", type: "text", minLength: 2, maxLength: 60 },
+    creditor_collections_whatsapp: { label: "WhatsApp de cobros", type: "text", minLength: 7, maxLength: 30 }
+  },
+  carta_solicitud_de_comision: {
+    commission_amount: { label: "Monto de comisión", type: "number", maxLength: 24 },
+    bank_executive_name: { label: "Ejecutivo bancario", type: "text", minLength: 2, maxLength: 120 }
+  },
+  autorizacion_entrega_cheque: {
+    authorized_person_name: { label: "Persona autorizada a retirar", type: "text", minLength: 3, maxLength: 140 },
+    authorized_person_document: { label: "Documento de identidad del autorizado", type: "text", minLength: 5, maxLength: 30 },
+    check_number: { label: "Número de cheque", type: "text", minLength: 1, maxLength: 40 }
+  },
+  poder_retiro_matricula_original: {
+    authorized_person_name: { label: "Persona autorizada a retirar", type: "text", minLength: 3, maxLength: 140 },
+    authorized_person_document: { label: "Documento del autorizado", type: "text", minLength: 5, maxLength: 30 }
+  },
+  reconocimiento_descuento: {
+    discount_reason: { label: "Motivo del descuento", type: "text", minLength: 3, maxLength: 300 }
+  },
+  autorizacion_incautar_vehiculo: {
+    seizure_reason: { label: "Motivo de recuperación / incautación", type: "text", minLength: 3, maxLength: 400 }
+  },
+  autorizacion_venta_entrega_voluntaria: {
+    voluntary_surrender_date: { label: "Fecha de entrega voluntaria", type: "date", pattern: /^\d{4}-\d{2}-\d{2}$/ }
+  }
+};
+
+export function getAllowedManualFields(docCode: string): Record<string, ManualFieldRule> {
+  return {
+    ...COMMON_MANUAL_FIELDS,
+    ...(MANUAL_FIELDS_BY_DOCUMENT[docCode] ?? {})
+  };
+}
+
+export function validateManualFieldsInput(
+  docCode: string,
+  raw: Record<string, unknown> | null | undefined
+): { valid: Record<string, string>; errors: string[] } {
+  const allowed = getAllowedManualFields(docCode);
+  const valid: Record<string, string> = {};
+  const errors: string[] = [];
+  if (!raw) return { valid, errors };
+
+  for (const [key, value] of Object.entries(raw)) {
+    if (PROTECTED_ERP_FIELDS.has(key)) {
+      errors.push(`El campo protegido "${key}" no puede modificarse manualmente.`);
+      continue;
+    }
+    const rule = allowed[key];
+    if (!rule) {
+      errors.push(`El campo "${key}" no está permitido para este documento.`);
+      continue;
+    }
+    const str = typeof value === "string" ? value.trim() : value == null ? "" : String(value).trim();
+    if (!str) {
+      if (rule.required) errors.push(`El campo "${rule.label}" es obligatorio.`);
+      continue;
+    }
+    if (rule.minLength && str.length < rule.minLength) {
+      errors.push(`"${rule.label}" debe tener al menos ${rule.minLength} caracteres.`);
+      continue;
+    }
+    if (rule.maxLength && str.length > rule.maxLength) {
+      errors.push(`"${rule.label}" excede el máximo de ${rule.maxLength} caracteres.`);
+      continue;
+    }
+    if (rule.type === "number" && Number.isNaN(Number(str.replace(/,/g, "")))) {
+      errors.push(`"${rule.label}" debe ser numérico.`);
+      continue;
+    }
+    if (rule.pattern && !rule.pattern.test(str)) {
+      errors.push(`"${rule.label}" tiene formato inválido.`);
+      continue;
+    }
+    valid[key] = str;
+  }
+  return { valid, errors };
+}
+
+export const DOCUMENT_FINGERPRINT_SCOPES: Record<string, FingerprintScope[]> = {
+  conduce_vehiculo: ["parties", "vehicle", "dates"],
+  conduce_vehiculo_en_proceso_venta: ["parties", "vehicle", "dates"],
+  declaracion_responsabilidad_recepcion: ["parties", "vehicle", "dates"],
+  declaracion_garantia_vehiculo: ["parties", "vehicle", "warranty", "dates"],
+  reconocimiento_garantia_vehiculo: ["parties", "vehicle", "warranty", "dates"],
+  cuadre_operacion: ["parties", "vehicle", "pricing", "financing", "tradeIn", "dates"],
+  cierre_operacion: ["parties", "vehicle", "pricing", "financing", "tradeIn", "dates"],
+  cierre_ventas: ["parties", "vehicle", "pricing", "financing", "tradeIn", "dates"],
+  declaracion_depositos_cliente: ["parties", "pricing", "dates"],
+  reconocimiento_descuento: ["parties", "pricing", "dates", "manualExtras"],
+  reconocimiento_operacion: ["parties", "vehicle", "pricing", "financing", "dates"],
+  contrato_venta_vehiculo: ["parties", "vehicle", "pricing", "financing", "warranty", "tradeIn", "dates"],
+  contrato_garantia_mobiliaria: ["parties", "vehicle", "financing", "dates", "manualExtras"],
+  pagare_notarial: ["parties", "vehicle", "financing", "dates", "manualExtras"],
+  pagare_notarial_con_descripcion: ["parties", "vehicle", "financing", "dates", "manualExtras"],
+  pagare_notarial_sin_descripcion: ["parties", "financing", "dates", "manualExtras"],
+  declaracion_jurada_terminos_adquisicion: ["parties", "vehicle", "financing", "dates", "manualExtras"],
+  carta_aprobacion_prestamo: ["parties", "vehicle", "financing", "dates", "manualExtras"],
+  carta_autorizacion_deposito: ["parties", "financing", "dates", "manualExtras"],
+  autorizacion_venta_vehiculo_recibido: ["parties", "tradeIn", "dates"],
+  venta_firmada_vehiculo_recibido: ["parties", "tradeIn", "dates"],
+  conduce_vehiculo_recibido: ["parties", "tradeIn", "dates"],
+  pagare_notarial_monto_vehiculo_recibido: ["parties", "tradeIn", "dates", "manualExtras"]
+};
+
+export interface DocumentFingerprintData {
+  parties: Record<string, unknown>;
+  vehicle: Record<string, unknown>;
+  pricing: Record<string, unknown>;
+  financing: Record<string, unknown>;
+  warranty: Record<string, unknown>;
+  tradeIn: Record<string, unknown>;
+  dates: Record<string, unknown>;
+  manualExtras?: Record<string, unknown>;
+}
+
+export function computeDocumentFingerprint(docCode: string, data: DocumentFingerprintData): string {
+  const scopes = DOCUMENT_FINGERPRINT_SCOPES[docCode] ?? ["parties", "vehicle", "pricing", "financing", "tradeIn", "dates"];
+  const picked: Record<string, unknown> = {};
+  for (const scope of scopes) {
+    picked[scope] = data[scope] ?? {};
+  }
+  return JSON.stringify(picked);
+}
+
+export function isDocumentArtifactStale(
+  docCode: string,
+  snapshot: Record<string, unknown> | null | undefined,
+  currentData: DocumentFingerprintData
+): boolean {
+  if (!snapshot) return false;
+  const savedDocFp = snapshot._doc_fingerprint;
+  if (typeof savedDocFp === "string" && savedDocFp.length > 0) {
+    return savedDocFp !== computeDocumentFingerprint(docCode, currentData);
+  }
+  return false;
+}
+
+export interface PersistedDbTemplateRule {
+  code: string;
+  name: string;
+  scope: string;
+  status: string;
+  family?: string | null;
+  process_code?: string | null;
+  fulfillment_mode?: string | null;
+  rules?: Record<string, unknown> | null;
+}
+
+export function mergeCatalogRulesWithDatabase(
+  dbTemplates: PersistedDbTemplateRule[]
+): GlobalDocumentDefinition[] {
+  const effectiveByCode = new Map<string, PersistedDbTemplateRule>();
+  for (const tpl of dbTemplates) {
+    const existing = effectiveByCode.get(tpl.code);
+    if (!existing || tpl.scope === "dealer") {
+      effectiveByCode.set(tpl.code, tpl);
+    }
+  }
+
+  return GLOBAL_DOCUMENT_CATALOG.filter((doc) => {
+    const db = effectiveByCode.get(doc.code);
+    if (db && db.status !== "active" && doc.fulfillmentMode !== "pending_content") {
+      // Retired/inactive templates in DB stop applying unless pending_content placeholder
+      if (db.status === "retired") return false;
+    }
+    const rules = (db?.rules ?? {}) as Record<string, unknown>;
+    if (rules.disabled === true) return false;
+    return true;
+  }).map((doc) => {
+    const db = effectiveByCode.get(doc.code);
+    if (!db) return doc;
+    const rules = (db.rules ?? {}) as Record<string, unknown>;
+    const stage = typeof rules.stage === "string" && ["before_confirm", "before_invoice", "before_delivery", "post_delivery"].includes(rules.stage)
+      ? (rules.stage as DocumentStage)
+      : doc.stage;
+    const fulfillmentMode = (db.fulfillment_mode as FulfillmentMode | undefined) ?? doc.fulfillmentMode;
+    const processCode = (db.process_code as OperationalProcess | undefined) ?? doc.processCode;
+    return {
+      ...doc,
+      name: db.name || doc.name,
+      stage,
+      processCode,
+      fulfillmentMode,
+      requiresSignature: typeof rules.requires_signature === "boolean" ? rules.requires_signature : doc.requiresSignature,
+      requiresGeneration: typeof rules.requires_generation === "boolean" ? rules.requires_generation : doc.requiresGeneration
+    };
+  });
+}
+
+export function resolveOperationContextFromPersistedOrder(input: {
+  saleType: string;
+  financedAmount: number;
+  dealerFinancedAmount: number;
+  financingInstitution?: string | null;
+  vehicleSource?: string | null;
+  hasTradeIn: boolean;
+  tradeInSettlementMode?: string | null;
+  tradeInHasPendingLoan?: boolean;
+  hasActiveDeposits: boolean;
+  persistedContext?: Record<string, unknown> | null;
+}): SaleOperationContext {
+  const persisted = input.persistedContext ?? {};
+  const bankPortion = Math.max(0, Number(input.financedAmount) - Number(input.dealerFinancedAmount));
+  const isInternalText = String(input.financingInstitution ?? "").toLowerCase().includes("financiamiento propio");
+  const paymentMode: PaymentMode =
+    input.saleType === "cash"
+      ? "cash"
+      : isInternalText || (Number(input.dealerFinancedAmount) > 0 && bankPortion <= 0)
+        ? "internal_financing"
+        : "bank";
+
+  const tradeInMode: TradeInMode = !input.hasTradeIn
+    ? "none"
+    : input.tradeInSettlementMode === "consignment_for_initial"
+      ? "consignment_for_initial"
+      : "agreed_value";
+
+  return {
+    process: persisted.process === "recovery" ? "recovery" : "sale",
+    vehicleSource: input.vehicleSource ?? "purchase",
+    paymentMode,
+    hasInternalAdditional: Number(input.dealerFinancedAmount) > 0 && bankPortion > 0,
+    tradeInMode,
+    hasTradeInLoanPayoff: Boolean(input.tradeInHasPendingLoan),
+    hasDiscount: Boolean(persisted.has_discount),
+    hasDeposits: input.hasActiveDeposits,
+    hasBankCheckOrCommission:
+      typeof persisted.has_bank_check_or_commission === "boolean"
+        ? persisted.has_bank_check_or_commission
+        : paymentMode === "bank",
+    hasPendingRegistration:
+      typeof persisted.has_pending_registration === "boolean"
+        ? persisted.has_pending_registration
+        : input.vehicleSource === "import",
+    creditApproved: Boolean(persisted.credit_approved)
+  };
 }
