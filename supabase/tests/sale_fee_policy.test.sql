@@ -38,11 +38,16 @@ $function$;
 
 create function pg_temp.attach_test_sale_documents(p_dealer_id uuid, p_order_id uuid)
 returns void language sql as $function$
-  insert into public.documents (dealer_id, sale_order_id, name, sale_document_code)
-  values
-    (p_dealer_id, p_order_id, 'Synthetic test document', 'test_confirm'),
-    (p_dealer_id, p_order_id, 'Synthetic test document', 'test_invoice'),
-    (p_dealer_id, p_order_id, 'Synthetic test document', 'test_delivery')
+  with inserted as (
+    insert into public.documents (dealer_id, sale_order_id, name, sale_document_code, review_status)
+    values
+      (p_dealer_id, p_order_id, 'Synthetic test document', 'test_confirm', 'accepted'),
+      (p_dealer_id, p_order_id, 'Synthetic test document', 'test_invoice', 'accepted'),
+      (p_dealer_id, p_order_id, 'Synthetic test document', 'test_delivery', 'accepted')
+    returning id, dealer_id, sale_order_id, sale_document_code
+  )
+  insert into public.sale_document_compliance (dealer_id, sale_order_id, document_code, status, review_status, signed_document_id)
+  select dealer_id, sale_order_id, sale_document_code, 'accepted', 'accepted', id from inserted;
 $function$;
 
 insert into public.customers (id, dealer_id, full_name)

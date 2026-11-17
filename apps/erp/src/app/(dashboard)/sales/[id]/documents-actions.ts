@@ -7,6 +7,10 @@ import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { validateDocumentFile } from "@/lib/document-files";
 import { EXTERNAL_EVIDENCES_CATALOG } from "@/lib/document-process-rules";
+import {
+  resolveEffectiveDocumentDefinition,
+  syncOrderDocumentStaleness
+} from "@/lib/sale-document-compliance";
 import { SALE_DOCUMENT_LABELS } from "@/lib/sale-document-requirements";
 
 const EVIDENCE_CODES = new Set(EXTERNAL_EVIDENCES_CATALOG.map((e) => e.code));
@@ -14,8 +18,8 @@ const EVIDENCE_CODES = new Set(EXTERNAL_EVIDENCES_CATALOG.map((e) => e.code));
 export const uploadSaleDocumentAction = withPermission("sales", async (formData: FormData, dealerId: string, userId: string) => {
   const orderId = String(formData.get("order_id") ?? "");
   if (!orderId) return { error: "Orden no encontrada" };
-  const saleDocumentCode = String(formData.get("sale_document_code") ?? "");
-  if (!Object.prototype.hasOwnProperty.call(SALE_DOCUMENT_LABELS, saleDocumentCode)) {
+  const saleDocumentCode = String(formData.get("sale_document_code") ?? "").trim();
+  if (!saleDocumentCode) {
     return { error: "Selecciona un tipo de documento o evidencia válido." };
   }
 
@@ -35,31 +39,58 @@ export const uploadSaleDocumentAction = withPermission("sales", async (formData:
   const validationError = validateDocumentFile({ name: file.name, type: file.type, size: file.size, bytes: head });
   if (validationError) return { error: validationError };
 
-  const isExternalEvidence = EVIDENCE_CODES.has(saleDocumentCode) || formData.get("is_external_evidence") === "1";
+  const admin = createSupabaseAdminClient();
+  const effectiveDef = await resolveEffectiveDocumentDefinition(admin, dealerId, saleDocumentCode);
+  if (!effectiveDef && !Object.prototype.hasOwnProperty.call(SALE_DOCUMENT_LABELS, saleDocumentCode)) {
+    return { error: "Selecciona un tipo de documento o evidencia válido." };
+  }
+
+  const isExternalEvidence =
+    effectiveDef?.fulfillmentMode === "external_evidence" ||
+    EVIDENCE_CODES.has(saleDocumentCode) ||
+    formData.get("is_external_evidence") === "1";
   const isSignedCopy = !isExternalEvidence && formData.get("is_signed_copy") !== "0";
+  const requiresArtifactLink = Boolean(
+    effectiveDef &&
+      effectiveDef.fulfillmentMode === "generable" &&
+      effectiveDef.requiresSignature &&
+      isSignedCopy &&
+      !isExternalEvidence
+  );
   const rawArtifactId = String(formData.get("artifact_id") ?? "").trim() || null;
 
-  const admin = createSupabaseAdminClient();
-  let linkedArtifactId = rawArtifactId;
-  if (!isExternalEvidence && !linkedArtifactId) {
-    try {
-      const artifactQuery = admin
-        .from("sale_document_artifacts")
-        .select("id")
-        .eq("dealer_id", dealerId)
-        .eq("sale_order_id", orderId)
-        .eq("document_code", saleDocumentCode);
-      if (typeof artifactQuery?.order === "function") {
-        const { data: latestArtifact } = await artifactQuery
-          .order("version_no", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        linkedArtifactId = latestArtifact?.id ?? null;
-      }
-    } catch {
-      linkedArtifactId = null;
+  if (requiresArtifactLink && !rawArtifactId) {
+    return { error: "Debes seleccionar la emisión generada que corresponde a esta copia firmada." };
+  }
+
+  if (rawArtifactId) {
+    const { data: selectedArtifact } = await admin
+      .from("sale_document_artifacts")
+      .select("id")
+      .eq("id", rawArtifactId)
+      .eq("dealer_id", dealerId)
+      .eq("sale_order_id", orderId)
+      .eq("document_code", saleDocumentCode)
+      .maybeSingle();
+    if (!selectedArtifact) {
+      return { error: "La emisión seleccionada no pertenece a este dealer, orden o documento." };
+    }
+
+    const { data: latestArtifact } = await admin
+      .from("sale_document_artifacts")
+      .select("id")
+      .eq("dealer_id", dealerId)
+      .eq("sale_order_id", orderId)
+      .eq("document_code", saleDocumentCode)
+      .order("version_no", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (latestArtifact && latestArtifact.id !== rawArtifactId) {
+      return { error: "Solo puedes vincular la copia firmada a la emisión más reciente." };
     }
   }
+
+  await syncOrderDocumentStaleness(admin, orderId, dealerId);
 
   const cleanFileName = file.name.replace(/[^a-zA-Z0-9_.-]/g, "_");
   const storagePath = `${dealerId}/orders/${orderId}/${Date.now()}-${cleanFileName}`;
@@ -72,75 +103,34 @@ export const uploadSaleDocumentAction = withPermission("sales", async (formData:
   const evidenceEntityType = String(formData.get("evidence_entity_type") ?? "").trim() || (isExternalEvidence ? "sale_order" : null);
   const evidenceEntityId = String(formData.get("evidence_entity_id") ?? "").trim() || (isExternalEvidence ? orderId : null);
 
-  try {
-    const docTable = admin.from("documents");
-    if (typeof docTable?.update === "function") {
-      await docTable
-        .update({ review_status: "superseded" })
-        .eq("dealer_id", dealerId)
-        .eq("sale_order_id", orderId)
-        .eq("sale_document_code", saleDocumentCode)
-        .in("review_status", ["pending_review", "rejected"]);
-    }
-  } catch {
-    // No-op when mocked without update/in
-  }
+  const { data: docId, error } = await admin.rpc("register_sale_document_upload", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_sale_order_id: orderId,
+    p_sale_document_code: saleDocumentCode,
+    p_name: title,
+    p_category: isExternalEvidence ? "evidencia" : "venta",
+    p_file_path: storagePath,
+    p_mime: file.type,
+    p_size: file.size,
+    p_artifact_id: rawArtifactId,
+    p_is_signed_copy: isSignedCopy,
+    p_is_external_evidence: isExternalEvidence,
+    p_evidence_entity_type: evidenceEntityType,
+    p_evidence_entity_id: evidenceEntityId,
+    p_requires_artifact_link: requiresArtifactLink
+  });
 
-  const { data, error } = await admin
-    .from("documents")
-    .insert({
-      dealer_id: dealerId,
-      sale_order_id: orderId,
-      sale_document_code: saleDocumentCode,
-      name: title,
-      category: isExternalEvidence ? "evidencia" : "venta",
-      file_path: storagePath,
-      mime: file.type,
-      size: file.size,
-      uploaded_by: userId,
-      artifact_id: linkedArtifactId,
-      review_status: "pending_review",
-      is_signed_copy: isSignedCopy,
-      is_external_evidence: isExternalEvidence,
-      evidence_entity_type: evidenceEntityType,
-      evidence_entity_id: evidenceEntityId
-    })
-    .select("id")
-    .single();
-
-  if (error || !data) {
+  if (error || !docId) {
     await admin.storage.from("documents").remove([storagePath]);
     return { error: error?.message ?? "No se pudo registrar el documento." };
-  }
-
-  try {
-    const complianceTable = admin.from("sale_document_compliance");
-    if (typeof complianceTable?.upsert === "function") {
-      await complianceTable.upsert(
-        {
-          dealer_id: dealerId,
-          sale_order_id: orderId,
-          document_code: saleDocumentCode,
-          status: "signed_pending_review",
-          latest_artifact_id: linkedArtifactId,
-          signed_document_id: data.id,
-          review_status: "pending_review",
-          is_stale: false,
-          stale_reason: null,
-          updated_at: new Date().toISOString()
-        },
-        { onConflict: "dealer_id,sale_order_id,document_code" }
-      );
-    }
-  } catch {
-    // No-op when mocked without upsert
   }
 
   await logAudit({
     action: "create",
     entity: isExternalEvidence ? "sale_external_evidence" : "sale_document",
-    entityId: data.id,
-    meta: { order_id: orderId, document_code: saleDocumentCode, artifact_id: linkedArtifactId },
+    entityId: docId,
+    meta: { order_id: orderId, document_code: saleDocumentCode, artifact_id: rawArtifactId },
     dealerId
   });
   revalidatePath(`/sales/${orderId}`);
@@ -148,64 +138,66 @@ export const uploadSaleDocumentAction = withPermission("sales", async (formData:
 });
 
 export const reviewSaleDocumentAction = withPermission("sales", async (formData: FormData, dealerId: string, userId: string) => {
-  const orderId = String(formData.get("order_id") ?? "");
-  const documentCode = String(formData.get("document_code") ?? "");
-  const documentId = String(formData.get("document_id") ?? "");
-  const decision = String(formData.get("decision") ?? "");
+  const orderId = String(formData.get("order_id") ?? "").trim();
+  const submittedDocumentCode = String(formData.get("document_code") ?? "").trim();
+  const documentId = String(formData.get("document_id") ?? "").trim();
+  const decision = String(formData.get("decision") ?? "").trim();
   const reviewNotes = String(formData.get("review_notes") ?? "").trim();
 
-  if (!orderId || !documentCode || !documentId) return { error: "Faltan datos del documento a revisar." };
+  if (!orderId || !documentId) return { error: "Faltan datos del documento a revisar." };
   if (decision !== "accepted" && decision !== "rejected") return { error: "Decisión de revisión inválida." };
   if (decision === "rejected" && reviewNotes.length < 3) {
     return { error: "Indica el motivo del rechazo (mínimo 3 caracteres)." };
   }
 
   const admin = createSupabaseAdminClient();
-  const { data: doc } = await admin
+  const { data: doc, error: docLookupError } = await admin
     .from("documents")
-    .select("id, sale_order_id, sale_document_code")
+    .select("id, sale_order_id, sale_document_code, review_status, artifact_id")
     .eq("id", documentId)
     .eq("dealer_id", dealerId)
     .eq("sale_order_id", orderId)
     .maybeSingle();
+  if (docLookupError) return { error: docLookupError.message };
   if (!doc) return { error: "Documento no encontrado." };
 
-  const now = new Date().toISOString();
-  const { error: docErr } = await admin
-    .from("documents")
-    .update({
-      review_status: decision,
-      reviewed_by: userId,
-      reviewed_at: now,
-      review_notes: reviewNotes || null
-    })
-    .eq("id", documentId)
-    .eq("dealer_id", dealerId);
-  if (docErr) return { error: docErr.message };
+  const effectiveCode = doc.sale_document_code?.trim() ?? "";
+  if (!effectiveCode) {
+    return { error: "El adjunto no tiene un código documental válido." };
+  }
+  if (submittedDocumentCode && submittedDocumentCode !== effectiveCode) {
+    return { error: "El código documental enviado no coincide con el adjunto." };
+  }
+  if (doc.review_status !== "pending_review") {
+    return { error: "Este documento ya fue revisado o sustituido y no admite nueva revisión." };
+  }
 
-  await admin.from("sale_document_compliance").upsert(
-    {
-      dealer_id: dealerId,
-      sale_order_id: orderId,
-      document_code: documentCode,
-      status: decision,
-      signed_document_id: documentId,
-      review_status: decision,
-      reviewed_by: userId,
-      reviewed_at: now,
-      review_notes: reviewNotes || null,
-      is_stale: false,
-      stale_reason: null,
-      updated_at: now
-    },
-    { onConflict: "dealer_id,sale_order_id,document_code" }
+  const effectiveDef = await resolveEffectiveDocumentDefinition(admin, dealerId, effectiveCode);
+  const requiresArtifactLink = Boolean(
+    effectiveDef && effectiveDef.fulfillmentMode === "generable" && effectiveDef.requiresSignature
   );
+
+  if (decision === "accepted") {
+    await syncOrderDocumentStaleness(admin, orderId, dealerId);
+  }
+
+  const { error: reviewError } = await admin.rpc("review_sale_document", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_sale_order_id: orderId,
+    p_document_id: documentId,
+    p_expected_document_code: submittedDocumentCode || null,
+    p_decision: decision,
+    p_review_notes: reviewNotes || null,
+    p_requires_artifact_link: requiresArtifactLink
+  });
+  if (reviewError) return { error: reviewError.message };
 
   await logAudit({
     action: "update",
     entity: "sale_document",
     entityId: documentId,
-    meta: { order_id: orderId, document_code: documentCode, decision, review_notes: reviewNotes || null },
+    meta: { order_id: orderId, document_code: effectiveCode, decision, review_notes: reviewNotes || null },
     dealerId
   });
   revalidatePath(`/sales/${orderId}`);

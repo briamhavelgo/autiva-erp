@@ -11,9 +11,10 @@ import {
   resolveOperationContextFromPersistedOrder,
   type PersistedDbTemplateRule
 } from "@/lib/document-process-rules";
+import { loadSaleDocumentOrderData } from "@/lib/sale-document-compliance";
 import { COMMISSION_STATUS_LABELS, fmtMoney, fmtDate, ORDER_STATUS_LABELS, ORDER_STATUS_VARIANTS } from "@/lib/format";
 import { canEditModule } from "@/lib/permissions";
-import { buildFingerprintDataFromVariables, buildSaleDocumentVariables } from "@/lib/sale-document-data";
+import { buildSaleDocumentVariables, buildStructuredFingerprintData } from "@/lib/sale-document-data";
 import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { OrderActions } from "./order-actions";
 import { SaleDocumentsPanel } from "./documents-panel";
@@ -83,7 +84,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     supabase.from("customers").select("id, full_name").eq("dealer_id", dealerId).order("full_name").limit(200),
     supabase.from("dealers").select("name, legal_name, legal_representative, rnc, address, phone, email, default_warranty_days, default_warranty_months, default_warranty_mileage, default_warranty_coverage").eq("id", dealerId).maybeSingle(),
     supabase.from("sale_document_artifacts").select("id, document_code, version_no, generated_at, snapshot").eq("dealer_id", dealerId).eq("sale_order_id", id).order("version_no", { ascending: false }),
-    supabase.from("document_templates").select("id, code, name, scope, status, family, process_code, fulfillment_mode, rules").or(`scope.eq.global,dealer_id.eq.${dealerId}`).eq("status", "active"),
+    supabase.from("document_templates").select("id, code, name, scope, status, family, process_code, fulfillment_mode, rules").or(`and(scope.eq.global,dealer_id.is.null),dealer_id.eq.${dealerId}`),
     supabase.from("sale_document_compliance").select("document_code, status, review_status, review_notes, is_stale, latest_artifact_id, signed_document_id").eq("dealer_id", dealerId).eq("sale_order_id", id),
     order.financing_institution_id
       ? supabase.from("dealer_financial_entities").select("name, rnc").eq("id", order.financing_institution_id).eq("dealer_id", dealerId).maybeSingle()
@@ -167,6 +168,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       ? `Cuenta: ${initialMovement.bank_accounts.name}`
       : null;
 
+  const loadedOrderData = await loadSaleDocumentOrderData(admin, dealerId, id);
+
   let customerDocument = "";
   try {
     if (order.customers?.cedula_enc) customerDocument = `Cédula No. ${decryptPii(order.customers.cedula_enc)}`;
@@ -179,44 +182,64 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     .map((p) => `${p.date}: ${p.currency} ${Number(p.amount).toLocaleString("es-DO")} (${p.method})`)
     .join("; ");
 
-  const knownVariables = buildSaleDocumentVariables({
-    order: {
-      ...order,
-      operation_context: (order.operation_context ?? {}) as Record<string, unknown>
-    },
-    chargeableFeesTotal: feeGroups.chargeableTotal,
-    dealer: dealerRow ?? { name: "Dealer" },
-    creditor: creditorRow,
-    customer: {
-      full_name: order.customers?.full_name ?? "Cliente",
-      document: customerDocument,
-      nationality: order.customers?.nationality,
-      civil_status: order.customers?.civil_status,
-      address: order.customers?.address,
-      phone: order.customers?.phone,
-      email: order.customers?.email
-    },
-    vehicle: order.vehicles,
-    salespersonName: order.profiles?.full_name ?? null,
-    tradeIn: tradeInRecord
-      ? {
-          vehicleMake: tradeInVehicle?.make,
-          vehicleModel: tradeInVehicle?.model,
-          vehicleYear: tradeInVehicle?.year,
-          vehicleVin: tradeInVehicle?.vin,
-          vehiclePlate: tradeInVehicle?.plate,
-          vehicleColor: tradeInVehicle?.color,
-          vehicleType: tradeInVehicle?.vehicle_type,
-          vehicleMileage: tradeInVehicle?.mileage,
-          ownerName: tradeInOwner?.full_name,
-          agreedValue: Number(tradeInRecord.agreed_value),
-          currency: tradeInRecord.currency
-        }
-      : null,
-    paymentsSummary
-  });
+  const knownVariables =
+    loadedOrderData?.variables ??
+    buildSaleDocumentVariables({
+      order: {
+        ...order,
+        operation_context: (order.operation_context ?? {}) as Record<string, unknown>
+      },
+      chargeableFeesTotal: feeGroups.chargeableTotal,
+      dealer: dealerRow ?? { name: "Dealer" },
+      creditor: creditorRow,
+      customer: {
+        full_name: order.customers?.full_name ?? "Cliente",
+        document: customerDocument,
+        nationality: order.customers?.nationality,
+        civil_status: order.customers?.civil_status,
+        address: order.customers?.address,
+        phone: order.customers?.phone,
+        email: order.customers?.email
+      },
+      vehicle: order.vehicles,
+      salespersonName: order.profiles?.full_name ?? null,
+      tradeIn: tradeInRecord
+        ? {
+            vehicleMake: tradeInVehicle?.make,
+            vehicleModel: tradeInVehicle?.model,
+            vehicleYear: tradeInVehicle?.year,
+            vehicleVin: tradeInVehicle?.vin,
+            vehiclePlate: tradeInVehicle?.plate,
+            vehicleColor: tradeInVehicle?.color,
+            vehicleType: tradeInVehicle?.vehicle_type,
+            vehicleMileage: tradeInVehicle?.mileage,
+            ownerName: tradeInOwner?.full_name,
+            agreedValue: Number(tradeInRecord.agreed_value),
+            currency: tradeInRecord.currency
+          }
+        : null,
+      paymentsSummary
+    });
 
-  const fingerprintData = buildFingerprintDataFromVariables(knownVariables);
+  const fingerprintData =
+    loadedOrderData?.structuredFingerprintData ??
+    buildStructuredFingerprintData({
+      order: {
+        ...order,
+        operation_context: (order.operation_context ?? {}) as Record<string, unknown>
+      },
+      chargeableFeesTotal: feeGroups.chargeableTotal,
+      dealer: dealerRow ?? { name: "Dealer" },
+      creditor: creditorRow,
+      customer: {
+        full_name: order.customers?.full_name ?? "Cliente",
+        document: customerDocument,
+        nationality: order.customers?.nationality,
+        civil_status: order.customers?.civil_status,
+        address: order.customers?.address
+      },
+      vehicle: order.vehicles
+    });
   const catalogDocs = mergeCatalogRulesWithDatabase(
     (activeTemplates ?? []).map((t) => ({
       code: t.code,
@@ -239,7 +262,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     hasTradeIn: Boolean(tradeInRecord),
     tradeInSettlementMode: tradeInRecord?.settlement_mode,
     tradeInHasPendingLoan: Boolean(tradeInRecord?.has_pending_loan),
-    hasActiveDeposits: Number(order.down_payment ?? 0) > 0 || (activePayments ?? []).length > 0,
+    hasActiveDeposits:
+      Number(order.down_payment ?? 0) > 0 ||
+      (loadedOrderData?.activePaymentsCount ?? (activePayments ?? []).length) > 0,
     persistedContext: (order.operation_context ?? {}) as Record<string, unknown>
   });
 

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   serverFrom: vi.fn(),
   adminFrom: vi.fn(),
+  adminRpc: vi.fn(),
   upload: vi.fn(),
   remove: vi.fn(),
   insertRow: vi.fn(),
@@ -15,6 +16,7 @@ type Query = {
   select: () => Query;
   insert: (row?: unknown) => Query;
   eq: () => Query;
+  or: () => Promise<QueryResult>;
   maybeSingle: () => Promise<QueryResult>;
   single: () => Promise<QueryResult>;
 };
@@ -25,6 +27,7 @@ function tableMock(resultFor: (operation: "select" | "insert") => QueryResult): 
     select: () => query,
     insert: (row?: unknown) => { operation = "insert"; mocks.insertRow(row); return query; },
     eq: () => query,
+    or: async () => resultFor(operation),
     maybeSingle: async () => resultFor(operation),
     single: async () => resultFor(operation)
   };
@@ -32,10 +35,15 @@ function tableMock(resultFor: (operation: "select" | "insert") => QueryResult): 
 }
 
 vi.mock("@autiva/database", () => ({
-  createSupabaseServerClient: async () => ({ from: mocks.serverFrom })
+  createSupabaseServerClient: async () => ({ from: mocks.serverFrom }),
+  decryptPii: vi.fn()
 }));
 vi.mock("@autiva/database/supabase-admin", () => ({
-  createSupabaseAdminClient: () => ({ from: mocks.adminFrom, storage: { from: () => ({ upload: mocks.upload, remove: mocks.remove }) } })
+  createSupabaseAdminClient: () => ({
+    from: mocks.adminFrom,
+    rpc: mocks.adminRpc,
+    storage: { from: () => ({ upload: mocks.upload, remove: mocks.remove }) }
+  })
 }));
 vi.mock("@autiva/auth", () => ({ logAudit: mocks.logAudit }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -70,6 +78,7 @@ describe("uploadSaleDocumentAction", () => {
     mocks.adminFrom.mockImplementation(() => tableMock((operation) =>
       operation === "insert" ? { data: { id: "document-1" }, error: null } : { data: null, error: null }
     ));
+    mocks.adminRpc.mockResolvedValue({ data: "document-1", error: null });
     mocks.upload.mockResolvedValue({ error: null });
     mocks.remove.mockResolvedValue({ error: null });
   });
@@ -109,15 +118,15 @@ describe("uploadSaleDocumentAction", () => {
       entityId: "document-1",
       meta: expect.objectContaining({ order_id: orderId })
     }));
-    expect(mocks.adminFrom).toHaveBeenCalledWith("documents");
-    expect(mocks.insertRow).toHaveBeenCalledWith(expect.objectContaining({ sale_document_code: "conozca_cliente" }));
+    expect(mocks.adminRpc).toHaveBeenCalledWith(
+      "register_sale_document_upload",
+      expect.objectContaining({ p_sale_document_code: "conozca_cliente" })
+    );
     expect(mocks.revalidatePath).toHaveBeenCalledWith(`/sales/${orderId}`);
   });
 
   it("elimina el archivo subido si falla el registro en la base", async () => {
-    mocks.adminFrom.mockImplementation(() => tableMock((operation) =>
-      operation === "insert" ? { data: null, error: { message: "insert failed" } } : { data: null, error: null }
-    ));
+    mocks.adminRpc.mockResolvedValueOnce({ data: null, error: { message: "insert failed" } });
     const result = await uploadSaleDocumentAction({}, form());
     expect(result).toEqual({ error: "insert failed" });
     expect(mocks.upload).toHaveBeenCalledTimes(1);

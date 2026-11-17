@@ -6612,6 +6612,51 @@ export type Database = {
     },
     Functions: {
       validate_sale_order_documents: { Args: { p_order_id: string; p_dealer_id: string; p_stage: string }; Returns: Json }
+      resolve_sale_operation_context: { Args: { p_order_id: string; p_dealer_id: string }; Returns: Json }
+      document_rule_applies: { Args: { p_process_code: string; p_rules: Json; p_ctx: Json }; Returns: boolean }
+      record_generated_document_compliance: {
+        Args: {
+          p_dealer_id: string
+          p_sale_order_id: string
+          p_document_code: string
+          p_artifact_id: string
+          p_requires_signature: boolean
+        }
+        Returns: undefined
+      }
+      register_sale_document_upload: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_sale_order_id: string
+          p_sale_document_code: string
+          p_name: string
+          p_category: string
+          p_file_path: string
+          p_mime: string
+          p_size: number
+          p_artifact_id: string | null
+          p_is_signed_copy: boolean
+          p_is_external_evidence: boolean
+          p_evidence_entity_type: string | null
+          p_evidence_entity_id: string | null
+          p_requires_artifact_link: boolean
+        }
+        Returns: string
+      }
+      review_sale_document: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_sale_order_id: string
+          p_document_id: string
+          p_expected_document_code: string | null
+          p_decision: string
+          p_review_notes: string | null
+          p_requires_artifact_link: boolean
+        }
+        Returns: string
+      }
       create_dealer_sale_fee_policy_draft: {
         Args: {
           p_actor_id: string

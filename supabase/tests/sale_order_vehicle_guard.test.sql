@@ -51,11 +51,16 @@ select lives_ok(
     values ('f1111111-1111-4111-8111-111111111501', 'f1111111-1111-4111-8111-111111111111', 'OV-G-1', 'f1111111-1111-4111-8111-111111111201', 'f1111111-1111-4111-8111-111111111301', 'draft', 100, 'DOP', 100, 0, 100, 'cash', '2026-11-12', '2026-11-12')$$,
   'una orden abierta sobre una unidad disponible se acepta'
 );
-insert into public.documents (dealer_id, sale_order_id, name, sale_document_code)
-values
-  ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111501', 'Synthetic test document', 'test_confirm'),
-  ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111501', 'Synthetic test document', 'test_invoice'),
-  ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111501', 'Synthetic test document', 'test_delivery');
+with inserted as (
+  insert into public.documents (dealer_id, sale_order_id, name, sale_document_code, review_status)
+  values
+    ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111501', 'Synthetic test document', 'test_confirm', 'accepted'),
+    ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111501', 'Synthetic test document', 'test_invoice', 'accepted'),
+    ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111501', 'Synthetic test document', 'test_delivery', 'accepted')
+  returning id, dealer_id, sale_order_id, sale_document_code
+)
+insert into public.sale_document_compliance (dealer_id, sale_order_id, document_code, status, review_status, signed_document_id)
+select dealer_id, sale_order_id, sale_document_code, 'accepted', 'accepted', id from inserted;
 
 -- Ahora, como el usuario de ventas por la vía directa (RLS).
 select set_config('request.jwt.claims', '{"role":"authenticated","sub":"f1111111-1111-4111-8111-111111111110"}', true);

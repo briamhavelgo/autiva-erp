@@ -21,6 +21,7 @@ import { salePriceFromListPrice, validateLeadQuoteHandoff, vehiclePriceBreakdown
 import { logEvent } from "@/lib/logger";
 import { isSellableVehicleStatus } from "@/lib/vehicle-sale-status";
 import { resolveSaleFeeOrigin, type SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
+import { syncOrderDocumentStaleness } from "@/lib/sale-document-compliance";
 
 export interface ActionResult {
   error?: string;
@@ -30,7 +31,15 @@ export interface ActionResult {
 type SaleDocumentStage = "before_confirm" | "before_invoice" | "before_delivery";
 
 async function saleDocumentValidationError(orderId: string, dealerId: string, stage: SaleDocumentStage): Promise<string | null> {
-  const { data, error } = await createSupabaseAdminClient().rpc("validate_sale_order_documents", {
+  const admin = createSupabaseAdminClient();
+  if (typeof admin.from === "function") {
+    try {
+      await syncOrderDocumentStaleness(admin, orderId, dealerId);
+    } catch (err) {
+      return err instanceof Error ? err.message : "No se pudo verificar la vigencia documental.";
+    }
+  }
+  const { data, error } = await admin.rpc("validate_sale_order_documents", {
     p_order_id: orderId,
     p_dealer_id: dealerId,
     p_stage: stage

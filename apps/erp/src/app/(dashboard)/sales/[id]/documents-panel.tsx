@@ -10,7 +10,6 @@ import {
   PROCESS_LABELS,
   STAGE_LABELS,
   getAllowedManualFields,
-  isDocumentArtifactStale,
   resolveApplicableDocuments,
   resolveApplicableEvidences,
   type ComplianceStatus,
@@ -21,7 +20,11 @@ import {
 } from "@/lib/document-process-rules";
 import { getVariableLabel } from "@/lib/document-template-studio-shared";
 import { fmtDate } from "@/lib/format";
-import { MISSING_VARIABLE_GUIDANCE, findMissingTemplateVariables } from "@/lib/sale-document-data";
+import {
+  MISSING_VARIABLE_GUIDANCE,
+  findMissingTemplateVariables,
+  isArtifactSnapshotStaleWithManualFields
+} from "@/lib/sale-document-data";
 import { SALE_DOCUMENT_LABELS } from "@/lib/sale-document-requirements";
 import { reviewSaleDocumentAction, updateSaleOperationContextAction, uploadSaleDocumentAction } from "./documents-actions";
 
@@ -367,23 +370,57 @@ export function SaleDocumentsPanel({
   const [ctxState, ctxAction, ctxPending] = useActionState(updateSaleOperationContextAction, {});
   const [ctx, setCtx] = useState<SaleOperationContext>(initialContext);
   const [selectedCode, setSelectedCode] = useState("");
+  const [selectedArtifactId, setSelectedArtifactId] = useState("");
   const [, startTransition] = useTransition();
 
   const applicableDocs = resolveApplicableDocuments(ctx, catalogDocs);
-  const applicableEvidences = resolveApplicableEvidences(ctx);
+  const applicableEvidences = resolveApplicableEvidences(ctx, catalogDocs);
   const activeStage = NEXT_STAGE_BY_STATUS[orderStatus] ?? null;
 
-  const missingForActiveStage = activeStage
-    ? applicableDocs.filter((doc) => {
-        if (doc.stage !== activeStage) return false;
-        const compliance = complianceRows.find((c) => c.document_code === doc.code);
-        const attachedDocs = documents.filter((d) => d.sale_document_code === doc.code);
-        const latestArtifact = artifacts.find((a) => a.documentCode === doc.code) ?? null;
-        const stale = latestArtifact ? isDocumentArtifactStale(doc.code, latestArtifact.snapshot, fingerprintData) : false;
-        const status = resolveComplianceStatus(doc, compliance, latestArtifact, attachedDocs, stale);
-        return !(status === "accepted" || (status === "generated" && !doc.requiresSignature));
-      })
+  const selectedDocDef = catalogDocs.find((d) => d.code === selectedCode) ?? null;
+  const selectedDocArtifacts = selectedCode ? artifacts.filter((a) => a.documentCode === selectedCode) : [];
+  const requiresExplicitArtifact = Boolean(
+    selectedDocDef && selectedDocDef.fulfillmentMode === "generable" && selectedDocDef.requiresSignature
+  );
+
+  const missingDocNames = activeStage
+    ? [
+        ...applicableDocs
+          .filter((doc) => {
+            if (doc.stage !== activeStage) return false;
+            const compliance = complianceRows.find((c) => c.document_code === doc.code);
+            const attachedDocs = documents.filter((d) => d.sale_document_code === doc.code);
+            const latestArtifact = artifacts.find((a) => a.documentCode === doc.code) ?? null;
+            const stale = latestArtifact
+              ? isArtifactSnapshotStaleWithManualFields(doc.code, latestArtifact.snapshot, knownVariables, fingerprintData)
+              : false;
+            const status = resolveComplianceStatus(doc, compliance, latestArtifact, attachedDocs, stale);
+            return !(status === "accepted" || (status === "generated" && !doc.requiresSignature));
+          })
+          .map((d) => d.name),
+        ...applicableEvidences
+          .filter((ev) => {
+            if (ev.stage !== activeStage) return false;
+            const compliance = complianceRows.find((c) => c.document_code === ev.code);
+            if (compliance?.is_stale) return true;
+            if (compliance?.status === "accepted") return false;
+            const evDocs = documents.filter((d) => d.sale_document_code === ev.code && d.review_status !== "superseded");
+            return !evDocs.some((d) => d.review_status === "accepted");
+          })
+          .map((e) => e.name)
+      ]
     : [];
+
+  const uploadOptions = (() => {
+    const map = new Map<string, string>();
+    for (const [code, label] of Object.entries(SALE_DOCUMENT_LABELS)) {
+      if (code !== "contrato_venta_blanco") map.set(code, label);
+    }
+    for (const doc of catalogDocs) {
+      if (doc.code !== "contrato_venta_blanco") map.set(doc.code, doc.name);
+    }
+    return Array.from(map.entries());
+  })();
 
   function submitPersistedContext(nextCtx: SaleOperationContext) {
     setCtx(nextCtx);
@@ -477,15 +514,15 @@ export function SaleDocumentsPanel({
 
         {activeStage && ctx.process === "sale" ? (
           <div className="rounded border bg-background px-3 py-2 text-xs">
-            {missingForActiveStage.length === 0 ? (
+            {missingDocNames.length === 0 ? (
               <span className="text-emerald-700 font-medium">
                 Etapa actual ({STAGE_LABELS[activeStage]}): todos los documentos requeridos cumplen generación, firma y revisión.
               </span>
             ) : (
               <span className="text-amber-800">
-                Faltan <strong>{missingForActiveStage.length}</strong> requisito(s) por completar/aprobar en{" "}
+                Faltan <strong>{missingDocNames.length}</strong> requisito(s) por completar/aprobar en{" "}
                 <strong>{STAGE_LABELS[activeStage]}</strong>:{" "}
-                {missingForActiveStage.map((d) => d.name).join(", ")}.
+                {missingDocNames.join(", ")}.
               </span>
             )}
           </div>
@@ -508,7 +545,7 @@ export function SaleDocumentsPanel({
                   const latestArtifact = artifacts.find((a) => a.documentCode === doc.code) ?? null;
                   const compliance = complianceRows.find((c) => c.document_code === doc.code);
                   const stale = latestArtifact
-                    ? isDocumentArtifactStale(doc.code, latestArtifact.snapshot, fingerprintData)
+                    ? isArtifactSnapshotStaleWithManualFields(doc.code, latestArtifact.snapshot, knownVariables, fingerprintData)
                     : false;
                   return (
                     <DocumentRow
@@ -535,25 +572,46 @@ export function SaleDocumentsPanel({
       {applicableEvidences.length > 0 ? (
         <div className="rounded-lg border border-dashed p-3 space-y-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Evidencias externas requeridas en el expediente
+            Evidencias externas y trámites requeridos en el expediente
           </p>
-          <ul className="grid gap-1.5 text-xs sm:grid-cols-2">
+          <div className="space-y-2">
             {applicableEvidences.map((ev) => {
-              const evDocs = documents.filter((d) => d.sale_document_code === ev.code && d.review_status !== "superseded");
-              const accepted = evDocs.some((d) => d.review_status === "accepted");
+              const evDocs = documents.filter((d) => d.sale_document_code === ev.code);
+              const evCompliance = complianceRows.find((c) => c.document_code === ev.code);
+              const evDef: GlobalDocumentDefinition = {
+                code: ev.code,
+                name: ev.name,
+                family: "formularios",
+                parentCode: null,
+                variantCode: null,
+                processCode: ev.processCode,
+                stage: ev.stage,
+                fulfillmentMode: "external_evidence",
+                requiresGeneration: false,
+                requiresSignature: false,
+                requiresExternalEvidence: true,
+                requiredSigners: [ev.responsible],
+                defaultModality: "general",
+                fileName: null,
+                notes: `${STAGE_LABELS[ev.stage]}${ev.stage === "post_delivery" ? " (no bloquea entrega)" : ""} · Responsable: ${ev.responsible}`,
+                applies: ev.applies
+              };
               return (
-                <li key={ev.code} className="flex items-center justify-between gap-2 rounded border px-2 py-1">
-                  <span className="flex items-center gap-1.5">
-                    <span className={`h-2 w-2 rounded-full ${accepted ? "bg-emerald-500" : "bg-blue-500"}`} />
-                    <span>{ev.name}</span>
-                  </span>
-                  <Badge variant={accepted ? "default" : "outline"} className="text-[10px]">
-                    {accepted ? "Aceptada" : evDocs.length > 0 ? "Pendiente revisión" : "Pendiente"}
-                  </Badge>
-                </li>
+                <DocumentRow
+                  key={ev.code}
+                  doc={evDef}
+                  orderId={orderId}
+                  canEdit={canEdit}
+                  attachedDocs={evDocs}
+                  latestArtifact={null}
+                  compliance={evCompliance}
+                  isStale={Boolean(evCompliance?.is_stale)}
+                  requiredVars={[]}
+                  knownVariables={knownVariables}
+                />
               );
             })}
-          </ul>
+          </div>
         </div>
       ) : null}
 
@@ -563,17 +621,45 @@ export function SaleDocumentsPanel({
           <input type="hidden" name="order_id" value={orderId} />
           <div className="space-y-1.5">
             <Label htmlFor="sale-document-code" className="text-xs">Adjuntar documento firmado o evidencia externa</Label>
-            <Select name="sale_document_code" value={selectedCode} onValueChange={setSelectedCode} required>
+            <Select
+              name="sale_document_code"
+              value={selectedCode}
+              onValueChange={(val) => {
+                setSelectedCode(val);
+                const firstArtifact = artifacts.find((a) => a.documentCode === val);
+                setSelectedArtifactId(firstArtifact?.id ?? "");
+              }}
+              required
+            >
               <SelectTrigger id="sale-document-code"><SelectValue placeholder="Selecciona un documento o evidencia" /></SelectTrigger>
               <SelectContent>
-                {Object.entries(SALE_DOCUMENT_LABELS)
-                  .filter(([code]) => code !== "contrato_venta_blanco")
-                  .map(([code, label]) => (
-                    <SelectItem key={code} value={code}>{label}</SelectItem>
-                  ))}
+                {uploadOptions.map(([code, label]) => (
+                  <SelectItem key={code} value={code}>{label}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
+          {requiresExplicitArtifact ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="sale-document-artifact" className="text-xs">Emisión generada que se firmó</Label>
+              {selectedDocArtifacts.length > 0 ? (
+                <Select name="artifact_id" value={selectedArtifactId} onValueChange={setSelectedArtifactId} required>
+                  <SelectTrigger id="sale-document-artifact"><SelectValue placeholder="Selecciona la versión emitida" /></SelectTrigger>
+                  <SelectContent>
+                    {selectedDocArtifacts.map((art) => (
+                      <SelectItem key={art.id} value={art.id}>
+                        v{art.versionNo} · {fmtDate(art.generatedAt)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <p className="text-xs text-amber-700 pt-1">
+                  Emite primero el PDF del documento para poder vincular su copia firmada.
+                </p>
+              )}
+            </div>
+          ) : null}
           <div className="space-y-1.5">
             <Label htmlFor="sale-document-title" className="text-xs">Título (opcional)</Label>
             <Input id="sale-document-title" name="title" placeholder="Contrato firmado / Evidencia" />

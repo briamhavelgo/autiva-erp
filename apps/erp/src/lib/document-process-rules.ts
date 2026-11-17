@@ -28,7 +28,7 @@ export type FulfillmentMode = "generable" | "pending_content" | "external_eviden
 export type VehicleOrigin = "import" | "purchase" | "consignment" | "trade_in";
 export type PaymentMode = "cash" | "bank" | "internal_financing";
 export type TradeInMode = "none" | "agreed_value" | "consignment_for_initial";
-export type FingerprintScope = "parties" | "vehicle" | "pricing" | "financing" | "warranty" | "tradeIn" | "dates" | "manualExtras";
+export type FingerprintScope = "parties" | "vehicle" | "pricing" | "financing" | "warranty" | "tradeIn" | "payments" | "dates" | "manualExtras";
 export type ComplianceStatus =
   | "pending_generation"
   | "generated"
@@ -73,6 +73,32 @@ export interface SaleOperationContext {
   creditApproved?: boolean;
 }
 
+export interface DocumentRulesJson {
+  stage?: DocumentStage;
+  process?: "sale" | "recovery";
+  always_required?: boolean;
+  disabled?: boolean;
+  requires_generation?: boolean;
+  requires_signature?: boolean;
+  requires_external_evidence?: boolean;
+  required_signers?: string[];
+  payment_modes?: PaymentMode[];
+  include_internal_additional?: boolean;
+  requires_internal_additional?: boolean;
+  requires_non_cash?: boolean;
+  trade_in_modes?: Array<"agreed_value" | "consignment_for_initial">;
+  requires_trade_in?: boolean;
+  requires_trade_in_loan_payoff?: boolean;
+  requires_discount?: boolean;
+  requires_deposits?: boolean;
+  deposits_or_internal_financing?: boolean;
+  requires_bank_check_or_commission?: boolean;
+  bank_check_or_internal_financing?: boolean;
+  requires_pending_registration?: boolean;
+  import_or_pending_registration?: boolean;
+  any_financing_or_trade_in?: boolean;
+}
+
 export interface GlobalDocumentDefinition {
   code: string;
   name: string;
@@ -89,6 +115,7 @@ export interface GlobalDocumentDefinition {
   defaultModality: string;
   fileName: string | null;
   notes?: string;
+  rules?: DocumentRulesJson;
   applies: (ctx: SaleOperationContext) => boolean;
 }
 
@@ -698,6 +725,7 @@ export interface ExternalEvidenceSpec {
   name: string;
   processCode: OperationalProcess;
   stage: DocumentStage;
+  responsible: string;
   applies: (ctx: SaleOperationContext) => boolean;
 }
 
@@ -707,6 +735,7 @@ export const EXTERNAL_EVIDENCES_CATALOG: ExternalEvidenceSpec[] = [
     name: "Carta de aprobación emitida por el banco",
     processCode: "financiamiento_bancario",
     stage: "before_invoice",
+    responsible: "Finanzas / Ventas",
     applies: hasBankFinancing
   },
   {
@@ -714,6 +743,7 @@ export const EXTERNAL_EVIDENCES_CATALOG: ExternalEvidenceSpec[] = [
     name: "Comprobante de depósito / transferencia del cliente",
     processCode: "registro_depositos",
     stage: "before_invoice",
+    responsible: "Caja / Ventas",
     applies: (ctx) => isNormalSale(ctx) && Boolean(ctx.hasDeposits)
   },
   {
@@ -721,6 +751,7 @@ export const EXTERNAL_EVIDENCES_CATALOG: ExternalEvidenceSpec[] = [
     name: "Placa provisional emitida por la DGII",
     processCode: "matricula_traspaso",
     stage: "before_delivery",
+    responsible: "Gestoría / Trámites",
     applies: (ctx) => isNormalSale(ctx) && (ctx.vehicleSource === "import" || Boolean(ctx.hasPendingRegistration))
   },
   {
@@ -728,6 +759,7 @@ export const EXTERNAL_EVIDENCES_CATALOG: ExternalEvidenceSpec[] = [
     name: "Autorización de pago de impuestos DGII",
     processCode: "matricula_traspaso",
     stage: "post_delivery",
+    responsible: "Gestoría / Trámites",
     applies: (ctx) => isNormalSale(ctx) && Boolean(ctx.hasPendingRegistration)
   }
 ];
@@ -748,8 +780,55 @@ export function resolveApplicableDocuments(
   return resolved;
 }
 
-export function resolveApplicableEvidences(context: SaleOperationContext): ExternalEvidenceSpec[] {
-  return EXTERNAL_EVIDENCES_CATALOG.filter((item) => item.applies(context));
+export function resolveApplicableEvidences(
+  context: SaleOperationContext,
+  catalog?: GlobalDocumentDefinition[]
+): ExternalEvidenceSpec[] {
+  if (!catalog) {
+    return EXTERNAL_EVIDENCES_CATALOG.filter((item) => item.applies(context));
+  }
+  const byCode = new Map(catalog.map((d) => [d.code, d]));
+  const result: ExternalEvidenceSpec[] = [];
+  const seen = new Set<string>();
+
+  for (const ev of EXTERNAL_EVIDENCES_CATALOG) {
+    const dbOverride = byCode.get(ev.code);
+    if (dbOverride) {
+      seen.add(ev.code);
+      if (dbOverride.applies(context)) {
+        result.push({
+          code: dbOverride.code,
+          name: dbOverride.name,
+          processCode: dbOverride.processCode,
+          stage: dbOverride.stage,
+          responsible: dbOverride.requiredSigners[0] ?? ev.responsible,
+          applies: dbOverride.applies
+        });
+      }
+      continue;
+    }
+    if (ev.applies(context)) {
+      seen.add(ev.code);
+      result.push(ev);
+    }
+  }
+
+  for (const doc of catalog) {
+    if (seen.has(doc.code)) continue;
+    if (doc.fulfillmentMode === "external_evidence" && doc.applies(context)) {
+      seen.add(doc.code);
+      result.push({
+        code: doc.code,
+        name: doc.name,
+        processCode: doc.processCode,
+        stage: doc.stage,
+        responsible: doc.requiredSigners[0] ?? "Ventas / Gestoría",
+        applies: doc.applies
+      });
+    }
+  }
+
+  return result;
 }
 
 export function findGlobalDocumentDefinition(code: string): GlobalDocumentDefinition | null {
@@ -984,9 +1063,10 @@ export const DOCUMENT_FINGERPRINT_SCOPES: Record<string, FingerprintScope[]> = {
   declaracion_garantia_vehiculo: ["parties", "vehicle", "warranty", "dates"],
   reconocimiento_garantia_vehiculo: ["parties", "vehicle", "warranty", "dates"],
   cuadre_operacion: ["parties", "vehicle", "pricing", "financing", "tradeIn", "dates"],
-  cierre_operacion: ["parties", "vehicle", "pricing", "financing", "tradeIn", "dates"],
-  cierre_ventas: ["parties", "vehicle", "pricing", "financing", "tradeIn", "dates"],
-  declaracion_depositos_cliente: ["parties", "pricing", "dates"],
+  cierre_operacion: ["parties", "vehicle", "pricing", "financing", "tradeIn", "payments", "dates"],
+  cierre_ventas: ["parties", "vehicle", "pricing", "financing", "tradeIn", "payments", "dates"],
+  declaracion_depositos_cliente: ["parties", "pricing", "payments", "dates"],
+  evidencia_comprobante_deposito: ["payments"],
   reconocimiento_descuento: ["parties", "pricing", "dates", "manualExtras"],
   reconocimiento_operacion: ["parties", "vehicle", "pricing", "financing", "dates"],
   contrato_venta_vehiculo: ["parties", "vehicle", "pricing", "financing", "warranty", "tradeIn", "dates"],
@@ -1010,15 +1090,37 @@ export interface DocumentFingerprintData {
   financing: Record<string, unknown>;
   warranty: Record<string, unknown>;
   tradeIn: Record<string, unknown>;
+  payments?: unknown;
   dates: Record<string, unknown>;
   manualExtras?: Record<string, unknown>;
 }
 
+export function getDocumentFingerprintScopes(docCode: string): FingerprintScope[] {
+  return DOCUMENT_FINGERPRINT_SCOPES[docCode] ?? ["parties", "vehicle", "pricing", "financing", "tradeIn", "dates"];
+}
+
+function canonicalizeFingerprintValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonicalizeFingerprintValue);
+  }
+  if (value && typeof value === "object") {
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      const v = (value as Record<string, unknown>)[key];
+      if (v !== undefined) {
+        sorted[key] = canonicalizeFingerprintValue(v);
+      }
+    }
+    return sorted;
+  }
+  return value;
+}
+
 export function computeDocumentFingerprint(docCode: string, data: DocumentFingerprintData): string {
-  const scopes = DOCUMENT_FINGERPRINT_SCOPES[docCode] ?? ["parties", "vehicle", "pricing", "financing", "tradeIn", "dates"];
+  const scopes = getDocumentFingerprintScopes(docCode);
   const picked: Record<string, unknown> = {};
   for (const scope of scopes) {
-    picked[scope] = data[scope] ?? {};
+    picked[scope] = canonicalizeFingerprintValue(data[scope] ?? (scope === "payments" ? [] : {}));
   }
   return JSON.stringify(picked);
 }
@@ -1036,6 +1138,169 @@ export function isDocumentArtifactStale(
   return false;
 }
 
+const VALID_FAMILIES = new Set<TemplateFamily>([
+  "contratos",
+  "formularios",
+  "cuadre_cierre",
+  "recepcion_entrega",
+  "declaraciones_reconocimientos",
+  "garantia_vehiculo",
+  "pagares",
+  "autorizaciones_poderes",
+  "cartas_solicitudes",
+  "recuperacion"
+]);
+
+const VALID_PROCESSES = new Set<OperationalProcess>([
+  "registro_evaluacion_cliente",
+  "negociacion_estructuracion",
+  "formalizacion_venta",
+  "financiamiento_interno",
+  "financiamiento_bancario",
+  "recepcion_vehiculo_pago",
+  "registro_depositos",
+  "cierre_operacion",
+  "entrega_comprador",
+  "matricula_traspaso",
+  "recuperacion_incumplimiento"
+]);
+
+const VALID_STAGES = new Set<DocumentStage>([
+  "before_confirm",
+  "before_invoice",
+  "before_delivery",
+  "post_delivery"
+]);
+
+const VALID_FULFILLMENT_MODES = new Set<FulfillmentMode>([
+  "generable",
+  "pending_content",
+  "external_evidence"
+]);
+
+const RULE_APPLICABILITY_KEYS = [
+  "process",
+  "always_required",
+  "payment_modes",
+  "include_internal_additional",
+  "requires_internal_additional",
+  "requires_non_cash",
+  "trade_in_modes",
+  "requires_trade_in",
+  "requires_trade_in_loan_payoff",
+  "requires_discount",
+  "requires_deposits",
+  "deposits_or_internal_financing",
+  "requires_bank_check_or_commission",
+  "bank_check_or_internal_financing",
+  "requires_pending_registration",
+  "import_or_pending_registration",
+  "any_financing_or_trade_in"
+] as const;
+
+function hasDeclarativeApplicabilityRules(rules: Record<string, unknown>): boolean {
+  return RULE_APPLICABILITY_KEYS.some((key) => rules[key] !== undefined);
+}
+
+export function evaluateDocumentRule(
+  rawRules: DocumentRulesJson | Record<string, unknown> | null | undefined,
+  processCode: OperationalProcess,
+  ctx: SaleOperationContext
+): boolean {
+  const rules = (rawRules ?? {}) as DocumentRulesJson;
+  if (rules.disabled === true) return false;
+
+  const ruleProcess = rules.process ?? (processCode === "recuperacion_incumplimiento" ? "recovery" : "sale");
+  if (ruleProcess !== ctx.process) return false;
+  if (ruleProcess === "recovery") return true;
+
+  let hasExplicitCond = false;
+
+  if (Array.isArray(rules.payment_modes)) {
+    hasExplicitCond = true;
+    const matchedPayment = rules.payment_modes.includes(ctx.paymentMode);
+    const matchedAdditional =
+      rules.include_internal_additional === true &&
+      ctx.hasInternalAdditional &&
+      rules.payment_modes.includes("internal_financing");
+    if (!matchedPayment && !matchedAdditional) return false;
+  }
+
+  if (rules.requires_internal_additional === true) {
+    hasExplicitCond = true;
+    if (!ctx.hasInternalAdditional) return false;
+  }
+
+  if (rules.requires_non_cash === true) {
+    hasExplicitCond = true;
+    if (ctx.paymentMode === "cash" && !ctx.hasInternalAdditional) return false;
+  }
+
+  if (Array.isArray(rules.trade_in_modes)) {
+    hasExplicitCond = true;
+    if (ctx.tradeInMode === "none" || !rules.trade_in_modes.includes(ctx.tradeInMode)) return false;
+  }
+
+  if (rules.requires_trade_in === true) {
+    hasExplicitCond = true;
+    if (!hasTradeIn(ctx)) return false;
+  }
+
+  if (rules.requires_trade_in_loan_payoff === true) {
+    hasExplicitCond = true;
+    if (!(hasTradeIn(ctx) && Boolean(ctx.hasTradeInLoanPayoff))) return false;
+  }
+
+  if (rules.requires_discount === true) {
+    hasExplicitCond = true;
+    if (!ctx.hasDiscount) return false;
+  }
+
+  if (rules.requires_deposits === true) {
+    hasExplicitCond = true;
+    if (!ctx.hasDeposits) return false;
+  }
+
+  if (rules.deposits_or_internal_financing === true) {
+    hasExplicitCond = true;
+    if (!(Boolean(ctx.hasDeposits) || hasInternalFinancing(ctx))) return false;
+  }
+
+  if (rules.requires_bank_check_or_commission === true) {
+    hasExplicitCond = true;
+    if (!(hasBankFinancing(ctx) && Boolean(ctx.hasBankCheckOrCommission))) return false;
+  }
+
+  if (rules.bank_check_or_internal_financing === true) {
+    hasExplicitCond = true;
+    if (!(hasInternalFinancing(ctx) || (hasBankFinancing(ctx) && Boolean(ctx.hasBankCheckOrCommission)))) return false;
+  }
+
+  if (rules.requires_pending_registration === true) {
+    hasExplicitCond = true;
+    if (!ctx.hasPendingRegistration) return false;
+  }
+
+  if (rules.import_or_pending_registration === true) {
+    hasExplicitCond = true;
+    if (!(ctx.vehicleSource === "import" || Boolean(ctx.hasPendingRegistration))) return false;
+  }
+
+  if (rules.any_financing_or_trade_in === true) {
+    hasExplicitCond = true;
+    if (!(ctx.paymentMode !== "cash" || ctx.hasInternalAdditional || hasTradeIn(ctx))) return false;
+  }
+
+  if (rules.always_required === true) return true;
+  if (hasExplicitCond) return true;
+
+  if (processCode === "financiamiento_interno") return hasInternalFinancing(ctx);
+  if (processCode === "financiamiento_bancario") return hasBankFinancing(ctx);
+  if (processCode === "recepcion_vehiculo_pago") return hasTradeIn(ctx);
+  if (processCode === "registro_depositos") return Boolean(ctx.hasDeposits);
+  return false;
+}
+
 export interface PersistedDbTemplateRule {
   code: string;
   name: string;
@@ -1047,45 +1312,150 @@ export interface PersistedDbTemplateRule {
   rules?: Record<string, unknown> | null;
 }
 
+function selectEffectiveDbTemplate(
+  dealerTpl: PersistedDbTemplateRule | undefined,
+  globalTpl: PersistedDbTemplateRule | undefined
+): PersistedDbTemplateRule | undefined {
+  const dealerDisabled = (dealerTpl?.rules as Record<string, unknown> | undefined)?.disabled === true;
+  if (dealerTpl && (dealerTpl.status === "active" || dealerDisabled)) {
+    return dealerTpl;
+  }
+  const globalDisabled = (globalTpl?.rules as Record<string, unknown> | undefined)?.disabled === true;
+  if (globalTpl && (globalTpl.status === "active" || globalDisabled)) {
+    return globalTpl;
+  }
+  return dealerTpl ?? globalTpl;
+}
+
 export function mergeCatalogRulesWithDatabase(
   dbTemplates: PersistedDbTemplateRule[]
 ): GlobalDocumentDefinition[] {
-  const effectiveByCode = new Map<string, PersistedDbTemplateRule>();
+  const byCode = new Map<string, { dealer?: PersistedDbTemplateRule; global?: PersistedDbTemplateRule }>();
   for (const tpl of dbTemplates) {
-    const existing = effectiveByCode.get(tpl.code);
-    if (!existing || tpl.scope === "dealer") {
-      effectiveByCode.set(tpl.code, tpl);
+    const entry = byCode.get(tpl.code) ?? {};
+    if (tpl.scope === "dealer") {
+      entry.dealer = tpl;
+    } else {
+      entry.global = tpl;
     }
+    byCode.set(tpl.code, entry);
   }
 
-  return GLOBAL_DOCUMENT_CATALOG.filter((doc) => {
+  const effectiveByCode = new Map<string, PersistedDbTemplateRule>();
+  for (const [code, pair] of byCode.entries()) {
+    const selected = selectEffectiveDbTemplate(pair.dealer, pair.global);
+    if (selected) effectiveByCode.set(code, selected);
+  }
+
+  const knownCodes = new Set(GLOBAL_DOCUMENT_CATALOG.map((d) => d.code));
+
+  const mergedStatic = GLOBAL_DOCUMENT_CATALOG.filter((doc) => {
     const db = effectiveByCode.get(doc.code);
-    if (db && db.status !== "active" && doc.fulfillmentMode !== "pending_content") {
-      // Retired/inactive templates in DB stop applying unless pending_content placeholder
-      if (db.status === "retired") return false;
-    }
-    const rules = (db?.rules ?? {}) as Record<string, unknown>;
+    if (!db) return true;
+    const rules = (db.rules ?? {}) as Record<string, unknown>;
     if (rules.disabled === true) return false;
+    if (db.status === "retired" && doc.fulfillmentMode !== "pending_content") {
+      return false;
+    }
     return true;
   }).map((doc) => {
     const db = effectiveByCode.get(doc.code);
     if (!db) return doc;
     const rules = (db.rules ?? {}) as Record<string, unknown>;
-    const stage = typeof rules.stage === "string" && ["before_confirm", "before_invoice", "before_delivery", "post_delivery"].includes(rules.stage)
+    const stage = typeof rules.stage === "string" && VALID_STAGES.has(rules.stage as DocumentStage)
       ? (rules.stage as DocumentStage)
       : doc.stage;
-    const fulfillmentMode = (db.fulfillment_mode as FulfillmentMode | undefined) ?? doc.fulfillmentMode;
-    const processCode = (db.process_code as OperationalProcess | undefined) ?? doc.processCode;
+    const fulfillmentMode = db.fulfillment_mode && VALID_FULFILLMENT_MODES.has(db.fulfillment_mode as FulfillmentMode)
+      ? (db.fulfillment_mode as FulfillmentMode)
+      : doc.fulfillmentMode;
+    const processCode = db.process_code && VALID_PROCESSES.has(db.process_code as OperationalProcess)
+      ? (db.process_code as OperationalProcess)
+      : doc.processCode;
+    const requiresSignature =
+      typeof rules.requires_signature === "boolean" ? rules.requires_signature : doc.requiresSignature;
+    const requiresGeneration =
+      typeof rules.requires_generation === "boolean" ? rules.requires_generation : doc.requiresGeneration;
+    const requiresExternalEvidence =
+      typeof rules.requires_external_evidence === "boolean"
+        ? rules.requires_external_evidence
+        : fulfillmentMode === "external_evidence";
+    const requiredSigners = Array.isArray(rules.required_signers)
+      ? rules.required_signers.map(String)
+      : doc.requiredSigners;
+
     return {
       ...doc,
       name: db.name || doc.name,
       stage,
       processCode,
       fulfillmentMode,
-      requiresSignature: typeof rules.requires_signature === "boolean" ? rules.requires_signature : doc.requiresSignature,
-      requiresGeneration: typeof rules.requires_generation === "boolean" ? rules.requires_generation : doc.requiresGeneration
+      requiresSignature,
+      requiresGeneration,
+      requiresExternalEvidence,
+      requiredSigners,
+      rules: rules as DocumentRulesJson,
+      applies: hasDeclarativeApplicabilityRules(rules)
+        ? (ctx: SaleOperationContext) => evaluateDocumentRule(rules, processCode, ctx)
+        : doc.applies
     };
   });
+
+  const dynamicFromDb: GlobalDocumentDefinition[] = [];
+  for (const [code, db] of effectiveByCode.entries()) {
+    if (knownCodes.has(code) || code === "contrato_venta_blanco") continue;
+    if (db.status !== "active") continue;
+    const rules = (db.rules ?? {}) as Record<string, unknown>;
+    if (rules.disabled === true) continue;
+
+    const stage = typeof rules.stage === "string" && VALID_STAGES.has(rules.stage as DocumentStage)
+      ? (rules.stage as DocumentStage)
+      : null;
+    const processCode = db.process_code && VALID_PROCESSES.has(db.process_code as OperationalProcess)
+      ? (db.process_code as OperationalProcess)
+      : null;
+    const fulfillmentMode = db.fulfillment_mode && VALID_FULFILLMENT_MODES.has(db.fulfillment_mode as FulfillmentMode)
+      ? (db.fulfillment_mode as FulfillmentMode)
+      : null;
+    const family = db.family && VALID_FAMILIES.has(db.family as TemplateFamily)
+      ? (db.family as TemplateFamily)
+      : "formularios";
+
+    if (!stage || !processCode || !fulfillmentMode) continue;
+
+    const requiresGeneration =
+      typeof rules.requires_generation === "boolean"
+        ? rules.requires_generation
+        : fulfillmentMode === "generable";
+    const requiresSignature =
+      typeof rules.requires_signature === "boolean"
+        ? rules.requires_signature
+        : fulfillmentMode !== "external_evidence";
+    const requiresExternalEvidence =
+      typeof rules.requires_external_evidence === "boolean"
+        ? rules.requires_external_evidence
+        : fulfillmentMode === "external_evidence";
+
+    dynamicFromDb.push({
+      code,
+      name: db.name || code,
+      family,
+      parentCode: null,
+      variantCode: null,
+      processCode,
+      stage,
+      fulfillmentMode,
+      requiresGeneration,
+      requiresSignature,
+      requiresExternalEvidence,
+      requiredSigners: Array.isArray(rules.required_signers) ? rules.required_signers.map(String) : ["Comprador"],
+      defaultModality: "general",
+      fileName: null,
+      rules: rules as DocumentRulesJson,
+      applies: (ctx: SaleOperationContext) => evaluateDocumentRule(rules, processCode, ctx)
+    });
+  }
+
+  return [...mergedStatic, ...dynamicFromDb];
 }
 
 export function resolveOperationContextFromPersistedOrder(input: {

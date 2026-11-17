@@ -73,11 +73,16 @@ select lives_ok(
 );
 reset role;
 
-insert into public.documents (dealer_id, sale_order_id, name, sale_document_code)
-select 'c9111111-1111-4111-8111-111111111111', o.id, 'Synthetic test document', code
-from public.sale_orders o
-cross join (values ('test_confirm'), ('test_invoice'), ('test_delivery')) as required(code)
-where o.order_no in ('OV-LIQ-01', 'OV-LIQ-02');
+with inserted as (
+  insert into public.documents (dealer_id, sale_order_id, name, sale_document_code, review_status)
+  select 'c9111111-1111-4111-8111-111111111111', o.id, 'Synthetic test document', code, 'accepted'
+  from public.sale_orders o
+  cross join (values ('test_confirm'), ('test_invoice'), ('test_delivery')) as required(code)
+  where o.order_no in ('OV-LIQ-01', 'OV-LIQ-02')
+  returning id, dealer_id, sale_order_id, sale_document_code
+)
+insert into public.sale_document_compliance (dealer_id, sale_order_id, document_code, status, review_status, signed_document_id)
+select dealer_id, sale_order_id, sale_document_code, 'accepted', 'accepted', id from inserted;
 
 -- Rechazos antes de que la venta exista como tal.
 set local role service_role;

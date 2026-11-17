@@ -1,4 +1,4 @@
-import type { DocumentFingerprintData } from "./document-process-rules";
+import { computeDocumentFingerprint, type DocumentFingerprintData } from "./document-process-rules";
 import { extractTemplateVariables } from "./document-template-studio-shared";
 
 export interface BuildSaleDocumentVariablesInput {
@@ -353,6 +353,256 @@ export function buildFingerprintDataFromVariables(
     },
     manualExtras: extras ?? {}
   };
+}
+
+export interface StructuredFingerprintFee {
+  concept: string;
+  mode: string;
+  currency: string;
+  amount: number;
+}
+
+export interface StructuredFingerprintPayment {
+  id: string;
+  date: string;
+  currency: string;
+  method: string;
+  amount: number;
+  note?: string | null;
+  record_status: string;
+}
+
+export interface StructuredFingerprintInput {
+  order: {
+    customer_id?: string | null;
+    vehicle_id?: string | null;
+    sale_currency: string;
+    sale_type: string;
+    sale_price: number | string;
+    down_payment: number | string;
+    financed_amount: number | string;
+    dealer_financed_amount?: number | string | null;
+    total: number | string;
+    interest_rate?: number | string | null;
+    term_months?: number | null;
+    dealer_interest_rate?: number | string | null;
+    dealer_term_months?: number | null;
+    sale_date?: string | null;
+    delivery_date?: string | null;
+    operation_context?: Record<string, unknown> | null;
+  };
+  chargeableFeesTotal: number;
+  fees?: StructuredFingerprintFee[];
+  payments?: StructuredFingerprintPayment[];
+  dealer: {
+    legal_name?: string | null;
+    name: string;
+    legal_representative?: string | null;
+    rnc?: string | null;
+    address?: string | null;
+    default_warranty_days?: number | null;
+    default_warranty_months?: number | null;
+    default_warranty_mileage?: number | null;
+    default_warranty_coverage?: string | null;
+  };
+  creditor?: {
+    name?: string | null;
+    rnc?: string | null;
+  } | null;
+  customer: {
+    full_name: string;
+    document?: string;
+    nationality?: string | null;
+    civil_status?: string | null;
+    address?: string | null;
+  };
+  vehicle: {
+    make: string;
+    model: string;
+    year?: number | null;
+    vehicle_type?: string | null;
+    color?: string | null;
+    vin: string;
+    plate?: string | null;
+    mileage?: number | null;
+  } | null;
+  tradeIn?: {
+    vehicleVin?: string;
+    vehiclePlate?: string | null;
+    ownerName?: string;
+    ownerDocument?: string;
+    agreedValue?: number;
+    currency?: string;
+    settlementMode?: string | null;
+    hasPendingLoan?: boolean;
+    pendingLoanAmount?: number;
+  } | null;
+  extras?: Record<string, string | null | undefined>;
+}
+
+function normNum(val: number | string | null | undefined, decimals = 2): string {
+  if (val === null || val === undefined || val === "") return "";
+  const n = Number(val);
+  return Number.isFinite(n) ? n.toFixed(decimals) : "";
+}
+
+function normInt(val: number | string | null | undefined): string {
+  if (val === null || val === undefined || val === "") return "";
+  const n = Number(val);
+  return Number.isFinite(n) ? String(Math.trunc(n)) : "";
+}
+
+function normStr(val: unknown): string {
+  return typeof val === "string" ? val.trim() : val == null ? "" : String(val).trim();
+}
+
+export function buildStructuredFingerprintData(input: StructuredFingerprintInput): DocumentFingerprintData {
+  const ctx = (input.order.operation_context ?? {}) as Record<string, unknown>;
+  const salePrice = Number(input.order.sale_price ?? 0);
+  const totalAmount = Number(input.order.total || Math.round((salePrice + input.chargeableFeesTotal) * 100) / 100);
+
+  const normalizedFees = (input.fees ?? [])
+    .map((f) => ({
+      concept: normStr(f.concept),
+      mode: normStr(f.mode),
+      currency: normStr(f.currency),
+      amount: normNum(f.amount)
+    }))
+    .sort((a, b) =>
+      `${a.concept}|${a.mode}|${a.currency}|${a.amount}`.localeCompare(`${b.concept}|${b.mode}|${b.currency}|${b.amount}`)
+    );
+
+  const normalizedPayments = (input.payments ?? [])
+    .filter((p) => p.record_status === "active")
+    .map((p) => ({
+      id: normStr(p.id),
+      date: normStr(p.date),
+      currency: normStr(p.currency),
+      method: normStr(p.method),
+      amount: normNum(p.amount),
+      note: normStr(p.note),
+      record_status: normStr(p.record_status)
+    }))
+    .sort((a, b) =>
+      `${a.date}|${a.currency}|${a.method}|${a.amount}|${a.note}|${a.id}`.localeCompare(
+        `${b.date}|${b.currency}|${b.method}|${b.amount}|${b.note}|${b.id}`
+      )
+    );
+
+  const manualExtras: Record<string, string> = {};
+  if (input.extras) {
+    for (const [k, v] of Object.entries(input.extras)) {
+      const s = normStr(v);
+      if (s !== "") manualExtras[k] = s;
+    }
+  }
+
+  return {
+    parties: {
+      customer_id: normStr(input.order.customer_id),
+      customer_name: normStr(input.customer.full_name),
+      customer_document: normStr(input.customer.document),
+      customer_address: normStr(input.customer.address),
+      customer_nationality: normStr(input.customer.nationality),
+      customer_civil_status: normStr(input.customer.civil_status),
+      dealer_legal_name: normStr(input.dealer.legal_name || input.dealer.name),
+      dealer_rnc: normStr(input.dealer.rnc),
+      dealer_manager_name: normStr(input.dealer.legal_representative)
+    },
+    vehicle: {
+      vehicle_id: normStr(input.order.vehicle_id),
+      vehicle_make: normStr(input.vehicle?.make),
+      vehicle_model: normStr(input.vehicle?.model),
+      vehicle_year: normInt(input.vehicle?.year),
+      vehicle_type: normStr(input.vehicle?.vehicle_type),
+      vehicle_color: normStr(input.vehicle?.color),
+      vehicle_vin: normStr(input.vehicle?.vin),
+      vehicle_plate: normStr(input.vehicle?.plate),
+      vehicle_mileage: normInt(input.vehicle?.mileage)
+    },
+    pricing: {
+      sale_currency: normStr(input.order.sale_currency),
+      sale_type: normStr(input.order.sale_type),
+      sale_price: normNum(salePrice),
+      down_payment: normNum(input.order.down_payment),
+      chargeable_fees_total: normNum(input.chargeableFeesTotal),
+      total_amount: normNum(totalAmount),
+      has_discount: Boolean(ctx.has_discount),
+      fees: normalizedFees
+    },
+    financing: {
+      financed_amount: normNum(input.order.financed_amount),
+      dealer_financed_amount: normNum(input.order.dealer_financed_amount ?? 0),
+      creditor_legal_name: normStr(input.creditor?.name),
+      creditor_rnc: normStr(input.creditor?.rnc),
+      interest_rate: normNum(input.order.interest_rate),
+      term_months: normInt(input.order.term_months),
+      dealer_interest_rate: normNum(input.order.dealer_interest_rate),
+      dealer_term_months: normInt(input.order.dealer_term_months)
+    },
+    warranty: {
+      warranty_days: normInt((ctx.warranty_days as number | string | undefined) ?? input.dealer.default_warranty_days),
+      warranty_months: normInt((ctx.warranty_months as number | string | undefined) ?? input.dealer.default_warranty_months),
+      warranty_mileage: normInt((ctx.warranty_mileage as number | string | undefined) ?? input.dealer.default_warranty_mileage),
+      warranty_coverage: normStr((ctx.warranty_coverage as string | undefined) ?? input.dealer.default_warranty_coverage),
+      default_grace_days: normInt(ctx.default_grace_days as number | string | undefined)
+    },
+    tradeIn: input.tradeIn
+      ? {
+          trade_in_vehicle_vin: normStr(input.tradeIn.vehicleVin),
+          trade_in_vehicle_plate: normStr(input.tradeIn.vehiclePlate),
+          trade_in_owner_name: normStr(input.tradeIn.ownerName),
+          trade_in_owner_document: normStr(input.tradeIn.ownerDocument),
+          trade_in_agreed_value: normNum(input.tradeIn.agreedValue),
+          trade_in_currency: normStr(input.tradeIn.currency),
+          trade_in_settlement_mode: normStr(input.tradeIn.settlementMode),
+          trade_in_has_pending_loan: Boolean(input.tradeIn.hasPendingLoan),
+          trade_in_pending_loan_amount: normNum(input.tradeIn.pendingLoanAmount)
+        }
+      : {},
+    payments: normalizedPayments,
+    dates: {
+      sale_date: normStr(input.order.sale_date),
+      delivery_date: normStr(input.order.delivery_date)
+    },
+    manualExtras
+  };
+}
+
+export function extractSavedManualFields(snapshot: Record<string, unknown> | null | undefined): Record<string, string> {
+  if (!snapshot) return {};
+  const raw = snapshot._manual_fields;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === "string" && v.trim() !== "") out[k] = v.trim();
+  }
+  return out;
+}
+
+export function isArtifactSnapshotStaleWithManualFields(
+  docCode: string,
+  snapshot: Record<string, unknown> | null | undefined,
+  knownVariables: Record<string, string>,
+  structuredFingerprintData?: DocumentFingerprintData
+): boolean {
+  if (!snapshot) return false;
+  const savedDocFp = snapshot._doc_fingerprint;
+  if (typeof savedDocFp !== "string" || savedDocFp.length === 0) return false;
+  const savedManualFields = extractSavedManualFields(snapshot);
+
+  if (snapshot._fingerprint_version === 2 && structuredFingerprintData) {
+    return (
+      savedDocFp !==
+      computeDocumentFingerprint(docCode, {
+        ...structuredFingerprintData,
+        manualExtras: savedManualFields
+      })
+    );
+  }
+
+  const fpData = buildFingerprintDataFromVariables(knownVariables, savedManualFields);
+  return savedDocFp !== computeDocumentFingerprint(docCode, fpData);
 }
 
 export function findMissingTemplateVariables(
