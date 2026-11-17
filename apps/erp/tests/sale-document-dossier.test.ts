@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { groupDossier, type DossierDocument } from "../src/lib/sale-document-dossier";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { currentDocumentsForOrders, DOSSIER_ORDER_BATCH, groupDossier, type DossierDocument } from "../src/lib/sale-document-dossier";
 
 function doc(id: string, code: string | null, version: number, isCurrent: boolean, createdAt: string): DossierDocument {
   return { id, name: `Doc ${id}`, mime: "application/pdf", size: 10, created_at: createdAt, sale_document_code: code, version, is_current: isCurrent };
@@ -34,5 +35,45 @@ describe("groupDossier", () => {
 
   it("devuelve una lista vacía sin documentos", () => {
     expect(groupDossier([])).toEqual([]);
+  });
+});
+
+describe("currentDocumentsForOrders", () => {
+  function fakeSupabase() {
+    const batches: string[][] = [];
+    const client = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            eq: () => ({
+              in: (_column: string, ids: string[]) => {
+                batches.push(ids);
+                return {
+                  order: () => ({
+                    data: ids.map((orderId, index) => ({ id: `${orderId}-${index}`, name: "Doc", sale_order_id: orderId, sale_document_code: "contrato", version: 1, created_at: "2026-11-17T10:00:00Z" })),
+                    error: null
+                  })
+                };
+              }
+            })
+          })
+        })
+      })
+    };
+    return { client: client as unknown as SupabaseClient, batches };
+  }
+
+  it("consulta en lotes de 200 y junta todos los documentos", async () => {
+    const { client, batches } = fakeSupabase();
+    const orderIds = Array.from({ length: 450 }, (_, i) => `order-${i}`);
+    const documents = await currentDocumentsForOrders(client, "dealer-1", orderIds);
+    expect(batches.map((batch) => batch.length)).toEqual([DOSSIER_ORDER_BATCH, DOSSIER_ORDER_BATCH, 50]);
+    expect(documents).toHaveLength(450);
+  });
+
+  it("sin ventas no hace ninguna consulta", async () => {
+    const { client, batches } = fakeSupabase();
+    expect(await currentDocumentsForOrders(client, "dealer-1", [])).toEqual([]);
+    expect(batches).toEqual([]);
   });
 });
