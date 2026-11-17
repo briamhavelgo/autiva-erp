@@ -753,6 +753,145 @@ export type Database = {
           },
         ]
       }
+      bank_statement_imports: {
+        Row: {
+          bank_account_id: string
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          file_name: string
+          file_sha256: string
+          id: string
+          imported_at: string
+          imported_by: string | null
+          reversal_reason: string | null
+          reversed_at: string | null
+          reversed_by: string | null
+          status: string
+          timezone: string
+          total_lines: number
+        }
+        Insert: {
+          bank_account_id: string
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          file_name: string
+          file_sha256: string
+          id?: string
+          imported_at?: string
+          imported_by?: string | null
+          reversal_reason?: string | null
+          reversed_at?: string | null
+          reversed_by?: string | null
+          status?: string
+          timezone?: string
+          total_lines?: number
+        }
+        Update: {
+          bank_account_id?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          file_name?: string
+          file_sha256?: string
+          id?: string
+          imported_at?: string
+          imported_by?: string | null
+          reversal_reason?: string | null
+          reversed_at?: string | null
+          reversed_by?: string | null
+          status?: string
+          timezone?: string
+          total_lines?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bank_statement_imports_bank_fkey"
+            columns: ["dealer_id", "bank_account_id"]
+            isOneToOne: false
+            referencedRelation: "bank_accounts"
+            referencedColumns: ["dealer_id", "id"]
+          },
+        ]
+      }
+      bank_statement_lines: {
+        Row: {
+          balance_cents: number | null
+          bank_account_id: string
+          credit_cents: number
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          debit_cents: number
+          description: string
+          id: string
+          import_id: string
+          line_fingerprint: string
+          line_no: number
+          matched_at: string | null
+          matched_by: string | null
+          matched_journal_entry_id: string | null
+          matched_transaction_id: string | null
+          posted_on: string
+          reference: string | null
+          review_note: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: string
+        }
+        Insert: {
+          balance_cents?: number | null
+          bank_account_id: string
+          credit_cents?: number
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          debit_cents?: number
+          description: string
+          id?: string
+          import_id: string
+          line_fingerprint: string
+          line_no: number
+          matched_at?: string | null
+          matched_by?: string | null
+          matched_journal_entry_id?: string | null
+          matched_transaction_id?: string | null
+          posted_on: string
+          reference?: string | null
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+        }
+        Update: {
+          balance_cents?: number | null
+          bank_account_id?: string
+          credit_cents?: number
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          debit_cents?: number
+          description?: string
+          id?: string
+          import_id?: string
+          line_fingerprint?: string
+          line_no?: number
+          matched_at?: string | null
+          matched_by?: string | null
+          matched_journal_entry_id?: string | null
+          matched_transaction_id?: string | null
+          posted_on?: string
+          reference?: string | null
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bank_statement_lines_import_fkey"
+            columns: ["dealer_id", "import_id"]
+            isOneToOne: false
+            referencedRelation: "bank_statement_imports"
+            referencedColumns: ["dealer_id", "id"]
+          },
+        ]
+      }
       branches: {
         Row: {
           address: string | null
@@ -1861,20 +2000,26 @@ export type Database = {
       }
       document_template_versions: {
         Row: {
+          annexes: Json
+          approval_evidence: string | null
           approved_at: string | null
           approved_by: string | null
           change_note: string | null
           created_at: string
           created_by: string | null
-          dealer_id: string
+          custodian: string | null
+          dealer_id: string | null
           effective_from: string | null
           file_name: string
           file_path: string
           id: string
           mime: string | null
+          modality: string | null
+          required_phase: string | null
           retired_at: string | null
           retired_by: string | null
           sha256: string
+          signers: Json
           size: number | null
           status: string
           template_id: string
@@ -1882,20 +2027,26 @@ export type Database = {
           version_no: number
         }
         Insert: {
+          annexes?: Json
+          approval_evidence?: string | null
           approved_at?: string | null
           approved_by?: string | null
           change_note?: string | null
           created_at?: string
           created_by?: string | null
-          dealer_id: string
+          custodian?: string | null
+          dealer_id?: string | null
           effective_from?: string | null
           file_name: string
           file_path: string
           id?: string
           mime?: string | null
+          modality?: string | null
+          required_phase?: string | null
           retired_at?: string | null
           retired_by?: string | null
           sha256: string
+          signers?: Json
           size?: number | null
           status?: string
           template_id: string
@@ -1903,20 +2054,26 @@ export type Database = {
           version_no: number
         }
         Update: {
+          annexes?: Json
+          approval_evidence?: string | null
           approved_at?: string | null
           approved_by?: string | null
           change_note?: string | null
           created_at?: string
           created_by?: string | null
-          dealer_id?: string
+          custodian?: string | null
+          dealer_id?: string | null
           effective_from?: string | null
           file_name?: string
           file_path?: string
           id?: string
           mime?: string | null
+          modality?: string | null
+          required_phase?: string | null
           retired_at?: string | null
           retired_by?: string | null
           sha256?: string
+          signers?: Json
           size?: number | null
           status?: string
           template_id?: string
@@ -1926,10 +2083,10 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "document_template_versions_template_fkey"
-            columns: ["dealer_id", "template_id"]
+            columns: ["template_id"]
             isOneToOne: false
             referencedRelation: "document_templates"
-            referencedColumns: ["dealer_id", "id"]
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -1938,31 +2095,52 @@ export type Database = {
           code: string
           created_at: string
           created_by: string | null
-          dealer_id: string
+          dealer_id: string | null
           document_type: string
+          family: string
+          fulfillment_mode: string
           id: string
           name: string
+          parent_code: string | null
+          process_code: string
+          rules: Json
+          scope: string
           status: string
+          variant_code: string | null
         }
         Insert: {
           code: string
           created_at?: string
           created_by?: string | null
-          dealer_id: string
+          dealer_id?: string | null
           document_type: string
+          family?: string
+          fulfillment_mode?: string
           id?: string
           name: string
+          parent_code?: string | null
+          process_code?: string
+          rules?: Json
+          scope?: string
           status?: string
+          variant_code?: string | null
         }
         Update: {
           code?: string
           created_at?: string
           created_by?: string | null
-          dealer_id?: string
+          dealer_id?: string | null
           document_type?: string
+          family?: string
+          fulfillment_mode?: string
           id?: string
           name?: string
+          parent_code?: string | null
+          process_code?: string
+          rules?: Json
+          scope?: string
           status?: string
+          variant_code?: string | null
         }
         Relationships: [
           {
@@ -4898,17 +5076,17 @@ export type Database = {
           },
           {
             foreignKeyName: "sale_document_artifacts_template_fkey"
-            columns: ["dealer_id", "template_id"]
+            columns: ["template_id"]
             isOneToOne: false
             referencedRelation: "document_templates"
-            referencedColumns: ["dealer_id", "id"]
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "sale_document_artifacts_version_fkey"
-            columns: ["dealer_id", "template_version_id"]
+            columns: ["template_version_id"]
             isOneToOne: false
             referencedRelation: "document_template_versions"
-            referencedColumns: ["dealer_id", "id"]
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -6367,6 +6545,8 @@ export type Database = {
       activate_sale_document_policy: { Args: { p_policy_id: string; p_actor_profile_id: string }; Returns: string }
       retire_sale_document_policy: { Args: { p_policy_id: string; p_actor_profile_id: string }; Returns: string }
       approve_document_template_version: { Args: { p_actor_id: string; p_dealer_id: string; p_effective_from: string; p_version_id: string }; Returns: string }
+      admin_approve_global_template_version: { Args: { p_actor_id: string; p_effective_from: string; p_version_id: string }; Returns: string }
+      admin_retire_global_template_version: { Args: { p_actor_id: string; p_version_id: string }; Returns: string }
       close_accounting_period: { Args: { p_period_id: string; p_reason: string }; Returns: undefined }
       reopen_accounting_period: { Args: { p_period_id: string; p_reason: string }; Returns: undefined }
       activate_dealer_accounting_profile: { Args: { p_actor_id: string; p_approver_function: string; p_approver_name: string; p_effective_from: string; p_evidence_reference: string; p_profile_id: string }; Returns: string }

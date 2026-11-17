@@ -42,14 +42,14 @@ values ('a8111111-1111-4111-8111-111111111111', 'B02', 'B02', 0);
 
 insert into public.dealer_financial_entities (id, dealer_id, kind, name)
 values
-  ('a8111111-1111-4111-8111-111111111118', 'a8111111-1111-4111-8111-111111111111', 'financing', 'Alfa Global'),
+  ('a8111111-1111-4111-8111-111111111118', 'a8111111-1111-4111-8111-111111111111', 'financing', 'Financiera Personalizada'),
   ('a8111111-1111-4111-8111-111111111119', 'a8111111-1111-4111-8111-111111111111', 'financing', 'Banco Ejemplo');
 
 insert into public.sale_orders (
   id, dealer_id, order_no, status, sale_type, financing_institution, financing_institution_id, financed_amount, dealer_financed_amount
 ) values
-  ('a8111111-1111-4111-8111-111111111120', 'a8111111-1111-4111-8111-111111111111', 'SDV-ALFA', 'draft', 'financed', 'Alfa Global', 'a8111111-1111-4111-8111-111111111118', 1000, 0),
-  ('a8111111-1111-4111-8111-111111111121', 'a8111111-1111-4111-8111-111111111111', 'SDV-BANK', 'draft', 'financed', 'Banco Ejemplo', 'a8111111-1111-4111-8111-111111111119', 1000, 0),
+  ('a8111111-1111-4111-8111-111111111120', 'a8111111-1111-4111-8111-111111111111', 'SDV-FIN', 'draft', 'financed', 'Financiamiento propio del concesionario', null, 1000, 1000),
+  ('a8111111-1111-4111-8111-111111111121', 'a8111111-1111-4111-8111-111111111111', 'SDV-BANK', 'draft', 'financed', 'Financiera Personalizada', 'a8111111-1111-4111-8111-111111111118', 1000, 0),
   ('a8111111-1111-4111-8111-111111111122', 'a8111111-1111-4111-8111-111111111111', 'SDV-ADDITIONAL', 'draft', 'financed', 'Banco Ejemplo', 'a8111111-1111-4111-8111-111111111119', 1000, 250);
 
 select has_column('public', 'documents', 'sale_document_code', 'documents can identify their exact sale-document code');
@@ -282,7 +282,7 @@ select throws_ok(
         ))
       )
     )$$,
-  '23514', 'Faltan documentos requeridos para etapa before_confirm.',
+  '23514', 'Faltan documentos obligatorios para avanzar la etapa (before_confirm): conozca_cliente.',
   'invoice emission rolls back when the active policy has a missing document'
 );
 select is(
@@ -367,7 +367,7 @@ update public.documents set sale_document_code = 'codigo_cambiado'
 where id = 'a8111111-1111-4111-8111-111111111126';
 select throws_ok(
   $$update public.sale_orders set status = 'invoiced' where id = 'a8111111-1111-4111-8111-111111111112'$$,
-  '23514', 'Faltan documentos requeridos para etapa before_confirm.',
+  '23514', 'Faltan documentos obligatorios para avanzar la etapa (before_confirm): conozca_cliente.',
   'invoicing revalidates the earlier confirmation stage in the same transaction'
 );
 select is(
@@ -379,7 +379,7 @@ update public.documents set sale_document_code = 'conozca_cliente'
 where id = 'a8111111-1111-4111-8111-111111111126';
 select throws_ok(
   $$update public.sale_orders set status = 'invoiced' where id = 'a8111111-1111-4111-8111-111111111112'$$,
-  '23514', 'Faltan documentos requeridos para etapa before_invoice.',
+  '23514', 'Faltan documentos obligatorios para avanzar la etapa (before_invoice): contrato_venta_vehiculo.',
   'invoicing is blocked until its distinct before_invoice documents are attached'
 );
 select is(
@@ -402,7 +402,7 @@ update public.documents set sale_document_code = 'codigo_cambiado'
 where id = 'a8111111-1111-4111-8111-111111111128';
 select throws_ok(
   $$update public.sale_orders set status = 'delivered' where id = 'a8111111-1111-4111-8111-111111111112'$$,
-  '23514', 'Faltan documentos requeridos para etapa before_invoice.',
+  '23514', 'Faltan documentos obligatorios para avanzar la etapa (before_invoice): contrato_venta_vehiculo.',
   'delivery revalidates confirmation and invoice requirements before its own stage'
 );
 select is(
@@ -414,7 +414,7 @@ update public.documents set sale_document_code = 'contrato_venta_vehiculo'
 where id = 'a8111111-1111-4111-8111-111111111128';
 select throws_ok(
   $$update public.sale_orders set status = 'delivered' where id = 'a8111111-1111-4111-8111-111111111112'$$,
-  '23514', 'Faltan documentos requeridos para etapa before_delivery.',
+  '23514', 'Faltan documentos obligatorios para avanzar la etapa (before_delivery): conduce_vehiculo.',
   'delivery is blocked until before_delivery requirements are met'
 );
 select is(
@@ -438,8 +438,8 @@ select is(
   public.validate_sale_order_documents(
     'a8111111-1111-4111-8111-111111111120', 'a8111111-1111-4111-8111-111111111111', 'before_confirm'
   )->>'message',
-  'No existe una política documental activa para modalidad alfa_global en etapa before_confirm; crea y aprueba la configuración antes de continuar.',
-  'Alfa Global is inferred from the persisted same-dealer financing relation'
+  'No existe una política documental activa para modalidad financing en etapa before_confirm; crea y aprueba la configuración antes de continuar.',
+  'internal financing is inferred from persisted dealer-financed amount'
 );
 create function pg_temp.create_active_sale_document_policy(
   p_policy_id uuid,
@@ -474,7 +474,7 @@ select is(
     'a8111111-1111-4111-8111-111111111121', 'a8111111-1111-4111-8111-111111111111', 'before_confirm'
   )->'missing_codes',
   '["bank_conozca_cliente"]'::jsonb,
-  'a non-Alfa financier is inferred as bank from its persisted relation'
+  'custom dealer financing institution with zero dealer-financed amount is inferred as bank'
 );
 select is(
   public.validate_sale_order_documents(

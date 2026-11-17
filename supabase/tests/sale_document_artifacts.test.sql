@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(13);
+select plan(17);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -24,7 +24,11 @@ insert into auth.users (
   ('00000000-0000-0000-0000-000000000000', 'ea555555-5555-4555-8555-000000000012',
    'authenticated', 'authenticated', 'artifacts-b@example.test', '', now(),
    '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}',
-   '{"full_name":"Artifacts B"}', now(), now());
+   '{"full_name":"Artifacts B"}', now(), now()),
+  ('00000000-0000-0000-0000-000000000000', 'ea999999-9999-4999-8999-000000000099',
+   'authenticated', 'authenticated', 'artifacts-superadmin@example.test', '', now(),
+   '', '', '', '', '', '', '', '{"provider":"email","providers":["email"],"superadmin":true}',
+   '{"full_name":"Global SuperAdmin"}', now(), now());
 
 select set_config('autiva.bypass_profile_trigger', 'true', true);
 update public.profiles set dealer_id = 'ea444444-4444-4444-8444-000000000001', role = 'owner'
@@ -149,6 +153,62 @@ select throws_ok(
     where request_id = 'ea444444-4444-4444-8444-000000000301'$$,
   '23514', null,
   'an issued artifact cannot be deleted'
+);
+
+-- Global template artifact generation, cross-dealer isolation, and historical preservation.
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+
+insert into public.document_templates (id, dealer_id, scope, code, name, document_type, family, status)
+values (
+  'ea888888-8888-4888-8888-000000000101', null, 'global',
+  'cuadre_operacion_test_global', 'Cuadre Global', 'cuadre_cierre', 'cuadre_cierre', 'active'
+);
+
+insert into public.document_template_versions (
+  id, dealer_id, template_id, version_no, status, file_path, file_name, mime, size, sha256,
+  approved_at, approved_by, effective_from
+) values
+  ('ea888888-8888-4888-8888-000000000201', null,
+   'ea888888-8888-4888-8888-000000000101', 1, 'approved', 'global/templates/cuadre-v1.md',
+   'cuadre-v1.md', 'text/plain', 100, repeat('4', 64), now(),
+   'ea999999-9999-4999-8999-000000000099', current_date - 1),
+  ('ea888888-8888-4888-8888-000000000202', null,
+   'ea888888-8888-4888-8888-000000000101', 2, 'draft', 'global/templates/cuadre-v2.md',
+   'cuadre-v2.md', 'text/plain', 120, repeat('5', 64), null, null, null);
+
+select lives_ok(
+  $$select public.create_sale_document_artifact(
+    'ea444444-4444-4444-8444-000000000001', 'ea444444-4444-4444-8444-000000000011',
+    'ea444444-4444-4444-8444-000000000051', 'cuadre_operacion_test_global', 'ea888888-8888-4888-8888-000000000201',
+    'ea888888-8888-4888-8888-000000000301', 'dealer-a/generated/cuadre.pdf', 'cuadre.pdf',
+    'application/pdf', 50, repeat('6', 64), '{"sale_price":"900000"}'::jsonb
+  )$$,
+  'dealer can generate an artifact from an active global template'
+);
+
+select lives_ok(
+  $$select public.admin_approve_global_template_version(
+    'ea888888-8888-4888-8888-000000000202',
+    'ea999999-9999-4999-8999-000000000099',
+    current_date
+  )$$,
+  'approving global v2 retires global v1'
+);
+
+select is(
+  (select template_version_id from public.sale_document_artifacts where request_id = 'ea888888-8888-4888-8888-000000000301'),
+  'ea888888-8888-4888-8888-000000000201'::uuid,
+  'historical artifact retains reference to retired global v1'
+);
+
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"ea555555-5555-4555-8555-000000000012"}', true);
+select is(
+  (select count(*)::int from public.sale_document_artifacts where request_id = 'ea888888-8888-4888-8888-000000000301'),
+  0,
+  'dealer B cannot read artifacts issued by dealer A using a global template'
 );
 
 select * from finish();
