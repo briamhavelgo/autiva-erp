@@ -26,13 +26,14 @@ describe("RBAC module matrix", () => {
     expect(canManageUsers("owner")).toBe(true);
   });
 
-  it("limits document reads to the roles RLS lets read the documents table", () => {
+  it("limits sale document reads to the roles RLS lets read them", () => {
     expect(canReadDocuments("owner")).toBe(true);
     expect(canReadDocuments("admin")).toBe(true);
     expect(canReadDocuments("manager")).toBe(true);
     expect(canReadDocuments("viewer")).toBe(true);
-    expect(canReadDocuments("sales")).toBe(false);
+    expect(canReadDocuments("sales")).toBe(true);
     expect(canReadDocuments("finance")).toBe(false);
+    expect(canReadDocuments("mechanic")).toBe(false);
     expect(canReadDocuments(null)).toBe(false);
   });
 

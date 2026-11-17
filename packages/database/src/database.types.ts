@@ -1981,12 +1981,15 @@ export type Database = {
           dealer_id: string
           file_path: string | null
           id: string
+          is_current: boolean
           mime: string | null
           name: string
           sale_document_code: string | null
           sale_order_id: string | null
           size: number | null
+          supersedes_id: string | null
           uploaded_by: string | null
+          version: number
         }
         Insert: {
           category?: string | null
@@ -1994,12 +1997,15 @@ export type Database = {
           dealer_id: string
           file_path?: string | null
           id?: string
+          is_current?: boolean
           mime?: string | null
           name: string
           sale_document_code?: string | null
           sale_order_id?: string | null
           size?: number | null
+          supersedes_id?: string | null
           uploaded_by?: string | null
+          version?: number
         }
         Update: {
           category?: string | null
@@ -2007,12 +2013,15 @@ export type Database = {
           dealer_id?: string
           file_path?: string | null
           id?: string
+          is_current?: boolean
           mime?: string | null
           name?: string
           sale_document_code?: string | null
           sale_order_id?: string | null
           size?: number | null
+          supersedes_id?: string | null
           uploaded_by?: string | null
+          version?: number
         }
         Relationships: [
           {

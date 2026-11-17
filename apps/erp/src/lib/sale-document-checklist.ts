@@ -62,13 +62,18 @@ export interface ChecklistDocument {
   id: string;
   sale_document_code: string | null;
   created_at: string;
+  /** Versión dentro de la orden y el tipo; ausente se cuenta como 1. */
+  version?: number;
 }
 
 export interface ChecklistItem {
   code: string;
   label: string;
   received: boolean;
+  /** Cantidad de versiones recibidas de este tipo. */
   documentCount: number;
+  /** Versión más reciente recibida; null mientras está pendiente. */
+  currentVersion: number | null;
   lastReceivedAt: string | null;
   /** Etapas que se bloquean sin este documento; vacío en la vista previa. */
   stages: DocumentStage[];
@@ -100,11 +105,13 @@ function toItems(
       (latest, document) => (latest === null || document.created_at > latest ? document.created_at : latest),
       null
     );
+    const currentVersion = matches.length === 0 ? null : Math.max(...matches.map((document) => document.version ?? 1));
     return {
       code,
       label: SALE_DOCUMENT_LABELS[code] ?? code,
       received: matches.length > 0,
       documentCount: matches.length,
+      currentVersion,
       lastReceivedAt,
       stages
     };

@@ -5,15 +5,11 @@ import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger,
 import { fmtDate } from "@/lib/format";
 import { SALE_DOCUMENT_LABELS } from "@/lib/sale-document-requirements";
 import { DOCUMENT_STAGE_LABELS, type DocumentStage, type ModalityChecklist } from "@/lib/sale-document-checklist";
+import { groupDossier, type DossierDocument } from "@/lib/sale-document-dossier";
 import { uploadSaleDocumentAction } from "./documents-actions";
 
-interface SaleDocument {
-  id: string;
-  name: string;
-  mime: string | null;
-  size: number | null;
-  created_at: string;
-  sale_document_code?: string | null;
+function sizeLabel(size: number | null): string {
+  return size ? ` · ${Math.max(1, Math.round(size / 1024))} KB` : "";
 }
 
 export function SaleDocumentsPanel({
@@ -24,13 +20,14 @@ export function SaleDocumentsPanel({
   canReadDocuments
 }: {
   orderId: string;
-  documents: SaleDocument[];
+  documents: DossierDocument[];
   checklists: ModalityChecklist[];
   pendingStages: Record<DocumentStage, string[]>;
   /** false cuando RLS oculta los documentos a este rol: lo recibido no se puede comprobar desde aquí. */
   canReadDocuments: boolean;
 }) {
   const [state, action, pending] = useActionState(uploadSaleDocumentAction, {});
+  const groups = groupDossier(documents);
   const blockedStages = canReadDocuments ? (Object.keys(DOCUMENT_STAGE_LABELS) as DocumentStage[]).filter((stage) => pendingStages[stage].length > 0) : [];
 
   return (
@@ -71,7 +68,7 @@ export function SaleDocumentsPanel({
           <div role="status" className="rounded-lg border p-3 text-xs">
             <p className="font-medium">No tienes permiso para ver los documentos de la venta</p>
             <p className="mt-1 text-muted-foreground">
-              Puedes subir documentos, pero desde tu rol no se puede comprobar cuáles ya se recibieron. La lista muestra solo lo que se requiere; pide a gerencia que revise lo pendiente.
+              Desde tu rol no se puede comprobar cuáles ya se recibieron. La lista muestra solo lo que se requiere; pide a gerencia que revise lo pendiente.
             </p>
           </div>
         ) : null}
@@ -102,7 +99,7 @@ export function SaleDocumentsPanel({
                       <span className={item.received ? "" : "text-muted-foreground"}>{item.received ? "✓" : "○"} {item.label}</span>
                       <span className={item.received ? "shrink-0 text-green-700" : "shrink-0 text-amber-700"}>
                         {item.received
-                          ? `Recibido${item.documentCount > 1 ? ` (${item.documentCount})` : ""}${item.lastReceivedAt ? ` · ${fmtDate(item.lastReceivedAt)}` : ""}`
+                          ? `Recibido${item.currentVersion && item.currentVersion > 1 ? ` · v${item.currentVersion}` : ""}${item.lastReceivedAt ? ` · ${fmtDate(item.lastReceivedAt)}` : ""}`
                           : `Pendiente${item.stages.length > 0 ? ` · bloquea ${item.stages.map((stage) => DOCUMENT_STAGE_LABELS[stage].toLowerCase()).join(", ")}` : ""}`}
                       </span>
                     </>
@@ -124,22 +121,43 @@ export function SaleDocumentsPanel({
         </p>
       </div>
 
-      {documents.length > 0 ? (
-        <ul className="space-y-2 text-sm">
-          {documents.map((document) => (
-            <li key={document.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
-              <div className="min-w-0">
-                <a className="font-medium underline-offset-4 hover:underline" href={`/api/documents/${document.id}`} target="_blank" rel="noreferrer">
-                  {document.name}
-                </a>
-                {document.sale_document_code ? <p className="text-xs">{SALE_DOCUMENT_LABELS[document.sale_document_code] ?? document.sale_document_code}</p> : null}
-                <p className="text-xs text-muted-foreground">
-                  {fmtDate(document.created_at)}{document.size ? ` · ${Math.max(1, Math.round(document.size / 1024))} KB` : ""}
-                </p>
-              </div>
-            </li>
-          ))}
-        </ul>
+      {groups.length > 0 ? (
+        <div className="space-y-2">
+          <p className="font-medium">Documentos y versiones</p>
+          <ul className="space-y-2 text-sm">
+            {groups.map((group) => (
+              <li key={group.current.id} className="rounded-lg border p-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <a className="font-medium underline-offset-4 hover:underline" href={`/api/documents/${group.current.id}`} target="_blank" rel="noreferrer">
+                      {group.current.name}
+                    </a>
+                    <p className="text-xs">
+                      {group.label}
+                      {group.code ? <span className="ml-2 rounded bg-muted px-1.5 py-0.5 font-medium">v{group.current.version}{group.history.length > 0 ? " · vigente" : ""}</span> : null}
+                    </p>
+                    <p className="text-xs text-muted-foreground">{fmtDate(group.current.created_at)}{sizeLabel(group.current.size)}</p>
+                  </div>
+                </div>
+                {group.history.length > 0 ? (
+                  <details className="mt-2 text-xs">
+                    <summary className="cursor-pointer text-muted-foreground">Versiones anteriores ({group.history.length})</summary>
+                    <ul className="mt-1 space-y-1">
+                      {group.history.map((previous) => (
+                        <li key={previous.id} className="flex flex-wrap items-center justify-between gap-2">
+                          <a className="underline-offset-4 hover:underline" href={`/api/documents/${previous.id}`} target="_blank" rel="noreferrer">
+                            v{previous.version} · {previous.name}
+                          </a>
+                          <span className="text-muted-foreground">{fmtDate(previous.created_at)}{sizeLabel(previous.size)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : canReadDocuments ? (
         <p className="text-sm text-muted-foreground">Aún no hay documentos vinculados a esta orden.</p>
       ) : null}

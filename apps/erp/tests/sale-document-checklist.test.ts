@@ -44,8 +44,8 @@ describe("modalidades de la orden (mismas reglas que la base de datos)", () => {
 
 describe("checklist", () => {
   const documents = [
-    { id: "1", sale_document_code: "conozca_cliente", created_at: "2026-11-10T10:00:00Z" },
-    { id: "2", sale_document_code: "conozca_cliente", created_at: "2026-11-12T10:00:00Z" },
+    { id: "1", sale_document_code: "conozca_cliente", created_at: "2026-11-10T10:00:00Z", version: 1 },
+    { id: "2", sale_document_code: "conozca_cliente", created_at: "2026-11-12T10:00:00Z", version: 2 },
     { id: "3", sale_document_code: null, created_at: "2026-11-12T11:00:00Z" }
   ];
 
@@ -54,7 +54,7 @@ describe("checklist", () => {
     expect(checklist?.source).toBe("preview");
     expect(checklist?.policyVersion).toBeNull();
     const kyc = checklist?.items.find((item) => item.code === "conozca_cliente");
-    expect(kyc).toMatchObject({ received: true, documentCount: 2, lastReceivedAt: "2026-11-12T10:00:00Z", stages: [] });
+    expect(kyc).toMatchObject({ received: true, documentCount: 2, currentVersion: 2, lastReceivedAt: "2026-11-12T10:00:00Z", stages: [] });
     expect(checklist?.received).toBe(1);
     expect(checklist?.pending).toBe((checklist?.items.length ?? 0) - 1);
   });
