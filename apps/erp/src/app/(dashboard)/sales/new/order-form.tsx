@@ -91,6 +91,8 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   const [bankTerm, setBankTerm] = useState(0);
   const [bankRate, setBankRate] = useState(0);
   const [financingInstitutionId, setFinancingInstitutionId] = useState("none");
+  const [extraLegs, setExtraLegs] = useState<{ key: number; entityId: string; principal: number; term: number; rate: number }[]>([]);
+  const [nextLegKey, setNextLegKey] = useState(1);
   const [customInstitution, setCustomInstitution] = useState("");
   const [originBankId, setOriginBankId] = useState("none");
   const [customBank, setCustomBank] = useState("");
@@ -324,7 +326,15 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
     dealerAmount: dealerFinanced,
     saleType: isFinanced ? "financed" : "cash"
   });
-  const bankPortion = buildFinancingPortion(split.bankAmount, bankRate, bankTerm);
+  const extraLegsTotal = Math.round(extraLegs.reduce((sum, leg) => sum + (leg.entityId ? leg.principal : 0), 0) * 100) / 100;
+  const primaryAmount = Math.max(0, Math.round((split.bankAmount - extraLegsTotal) * 100) / 100);
+  const extraLegsOverflow = extraLegsTotal - split.bankAmount > 0.01;
+  const extraLegsPayload = JSON.stringify(
+    extraLegs
+      .filter((leg) => leg.entityId)
+      .map((leg) => ({ financial_entity_id: leg.entityId, principal: leg.principal, annual_rate: leg.rate, term_months: leg.term }))
+  );
+  const bankPortion = buildFinancingPortion(primaryAmount, bankRate, bankTerm);
   const dealerPortion = buildFinancingPortion(split.dealerAmount, dealerRate, dealerTerm);
   const initialPaymentAmount = Math.round(downPayment * 100) / 100;
   const collectionCurrency = cur;
@@ -841,9 +851,9 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
         {isFinanced ? (
           <>
             <div className="grid gap-2 md:col-span-2 border-t pt-4">
-              <h3 className="text-sm font-semibold">Financiamiento bancario</h3>
+              <h3 className="text-sm font-semibold">Financiera principal</h3>
               <p className="text-xs text-muted-foreground">
-                La institución otorga el crédito al cliente. El monto del banco es el resto después de la inicial y del financiamiento directo.
+                Banco o financiera externa (por ejemplo Alfa Global) que otorga el crédito al cliente. Su monto es el resto después de la inicial, la permuta, el financiamiento directo del dealer y las otras financieras.
               </p>
             </div>
             <div className="grid gap-2">
@@ -863,30 +873,92 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
               ) : null}
             </div>
             <div className="grid gap-2">
-               <HelpLabel help="Monto que financia el banco. Se calcula como el total menos la inicial, la permuta y el financiamiento directo.">Monto del banco</HelpLabel>
-              <Input value={fmtMoney(split.bankAmount, cur)} readOnly disabled />
+               <HelpLabel help="Monto que financia la financiera principal. Se calcula como el total menos la inicial, la permuta, el financiamiento directo y las otras financieras.">Monto de la financiera principal</HelpLabel>
+              <Input value={fmtMoney(primaryAmount, cur)} readOnly disabled />
               <p className="text-xs text-muted-foreground">
                 {fmtMoney(downPayment, cur)} inicial
                 {split.tradeInAmount > 0 ? ` + ${fmtMoney(split.tradeInAmount, cur)} permuta` : ""}
-                {` + ${fmtMoney(split.bankAmount, cur)} banco + ${fmtMoney(split.dealerAmount, cur)} dealer = ${fmtMoney(totalVenta, cur)}`}
+                {` + ${fmtMoney(primaryAmount, cur)} principal`}
+                {extraLegsTotal > 0 ? ` + ${fmtMoney(extraLegsTotal, cur)} otras financieras` : ""}
+                {` + ${fmtMoney(split.dealerAmount, cur)} dealer = ${fmtMoney(totalVenta, cur)}`}
               </p>
             </div>
             <div className="grid gap-2">
-               <HelpLabel htmlFor="term_months" help="Meses pactados para pagar la porción del banco.">Plazo banco (meses)</HelpLabel>
+               <HelpLabel htmlFor="term_months" help="Meses pactados para pagar la porción del banco.">Plazo financiera principal (meses)</HelpLabel>
               <Input id="term_months" name="term_months" type="number" min={0} value={bankTerm || ""} onChange={(e) => setBankTerm(Number(e.target.value) || 0)} />
             </div>
             <div className="grid gap-2">
-               <HelpLabel htmlFor="interest_rate" help="Tasa de interés anual indicada por la institución financiera.">Tasa anual banco (%)</HelpLabel>
+               <HelpLabel htmlFor="interest_rate" help="Tasa de interés anual indicada por la institución financiera.">Tasa anual financiera principal (%)</HelpLabel>
               <Input id="interest_rate" name="interest_rate" type="number" min={0} step="0.01" value={bankRate || ""} onChange={(e) => setBankRate(Number(e.target.value) || 0)} />
-              {split.bankAmount > 0 && bankTerm > 0 ? (
-                <p className="text-xs text-muted-foreground">Cuota estimada banco: {fmtMoney(bankPortion.payment, cur)}</p>
+              {primaryAmount > 0 && bankTerm > 0 ? (
+                <p className="text-xs text-muted-foreground">Cuota estimada financiera principal: {fmtMoney(bankPortion.payment, cur)}</p>
+              ) : null}
+            </div>
+
+            <div className="grid gap-3 md:col-span-2 border-t pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold">Otras financieras externas (opcional)</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Si el crédito lo reparten varias financieras (por ejemplo un banco y Alfa Global), agrega aquí las demás con su monto, plazo y tasa.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={extraLegs.length >= 4}
+                  onClick={() => {
+                    setExtraLegs((legs) => [...legs, { key: nextLegKey, entityId: "", principal: 0, term: 0, rate: 0 }]);
+                    setNextLegKey((key) => key + 1);
+                  }}
+                >
+                  Agregar financiera
+                </Button>
+              </div>
+              <input type="hidden" name="extra_financing_legs" value={extraLegsPayload} />
+              {extraLegs.map((leg, index) => (
+                <div key={leg.key} className="grid gap-3 rounded-lg border bg-muted/20 p-3 md:grid-cols-5">
+                  <div className="grid gap-2 md:col-span-2">
+                    <Label>Financiera {index + 2}</Label>
+                    <Select value={leg.entityId || "none"} onValueChange={(value) => setExtraLegs((legs) => legs.map((item) => item.key === leg.key ? { ...item, entityId: value === "none" ? "" : value } : item))}>
+                      <SelectTrigger><SelectValue placeholder="Selecciona financiera" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Selecciona financiera</SelectItem>
+                        {financingEntities
+                          .filter((entity) => entity.id !== financingInstitutionId && !extraLegs.some((other) => other.key !== leg.key && other.entityId === entity.id))
+                          .map((entity) => (
+                            <SelectItem key={entity.id} value={entity.id}>{entity.name}</SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid gap-2">
+                    <Label>Monto</Label>
+                    <Input type="number" min={0} step="0.01" value={leg.principal || ""} onChange={(e) => setExtraLegs((legs) => legs.map((item) => item.key === leg.key ? { ...item, principal: Number(e.target.value) || 0 } : item))} />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label>Plazo (meses)</Label>
+                    <Input type="number" min={0} value={leg.term || ""} onChange={(e) => setExtraLegs((legs) => legs.map((item) => item.key === leg.key ? { ...item, term: Number(e.target.value) || 0 } : item))} />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label>Tasa anual (%)</Label>
+                    <div className="flex gap-2">
+                      <Input type="number" min={0} step="0.01" value={leg.rate || ""} onChange={(e) => setExtraLegs((legs) => legs.map((item) => item.key === leg.key ? { ...item, rate: Number(e.target.value) || 0 } : item))} />
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setExtraLegs((legs) => legs.filter((item) => item.key !== leg.key))}>Quitar</Button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              {extraLegsOverflow ? (
+                <p className="text-sm font-medium text-destructive">Las otras financieras suman más que el monto a financiar por entidades externas.</p>
               ) : null}
             </div>
 
             <div className="grid gap-2 md:col-span-2 border-t pt-4">
               <h3 className="text-sm font-semibold">Financiamiento directo del dealer (opcional)</h3>
               <p className="text-xs text-muted-foreground">
-                Porción que asume el dealer. No se agrega a la factura: genera una cuenta por cobrar separada del cliente.
+                Crédito propio del dealer. No se agrega a la factura: genera una cuenta por cobrar separada del cliente. Alfa Global y otras financieras no van aquí: son financieras externas.
               </p>
             </div>
             <div className="grid gap-2">
@@ -1046,7 +1118,8 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
           <p className="text-xs text-muted-foreground">
             Reparto: {fmtMoney(downPayment, cur)} cobro inicial
             {split.tradeInAmount > 0 ? ` · ${fmtMoney(split.tradeInAmount, cur)} permuta` : ""}
-            {isFinanced ? ` · ${fmtMoney(split.bankAmount, cur)} banco` : ""}
+            {isFinanced ? ` · ${fmtMoney(primaryAmount, cur)} financiera principal` : ""}
+            {isFinanced && extraLegsTotal > 0 ? ` · ${fmtMoney(extraLegsTotal, cur)} otras financieras` : ""}
             {isFinanced && split.dealerAmount > 0 ? ` · ${fmtMoney(split.dealerAmount, cur)} dealer` : ""}
           </p>
         ) : null}
@@ -1064,7 +1137,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
       </div> : null}
 
       {state.error ? <p className="text-sm font-medium text-destructive">{state.error}</p> : null}
-      <Button type="submit" disabled={pending || Boolean(split.error) || Boolean(leadHandoffError) || policyPreviewBlocked || Boolean(hasTradeIn && tradeInAgreedValue > 0 && tradeInConversion && !tradeInConversion.ok)}>{pending ? "Creando…" : "Crear orden (borrador)"}</Button>
+      <Button type="submit" disabled={pending || Boolean(split.error) || extraLegsOverflow || Boolean(leadHandoffError) || policyPreviewBlocked || Boolean(hasTradeIn && tradeInAgreedValue > 0 && tradeInConversion && !tradeInConversion.ok)}>{pending ? "Creando…" : "Crear orden (borrador)"}</Button>
     </form>
   );
 }

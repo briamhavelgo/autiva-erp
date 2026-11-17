@@ -3955,6 +3955,7 @@ export type Database = {
           customer_id: string | null
           dealer_id: string
           description: string | null
+          financing_leg_id: string | null
           id: string
           interest: number
           next_due_date: string | null
@@ -3971,6 +3972,7 @@ export type Database = {
           customer_id?: string | null
           dealer_id: string
           description?: string | null
+          financing_leg_id?: string | null
           id?: string
           interest?: number
           next_due_date?: string | null
@@ -3987,6 +3989,7 @@ export type Database = {
           customer_id?: string | null
           dealer_id?: string
           description?: string | null
+          financing_leg_id?: string | null
           id?: string
           interest?: number
           next_due_date?: string | null
@@ -4553,6 +4556,59 @@ export type Database = {
             referencedRelation: "sale_document_policies"
             referencedColumns: ["dealer_id", "id"]
           },
+        ]
+      }
+      sale_order_financing_legs: {
+        Row: {
+          annual_rate: number
+          contract_ref: string | null
+          created_at: string
+          creditor_kind: string
+          dealer_id: string
+          entity_name: string
+          financial_entity_id: string | null
+          id: string
+          position: number
+          principal: number
+          sale_order_id: string
+          term_months: number
+        }
+        Insert: {
+          annual_rate?: number
+          contract_ref?: string | null
+          created_at?: string
+          creditor_kind: string
+          dealer_id: string
+          entity_name: string
+          financial_entity_id?: string | null
+          id?: string
+          position: number
+          principal: number
+          sale_order_id: string
+          term_months?: number
+        }
+        Update: {
+          annual_rate?: number
+          contract_ref?: string | null
+          created_at?: string
+          creditor_kind?: string
+          dealer_id?: string
+          entity_name?: string
+          financial_entity_id?: string | null
+          id?: string
+          position?: number
+          principal?: number
+          sale_order_id?: string
+          term_months?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_order_financing_legs_financial_entity_id_fkey"
+            columns: ["financial_entity_id"]
+            isOneToOne: false
+            referencedRelation: "dealer_financial_entities"
+            referencedColumns: ["id"]
+          }
         ]
       }
       sale_orders: {
@@ -6586,6 +6642,20 @@ export type Database = {
           p_reversal_cash_box_id: string | null
         }
         Returns: undefined
+      }
+      internal_set_sale_order_financing_legs: {
+        Args: {
+          p_dealer_id: string
+          p_legs: Json
+          p_order_id: string
+        }
+        Returns: undefined
+      }
+      sale_leg_financed_charges: {
+        Args: {
+          p_leg_id: string
+        }
+        Returns: number
       }
       create_consignment_settlement: {
         Args: {

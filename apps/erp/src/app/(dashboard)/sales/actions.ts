@@ -10,6 +10,7 @@ import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { calcularFacturaDgii } from "@/lib/dgii-tax";
 import { splitSaleFinancing, buildFinancingPortion, buildAmortizationSchedule, financingInstitutionForPortion } from "@/lib/sale-financing";
+import { buildFinancingLegs, buildLegReceivablePayload, parseExtraFinancingLegs } from "@/lib/financing-legs";
 import { parseSaleTradeInForm, tradeInErrorMessage } from "@/lib/sale-trade-in";
 import { transmitEcfInvoice } from "@/lib/ecf-transmission";
 import { verifyCustomerDocuments } from "@/lib/document-verification";
@@ -97,6 +98,7 @@ const orderSchema = z.object({
   tasa_cambio: z.coerce.number().min(0).optional(),
   financing_institution: z.string().trim().max(80).optional(),
   financing_institution_id: z.string().optional(),
+  extra_financing_legs: z.string().optional(),
   origin_bank_id: z.string().optional(),
   salesperson_id: z.string().optional(),
   sale_date: z.string().optional(),
@@ -395,7 +397,10 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     saleType: d.sale_type
   });
   if (split.error) return { error: split.error };
-  if (d.sale_type === "financed" && split.bankAmount > 0 && d.term_months <= 0) {
+  const extraLegsParsed = d.sale_type === "financed" ? parseExtraFinancingLegs(d.extra_financing_legs) : { legs: [] };
+  if (extraLegsParsed.error) return { error: extraLegsParsed.error };
+  const extraLegsTotal = Math.round(extraLegsParsed.legs.reduce((sum, leg) => sum + leg.principal, 0) * 100) / 100;
+  if (d.sale_type === "financed" && split.bankAmount - extraLegsTotal > 0.004 && d.term_months <= 0) {
     return { error: "Indica el plazo del financiamiento bancario." };
   }
   if (d.sale_type === "financed" && dealerFinanced > 0 && d.dealer_term_months <= 0) {
@@ -410,8 +415,9 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   let financingInstitution = d.sale_type === "cash" ? null : toNull(d.financing_institution);
   let bankOrigin = toNull(d.bank_origin_destination);
 
-  if (financingInstitutionId || originBankId) {
-    const ids = [financingInstitutionId, originBankId].filter((id): id is string => Boolean(id));
+  const entityNames = new Map<string, string>();
+  if (financingInstitutionId || originBankId || extraLegsParsed.legs.length > 0) {
+    const ids = [financingInstitutionId, originBankId, ...extraLegsParsed.legs.map((leg) => leg.financial_entity_id)].filter((id): id is string => Boolean(id));
     const { data: entities, error: entitiesError } = await supabase
       .from("dealer_financial_entities")
       .select("id, kind, name")
@@ -420,6 +426,11 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
       .in("id", ids);
     if (entitiesError) return { error: "No se pudieron validar los catálogos de venta." };
     const entitiesById = new Map((entities ?? []).map((entity) => [entity.id, entity]));
+    for (const entity of entities ?? []) entityNames.set(entity.id, entity.name);
+    for (const extra of extraLegsParsed.legs) {
+      const entity = entitiesById.get(extra.financial_entity_id);
+      if (!entity || entity.kind !== "financing") return { error: "Una financiera adicional no es válida o está inactiva." };
+    }
 
     if (financingInstitutionId) {
       const entity = entitiesById.get(financingInstitutionId);
@@ -434,6 +445,29 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   }
 
   financingInstitution = financingInstitutionForPortion(split.bankAmount, dealerFinanced, financingInstitution);
+
+  const legsResult = d.sale_type === "financed"
+    ? buildFinancingLegs({
+        externalAmount: split.bankAmount,
+        primaryEntityId: financingInstitutionId,
+        primaryRate: d.interest_rate,
+        primaryTerm: d.term_months,
+        extras: extraLegsParsed.legs,
+        dealerAmount: dealerFinanced,
+        dealerRate: d.dealer_interest_rate,
+        dealerTerm: d.dealer_term_months
+      })
+    : { legs: [] };
+  if (legsResult.error) return { error: legsResult.error };
+  // Con tramos, las columnas anteriores de la orden resumen la primera financiera externa.
+  const firstExternalLeg = legsResult.legs.find((leg) => leg.creditor_kind === "external");
+  const hasLegs = legsResult.legs.length > 0;
+  const legacyInstitutionId = hasLegs ? firstExternalLeg?.financial_entity_id ?? null : financingInstitutionId;
+  const legacyInstitutionName = hasLegs && firstExternalLeg?.financial_entity_id
+    ? entityNames.get(firstExternalLeg.financial_entity_id) ?? financingInstitution
+    : financingInstitution;
+  const legacyTerm = hasLegs ? firstExternalLeg?.term_months ?? 0 : d.term_months;
+  const legacyRate = hasLegs ? firstExternalLeg?.annual_rate ?? 0 : d.interest_rate;
   
   const orderNo = await nextOrderNo(supabase, dealerId);
   const { itbis: vehicleItbis } = vehiclePriceBreakdown(salePrice);
@@ -464,8 +498,8 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     dealer_financed_amount: dealerFinanced,
     dealer_term_months: d.sale_type === "cash" ? 0 : d.dealer_term_months,
     dealer_interest_rate: d.sale_type === "cash" ? 0 : d.dealer_interest_rate,
-    term_months: d.sale_type === "cash" ? 0 : d.term_months,
-    interest_rate: d.sale_type === "cash" ? 0 : d.interest_rate,
+    term_months: d.sale_type === "cash" ? 0 : legacyTerm,
+    interest_rate: d.sale_type === "cash" ? 0 : legacyRate,
     placa_amount: finalPlaca,
     marbete_amount: finalMarbete,
     co2_amount: co2Final,
@@ -474,8 +508,8 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
       : hasCrossCurrencyTradeIn
         ? tradeIn?.exchange_rate ?? null
         : null,
-    financing_institution: financingInstitution,
-    financing_institution_id: d.sale_type === "cash" ? null : financingInstitutionId,
+    financing_institution: legacyInstitutionName,
+    financing_institution_id: d.sale_type === "cash" ? null : legacyInstitutionId,
     origin_bank_id: originBankId,
     salesperson_id: toNull(d.salesperson_id),
     sale_date: d.sale_date || new Date().toISOString().slice(0, 10),
@@ -488,6 +522,7 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     notes: toNull(d.notes),
     ncf_type: d.ncf_type ?? null,
     trade_in: tradeIn ? (tradeIn as unknown as Json) : null,
+    ...(hasLegs ? { financing_legs: legsResult.legs as unknown as Json } : {}),
     ...(activePolicy ? {
       fee_policy_id: activePolicy.id,
       expected_vehicle_updated_at: vehicle.updated_at
@@ -753,12 +788,27 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
     has_commission: false
   };
 
+  // Tramos de financiamiento: una cuenta por cobrar por tramo. Sin tramos, flujo anterior.
+  const { data: storedLegs, error: storedLegsError } = await supabase
+    .from("sale_order_financing_legs")
+    .select("id, position, creditor_kind, entity_name, principal, annual_rate, term_months")
+    .eq("dealer_id", dealerId)
+    .eq("sale_order_id", order.id)
+    .order("position");
+  if (storedLegsError) return { error: "No se pudieron leer los tramos de financiamiento." };
+  const orderHasLegs = order.sale_type === "financed" && (storedLegs ?? []).length > 0;
+  if (orderHasLegs) {
+    payload.financing_legs = (storedLegs ?? [])
+      .map((leg) => buildLegReceivablePayload({ ...leg, creditor_kind: leg.creditor_kind as "external" | "dealer" }, order.order_no))
+      .filter((leg): leg is NonNullable<typeof leg> => leg !== null);
+  }
+
   // Financiamiento (solo si sale_type = financed): porción banco + porción dealer.
   if (order.sale_type === "financed" && dealerFinanced > 0 && Number(order.dealer_term_months) <= 0) {
     return { error: "El financiamiento directo del dealer requiere un plazo." };
   }
 
-  if (order.sale_type === "financed" && bankPrincipal > 0 && Number(order.term_months) > 0) {
+  if (!orderHasLegs && order.sale_type === "financed" && bankPrincipal > 0 && Number(order.term_months) > 0) {
     const portion = buildFinancingPortion(bankPrincipal, Number(order.interest_rate), Number(order.term_months));
 
     payload.has_financing = true;
@@ -780,7 +830,7 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
     });
   }
 
-  if (order.sale_type === "financed" && dealerFinanced > 0 && Number(order.dealer_term_months) > 0) {
+  if (!orderHasLegs && order.sale_type === "financed" && dealerFinanced > 0 && Number(order.dealer_term_months) > 0) {
     const portion = buildFinancingPortion(dealerFinanced, Number(order.dealer_interest_rate), Number(order.dealer_term_months));
 
     payload.has_dealer_financing = true;
