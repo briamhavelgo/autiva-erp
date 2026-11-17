@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
+import { JournalLinkPanel } from "@/components/journal-link-panel";
 import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { Badge, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
@@ -342,6 +343,8 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
           </Card>
         </div>
       </div>
+
+      <JournalLinkPanel vehicleId={vehicle.id} />
 
       <Card>
         <CardHeader>
