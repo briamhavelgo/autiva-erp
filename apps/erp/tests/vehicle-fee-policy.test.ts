@@ -103,4 +103,29 @@ describe("resolveVehicleFees", () => {
       fees: [{ concept: "placa", amount: "100", currency: "DOP", mode: "additional" }]
     })).toThrow();
   });
+
+  it("cubre los fixtures F-06 de vehículo local sin cargos automáticos y con un cargo autorizado", () => {
+    const localIncluded = resolveVehicleFees({
+      source: "local",
+      currency: "DOP",
+      exchangeRate: null,
+      fees: [
+        { concept: "placa", amount: "20000", currency: "DOP", mode: "included" },
+        { concept: "co2", amount: "6000", currency: "DOP", mode: "informational" },
+        { concept: "marbete", amount: "3000", currency: "DOP", mode: "included" }
+      ]
+    });
+    expect(localIncluded.additionalTotal).toBe("0.00");
+
+    const localAuthorizedOnce = resolveVehicleFees({
+      source: "local",
+      currency: "DOP",
+      exchangeRate: null,
+      fees: [
+        { concept: "placa", amount: "15000", currency: "DOP", mode: "additional" },
+        { concept: "marbete", amount: "3000", currency: "DOP", mode: "included" }
+      ]
+    });
+    expect(localAuthorizedOnce.additionalTotal).toBe("15000.00");
+  });
 });

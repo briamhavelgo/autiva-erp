@@ -132,6 +132,8 @@ export default async function ProfitabilityReportPage({
                   <TableHead className="text-right">Ingreso DOP</TableHead>
                   <TableHead className="text-right">Costo DOP</TableHead>
                   <TableHead className="text-right">Margen DOP</TableHead>
+                  <TableHead className="text-right">Comisión DOP</TableHead>
+                  <TableHead className="text-right">Propietario DOP</TableHead>
                   <TableHead className="text-right">Ajustes</TableHead>
                   <TableHead className="text-right">Margen ajustado</TableHead>
                   <TableHead>Asiento</TableHead>
@@ -153,6 +155,8 @@ export default async function ProfitabilityReportPage({
                     <TableCell className="text-right">{row.revenue_amount == null ? "—" : fmtMoney(row.revenue_amount, "DOP")}</TableCell>
                     <TableCell className="text-right">{row.cost_amount == null ? "—" : fmtMoney(row.cost_amount, "DOP")}</TableCell>
                     <TableCell className="text-right">{row.margin_amount == null ? "—" : fmtMoney(row.margin_amount, "DOP")}</TableCell>
+                    <TableCell className="text-right">{row.commission_amount == null ? "—" : fmtMoney(row.commission_amount, "DOP")}</TableCell>
+                    <TableCell className="text-right">{row.owner_amount == null ? "—" : fmtMoney(row.owner_amount, "DOP")}</TableCell>
                     <TableCell className="text-right">{row.adjustment_amount ? fmtMoney(row.adjustment_amount, "DOP") : "—"}</TableCell>
                     <TableCell className="text-right font-medium">{row.adjusted_margin == null ? "Pendiente" : fmtMoney(row.adjusted_margin, "DOP")}</TableCell>
                     <TableCell>{row.journal_entry_no == null ? "-" : `#${row.journal_entry_no}`}</TableCell>

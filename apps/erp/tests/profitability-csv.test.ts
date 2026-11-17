@@ -65,4 +65,23 @@ describe("toProfitabilityCsv", () => {
     expect(csv).toContain('"Consignación"');
     expect(csv).toContain('"Pendiente"');
   });
+
+  it("separa venta, comisión y monto propietario en consignación (control C-14)", () => {
+    const csv = toProfitabilityCsv([row({
+      sale_kind: "consignment",
+      origin: "consignment",
+      sale_price: 1000000,
+      revenue_amount: 50000,
+      cost_amount: 0,
+      margin_amount: 50000,
+      adjustment_amount: 0,
+      adjusted_margin: 50000,
+      owner_amount: 950000,
+      commission_amount: 50000
+    })]);
+    const [headerLine, dataLine] = csv.split("\r\n");
+    expect(headerLine).toContain('"Monto propietario DOP","Comisión DOP"');
+    expect(dataLine).toContain('"1000000"');
+    expect(dataLine).toContain('"950000","50000"');
+  });
 });

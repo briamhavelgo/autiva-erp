@@ -143,4 +143,42 @@ describe("global document process rules & combined modalities", () => {
     expect(missing).toEqual(["notary_name"]);
     expect(interpolateTemplateContent("Hola {{customer_name}}", vars)).toBe("Hola Ana Pérez");
   });
+
+  it("resuelve las tres composiciones de D-04 y mantiene pending_content sin generación", () => {
+    const cashTradeIn = resolveApplicableDocuments({
+      process: "sale",
+      vehicleSource: "purchase",
+      paymentMode: "cash",
+      hasInternalAdditional: false,
+      tradeInMode: "agreed_value"
+    }).map((d) => d.code);
+    expect(cashTradeIn).toContain("contrato_venta_vehiculo");
+    expect(cashTradeIn).toContain("venta_firmada_vehiculo_recibido");
+    expect(cashTradeIn).toContain("pagare_notarial_monto_vehiculo_recibido");
+    expect(cashTradeIn).not.toContain("pagare_notarial_sin_descripcion");
+
+    const bankTradeIn = resolveApplicableDocuments({
+      process: "sale",
+      vehicleSource: "import",
+      paymentMode: "bank",
+      hasInternalAdditional: false,
+      tradeInMode: "agreed_value"
+    }).map((d) => d.code);
+    expect(bankTradeIn).toContain("venta_firmada_vehiculo_recibido");
+    expect(bankTradeIn).toContain("pagare_notarial_monto_vehiculo_recibido");
+    expect(bankTradeIn).not.toContain("pagare_notarial_sin_descripcion");
+
+    const bankTradeInAdditional = resolveApplicableDocuments({
+      process: "sale",
+      vehicleSource: "import",
+      paymentMode: "bank",
+      hasInternalAdditional: true,
+      tradeInMode: "agreed_value"
+    }).map((d) => d.code);
+    expect(bankTradeInAdditional).toContain("pagare_notarial_sin_descripcion");
+    expect(bankTradeInAdditional).toContain("pagare_notarial_monto_vehiculo_recibido");
+
+    const pendingContentDocs = GLOBAL_DOCUMENT_CATALOG.filter((d) => d.fulfillmentMode === "pending_content");
+    expect(pendingContentDocs.every((d) => d.requiresGeneration === false)).toBe(true);
+  });
 });
