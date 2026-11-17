@@ -20,15 +20,18 @@ export function SaleDocumentsPanel({
   orderId,
   documents,
   checklists,
-  pendingStages
+  pendingStages,
+  canReadDocuments
 }: {
   orderId: string;
   documents: SaleDocument[];
   checklists: ModalityChecklist[];
   pendingStages: Record<DocumentStage, string[]>;
+  /** false cuando RLS oculta los documentos a este rol: lo recibido no se puede comprobar desde aquí. */
+  canReadDocuments: boolean;
 }) {
   const [state, action, pending] = useActionState(uploadSaleDocumentAction, {});
-  const blockedStages = (Object.keys(DOCUMENT_STAGE_LABELS) as DocumentStage[]).filter((stage) => pendingStages[stage].length > 0);
+  const blockedStages = canReadDocuments ? (Object.keys(DOCUMENT_STAGE_LABELS) as DocumentStage[]).filter((stage) => pendingStages[stage].length > 0) : [];
 
   return (
     <div className="space-y-4">
@@ -64,6 +67,14 @@ export function SaleDocumentsPanel({
 
       <div className="space-y-3">
         <p className="font-medium">Checklist documental</p>
+        {!canReadDocuments ? (
+          <div role="status" className="rounded-lg border p-3 text-xs">
+            <p className="font-medium">No tienes permiso para ver los documentos de la venta</p>
+            <p className="mt-1 text-muted-foreground">
+              Puedes subir documentos, pero desde tu rol no se puede comprobar cuáles ya se recibieron. La lista muestra solo lo que se requiere; pide a gerencia que revise lo pendiente.
+            </p>
+          </div>
+        ) : null}
         {blockedStages.length > 0 ? (
           <div role="status" className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
             <p className="font-medium">Documentos que todavía bloquean el avance de esta venta</p>
@@ -80,18 +91,29 @@ export function SaleDocumentsPanel({
               <p className="text-sm font-medium">{checklist.label}</p>
               <p className="text-xs text-muted-foreground">
                 {checklist.source === "policy" ? `Política activa v${checklist.policyVersion}` : checklist.modality === "bank_trade_in" ? "Lista D2 de la permuta (no bloquea todavía)" : "Vista previa de D2 (sin política activa: no bloquea)"}
-                {" · "}{checklist.received} de {checklist.items.length} recibidos
+                {" · "}{canReadDocuments ? `${checklist.received} de ${checklist.items.length} recibidos` : `${checklist.items.length} requeridos`}
               </p>
             </div>
             <ul className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
               {checklist.items.map((item) => (
                 <li key={item.code} className="flex items-start justify-between gap-2">
-                  <span className={item.received ? "" : "text-muted-foreground"}>{item.received ? "✓" : "○"} {item.label}</span>
-                  <span className={item.received ? "shrink-0 text-green-700" : "shrink-0 text-amber-700"}>
-                    {item.received
-                      ? `Recibido${item.documentCount > 1 ? ` (${item.documentCount})` : ""}${item.lastReceivedAt ? ` · ${fmtDate(item.lastReceivedAt)}` : ""}`
-                      : `Pendiente${item.stages.length > 0 ? ` · bloquea ${item.stages.map((stage) => DOCUMENT_STAGE_LABELS[stage].toLowerCase()).join(", ")}` : ""}`}
-                  </span>
+                  {canReadDocuments ? (
+                    <>
+                      <span className={item.received ? "" : "text-muted-foreground"}>{item.received ? "✓" : "○"} {item.label}</span>
+                      <span className={item.received ? "shrink-0 text-green-700" : "shrink-0 text-amber-700"}>
+                        {item.received
+                          ? `Recibido${item.documentCount > 1 ? ` (${item.documentCount})` : ""}${item.lastReceivedAt ? ` · ${fmtDate(item.lastReceivedAt)}` : ""}`
+                          : `Pendiente${item.stages.length > 0 ? ` · bloquea ${item.stages.map((stage) => DOCUMENT_STAGE_LABELS[stage].toLowerCase()).join(", ")}` : ""}`}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span>○ {item.label}</span>
+                      <span className="shrink-0 text-muted-foreground">
+                        {item.stages.length > 0 ? `Requerido · ${item.stages.map((stage) => DOCUMENT_STAGE_LABELS[stage].toLowerCase()).join(", ")}` : "Requerido"}
+                      </span>
+                    </>
+                  )}
                 </li>
               ))}
             </ul>
@@ -118,9 +140,9 @@ export function SaleDocumentsPanel({
             </li>
           ))}
         </ul>
-      ) : (
+      ) : canReadDocuments ? (
         <p className="text-sm text-muted-foreground">Aún no hay documentos vinculados a esta orden.</p>
-      )}
+      ) : null}
     </div>
   );
 }

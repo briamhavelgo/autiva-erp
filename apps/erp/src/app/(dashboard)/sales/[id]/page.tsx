@@ -9,7 +9,7 @@ import { cn } from "@autiva/ui/lib/utils";
 import { COMMISSION_STATUS_LABELS, fmtMoney, fmtMoneyDecimal, fmtDate, ORDER_STATUS_LABELS, ORDER_STATUS_VARIANTS } from "@/lib/format";
 import { financingLegLabel } from "@/lib/financing-legs";
 import { chargeModeLabel } from "@/lib/closing-charges";
-import { canEditModule } from "@/lib/permissions";
+import { canEditModule, canReadDocuments } from "@/lib/permissions";
 import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { OrderActions } from "./order-actions";
 import { SaleDocumentsPanel } from "./documents-panel";
@@ -400,7 +400,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       <Card>
         <CardHeader><CardTitle>Expediente de la venta</CardTitle></CardHeader>
         <CardContent>
-          <SaleDocumentsPanel orderId={order.id} documents={saleDocuments ?? []} checklists={documentChecklists} pendingStages={documentPendingStages} />
+          <SaleDocumentsPanel orderId={order.id} documents={saleDocuments ?? []} checklists={documentChecklists} pendingStages={documentPendingStages} canReadDocuments={canReadDocuments(session.profile.role)} />
         </CardContent>
       </Card>
       <SaleAgreementsPanel orderId={order.id} />
