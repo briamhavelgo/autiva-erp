@@ -6,13 +6,13 @@ import {
 } from "@/lib/sale-document-requirements";
 
 describe("requiredSaleDocumentCodes", () => {
-  it("devuelve la lista literal de Alfa Global", () => {
-    const codes = requiredSaleDocumentCodes({ modality: "alfa_global" });
+  it("devuelve la lista literal de financiamiento", () => {
+    const codes = requiredSaleDocumentCodes({ modality: "financing" });
     expect(codes).toEqual([
       "conozca_cliente",
-      "solicitud_credito_alfa",
-      "carta_aprobacion_prestamo_alfa",
-      "carta_autorizacion_deposito_alfa",
+      "solicitud_credito",
+      "carta_aprobacion_prestamo",
+      "carta_autorizacion_deposito",
       "conduce_vehiculo",
       "contrato_garantia_mobiliaria",
       "pagare_notarial",
@@ -21,9 +21,10 @@ describe("requiredSaleDocumentCodes", () => {
       "declaracion_depositos_cliente",
       "declaracion_jurada_terminos_adquisicion",
       "declaracion_garantia_vehiculo",
-      "contrato_venta_blanco",
       "contrato_venta_vehiculo"
     ]);
+    expect(codes).not.toContain("contrato_venta_blanco");
+    expect(codes).not.toContain("autorizacion_incautar_vehiculo");
   });
 
   it("agrega el reconocimiento de descuento solo cuando aplica", () => {
@@ -76,6 +77,8 @@ describe("requiredSaleDocumentCodes", () => {
     expect(codes).toContain("pagare_notarial_sin_descripcion");
     expect(codes.filter((code) => code === "cuadre_operacion")).toHaveLength(1);
     expect(codes).toContain("cierre_operacion");
+    expect(codes).not.toContain("autorizacion_incautar_vehiculo");
+    expect(codes).not.toContain("contrato_venta_blanco");
   });
 
   it("rechaza modalidades ambiguas o no aprobadas", () => {
@@ -86,14 +89,14 @@ describe("requiredSaleDocumentCodes", () => {
 describe("literal D2 catalog", () => {
   it("conserva las cinco listas y usa contado bancario como base general", () => {
     expect(Object.keys(SALE_DOCUMENT_LITERAL_LISTS)).toEqual([
-      "alfa_global",
+      "financing",
       "bank",
       "bank_trade_in",
       "bank_additional",
       "bank_cash"
     ]);
     expect(SALE_DOCUMENT_LITERAL_LISTS.bank_cash.ambiguous).toBe(false);
-    expect(SALE_DOCUMENT_LITERAL_LISTS.alfa_global.ambiguous).toBe(false);
+    expect(SALE_DOCUMENT_LITERAL_LISTS.financing.ambiguous).toBe(false);
   });
 
   it("tiene etiqueta visible para cada código literal", () => {
