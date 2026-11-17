@@ -6,7 +6,7 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { FileText } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
-import { COMMISSION_STATUS_LABELS, fmtMoney, fmtDate, ORDER_STATUS_LABELS, ORDER_STATUS_VARIANTS } from "@/lib/format";
+import { COMMISSION_STATUS_LABELS, fmtMoney, fmtMoneyDecimal, fmtDate, ORDER_STATUS_LABELS, ORDER_STATUS_VARIANTS } from "@/lib/format";
 import { financingLegLabel } from "@/lib/financing-legs";
 import { chargeModeLabel } from "@/lib/closing-charges";
 import { canEditModule } from "@/lib/permissions";
@@ -237,7 +237,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               </p>
             </div>
 
-            {order.financing_institution ? (
+            {order.financing_institution && (financingLegs ?? []).length === 0 ? (
               <p className="flex justify-between"><span className="text-muted-foreground">Institución financiera</span>
                 <span>{order.financing_institution}</span></p>
             ) : null}
@@ -253,19 +253,31 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               <>
                 <p className="flex justify-between"><span className="text-muted-foreground">Cuota inicial</span>
                   <span>{fmtMoney(order.down_payment, order.sale_currency)}</span></p>
-                {(financingLegs ?? []).length > 0 ? (financingLegs ?? []).map((leg) => (
-                  <p key={leg.id} className="flex justify-between"><span className="text-muted-foreground">{financingLegLabel(leg)}</span>
-                    <span>{fmtMoney(leg.principal, order.sale_currency)}{leg.term_months > 0 ? ` · ${leg.term_months} meses @ ${leg.annual_rate}%` : ""}</span></p>
-                )) : (
+                {(financingLegs ?? []).length > 0 ? (financingLegs ?? []).map((leg) => {
+                  const legCharges = (closingChargeRows ?? []).filter((charge) => charge.leg_id === leg.id);
+                  const financedExtra = legCharges.filter((charge) => charge.mode === "financed").reduce((sum, charge) => sum + Number(charge.total_amount), 0);
+                  return (
+                    <div key={leg.id} className="space-y-1 rounded-md border-l-2 border-muted pl-3">
+                      <p className="flex justify-between gap-4"><span className="font-medium">{financingLegLabel(leg)}</span>
+                        <span>{fmtMoney(leg.principal, order.sale_currency)}{leg.term_months > 0 ? ` · ${leg.term_months} meses @ ${leg.annual_rate}%` : ""}</span></p>
+                      {legCharges.map((charge, index) => (
+                        <p key={`${leg.id}-${index}`} className="flex justify-between gap-4 text-xs">
+                          <span className="text-muted-foreground">Gasto de cierre · {charge.concept}{charge.beneficiary_kind === "third_party" && charge.beneficiary_name ? ` (${charge.beneficiary_name})` : ""}</span>
+                          <span>{fmtMoneyDecimal(charge.total_amount, order.sale_currency)} · {chargeModeLabel(charge)}{Number(charge.tax_amount) > 0 ? ` · ITBIS ${fmtMoneyDecimal(charge.tax_amount, order.sale_currency)}` : ""}</span>
+                        </p>
+                      ))}
+                      {financedExtra > 0 ? (
+                        <p className="flex justify-between gap-4 text-xs font-medium">
+                          <span className="text-muted-foreground">Capital a amortizar con gastos financiados</span>
+                          <span>{fmtMoneyDecimal(Number(leg.principal) + financedExtra, order.sale_currency)}</span>
+                        </p>
+                      ) : null}
+                    </div>
+                  );
+                }) : (
                 <p className="flex justify-between"><span className="text-muted-foreground">Financiamiento bancario</span>
                   <span>{fmtMoney(Math.max(0, Number(order.financed_amount) - Number(order.dealer_financed_amount ?? 0)), order.sale_currency)} · {order.term_months} meses @ {order.interest_rate}%</span></p>
                 )}
-                {(closingChargeRows ?? []).map((charge, index) => (
-                  <p key={`${charge.leg_id}-${index}`} className="flex justify-between gap-4">
-                    <span className="text-muted-foreground">Gasto de cierre · {charge.concept}{charge.beneficiary_kind === "third_party" && charge.beneficiary_name ? ` (${charge.beneficiary_name})` : ""}</span>
-                    <span>{fmtMoney(charge.total_amount, order.sale_currency)} · {chargeModeLabel(charge)}{Number(charge.tax_amount) > 0 ? ` · ITBIS ${fmtMoney(charge.tax_amount, order.sale_currency)}` : ""}</span>
-                  </p>
-                ))}
                 {(financingLegs ?? []).length === 0 && Number(order.dealer_financed_amount ?? 0) > 0 ? (
                   <p className="flex justify-between"><span className="text-muted-foreground">Financiamiento directo dealer</span>
                     <span>{fmtMoney(order.dealer_financed_amount, order.sale_currency)} · {order.dealer_term_months} meses @ {order.dealer_interest_rate}%</span></p>

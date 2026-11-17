@@ -130,7 +130,7 @@ export function computeClosingCharge(
     return { error: `Indica la tasa de ITBIS del gasto de cierre ${label}.` };
   }
   if (input.mode === "financed" && context.legTermMonths <= 0) {
-    return { error: `El gasto de cierre ${label} no se puede financiar: el tramo no tiene plazo.` };
+    return { error: `El gasto de cierre ${label} no se puede financiar: esa financiera no tiene plazo.` };
   }
   if (input.mode === "waived" && (!input.waiver_reason || !input.waiver_cost_borne_by)) {
     return { error: `La condonación de ${label} requiere motivo y quién asume el costo.` };

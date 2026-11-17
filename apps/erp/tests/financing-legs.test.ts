@@ -169,9 +169,9 @@ describe("gastos de cierre por tramo", () => {
   });
 
   it("rechaza un cargo sin tramo, o cargos sin ninguna financiera del catálogo", () => {
-    expect(attachClosingCharges(legs, [charge({ leg_ref: "otra" })], context).error).toMatch(/no existe/);
+    expect(attachClosingCharges(legs, [charge({ leg_ref: "otra" })], context).error).toMatch(/no está en la venta/);
     expect(attachClosingCharges([], [charge()], context).error).toMatch(/catálogo/);
-    expect(attachClosingCharges(legs, [charge({ leg_ref: "dealer" })], context).error).toMatch(/no existe/);
+    expect(attachClosingCharges(legs, [charge({ leg_ref: "dealer" })], context).error).toMatch(/no está en la venta/);
   });
 
   it("propaga los errores de validación de la línea", () => {

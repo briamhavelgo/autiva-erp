@@ -403,7 +403,7 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   if (extraLegsParsed.error) return { error: extraLegsParsed.error };
   const extraLegsTotal = Math.round(extraLegsParsed.legs.reduce((sum, leg) => sum + leg.principal, 0) * 100) / 100;
   if (d.sale_type === "financed" && split.bankAmount - extraLegsTotal > 0.004 && d.term_months <= 0) {
-    return { error: "Indica el plazo del financiamiento bancario." };
+    return { error: "Indica el plazo de la financiera principal." };
   }
   if (d.sale_type === "financed" && dealerFinanced > 0 && d.dealer_term_months <= 0) {
     return { error: "Indica el plazo del financiamiento directo del dealer." };

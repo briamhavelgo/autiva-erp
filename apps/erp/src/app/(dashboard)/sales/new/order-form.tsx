@@ -145,6 +145,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   const [tradeInReceivedAt, setTradeInReceivedAt] = useState(() => new Date().toISOString().slice(0, 10));
   const [tradeInNotes, setTradeInNotes] = useState("");
   const [, fetchDoc] = useTransition();
+  const [, submitForm] = useTransition();
 
   const vehicle = useMemo(() => vehicles.find((v) => v.id === vehicleId), [vehicles, vehicleId]);
   const eligibleTradeInVehicles = useMemo(
@@ -358,6 +359,21 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
       .map((leg) => ({ financial_entity_id: leg.entityId, principal: leg.principal, annual_rate: leg.rate, term_months: leg.term }))
   );
   const bankPortion = buildFinancingPortion(primaryAmount, bankRate, bankTerm);
+  const legsIssues: string[] = [];
+  if (isFinanced) {
+    extraLegs.forEach((leg, index) => {
+      const n = index + 2;
+      if (!leg.entityId) legsIssues.push(`Financiera ${n}: elige la financiera o quita la fila.`);
+      else {
+        if (leg.principal <= 0) legsIssues.push(`Financiera ${n}: indica el monto.`);
+        if (leg.term < 1) legsIssues.push(`Financiera ${n}: indica el plazo en meses.`);
+      }
+    });
+    if (extraLegs.length > 0 && !financingEntities.some((entity) => entity.id === financingInstitutionId)) {
+      legsIssues.push("Selecciona la financiera principal del catálogo.");
+    }
+    if (primaryAmount > 0.004 && bankTerm <= 0) legsIssues.push("Indica el plazo de la financiera principal.");
+  }
   const chargeLegOptions = [
     ...(primaryAmount > 0 && financingEntities.some((entity) => entity.id === financingInstitutionId)
       ? [{ ref: financingInstitutionId, label: financingEntities.find((entity) => entity.id === financingInstitutionId)?.name ?? "Financiera principal", principal: primaryAmount, term: bankTerm }]
@@ -412,7 +428,16 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   const feeModeLabel = hasActiveSaleFeePolicy && policyOrigin === "dealer_purchase" ? "Incluido" : "Informativo";
 
   return (
-    <form action={action} className="space-y-6">
+    <form
+      onSubmit={(event) => {
+        // Se envía sin dejar que React reinicie el formulario: si el servidor rechaza la venta,
+        // lo capturado (selecciones, financieras, gastos de cierre) se conserva.
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        submitForm(() => action(data));
+      }}
+      className="space-y-6"
+    >
       {/* Campos ocultos enviados a la Server Action */}
       <input type="hidden" name="sale_price" value={precioVentaLimpio} />
       <input type="hidden" name="financed_amount" value={split.financedAmount} />
@@ -948,11 +973,11 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
               </p>
             </div>
             <div className="grid gap-2">
-               <HelpLabel htmlFor="term_months" help="Meses pactados para pagar la porción del banco.">Plazo financiera principal (meses)</HelpLabel>
+               <HelpLabel htmlFor="term_months" help="Meses pactados para pagar lo que financia la financiera principal.">Plazo financiera principal (meses)</HelpLabel>
               <Input id="term_months" name="term_months" type="number" min={0} value={bankTerm || ""} onChange={(e) => setBankTerm(Number(e.target.value) || 0)} />
             </div>
             <div className="grid gap-2">
-               <HelpLabel htmlFor="interest_rate" help="Tasa de interés anual indicada por la institución financiera.">Tasa anual financiera principal (%)</HelpLabel>
+               <HelpLabel htmlFor="interest_rate" help="Tasa de interés anual indicada por la financiera principal.">Tasa anual financiera principal (%)</HelpLabel>
               <Input id="interest_rate" name="interest_rate" type="number" min={0} step="0.01" value={bankRate || ""} onChange={(e) => setBankRate(Number(e.target.value) || 0)} />
               {primaryAmount > 0 && bankTerm > 0 ? (
                 <p className="text-xs text-muted-foreground">Cuota estimada financiera principal: {fmtMoney(bankPortion.payment, cur)}</p>
@@ -981,41 +1006,49 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
                 </Button>
               </div>
               <input type="hidden" name="extra_financing_legs" value={extraLegsPayload} />
-              {extraLegs.map((leg, index) => (
-                <div key={leg.key} className="grid gap-3 rounded-lg border bg-muted/20 p-3 md:grid-cols-5">
-                  <div className="grid gap-2 md:col-span-2">
-                    <Label>Financiera {index + 2}</Label>
-                    <Select value={leg.entityId || "none"} onValueChange={(value) => setExtraLegs((legs) => legs.map((item) => item.key === leg.key ? { ...item, entityId: value === "none" ? "" : value } : item))}>
-                      <SelectTrigger><SelectValue placeholder="Selecciona financiera" /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">Selecciona financiera</SelectItem>
-                        {financingEntities
-                          .filter((entity) => entity.id !== financingInstitutionId && !extraLegs.some((other) => other.key !== leg.key && other.entityId === entity.id))
-                          .map((entity) => (
-                            <SelectItem key={entity.id} value={entity.id}>{entity.name}</SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="grid gap-2">
-                    <Label>Monto</Label>
-                    <Input type="number" min={0} step="0.01" value={leg.principal || ""} onChange={(e) => setExtraLegs((legs) => legs.map((item) => item.key === leg.key ? { ...item, principal: Number(e.target.value) || 0 } : item))} />
-                  </div>
-                  <div className="grid gap-2">
-                    <Label>Plazo (meses)</Label>
-                    <Input type="number" min={0} value={leg.term || ""} onChange={(e) => setExtraLegs((legs) => legs.map((item) => item.key === leg.key ? { ...item, term: Number(e.target.value) || 0 } : item))} />
-                  </div>
-                  <div className="grid gap-2">
-                    <Label>Tasa anual (%)</Label>
-                    <div className="flex gap-2">
-                      <Input type="number" min={0} step="0.01" value={leg.rate || ""} onChange={(e) => setExtraLegs((legs) => legs.map((item) => item.key === leg.key ? { ...item, rate: Number(e.target.value) || 0 } : item))} />
-                      <Button type="button" variant="ghost" size="sm" onClick={() => setExtraLegs((legs) => legs.filter((item) => item.key !== leg.key))}>Quitar</Button>
+              {extraLegs.map((leg, index) => {
+                const base = `extra-leg-${leg.key}`;
+                return (
+                  <div key={leg.key} role="group" aria-label={`Financiera adicional ${index + 2}`} className="grid gap-3 rounded-lg border bg-muted/20 p-3 md:grid-cols-5">
+                    <div className="grid gap-2 md:col-span-2">
+                      <Label htmlFor={`${base}-entity`}>Financiera {index + 2}</Label>
+                      <Select value={leg.entityId || "none"} onValueChange={(value) => setExtraLegs((legs) => legs.map((item) => item.key === leg.key ? { ...item, entityId: value === "none" ? "" : value } : item))}>
+                        <SelectTrigger id={`${base}-entity`}><SelectValue placeholder="Selecciona financiera" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">Selecciona financiera</SelectItem>
+                          {financingEntities
+                            .filter((entity) => entity.id !== financingInstitutionId && !extraLegs.some((other) => other.key !== leg.key && other.entityId === entity.id))
+                            .map((entity) => (
+                              <SelectItem key={entity.id} value={entity.id}>{entity.name}</SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`${base}-principal`}>Monto</Label>
+                      <Input id={`${base}-principal`} type="number" min={0} step="0.01" value={leg.principal || ""} onChange={(e) => setExtraLegs((legs) => legs.map((item) => item.key === leg.key ? { ...item, principal: Number(e.target.value) || 0 } : item))} />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`${base}-term`}>Plazo (meses)</Label>
+                      <Input id={`${base}-term`} type="number" min={0} value={leg.term || ""} onChange={(e) => setExtraLegs((legs) => legs.map((item) => item.key === leg.key ? { ...item, term: Number(e.target.value) || 0 } : item))} />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`${base}-rate`}>Tasa anual (%)</Label>
+                      <Input id={`${base}-rate`} type="number" min={0} step="0.01" value={leg.rate || ""} onChange={(e) => setExtraLegs((legs) => legs.map((item) => item.key === leg.key ? { ...item, rate: Number(e.target.value) || 0 } : item))} />
+                    </div>
+                    <div className="flex justify-end md:col-span-5">
+                      <Button type="button" variant="ghost" size="sm" aria-label={`Quitar financiera ${index + 2}`} onClick={() => setExtraLegs((legs) => legs.filter((item) => item.key !== leg.key))}>Quitar</Button>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
               {extraLegsOverflow ? (
                 <p className="text-sm font-medium text-destructive">Las otras financieras suman más que el monto a financiar por entidades externas.</p>
+              ) : null}
+              {legsIssues.length > 0 ? (
+                <ul role="alert" className="list-disc space-y-1 pl-5 text-sm font-medium text-destructive">
+                  {legsIssues.map((issue) => <li key={issue}>{issue}</li>)}
+                </ul>
               ) : null}
             </div>
 
@@ -1026,7 +1059,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
               </p>
             </div>
             <div className="grid gap-2">
-               <HelpLabel htmlFor="dealer_financed_amount" help="Monto que financia directamente el dealer, además de lo que financia el banco.">Monto dealer</HelpLabel>
+               <HelpLabel htmlFor="dealer_financed_amount" help="Monto que financia directamente el dealer, además de lo que financian las financieras.">Monto dealer</HelpLabel>
               <Input
                 id="dealer_financed_amount"
                 name="dealer_financed_amount"
@@ -1069,7 +1102,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
                 <div>
                   <h3 className="text-sm font-semibold">Gastos de cierre (opcional)</h3>
                   <p className="text-xs text-muted-foreground">
-                    Cada línea pertenece a un tramo de financiamiento. El monto, quién cobra y el ITBIS se capturan por operación; el sistema no aplica tarifas por defecto.
+                    Cada línea pertenece a una de las financieras de la venta. El monto, quién cobra y el ITBIS se capturan por operación; el sistema no aplica tarifas por defecto.
                   </p>
                 </div>
                 <Button
@@ -1092,7 +1125,8 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
                 <p className="text-xs text-muted-foreground">Elige una financiera del catálogo (o el crédito del dealer) para poder agregar gastos de cierre.</p>
               ) : null}
               <input type="hidden" name="closing_charges" value={closingChargesPayload} />
-              {charges.map((row) => {
+              {charges.map((row, rowIndex) => {
+                const base = `charge-${row.key}`;
                 const leg = chargeLegOptions.find((option) => option.ref === row.legRef);
                 const preview = leg
                   ? computeClosingCharge(
@@ -1104,27 +1138,35 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
                       },
                       { legPrincipal: leg.principal, legTermMonths: leg.term, salePrice: totalVenta }
                     )
-                  : { error: "Elige el tramo al que pertenece este gasto." };
+                  : { error: "Elige la financiera a la que pertenece este gasto." };
                 return (
-                  <div key={row.key} className="grid gap-3 rounded-lg border bg-muted/20 p-3 md:grid-cols-4">
+                  <div key={row.key} role="group" aria-label={`Gasto de cierre ${rowIndex + 1}`} className="grid gap-3 rounded-lg border bg-muted/20 p-3 md:grid-cols-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2 md:col-span-4">
+                      <p role="status" className={`text-sm font-medium ${preview.error ? "text-destructive" : "text-foreground"}`}>
+                        {preview.error
+                          ? preview.error
+                          : `Total ${fmtMoneyDecimal(preview.charge?.total_amount ?? 0, cur)}${preview.charge && preview.charge.tax_amount > 0 ? ` (ITBIS ${fmtMoneyDecimal(preview.charge.tax_amount, cur)})` : ""} · ${row.mode === "waived" ? "se condona" : row.mode === "financed" ? "se suma al capital de la financiera" : "se cobra al cierre"}`}
+                      </p>
+                      <Button type="button" variant="ghost" size="sm" aria-label={`Quitar gasto de cierre ${rowIndex + 1}`} onClick={() => setCharges((rows) => rows.filter((item) => item.key !== row.key))}>Quitar</Button>
+                    </div>
                     <div className="grid gap-2">
-                      <Label>Tramo</Label>
-                      <Select value={row.legRef || "none"} onValueChange={(value) => updateCharge(row.key, { legRef: value === "none" ? "" : value })}>
-                        <SelectTrigger><SelectValue placeholder="Selecciona tramo" /></SelectTrigger>
+                      <Label htmlFor={`${base}-leg`}>Financiera</Label>
+                      <Select value={leg ? row.legRef : "none"} onValueChange={(value) => updateCharge(row.key, { legRef: value === "none" ? "" : value })}>
+                        <SelectTrigger id={`${base}-leg`}><SelectValue placeholder="Selecciona financiera" /></SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="none">Selecciona tramo</SelectItem>
+                          <SelectItem value="none">Selecciona financiera</SelectItem>
                           {chargeLegOptions.map((option) => <SelectItem key={option.ref} value={option.ref}>{option.label}</SelectItem>)}
                         </SelectContent>
                       </Select>
                     </div>
                     <div className="grid gap-2 md:col-span-2">
-                      <Label>Concepto</Label>
-                      <Input value={row.concept} maxLength={80} onChange={(e) => updateCharge(row.key, { concept: e.target.value })} />
+                      <Label htmlFor={`${base}-concept`}>Concepto</Label>
+                      <Input id={`${base}-concept`} value={row.concept} maxLength={80} onChange={(e) => updateCharge(row.key, { concept: e.target.value })} />
                     </div>
                     <div className="grid gap-2">
-                      <Label>Quién cobra</Label>
+                      <Label htmlFor={`${base}-beneficiary`}>Quién cobra</Label>
                       <Select value={row.beneficiary} onValueChange={(value) => updateCharge(row.key, { beneficiary: value as ChargeBeneficiary })}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectTrigger id={`${base}-beneficiary`}><SelectValue /></SelectTrigger>
                         <SelectContent>
                           {(Object.keys(BENEFICIARY_LABELS) as ChargeBeneficiary[]).map((kind) => <SelectItem key={kind} value={kind}>{BENEFICIARY_LABELS[kind]}</SelectItem>)}
                         </SelectContent>
@@ -1132,29 +1174,29 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
                     </div>
                     {row.beneficiary === "third_party" ? (
                       <div className="grid gap-2 md:col-span-2">
-                        <Label>Nombre del tercero</Label>
-                        <Input value={row.beneficiaryName} maxLength={80} onChange={(e) => updateCharge(row.key, { beneficiaryName: e.target.value })} />
+                        <Label htmlFor={`${base}-beneficiary-name`}>Nombre del tercero</Label>
+                        <Input id={`${base}-beneficiary-name`} value={row.beneficiaryName} maxLength={80} onChange={(e) => updateCharge(row.key, { beneficiaryName: e.target.value })} />
                       </div>
                     ) : null}
                     <div className="grid gap-2">
-                      <Label>Cómo se calcula</Label>
+                      <Label htmlFor={`${base}-basis`}>Cómo se calcula</Label>
                       <Select value={row.basis} onValueChange={(value) => updateCharge(row.key, { basis: value as ChargeBasis })}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectTrigger id={`${base}-basis`}><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="fixed">Monto fijo o manual</SelectItem>
-                          <SelectItem value="percent_leg">% del monto del tramo</SelectItem>
+                          <SelectItem value="percent_leg">% del monto de la financiera</SelectItem>
                           <SelectItem value="percent_price">% del total de la venta</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
                     <div className="grid gap-2">
-                      <Label>{row.basis === "fixed" ? "Monto" : "Porcentaje (%)"}</Label>
-                      <Input type="number" min={0} step="0.01" value={row.value || ""} onChange={(e) => updateCharge(row.key, { value: Number(e.target.value) || 0 })} />
+                      <Label htmlFor={`${base}-value`}>{row.basis === "fixed" ? "Monto" : "Porcentaje (%)"}</Label>
+                      <Input id={`${base}-value`} type="number" min={0} step="0.01" value={row.value || ""} onChange={(e) => updateCharge(row.key, { value: Number(e.target.value) || 0 })} />
                     </div>
                     <div className="grid gap-2">
-                      <Label>Cobro</Label>
+                      <Label htmlFor={`${base}-mode`}>Cobro</Label>
                       <Select value={row.mode} onValueChange={(value) => updateCharge(row.key, { mode: value as ChargeMode })}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectTrigger id={`${base}-mode`}><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="paid">Pagado al cierre</SelectItem>
                           <SelectItem value="financed">Financiado</SelectItem>
@@ -1163,9 +1205,9 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
                       </Select>
                     </div>
                     <div className="grid gap-2">
-                      <Label>ITBIS</Label>
+                      <Label htmlFor={`${base}-tax`}>ITBIS</Label>
                       <Select value={row.tax} onValueChange={(value) => updateCharge(row.key, { tax: value as ChargeTaxTreatment })}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectTrigger id={`${base}-tax`}><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="none">Sin ITBIS</SelectItem>
                           <SelectItem value="taxable">Gravado</SelectItem>
@@ -1176,31 +1218,31 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
                     {row.tax === "taxable" ? (
                       <>
                         <div className="grid gap-2">
-                          <Label>Tasa ITBIS (%)</Label>
-                          <Input type="number" min={0} step="0.01" value={row.taxRate || ""} onChange={(e) => updateCharge(row.key, { taxRate: Number(e.target.value) || 0 })} />
+                          <Label htmlFor={`${base}-tax-rate`}>Tasa ITBIS (%)</Label>
+                          <Input id={`${base}-tax-rate`} type="number" min={0} step="0.01" value={row.taxRate || ""} onChange={(e) => updateCharge(row.key, { taxRate: Number(e.target.value) || 0 })} />
                         </div>
-                        <div className="flex items-center gap-2 pt-6">
-                          <Checkbox id={`charge-incl-${row.key}`} checked={row.includesTax} onCheckedChange={(checked) => updateCharge(row.key, { includesTax: Boolean(checked) })} />
-                          <Label htmlFor={`charge-incl-${row.key}`} className="cursor-pointer text-xs">El monto ya incluye ITBIS</Label>
+                        <div className="flex items-center gap-2 md:col-span-2 md:self-end md:pb-2">
+                          <Checkbox id={`${base}-incl`} checked={row.includesTax} onCheckedChange={(checked) => updateCharge(row.key, { includesTax: Boolean(checked) })} />
+                          <Label htmlFor={`${base}-incl`} className="cursor-pointer text-xs">El monto ya incluye ITBIS</Label>
                         </div>
                       </>
                     ) : null}
                     {row.mode === "financed" ? (
-                      <div className="flex items-center gap-2 pt-6 md:col-span-2">
-                        <Checkbox id={`charge-int-${row.key}`} checked={row.interest} onCheckedChange={(checked) => updateCharge(row.key, { interest: Boolean(checked) })} />
-                        <Label htmlFor={`charge-int-${row.key}`} className="cursor-pointer text-xs">Este gasto financiado genera interés (a la tasa del tramo)</Label>
+                      <div className="flex items-center gap-2 md:col-span-4">
+                        <Checkbox id={`${base}-int`} checked={row.interest} onCheckedChange={(checked) => updateCharge(row.key, { interest: Boolean(checked) })} />
+                        <Label htmlFor={`${base}-int`} className="cursor-pointer text-xs">Este gasto financiado genera interés (a la tasa de esa financiera)</Label>
                       </div>
                     ) : null}
                     {row.mode === "waived" ? (
                       <>
                         <div className="grid gap-2 md:col-span-2">
-                          <Label>Motivo de la condonación</Label>
-                          <Input value={row.waiverReason} maxLength={300} onChange={(e) => updateCharge(row.key, { waiverReason: e.target.value })} />
+                          <Label htmlFor={`${base}-waiver-reason`}>Motivo de la condonación</Label>
+                          <Input id={`${base}-waiver-reason`} value={row.waiverReason} maxLength={300} onChange={(e) => updateCharge(row.key, { waiverReason: e.target.value })} />
                         </div>
                         <div className="grid gap-2">
-                          <Label>Quién asume el costo</Label>
+                          <Label htmlFor={`${base}-borne-by`}>Quién asume el costo</Label>
                           <Select value={row.borneBy} onValueChange={(value) => updateCharge(row.key, { borneBy: value as ChargeBeneficiary })}>
-                            <SelectTrigger><SelectValue /></SelectTrigger>
+                            <SelectTrigger id={`${base}-borne-by`}><SelectValue /></SelectTrigger>
                             <SelectContent>
                               {(Object.keys(BENEFICIARY_LABELS) as ChargeBeneficiary[]).map((kind) => <SelectItem key={kind} value={kind}>{BENEFICIARY_LABELS[kind]}</SelectItem>)}
                             </SelectContent>
@@ -1208,17 +1250,9 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
                         </div>
                       </>
                     ) : null}
-                    <div className="grid gap-2 md:col-span-2">
-                      <Label>Referencia del respaldo (contrato, recibo o factura)</Label>
-                      <Input value={row.support} maxLength={120} onChange={(e) => updateCharge(row.key, { support: e.target.value })} />
-                    </div>
-                    <div className="flex items-end justify-between gap-2 md:col-span-2">
-                      <p className={`text-xs ${preview.error ? "text-destructive" : "text-muted-foreground"}`}>
-                        {preview.error
-                          ? preview.error
-                          : `Total ${fmtMoney(preview.charge?.total_amount ?? 0, cur)}${preview.charge && preview.charge.tax_amount > 0 ? ` (ITBIS ${fmtMoney(preview.charge.tax_amount, cur)})` : ""} · ${row.mode === "waived" ? "se condona" : row.mode === "financed" ? "se suma al capital del tramo" : "se cobra al cierre"}`}
-                      </p>
-                      <Button type="button" variant="ghost" size="sm" onClick={() => setCharges((rows) => rows.filter((item) => item.key !== row.key))}>Quitar</Button>
+                    <div className="grid gap-2 md:col-span-4">
+                      <Label htmlFor={`${base}-support`}>Referencia del respaldo (contrato, recibo o factura)</Label>
+                      <Input id={`${base}-support`} value={row.support} maxLength={120} onChange={(e) => updateCharge(row.key, { support: e.target.value })} />
                     </div>
                   </div>
                 );
@@ -1226,7 +1260,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
               {charges.some((row) => {
                 const leg = chargeLegOptions.find((option) => option.ref === row.legRef);
                 return !leg;
-              }) ? <p className="text-sm font-medium text-destructive">Hay gastos de cierre sin tramo; revisa las financieras elegidas.</p> : null}
+              }) ? <p className="text-sm font-medium text-destructive">Hay gastos de cierre sin financiera asignada; revisa las financieras elegidas.</p> : null}
             </div>
 
             <div className="grid gap-2">
@@ -1366,7 +1400,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
       </div> : null}
 
       {state.error ? <p className="text-sm font-medium text-destructive">{state.error}</p> : null}
-      <Button type="submit" disabled={pending || Boolean(split.error) || extraLegsOverflow || chargesInvalid || Boolean(leadHandoffError) || policyPreviewBlocked || Boolean(hasTradeIn && tradeInAgreedValue > 0 && tradeInConversion && !tradeInConversion.ok)}>{pending ? "Creando…" : "Crear orden (borrador)"}</Button>
+      <Button type="submit" disabled={pending || Boolean(split.error) || extraLegsOverflow || chargesInvalid || legsIssues.length > 0 || Boolean(leadHandoffError) || policyPreviewBlocked || Boolean(hasTradeIn && tradeInAgreedValue > 0 && tradeInConversion && !tradeInConversion.ok)}>{pending ? "Creando…" : "Crear orden (borrador)"}</Button>
     </form>
   );
 }

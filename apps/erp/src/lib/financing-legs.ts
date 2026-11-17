@@ -137,7 +137,7 @@ export function attachClosingCharges(
   const withCharges = legs.map((leg) => ({ ...leg, charges: [] as NonNullable<FinancingLeg["charges"]> }));
   for (const input of inputs) {
     const leg = withCharges.find((item) => (input.leg_ref === "dealer" ? item.creditor_kind === "dealer" : item.financial_entity_id === input.leg_ref));
-    if (!leg) return { legs, error: "Un gasto de cierre apunta a un tramo de financiamiento que no existe en la venta." };
+    if (!leg) return { legs, error: "Un gasto de cierre apunta a una financiera que no está en la venta." };
     const result = computeClosingCharge(input, { legPrincipal: leg.principal, legTermMonths: leg.term_months, salePrice: context.salePrice });
     if (result.error || !result.charge) return { legs, error: result.error ?? "Gasto de cierre no válido." };
     leg.charges.push({ ...result.charge, waiver_authorized_by: result.charge.mode === "waived" ? context.actorId : null });
