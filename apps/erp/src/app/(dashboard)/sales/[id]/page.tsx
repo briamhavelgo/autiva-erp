@@ -13,6 +13,7 @@ import { canEditModule } from "@/lib/permissions";
 import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { OrderActions } from "./order-actions";
 import { SaleDocumentsPanel } from "./documents-panel";
+import { buildOrderChecklists, pendingByStage, resolveOrderModalities } from "@/lib/sale-document-checklist";
 import { SaleTradeInPanel, type TradeInRecordView } from "./trade-in-panel";
 import { SaleAgreementsPanel } from "@/components/sale-agreements-panel";
 
@@ -83,6 +84,36 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     supabase.from("sale_order_financing_leg_charges").select("leg_id, concept, mode, interest_on_charge, total_amount, tax_amount, beneficiary_kind, beneficiary_name, waiver_cost_borne_by").eq("dealer_id", dealerId).eq("sale_order_id", id).order("position")
   ]);
   const feeGroups = groupSaleOrderFees(feeLines ?? []);
+  const orderModalities = resolveOrderModalities({
+    saleType: order.sale_type,
+    financingInstitutionName: order.financing_institution ?? null,
+    dealerFinancedAmount: Number(order.dealer_financed_amount ?? 0),
+    legs: (financingLegs ?? []).map((leg) => ({ position: leg.position, creditor_kind: leg.creditor_kind, entity_name: leg.entity_name }))
+  });
+  const { data: activePolicies } = await supabase
+    .from("sale_document_policies")
+    .select("id, modality, version")
+    .eq("dealer_id", dealerId)
+    .eq("status", "active")
+    .in("modality", orderModalities.modalities);
+  const { data: policyRequirements } = (activePolicies ?? []).length > 0
+    ? await supabase
+        .from("sale_document_policy_requirements")
+        .select("policy_id, stage, document_code")
+        .eq("dealer_id", dealerId)
+        .in("policy_id", (activePolicies ?? []).map((policy) => policy.id))
+    : { data: [] as Array<{ policy_id: string; stage: string; document_code: string }> };
+  const documentChecklists = buildOrderChecklists({
+    modalities: orderModalities.modalities,
+    policies: (activePolicies ?? []).map((policy) => ({
+      modality: policy.modality,
+      version: policy.version,
+      requirements: (policyRequirements ?? []).filter((row) => row.policy_id === policy.id)
+    })),
+    documents: saleDocuments ?? [],
+    hasTradeIn: (tradeInRows ?? []).length > 0
+  });
+  const documentPendingStages = pendingByStage(documentChecklists);
   const mappedTradeIns: TradeInRecordView[] = (tradeInRows ?? []).map((row) => ({
     id: row.id,
     vehicle_id: row.vehicle_id,
@@ -368,7 +399,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       <Card>
         <CardHeader><CardTitle>Expediente de la venta</CardTitle></CardHeader>
         <CardContent>
-          <SaleDocumentsPanel orderId={order.id} documents={saleDocuments ?? []} />
+          <SaleDocumentsPanel orderId={order.id} documents={saleDocuments ?? []} checklists={documentChecklists} pendingStages={documentPendingStages} />
         </CardContent>
       </Card>
       <SaleAgreementsPanel orderId={order.id} />
