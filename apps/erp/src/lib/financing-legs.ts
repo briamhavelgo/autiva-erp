@@ -145,6 +145,11 @@ export interface LegReceivablePayload {
   amortizations: { due_date: string; amount: number }[];
 }
 
+/** Nombre de un tramo para contratos, cuadre y pantallas. */
+export function financingLegLabel(leg: { creditor_kind: string; entity_name: string }): string {
+  return leg.creditor_kind === "dealer" ? "Financiamiento directo del dealer" : `Financiamiento ${leg.entity_name}`;
+}
+
 const DAY_MS = 86_400_000;
 
 /** Calendario de un tramo para emitir la factura; null si el tramo no tiene plazo. */

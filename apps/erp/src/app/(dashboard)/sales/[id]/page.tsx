@@ -7,6 +7,7 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@autiva
 import { FileText } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
 import { COMMISSION_STATUS_LABELS, fmtMoney, fmtDate, ORDER_STATUS_LABELS, ORDER_STATUS_VARIANTS } from "@/lib/format";
+import { financingLegLabel } from "@/lib/financing-legs";
 import { canEditModule } from "@/lib/permissions";
 import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { OrderActions } from "./order-actions";
@@ -66,7 +67,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   if (!order) notFound();
   const admin = createSupabaseAdminClient();
 
-  const [{ data: invoice }, { data: initialPayment }, { data: movements }, { data: saleDocuments }, { data: feeLines }, { data: tradeInRows }] = await Promise.all([
+  const [{ data: invoice }, { data: initialPayment }, { data: movements }, { data: saleDocuments }, { data: feeLines }, { data: tradeInRows }, { data: financingLegs }] = await Promise.all([
     supabase.from("invoices").select("id, ncf, invoice_no, total, status").eq("order_id", id).maybeSingle(),
     admin.from("payments").select("id, amount, currency, method, date, record_status, void_reason").eq("dealer_id", dealerId).eq("sale_order_id", id).maybeSingle(),
     admin.from("transactions").select("cash_box_id, bank_account_id, cash_boxes(name), bank_accounts(name)").eq("dealer_id", dealerId).eq("sale_order_id", id).order("created_at", { ascending: false }).limit(1),
@@ -76,7 +77,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       .from("sale_trade_ins")
       .select("*, vehicles!sale_trade_ins_same_dealer_vehicle_fkey(id, stock_no, vin, make, model, year, status), customers!sale_trade_ins_same_dealer_owner_fkey(id, full_name), purchase_orders!sale_trade_ins_same_dealer_po_fkey(id, po_no, status, total, currency, dealer_invoice_no)")
       .eq("sale_order_id", id)
-      .order("created_at", { ascending: false })
+      .order("created_at", { ascending: false }),
+    supabase.from("sale_order_financing_legs").select("id, position, creditor_kind, entity_name, principal, annual_rate, term_months").eq("dealer_id", dealerId).eq("sale_order_id", id).order("position")
   ]);
   const feeGroups = groupSaleOrderFees(feeLines ?? []);
   const mappedTradeIns: TradeInRecordView[] = (tradeInRows ?? []).map((row) => ({
@@ -249,9 +251,14 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               <>
                 <p className="flex justify-between"><span className="text-muted-foreground">Cuota inicial</span>
                   <span>{fmtMoney(order.down_payment, order.sale_currency)}</span></p>
+                {(financingLegs ?? []).length > 0 ? (financingLegs ?? []).map((leg) => (
+                  <p key={leg.id} className="flex justify-between"><span className="text-muted-foreground">{financingLegLabel(leg)}</span>
+                    <span>{fmtMoney(leg.principal, order.sale_currency)}{leg.term_months > 0 ? ` · ${leg.term_months} meses @ ${leg.annual_rate}%` : ""}</span></p>
+                )) : (
                 <p className="flex justify-between"><span className="text-muted-foreground">Financiamiento bancario</span>
                   <span>{fmtMoney(Math.max(0, Number(order.financed_amount) - Number(order.dealer_financed_amount ?? 0)), order.sale_currency)} · {order.term_months} meses @ {order.interest_rate}%</span></p>
-                {Number(order.dealer_financed_amount ?? 0) > 0 ? (
+                )}
+                {(financingLegs ?? []).length === 0 && Number(order.dealer_financed_amount ?? 0) > 0 ? (
                   <p className="flex justify-between"><span className="text-muted-foreground">Financiamiento directo dealer</span>
                     <span>{fmtMoney(order.dealer_financed_amount, order.sale_currency)} · {order.dealer_term_months} meses @ {order.dealer_interest_rate}%</span></p>
                 ) : null}
