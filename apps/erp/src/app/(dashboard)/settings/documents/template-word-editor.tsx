@@ -512,7 +512,7 @@ export function TemplateWordEditor({
               </CardHeader>
               <CardContent className="flex flex-wrap gap-1.5">
                 {detectedVars.map((key) => (
-                  <span key={key} className="rounded border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-medium text-blue-900">
+                  <span key={key} className="rounded border border-blue-500/30 bg-blue-500/10 px-2 py-1 text-xs font-medium text-blue-900 dark:text-blue-200">
                     {getVariableLabel(key)}
                   </span>
                 ))}

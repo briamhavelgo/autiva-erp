@@ -150,7 +150,7 @@ function TemplateCard({
 
       <CardContent className="space-y-4">
         {template.fulfillmentMode === "pending_content" ? (
-          <p className="rounded-lg border border-dashed border-amber-300 bg-amber-50/60 p-3 text-xs text-amber-950">
+          <p className="rounded-lg border border-dashed border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-950 dark:text-amber-200">
             Pendiente de formato fuente oficial. No se genera formato inventado; se adjunta el documento firmado en el expediente.
           </p>
         ) : primaryVersion ? (
@@ -172,7 +172,7 @@ function TemplateCard({
                 {primaryVersion.requiredVariables.slice(0, 6).map((v) => (
                   <span
                     key={v}
-                    className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[11px] font-medium text-blue-900"
+                    className="rounded border border-blue-500/30 bg-blue-500/10 px-1.5 py-0.5 text-[11px] font-medium text-blue-900 dark:text-blue-200"
                   >
                     {getVariableLabel(v)}
                   </span>
@@ -432,7 +432,7 @@ export function DocumentTemplatesClient({ templates, isSuperadmin }: { templates
   return (
     <div className="space-y-5">
       {!isSuperadmin ? (
-        <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-950">
+        <div className="rounded-lg border border-blue-500/30 bg-blue-500/10 p-3 text-xs text-blue-950 dark:text-blue-200">
           <strong>Catálogo global del sistema:</strong> estas plantillas maestras ya están listas para usar en tu concesionario. Si necesitas adaptar el texto de algún contrato o carta, haz clic en <strong>Personalizar para mi dealer</strong> para crear y aprobar tu propia versión sin afectar a otros concesionarios.
         </div>
       ) : null}

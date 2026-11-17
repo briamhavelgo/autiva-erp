@@ -235,14 +235,14 @@ function DocumentRow({
       </div>
 
       {missingProtected.length > 0 ? (
-        <div className="rounded bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 border border-amber-200">
+        <div className="rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-900 dark:text-amber-200">
           Completa en el ERP antes de emitir:{" "}
           {missingProtected.map((k) => `${getVariableLabel(k)} (${MISSING_VARIABLE_GUIDANCE[k] ?? "Registro ERP"})`).join(" · ")}
         </div>
       ) : null}
 
       {isStale ? (
-        <div className="flex items-center gap-2 rounded bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 border border-amber-200">
+        <div className="flex items-center gap-2 rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-900 dark:text-amber-200">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           <span>Los datos relevantes de este documento cambiaron tras emitir v{latestArtifact?.versionNo}. Regenera y vuelve a firmar si aplica.</span>
         </div>
@@ -295,7 +295,7 @@ function DocumentRow({
 
       {attachedDocs.length > 0 ? (
         <div className="space-y-1.5 pt-1">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-700">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400">
             <span className="font-medium">Adjuntos en expediente:</span>
             {attachedDocs.map((d) => (
               <a key={d.id} href={`/api/documents/${d.id}`} target="_blank" rel="noreferrer" className="underline underline-offset-2">
@@ -515,11 +515,11 @@ export function SaleDocumentsPanel({
         {activeStage && ctx.process === "sale" ? (
           <div className="rounded border bg-background px-3 py-2 text-xs">
             {missingDocNames.length === 0 ? (
-              <span className="text-emerald-700 font-medium">
+              <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                 Etapa actual ({STAGE_LABELS[activeStage]}): todos los documentos requeridos cumplen generación, firma y revisión.
               </span>
             ) : (
-              <span className="text-amber-800">
+              <span className="text-amber-800 dark:text-amber-300">
                 Faltan <strong>{missingDocNames.length}</strong> requisito(s) por completar/aprobar en{" "}
                 <strong>{STAGE_LABELS[activeStage]}</strong>:{" "}
                 {missingDocNames.join(", ")}.
