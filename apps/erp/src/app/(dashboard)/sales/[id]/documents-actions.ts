@@ -54,7 +54,7 @@ export const uploadSaleDocumentAction = withPermission("sales", async (formData:
       size: file.size,
       uploaded_by: userId
     })
-    .select("id")
+    .select("id, version")
     .single();
 
   if (error || !data) {
@@ -62,7 +62,13 @@ export const uploadSaleDocumentAction = withPermission("sales", async (formData:
     return { error: error?.message ?? "No se pudo registrar el documento." };
   }
 
-  await logAudit({ action: "create", entity: "sale_document", entityId: data.id, meta: { order_id: orderId }, dealerId });
+  await logAudit({
+    action: "create",
+    entity: "sale_document",
+    entityId: data.id,
+    meta: { order_id: orderId, sale_document_code: saleDocumentCode, version: data.version },
+    dealerId
+  });
   revalidatePath(`/sales/${orderId}`);
-  return { success: "Documento agregado" };
+  return { success: data.version > 1 ? `Documento agregado como versión ${data.version}; la anterior queda en el histórico.` : "Documento agregado" };
 });
