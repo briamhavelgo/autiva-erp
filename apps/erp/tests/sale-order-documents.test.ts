@@ -97,7 +97,7 @@ describe("uploadSaleDocumentAction", () => {
 
   it("sube el archivo y lo vincula a la orden con auditoría", async () => {
     const result = await uploadSaleDocumentAction({}, form({ title: "Contrato firmado" }));
-    expect(result).toEqual({ success: "Documento agregado" });
+    expect(result).toEqual({ success: "Copia cargada (pendiente de revisión)" });
     expect(mocks.upload).toHaveBeenCalledWith(
       expect.stringContaining(`d9444444-4444-4444-8444-444444444441/orders/${orderId}/`),
       expect.any(File),
@@ -107,7 +107,7 @@ describe("uploadSaleDocumentAction", () => {
       action: "create",
       entity: "sale_document",
       entityId: "document-1",
-      meta: { order_id: orderId }
+      meta: expect.objectContaining({ order_id: orderId })
     }));
     expect(mocks.adminFrom).toHaveBeenCalledWith("documents");
     expect(mocks.insertRow).toHaveBeenCalledWith(expect.objectContaining({ sale_document_code: "conozca_cliente" }));
