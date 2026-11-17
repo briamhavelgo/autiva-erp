@@ -161,6 +161,8 @@ export type ContractPdfProps = {
   dealerFinanced: string;
   dealerTerm: number;
   dealerRate: number;
+  /** Tramos de financiamiento de la venta; si existen, reemplazan las líneas de banco y dealer. */
+  financingLegs?: Array<{ label: string; amount: string; term: number; rate: number }>;
   fees: Array<{ label: string; amount: string }>;
   nonChargeableFees?: Array<{ label: string; amount: string; modeLabel: string }>;
   financingInstitution: string | null;
@@ -170,7 +172,7 @@ export type ContractPdfProps = {
   draftLabel?: string | null;
 };
 
-export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, currency, downPayment, bankFinanced, term, rate, dealerFinanced, dealerTerm, dealerRate, fees, nonChargeableFees = [], financingInstitution, salesperson, total = null, taxNote = "Los importes se expresan en la moneda indicada; el desglose fiscal se emite en la factura.", draftLabel = null }: ContractPdfProps) {
+export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, currency, downPayment, bankFinanced, term, rate, dealerFinanced, dealerTerm, dealerRate, financingLegs = [], fees, nonChargeableFees = [], financingInstitution, salesperson, total = null, taxNote = "Los importes se expresan en la moneda indicada; el desglose fiscal se emite en la factura.", draftLabel = null }: ContractPdfProps) {
   return (
     <Document title={`${customer.fullName} CONTRATO ${orderNo}`} author="Autiva">
       <Page size="LETTER" style={styles.page}>
@@ -190,10 +192,13 @@ export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, c
         {nonChargeableFees.length > 0 ? <Text style={styles.small}>Conceptos no cobrables (solo informativos; no suman al precio): {nonChargeableFees.map((fee) => `${fee.label} ${fee.amount} (${fee.modeLabel})`).join(" · ")}</Text> : null}
         <Text style={styles.paragraph}>La forma de pago es la siguiente:</Text>
         <Text style={styles.listItem}>• Cuota inicial: {downPayment}</Text>
-        {term > 0 ? <Text style={styles.listItem}>• Financiamiento bancario: {bankFinanced}{financingInstitution ? ` · ${financingInstitution}` : ""}</Text> : null}
-        {term > 0 ? <Text style={styles.listItem}>• Plazo banco: {term} meses · Tasa anual: {rate}%</Text> : null}
-        {dealerTerm > 0 ? <Text style={styles.listItem}>• Financiamiento directo del dealer: {dealerFinanced}</Text> : null}
-        {dealerTerm > 0 ? <Text style={styles.listItem}>• Plazo dealer: {dealerTerm} meses · Tasa anual: {dealerRate}%</Text> : null}
+        {financingLegs.length > 0 ? financingLegs.map((leg, index) => (
+          <Text key={`${index}-${leg.label}`} style={styles.listItem}>• {leg.label}: {leg.amount}{leg.term > 0 ? ` · Plazo: ${leg.term} meses · Tasa anual: ${leg.rate}%` : ""}</Text>
+        )) : null}
+        {financingLegs.length === 0 && term > 0 ? <Text style={styles.listItem}>• Financiamiento bancario: {bankFinanced}{financingInstitution ? ` · ${financingInstitution}` : ""}</Text> : null}
+        {financingLegs.length === 0 && term > 0 ? <Text style={styles.listItem}>• Plazo banco: {term} meses · Tasa anual: {rate}%</Text> : null}
+        {financingLegs.length === 0 && dealerTerm > 0 ? <Text style={styles.listItem}>• Financiamiento directo del dealer: {dealerFinanced}</Text> : null}
+        {financingLegs.length === 0 && dealerTerm > 0 ? <Text style={styles.listItem}>• Plazo dealer: {dealerTerm} meses · Tasa anual: {dealerRate}%</Text> : null}
         {total ? <Text style={styles.paragraph}>Total comercial: {total}.</Text> : null}
         <Text style={styles.small}>{taxNote}</Text>
         <Text style={styles.sectionTitle}>TERCERO — ENTREGA</Text>
@@ -217,6 +222,9 @@ export type CuadrePdfProps = {
   downPayment: number;
   bankFinanced: number;
   dealerFinanced: number;
+  financingLegs?: Array<{ label: string; amount: number }>;
+  /** Gastos de cierre por tramo; van aparte del precio y no suman al total comercial. */
+  closingCharges?: Array<{ label: string; amount: number; modeLabel: string }>;
   fees: Array<{ label: string; amount: string; modeLabel: string }>;
   total: number;
   notes?: string | null;
@@ -224,7 +232,7 @@ export type CuadrePdfProps = {
   draftLabel?: string | null;
 };
 
-export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, price, downPayment, bankFinanced, dealerFinanced, fees, total, notes, taxNote = "Los importes se expresan en la moneda indicada; el desglose fiscal se emite en la factura.", draftLabel = null }: CuadrePdfProps) {
+export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, price, downPayment, bankFinanced, dealerFinanced, financingLegs = [], closingCharges = [], fees, total, notes, taxNote = "Los importes se expresan en la moneda indicada; el desglose fiscal se emite en la factura.", draftLabel = null }: CuadrePdfProps) {
   return (
     <Document title={`${customer.fullName} CUADRE ${orderNo}`} author="Autiva">
       <Page size="LETTER" style={styles.page}>
@@ -249,10 +257,22 @@ export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, 
         </View>
         <View style={styles.totals}>
           <View style={styles.totalRow}><Text>Cuota inicial</Text><Text>{money(downPayment, currency)}</Text></View>
-          <View style={styles.totalRow}><Text>Financiamiento bancario</Text><Text>{money(bankFinanced, currency)}</Text></View>
-          <View style={styles.totalRow}><Text>Financiamiento dealer</Text><Text>{money(dealerFinanced, currency)}</Text></View>
+          {financingLegs.length > 0
+            ? financingLegs.map((leg, index) => <View key={`${index}-${leg.label}`} style={styles.totalRow}><Text>{leg.label}</Text><Text>{money(leg.amount, currency)}</Text></View>)
+            : <>
+                <View style={styles.totalRow}><Text>Financiamiento bancario</Text><Text>{money(bankFinanced, currency)}</Text></View>
+                <View style={styles.totalRow}><Text>Financiamiento dealer</Text><Text>{money(dealerFinanced, currency)}</Text></View>
+              </>}
           <View style={[styles.totalRow, styles.grandTotal]}><Text>Total comercial</Text><Text>{money(total, currency)}</Text></View>
         </View>
+        {closingCharges.length > 0 ? (
+          <View style={styles.totals}>
+            <Text style={styles.small}>Gastos de cierre (aparte del precio; no suman al total comercial)</Text>
+            {closingCharges.map((charge, index) => (
+              <View key={`${index}-${charge.label}`} style={styles.totalRow}><Text>{charge.label} · {charge.modeLabel}</Text><Text>{money(charge.amount, currency)}</Text></View>
+            ))}
+          </View>
+        ) : null}
         <Text style={styles.small}>{taxNote} Los conceptos informativos o incluidos no se suman de nuevo.</Text>
         {notes ? <Text style={styles.paragraph}>Observaciones: {notes}</Text> : null}
         <View style={styles.signatures}><View style={styles.signature}><Text>PREPARADO POR</Text></View><View style={styles.signature}><Text>AUTORIZADO POR</Text></View></View>

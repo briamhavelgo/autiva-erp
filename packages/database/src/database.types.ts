@@ -3955,6 +3955,7 @@ export type Database = {
           customer_id: string | null
           dealer_id: string
           description: string | null
+          financing_leg_id: string | null
           id: string
           interest: number
           next_due_date: string | null
@@ -3971,6 +3972,7 @@ export type Database = {
           customer_id?: string | null
           dealer_id: string
           description?: string | null
+          financing_leg_id?: string | null
           id?: string
           interest?: number
           next_due_date?: string | null
@@ -3987,6 +3989,7 @@ export type Database = {
           customer_id?: string | null
           dealer_id?: string
           description?: string | null
+          financing_leg_id?: string | null
           id?: string
           interest?: number
           next_due_date?: string | null
@@ -4553,6 +4556,145 @@ export type Database = {
             referencedRelation: "sale_document_policies"
             referencedColumns: ["dealer_id", "id"]
           },
+        ]
+      }
+      sale_order_financing_leg_charges: {
+        Row: {
+          amount_includes_tax: boolean
+          basis: string
+          basis_value: number
+          beneficiary_kind: string
+          beneficiary_name: string | null
+          concept: string
+          created_at: string
+          dealer_id: string
+          id: string
+          interest_on_charge: boolean
+          leg_id: string
+          mode: string
+          net_amount: number
+          position: number
+          sale_order_id: string
+          support_ref: string | null
+          tax_amount: number
+          tax_rate: number
+          tax_treatment: string
+          total_amount: number
+          waiver_authorized_by: string | null
+          waiver_cost_borne_by: string | null
+          waiver_reason: string | null
+        }
+        Insert: {
+          amount_includes_tax?: boolean
+          basis: string
+          basis_value: number
+          beneficiary_kind: string
+          beneficiary_name?: string | null
+          concept: string
+          created_at?: string
+          dealer_id: string
+          id?: string
+          interest_on_charge?: boolean
+          leg_id: string
+          mode: string
+          net_amount: number
+          position: number
+          sale_order_id: string
+          support_ref?: string | null
+          tax_amount: number
+          tax_rate?: number
+          tax_treatment?: string
+          total_amount: number
+          waiver_authorized_by?: string | null
+          waiver_cost_borne_by?: string | null
+          waiver_reason?: string | null
+        }
+        Update: {
+          amount_includes_tax?: boolean
+          basis?: string
+          basis_value?: number
+          beneficiary_kind?: string
+          beneficiary_name?: string | null
+          concept?: string
+          created_at?: string
+          dealer_id?: string
+          id?: string
+          interest_on_charge?: boolean
+          leg_id?: string
+          mode?: string
+          net_amount?: number
+          position?: number
+          sale_order_id?: string
+          support_ref?: string | null
+          tax_amount?: number
+          tax_rate?: number
+          tax_treatment?: string
+          total_amount?: number
+          waiver_authorized_by?: string | null
+          waiver_cost_borne_by?: string | null
+          waiver_reason?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_order_financing_leg_charges_leg_id_fkey"
+            columns: ["leg_id"]
+            isOneToOne: false
+            referencedRelation: "sale_order_financing_legs"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      sale_order_financing_legs: {
+        Row: {
+          annual_rate: number
+          contract_ref: string | null
+          created_at: string
+          creditor_kind: string
+          dealer_id: string
+          entity_name: string
+          financial_entity_id: string | null
+          id: string
+          position: number
+          principal: number
+          sale_order_id: string
+          term_months: number
+        }
+        Insert: {
+          annual_rate?: number
+          contract_ref?: string | null
+          created_at?: string
+          creditor_kind: string
+          dealer_id: string
+          entity_name: string
+          financial_entity_id?: string | null
+          id?: string
+          position: number
+          principal: number
+          sale_order_id: string
+          term_months?: number
+        }
+        Update: {
+          annual_rate?: number
+          contract_ref?: string | null
+          created_at?: string
+          creditor_kind?: string
+          dealer_id?: string
+          entity_name?: string
+          financial_entity_id?: string | null
+          id?: string
+          position?: number
+          principal?: number
+          sale_order_id?: string
+          term_months?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_order_financing_legs_financial_entity_id_fkey"
+            columns: ["financial_entity_id"]
+            isOneToOne: false
+            referencedRelation: "dealer_financial_entities"
+            referencedColumns: ["id"]
+          }
         ]
       }
       sale_orders: {
@@ -6586,6 +6728,20 @@ export type Database = {
           p_reversal_cash_box_id: string | null
         }
         Returns: undefined
+      }
+      internal_set_sale_order_financing_legs: {
+        Args: {
+          p_dealer_id: string
+          p_legs: Json
+          p_order_id: string
+        }
+        Returns: undefined
+      }
+      sale_leg_financed_charges: {
+        Args: {
+          p_leg_id: string
+        }
+        Returns: number
       }
       create_consignment_settlement: {
         Args: {

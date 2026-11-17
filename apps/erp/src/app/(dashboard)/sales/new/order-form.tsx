@@ -8,6 +8,7 @@ import { createSaleOrderAction, getCustomerDocAction, type ActionResult } from "
 import { formatCedula, fmtMoney, fmtMoneyDecimal } from "@/lib/format";
 import { calcularFacturaDgii, calcularImpuestosVehiculo } from "@/lib/dgii-tax";
 import { buildFinancingPortion, splitSaleFinancing } from "@/lib/sale-financing";
+import { computeClosingCharge, type ChargeBasis, type ChargeBeneficiary, type ChargeMode, type ChargeTaxTreatment } from "@/lib/closing-charges";
 import { convertTradeInToSaleCurrency } from "@/lib/sale-trade-in";
 import { salePriceFromListPrice } from "@/lib/lead-quote-handoff";
 import { resolveSaleFeeOrigin, type SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
@@ -75,6 +76,26 @@ interface Props {
   leadHandoffError?: string;
 }
 
+interface ChargeRow {
+  key: number;
+  legRef: string;
+  concept: string;
+  beneficiary: ChargeBeneficiary;
+  beneficiaryName: string;
+  basis: ChargeBasis;
+  value: number;
+  mode: ChargeMode;
+  interest: boolean;
+  tax: ChargeTaxTreatment;
+  taxRate: number;
+  includesTax: boolean;
+  support: string;
+  waiverReason: string;
+  borneBy: ChargeBeneficiary;
+}
+
+const BENEFICIARY_LABELS: Record<ChargeBeneficiary, string> = { dealer: "El dealer", financier: "La financiera", third_party: "Un tercero" };
+
 export function OrderForm({ customers, vehicles, salespeople, financingEntities, banks, cashBoxes, bankAccounts, tradeInVehicles = [], ecfWarnings, saleFeeOriginRules, saleFeePolicyReadError, showSettingsLink, showNcfLink, leadHandoff, leadHandoffError }: Props) {
   const [state, action, pending] = useActionState(createSaleOrderAction, initialState);
   const [customerId, setCustomerId] = useState("");
@@ -91,6 +112,10 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   const [bankTerm, setBankTerm] = useState(0);
   const [bankRate, setBankRate] = useState(0);
   const [financingInstitutionId, setFinancingInstitutionId] = useState("none");
+  const [extraLegs, setExtraLegs] = useState<{ key: number; entityId: string; principal: number; term: number; rate: number }[]>([]);
+  const [nextLegKey, setNextLegKey] = useState(1);
+  const [charges, setCharges] = useState<ChargeRow[]>([]);
+  const [nextChargeKey, setNextChargeKey] = useState(1);
   const [customInstitution, setCustomInstitution] = useState("");
   const [originBankId, setOriginBankId] = useState("none");
   const [customBank, setCustomBank] = useState("");
@@ -120,6 +145,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   const [tradeInReceivedAt, setTradeInReceivedAt] = useState(() => new Date().toISOString().slice(0, 10));
   const [tradeInNotes, setTradeInNotes] = useState("");
   const [, fetchDoc] = useTransition();
+  const [, submitForm] = useTransition();
 
   const vehicle = useMemo(() => vehicles.find((v) => v.id === vehicleId), [vehicles, vehicleId]);
   const eligibleTradeInVehicles = useMemo(
@@ -324,7 +350,71 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
     dealerAmount: dealerFinanced,
     saleType: isFinanced ? "financed" : "cash"
   });
-  const bankPortion = buildFinancingPortion(split.bankAmount, bankRate, bankTerm);
+  const extraLegsTotal = Math.round(extraLegs.reduce((sum, leg) => sum + (leg.entityId ? leg.principal : 0), 0) * 100) / 100;
+  const primaryAmount = Math.max(0, Math.round((split.bankAmount - extraLegsTotal) * 100) / 100);
+  const extraLegsOverflow = extraLegsTotal - split.bankAmount > 0.01;
+  const extraLegsPayload = JSON.stringify(
+    extraLegs
+      .filter((leg) => leg.entityId)
+      .map((leg) => ({ financial_entity_id: leg.entityId, principal: leg.principal, annual_rate: leg.rate, term_months: leg.term }))
+  );
+  const bankPortion = buildFinancingPortion(primaryAmount, bankRate, bankTerm);
+  const legsIssues: string[] = [];
+  if (isFinanced) {
+    extraLegs.forEach((leg, index) => {
+      const n = index + 2;
+      if (!leg.entityId) legsIssues.push(`Financiera ${n}: elige la financiera o quita la fila.`);
+      else {
+        if (leg.principal <= 0) legsIssues.push(`Financiera ${n}: indica el monto.`);
+        if (leg.term < 1) legsIssues.push(`Financiera ${n}: indica el plazo en meses.`);
+      }
+    });
+    if (extraLegs.length > 0 && !financingEntities.some((entity) => entity.id === financingInstitutionId)) {
+      legsIssues.push("Selecciona la financiera principal del catálogo.");
+    }
+    if (primaryAmount > 0.004 && bankTerm <= 0) legsIssues.push("Indica el plazo de la financiera principal.");
+  }
+  const chargeLegOptions = [
+    ...(primaryAmount > 0 && financingEntities.some((entity) => entity.id === financingInstitutionId)
+      ? [{ ref: financingInstitutionId, label: financingEntities.find((entity) => entity.id === financingInstitutionId)?.name ?? "Financiera principal", principal: primaryAmount, term: bankTerm }]
+      : []),
+    ...extraLegs
+      .filter((leg) => leg.entityId)
+      .map((leg) => ({ ref: leg.entityId, label: financingEntities.find((entity) => entity.id === leg.entityId)?.name ?? "Financiera", principal: leg.principal, term: leg.term })),
+    ...(dealerFinanced > 0 ? [{ ref: "dealer", label: "Dealer (crédito propio)", principal: dealerFinanced, term: dealerTerm }] : [])
+  ];
+  const closingChargesPayload = JSON.stringify(
+    charges.map((row) => ({
+      leg_ref: row.legRef,
+      concept: row.concept,
+      beneficiary_kind: row.beneficiary,
+      beneficiary_name: row.beneficiaryName,
+      basis: row.basis,
+      value: row.value,
+      mode: row.mode,
+      interest_on_charge: row.mode === "financed" && row.interest,
+      tax_treatment: row.tax,
+      tax_rate: row.tax === "taxable" ? row.taxRate : 0,
+      amount_includes_tax: row.tax === "taxable" && row.includesTax,
+      support_ref: row.support,
+      waiver_reason: row.mode === "waived" ? row.waiverReason : null,
+      waiver_cost_borne_by: row.mode === "waived" ? row.borneBy : null
+    }))
+  );
+  const chargesInvalid = charges.some((row) => {
+    const leg = chargeLegOptions.find((option) => option.ref === row.legRef);
+    if (!leg) return true;
+    return Boolean(computeClosingCharge(
+      {
+        leg_ref: row.legRef, concept: row.concept.trim(), beneficiary_kind: row.beneficiary, beneficiary_name: row.beneficiaryName.trim() || null,
+        basis: row.basis, value: row.value, mode: row.mode, interest_on_charge: row.interest, tax_treatment: row.tax, tax_rate: row.taxRate,
+        amount_includes_tax: row.includesTax, support_ref: row.support.trim() || null, waiver_reason: row.waiverReason.trim() || null,
+        waiver_cost_borne_by: row.mode === "waived" ? row.borneBy : null
+      },
+      { legPrincipal: leg.principal, legTermMonths: leg.term, salePrice: totalVenta }
+    ).error);
+  });
+  const updateCharge = (key: number, patch: Partial<ChargeRow>) => setCharges((rows) => rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   const dealerPortion = buildFinancingPortion(split.dealerAmount, dealerRate, dealerTerm);
   const initialPaymentAmount = Math.round(downPayment * 100) / 100;
   const collectionCurrency = cur;
@@ -338,7 +428,16 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   const feeModeLabel = hasActiveSaleFeePolicy && policyOrigin === "dealer_purchase" ? "Incluido" : "Informativo";
 
   return (
-    <form action={action} className="space-y-6">
+    <form
+      onSubmit={(event) => {
+        // Se envía sin dejar que React reinicie el formulario: si el servidor rechaza la venta,
+        // lo capturado (selecciones, financieras, gastos de cierre) se conserva.
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        submitForm(() => action(data));
+      }}
+      className="space-y-6"
+    >
       {/* Campos ocultos enviados a la Server Action */}
       <input type="hidden" name="sale_price" value={precioVentaLimpio} />
       <input type="hidden" name="financed_amount" value={split.financedAmount} />
@@ -841,9 +940,9 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
         {isFinanced ? (
           <>
             <div className="grid gap-2 md:col-span-2 border-t pt-4">
-              <h3 className="text-sm font-semibold">Financiamiento bancario</h3>
+              <h3 className="text-sm font-semibold">Financiera principal</h3>
               <p className="text-xs text-muted-foreground">
-                La institución otorga el crédito al cliente. El monto del banco es el resto después de la inicial y del financiamiento directo.
+                Banco o financiera externa (por ejemplo Alfa Global) que otorga el crédito al cliente. Su monto es el resto después de la inicial, la permuta, el financiamiento directo del dealer y las otras financieras.
               </p>
             </div>
             <div className="grid gap-2">
@@ -863,34 +962,104 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
               ) : null}
             </div>
             <div className="grid gap-2">
-               <HelpLabel help="Monto que financia el banco. Se calcula como el total menos la inicial, la permuta y el financiamiento directo.">Monto del banco</HelpLabel>
-              <Input value={fmtMoney(split.bankAmount, cur)} readOnly disabled />
+               <HelpLabel help="Monto que financia la financiera principal. Se calcula como el total menos la inicial, la permuta, el financiamiento directo y las otras financieras.">Monto de la financiera principal</HelpLabel>
+              <Input value={fmtMoney(primaryAmount, cur)} readOnly disabled />
               <p className="text-xs text-muted-foreground">
                 {fmtMoney(downPayment, cur)} inicial
                 {split.tradeInAmount > 0 ? ` + ${fmtMoney(split.tradeInAmount, cur)} permuta` : ""}
-                {` + ${fmtMoney(split.bankAmount, cur)} banco + ${fmtMoney(split.dealerAmount, cur)} dealer = ${fmtMoney(totalVenta, cur)}`}
+                {` + ${fmtMoney(primaryAmount, cur)} principal`}
+                {extraLegsTotal > 0 ? ` + ${fmtMoney(extraLegsTotal, cur)} otras financieras` : ""}
+                {` + ${fmtMoney(split.dealerAmount, cur)} dealer = ${fmtMoney(totalVenta, cur)}`}
               </p>
             </div>
             <div className="grid gap-2">
-               <HelpLabel htmlFor="term_months" help="Meses pactados para pagar la porción del banco.">Plazo banco (meses)</HelpLabel>
+               <HelpLabel htmlFor="term_months" help="Meses pactados para pagar lo que financia la financiera principal.">Plazo financiera principal (meses)</HelpLabel>
               <Input id="term_months" name="term_months" type="number" min={0} value={bankTerm || ""} onChange={(e) => setBankTerm(Number(e.target.value) || 0)} />
             </div>
             <div className="grid gap-2">
-               <HelpLabel htmlFor="interest_rate" help="Tasa de interés anual indicada por la institución financiera.">Tasa anual banco (%)</HelpLabel>
+               <HelpLabel htmlFor="interest_rate" help="Tasa de interés anual indicada por la financiera principal.">Tasa anual financiera principal (%)</HelpLabel>
               <Input id="interest_rate" name="interest_rate" type="number" min={0} step="0.01" value={bankRate || ""} onChange={(e) => setBankRate(Number(e.target.value) || 0)} />
-              {split.bankAmount > 0 && bankTerm > 0 ? (
-                <p className="text-xs text-muted-foreground">Cuota estimada banco: {fmtMoney(bankPortion.payment, cur)}</p>
+              {primaryAmount > 0 && bankTerm > 0 ? (
+                <p className="text-xs text-muted-foreground">Cuota estimada financiera principal: {fmtMoney(bankPortion.payment, cur)}</p>
+              ) : null}
+            </div>
+
+            <div className="grid gap-3 md:col-span-2 border-t pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold">Otras financieras externas (opcional)</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Si el crédito lo reparten varias financieras (por ejemplo un banco y Alfa Global), agrega aquí las demás con su monto, plazo y tasa.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={extraLegs.length >= 4}
+                  onClick={() => {
+                    setExtraLegs((legs) => [...legs, { key: nextLegKey, entityId: "", principal: 0, term: 0, rate: 0 }]);
+                    setNextLegKey((key) => key + 1);
+                  }}
+                >
+                  Agregar financiera
+                </Button>
+              </div>
+              <input type="hidden" name="extra_financing_legs" value={extraLegsPayload} />
+              {extraLegs.map((leg, index) => {
+                const base = `extra-leg-${leg.key}`;
+                return (
+                  <div key={leg.key} role="group" aria-label={`Financiera adicional ${index + 2}`} className="grid gap-3 rounded-lg border bg-muted/20 p-3 md:grid-cols-5">
+                    <div className="grid gap-2 md:col-span-2">
+                      <Label htmlFor={`${base}-entity`}>Financiera {index + 2}</Label>
+                      <Select value={leg.entityId || "none"} onValueChange={(value) => setExtraLegs((legs) => legs.map((item) => item.key === leg.key ? { ...item, entityId: value === "none" ? "" : value } : item))}>
+                        <SelectTrigger id={`${base}-entity`}><SelectValue placeholder="Selecciona financiera" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">Selecciona financiera</SelectItem>
+                          {financingEntities
+                            .filter((entity) => entity.id !== financingInstitutionId && !extraLegs.some((other) => other.key !== leg.key && other.entityId === entity.id))
+                            .map((entity) => (
+                              <SelectItem key={entity.id} value={entity.id}>{entity.name}</SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`${base}-principal`}>Monto</Label>
+                      <Input id={`${base}-principal`} type="number" min={0} step="0.01" value={leg.principal || ""} onChange={(e) => setExtraLegs((legs) => legs.map((item) => item.key === leg.key ? { ...item, principal: Number(e.target.value) || 0 } : item))} />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`${base}-term`}>Plazo (meses)</Label>
+                      <Input id={`${base}-term`} type="number" min={0} value={leg.term || ""} onChange={(e) => setExtraLegs((legs) => legs.map((item) => item.key === leg.key ? { ...item, term: Number(e.target.value) || 0 } : item))} />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`${base}-rate`}>Tasa anual (%)</Label>
+                      <Input id={`${base}-rate`} type="number" min={0} step="0.01" value={leg.rate || ""} onChange={(e) => setExtraLegs((legs) => legs.map((item) => item.key === leg.key ? { ...item, rate: Number(e.target.value) || 0 } : item))} />
+                    </div>
+                    <div className="flex justify-end md:col-span-5">
+                      <Button type="button" variant="ghost" size="sm" aria-label={`Quitar financiera ${index + 2}`} onClick={() => setExtraLegs((legs) => legs.filter((item) => item.key !== leg.key))}>Quitar</Button>
+                    </div>
+                  </div>
+                );
+              })}
+              {extraLegsOverflow ? (
+                <p className="text-sm font-medium text-destructive">Las otras financieras suman más que el monto a financiar por entidades externas.</p>
+              ) : null}
+              {legsIssues.length > 0 ? (
+                <ul role="alert" className="list-disc space-y-1 pl-5 text-sm font-medium text-destructive">
+                  {legsIssues.map((issue) => <li key={issue}>{issue}</li>)}
+                </ul>
               ) : null}
             </div>
 
             <div className="grid gap-2 md:col-span-2 border-t pt-4">
               <h3 className="text-sm font-semibold">Financiamiento directo del dealer (opcional)</h3>
               <p className="text-xs text-muted-foreground">
-                Porción que asume el dealer. No se agrega a la factura: genera una cuenta por cobrar separada del cliente.
+                Crédito propio del dealer. No se agrega a la factura: genera una cuenta por cobrar separada del cliente. Alfa Global y otras financieras no van aquí: son financieras externas.
               </p>
             </div>
             <div className="grid gap-2">
-               <HelpLabel htmlFor="dealer_financed_amount" help="Monto que financia directamente el dealer, además de lo que financia el banco.">Monto dealer</HelpLabel>
+               <HelpLabel htmlFor="dealer_financed_amount" help="Monto que financia directamente el dealer, además de lo que financian las financieras.">Monto dealer</HelpLabel>
               <Input
                 id="dealer_financed_amount"
                 name="dealer_financed_amount"
@@ -928,6 +1097,172 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
                 <p className="text-xs text-muted-foreground">Cuota estimada dealer: {fmtMoney(dealerPortion.payment, cur)}</p>
               ) : null}
             </div>
+            <div className="grid gap-3 md:col-span-2 border-t pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold">Gastos de cierre (opcional)</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Cada línea pertenece a una de las financieras de la venta. El monto, quién cobra y el ITBIS se capturan por operación; el sistema no aplica tarifas por defecto.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={chargeLegOptions.length === 0 || charges.length >= 12}
+                  onClick={() => {
+                    setCharges((rows) => [...rows, {
+                      key: nextChargeKey, legRef: chargeLegOptions[0]?.ref ?? "", concept: "Gastos de cierre", beneficiary: "financier", beneficiaryName: "",
+                      basis: "fixed", value: 0, mode: "paid", interest: false, tax: "none", taxRate: 18, includesTax: false, support: "", waiverReason: "", borneBy: "dealer"
+                    }]);
+                    setNextChargeKey((key) => key + 1);
+                  }}
+                >
+                  Agregar gasto de cierre
+                </Button>
+              </div>
+              {chargeLegOptions.length === 0 ? (
+                <p className="text-xs text-muted-foreground">Elige una financiera del catálogo (o el crédito del dealer) para poder agregar gastos de cierre.</p>
+              ) : null}
+              <input type="hidden" name="closing_charges" value={closingChargesPayload} />
+              {charges.map((row, rowIndex) => {
+                const base = `charge-${row.key}`;
+                const leg = chargeLegOptions.find((option) => option.ref === row.legRef);
+                const preview = leg
+                  ? computeClosingCharge(
+                      {
+                        leg_ref: row.legRef, concept: row.concept.trim(), beneficiary_kind: row.beneficiary, beneficiary_name: row.beneficiaryName.trim() || null,
+                        basis: row.basis, value: row.value, mode: row.mode, interest_on_charge: row.interest, tax_treatment: row.tax, tax_rate: row.taxRate,
+                        amount_includes_tax: row.includesTax, support_ref: row.support.trim() || null, waiver_reason: row.waiverReason.trim() || null,
+                        waiver_cost_borne_by: row.mode === "waived" ? row.borneBy : null
+                      },
+                      { legPrincipal: leg.principal, legTermMonths: leg.term, salePrice: totalVenta }
+                    )
+                  : { error: "Elige la financiera a la que pertenece este gasto." };
+                return (
+                  <div key={row.key} role="group" aria-label={`Gasto de cierre ${rowIndex + 1}`} className="grid gap-3 rounded-lg border bg-muted/20 p-3 md:grid-cols-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2 md:col-span-4">
+                      <p role="status" className={`text-sm font-medium ${preview.error ? "text-destructive" : "text-foreground"}`}>
+                        {preview.error
+                          ? preview.error
+                          : `Total ${fmtMoneyDecimal(preview.charge?.total_amount ?? 0, cur)}${preview.charge && preview.charge.tax_amount > 0 ? ` (ITBIS ${fmtMoneyDecimal(preview.charge.tax_amount, cur)})` : ""} · ${row.mode === "waived" ? "se condona" : row.mode === "financed" ? "se suma al capital de la financiera" : "se cobra al cierre"}`}
+                      </p>
+                      <Button type="button" variant="ghost" size="sm" aria-label={`Quitar gasto de cierre ${rowIndex + 1}`} onClick={() => setCharges((rows) => rows.filter((item) => item.key !== row.key))}>Quitar</Button>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`${base}-leg`}>Financiera</Label>
+                      <Select value={leg ? row.legRef : "none"} onValueChange={(value) => updateCharge(row.key, { legRef: value === "none" ? "" : value })}>
+                        <SelectTrigger id={`${base}-leg`}><SelectValue placeholder="Selecciona financiera" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">Selecciona financiera</SelectItem>
+                          {chargeLegOptions.map((option) => <SelectItem key={option.ref} value={option.ref}>{option.label}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="grid gap-2 md:col-span-2">
+                      <Label htmlFor={`${base}-concept`}>Concepto</Label>
+                      <Input id={`${base}-concept`} value={row.concept} maxLength={80} onChange={(e) => updateCharge(row.key, { concept: e.target.value })} />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`${base}-beneficiary`}>Quién cobra</Label>
+                      <Select value={row.beneficiary} onValueChange={(value) => updateCharge(row.key, { beneficiary: value as ChargeBeneficiary })}>
+                        <SelectTrigger id={`${base}-beneficiary`}><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {(Object.keys(BENEFICIARY_LABELS) as ChargeBeneficiary[]).map((kind) => <SelectItem key={kind} value={kind}>{BENEFICIARY_LABELS[kind]}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {row.beneficiary === "third_party" ? (
+                      <div className="grid gap-2 md:col-span-2">
+                        <Label htmlFor={`${base}-beneficiary-name`}>Nombre del tercero</Label>
+                        <Input id={`${base}-beneficiary-name`} value={row.beneficiaryName} maxLength={80} onChange={(e) => updateCharge(row.key, { beneficiaryName: e.target.value })} />
+                      </div>
+                    ) : null}
+                    <div className="grid gap-2">
+                      <Label htmlFor={`${base}-basis`}>Cómo se calcula</Label>
+                      <Select value={row.basis} onValueChange={(value) => updateCharge(row.key, { basis: value as ChargeBasis })}>
+                        <SelectTrigger id={`${base}-basis`}><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="fixed">Monto fijo o manual</SelectItem>
+                          <SelectItem value="percent_leg">% del monto de la financiera</SelectItem>
+                          <SelectItem value="percent_price">% del total de la venta</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`${base}-value`}>{row.basis === "fixed" ? "Monto" : "Porcentaje (%)"}</Label>
+                      <Input id={`${base}-value`} type="number" min={0} step="0.01" value={row.value || ""} onChange={(e) => updateCharge(row.key, { value: Number(e.target.value) || 0 })} />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`${base}-mode`}>Cobro</Label>
+                      <Select value={row.mode} onValueChange={(value) => updateCharge(row.key, { mode: value as ChargeMode })}>
+                        <SelectTrigger id={`${base}-mode`}><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="paid">Pagado al cierre</SelectItem>
+                          <SelectItem value="financed">Financiado</SelectItem>
+                          <SelectItem value="waived">Exonerado (condonado)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="grid gap-2">
+                      <Label htmlFor={`${base}-tax`}>ITBIS</Label>
+                      <Select value={row.tax} onValueChange={(value) => updateCharge(row.key, { tax: value as ChargeTaxTreatment })}>
+                        <SelectTrigger id={`${base}-tax`}><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">Sin ITBIS</SelectItem>
+                          <SelectItem value="taxable">Gravado</SelectItem>
+                          <SelectItem value="exempt">Exento</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {row.tax === "taxable" ? (
+                      <>
+                        <div className="grid gap-2">
+                          <Label htmlFor={`${base}-tax-rate`}>Tasa ITBIS (%)</Label>
+                          <Input id={`${base}-tax-rate`} type="number" min={0} step="0.01" value={row.taxRate || ""} onChange={(e) => updateCharge(row.key, { taxRate: Number(e.target.value) || 0 })} />
+                        </div>
+                        <div className="flex items-center gap-2 md:col-span-2 md:self-end md:pb-2">
+                          <Checkbox id={`${base}-incl`} checked={row.includesTax} onCheckedChange={(checked) => updateCharge(row.key, { includesTax: Boolean(checked) })} />
+                          <Label htmlFor={`${base}-incl`} className="cursor-pointer text-xs">El monto ya incluye ITBIS</Label>
+                        </div>
+                      </>
+                    ) : null}
+                    {row.mode === "financed" ? (
+                      <div className="flex items-center gap-2 md:col-span-4">
+                        <Checkbox id={`${base}-int`} checked={row.interest} onCheckedChange={(checked) => updateCharge(row.key, { interest: Boolean(checked) })} />
+                        <Label htmlFor={`${base}-int`} className="cursor-pointer text-xs">Este gasto financiado genera interés (a la tasa de esa financiera)</Label>
+                      </div>
+                    ) : null}
+                    {row.mode === "waived" ? (
+                      <>
+                        <div className="grid gap-2 md:col-span-2">
+                          <Label htmlFor={`${base}-waiver-reason`}>Motivo de la condonación</Label>
+                          <Input id={`${base}-waiver-reason`} value={row.waiverReason} maxLength={300} onChange={(e) => updateCharge(row.key, { waiverReason: e.target.value })} />
+                        </div>
+                        <div className="grid gap-2">
+                          <Label htmlFor={`${base}-borne-by`}>Quién asume el costo</Label>
+                          <Select value={row.borneBy} onValueChange={(value) => updateCharge(row.key, { borneBy: value as ChargeBeneficiary })}>
+                            <SelectTrigger id={`${base}-borne-by`}><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              {(Object.keys(BENEFICIARY_LABELS) as ChargeBeneficiary[]).map((kind) => <SelectItem key={kind} value={kind}>{BENEFICIARY_LABELS[kind]}</SelectItem>)}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </>
+                    ) : null}
+                    <div className="grid gap-2 md:col-span-4">
+                      <Label htmlFor={`${base}-support`}>Referencia del respaldo (contrato, recibo o factura)</Label>
+                      <Input id={`${base}-support`} value={row.support} maxLength={120} onChange={(e) => updateCharge(row.key, { support: e.target.value })} />
+                    </div>
+                  </div>
+                );
+              })}
+              {charges.some((row) => {
+                const leg = chargeLegOptions.find((option) => option.ref === row.legRef);
+                return !leg;
+              }) ? <p className="text-sm font-medium text-destructive">Hay gastos de cierre sin financiera asignada; revisa las financieras elegidas.</p> : null}
+            </div>
+
             <div className="grid gap-2">
                <HelpLabel htmlFor="due_date" help="Fecha límite para el pago asociado a la orden financiada.">Fecha límite de pago *</HelpLabel>
               <Input id="due_date" name="due_date" type="date" required={isFinanced} value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
@@ -1046,7 +1381,8 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
           <p className="text-xs text-muted-foreground">
             Reparto: {fmtMoney(downPayment, cur)} cobro inicial
             {split.tradeInAmount > 0 ? ` · ${fmtMoney(split.tradeInAmount, cur)} permuta` : ""}
-            {isFinanced ? ` · ${fmtMoney(split.bankAmount, cur)} banco` : ""}
+            {isFinanced ? ` · ${fmtMoney(primaryAmount, cur)} financiera principal` : ""}
+            {isFinanced && extraLegsTotal > 0 ? ` · ${fmtMoney(extraLegsTotal, cur)} otras financieras` : ""}
             {isFinanced && split.dealerAmount > 0 ? ` · ${fmtMoney(split.dealerAmount, cur)} dealer` : ""}
           </p>
         ) : null}
@@ -1064,7 +1400,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
       </div> : null}
 
       {state.error ? <p className="text-sm font-medium text-destructive">{state.error}</p> : null}
-      <Button type="submit" disabled={pending || Boolean(split.error) || Boolean(leadHandoffError) || policyPreviewBlocked || Boolean(hasTradeIn && tradeInAgreedValue > 0 && tradeInConversion && !tradeInConversion.ok)}>{pending ? "Creando…" : "Crear orden (borrador)"}</Button>
+      <Button type="submit" disabled={pending || Boolean(split.error) || extraLegsOverflow || chargesInvalid || legsIssues.length > 0 || Boolean(leadHandoffError) || policyPreviewBlocked || Boolean(hasTradeIn && tradeInAgreedValue > 0 && tradeInConversion && !tradeInConversion.ok)}>{pending ? "Creando…" : "Crear orden (borrador)"}</Button>
     </form>
   );
 }

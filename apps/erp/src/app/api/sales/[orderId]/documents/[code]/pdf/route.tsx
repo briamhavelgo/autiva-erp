@@ -6,6 +6,8 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { CuadrePdf, ReceiptPdf } from "@/lib/pdf-documents";
 import { documentFileName } from "@/lib/document-file-name";
 import { fmtDate } from "@/lib/format";
+import { financingLegLabel } from "@/lib/financing-legs";
+import { chargeModeLabel } from "@/lib/closing-charges";
 import { canViewModule } from "@/lib/permissions";
 import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { createSupabaseArtifactStore, generateSaleDocumentArtifact } from "@/lib/sale-document-artifacts";
@@ -30,10 +32,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
 
   const supabase = await createSupabaseServerClient();
   const dealerId = session.profile.dealer_id!;
-  const [{ data: order }, { data: dealer }, { data: feeRows }] = await Promise.all([
+  const [{ data: order }, { data: dealer }, { data: feeRows }, { data: legRows }, { data: chargeRows }] = await Promise.all([
     supabase.from("sale_orders").select(`*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(id, dealer_id, branch_id, stock_no, vin, make, model, year, color, mileage, engine, transmission, status, source, lot_number, co2_g_km, list_price, list_currency, acquired_at, arrived_at, location, description, created_at, updated_at, photos), profiles!sale_orders_salesperson_id_fkey(full_name)`).eq("id", orderId).eq("dealer_id", dealerId).maybeSingle(),
     supabase.from("dealers").select("name, legal_name, rnc, address, phone, email, logo_url").eq("id", dealerId).maybeSingle(),
-    supabase.from("sale_order_fees").select("concept, amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("sort_order")
+    supabase.from("sale_order_fees").select("concept, amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("sort_order"),
+    supabase.from("sale_order_financing_legs").select("id, position, creditor_kind, entity_name, principal, annual_rate, term_months").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position"),
+    supabase.from("sale_order_financing_leg_charges").select("leg_id, concept, mode, interest_on_charge, total_amount, tax_amount, beneficiary_kind, beneficiary_name, waiver_cost_borne_by").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position")
   ]);
   if (!order || !dealer) return new Response("Orden no encontrada", { status: 404 });
 
@@ -102,6 +106,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
               downPayment={Number(order.down_payment)}
               bankFinanced={Math.max(0, Number(order.financed_amount) - Number(order.dealer_financed_amount ?? 0))}
               dealerFinanced={Number(order.dealer_financed_amount ?? 0)}
+              financingLegs={(legRows ?? []).map((leg) => ({ label: financingLegLabel(leg), amount: Number(leg.principal) }))}
+              closingCharges={(chargeRows ?? []).map((charge) => ({ label: `Gasto de cierre · ${charge.concept}`, amount: Number(charge.total_amount), modeLabel: chargeModeLabel(charge) }))}
               fees={allFees}
               total={Number(order.total || Math.round((Number(order.sale_price) + feeGroups.chargeableTotal) * 100) / 100)}
               notes={order.notes}

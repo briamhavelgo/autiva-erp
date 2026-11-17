@@ -58,6 +58,8 @@ export default async function AccountingPage() {
         <Button asChild variant="outline" size="sm"><Link href="/accounting/settings">Configuración contable</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/catalog">Importar catálogo contable</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/imports">Importar apertura y auxiliares</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/journal">Libro diario</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/ledger">Libro mayor</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/reports">Estados financieros</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/reconciliation">Conciliación</Link></Button>
       </div>

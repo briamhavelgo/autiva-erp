@@ -71,7 +71,19 @@ export function canViewModule(role: string | null | undefined, module: Module): 
   return allowed.includes(role as Role);
 }
 
-const CRM_ROLES: Role[] = ["owner", "admin", "manager", "sales"];
+/**
+ * Roles que pueden leer la tabla `documents`. Replica la política RLS `tenant_select` de
+ * `20261104120000_read_rbac_hardening.sql`: si cambia allí, debe cambiar aquí. Sirve para no
+ * mostrar «0 recibidos» cuando la consulta vuelve vacía porque RLS oculta las filas.
+ */
+export const DOCUMENT_READ_ROLES: Role[] = ["owner", "admin", "manager", "viewer"];
+
+export function canReadDocuments(role: string | null | undefined): boolean {
+  if (!role) return false;
+  return DOCUMENT_READ_ROLES.includes(role as Role);
+}
+
+const CRM_ROLES: Role[] =["owner", "admin", "manager", "sales"];
 
 export function canAccessCRM(role: string | null | undefined): boolean {
   if (!role) return false;
