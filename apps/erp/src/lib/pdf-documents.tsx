@@ -223,6 +223,8 @@ export type CuadrePdfProps = {
   bankFinanced: number;
   dealerFinanced: number;
   financingLegs?: Array<{ label: string; amount: number }>;
+  /** Gastos de cierre por tramo; van aparte del precio y no suman al total comercial. */
+  closingCharges?: Array<{ label: string; amount: number; modeLabel: string }>;
   fees: Array<{ label: string; amount: string; modeLabel: string }>;
   total: number;
   notes?: string | null;
@@ -230,7 +232,7 @@ export type CuadrePdfProps = {
   draftLabel?: string | null;
 };
 
-export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, price, downPayment, bankFinanced, dealerFinanced, financingLegs = [], fees, total, notes, taxNote = "Los importes se expresan en la moneda indicada; el desglose fiscal se emite en la factura.", draftLabel = null }: CuadrePdfProps) {
+export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, price, downPayment, bankFinanced, dealerFinanced, financingLegs = [], closingCharges = [], fees, total, notes, taxNote = "Los importes se expresan en la moneda indicada; el desglose fiscal se emite en la factura.", draftLabel = null }: CuadrePdfProps) {
   return (
     <Document title={`${customer.fullName} CUADRE ${orderNo}`} author="Autiva">
       <Page size="LETTER" style={styles.page}>
@@ -263,6 +265,14 @@ export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, 
               </>}
           <View style={[styles.totalRow, styles.grandTotal]}><Text>Total comercial</Text><Text>{money(total, currency)}</Text></View>
         </View>
+        {closingCharges.length > 0 ? (
+          <View style={styles.totals}>
+            <Text style={styles.small}>Gastos de cierre (aparte del precio; no suman al total comercial)</Text>
+            {closingCharges.map((charge, index) => (
+              <View key={`${index}-${charge.label}`} style={styles.totalRow}><Text>{charge.label} · {charge.modeLabel}</Text><Text>{money(charge.amount, currency)}</Text></View>
+            ))}
+          </View>
+        ) : null}
         <Text style={styles.small}>{taxNote} Los conceptos informativos o incluidos no se suman de nuevo.</Text>
         {notes ? <Text style={styles.paragraph}>Observaciones: {notes}</Text> : null}
         <View style={styles.signatures}><View style={styles.signature}><Text>PREPARADO POR</Text></View><View style={styles.signature}><Text>AUTORIZADO POR</Text></View></View>

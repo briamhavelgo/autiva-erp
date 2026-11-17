@@ -179,6 +179,16 @@ export function computeClosingCharge(
   };
 }
 
+const BENEFICIARY_NAMES: Record<ChargeBeneficiary, string> = { dealer: "el dealer", financier: "la financiera", third_party: "un tercero" };
+
+/** Texto del estado de una línea para pantallas y documentos. */
+export function chargeModeLabel(charge: { mode: string; interest_on_charge: boolean; waiver_cost_borne_by?: string | null }): string {
+  if (charge.mode === "paid") return "Pagado al cierre";
+  if (charge.mode === "financed") return charge.interest_on_charge ? "Financiado con interés" : "Financiado sin interés";
+  const borne = BENEFICIARY_NAMES[(charge.waiver_cost_borne_by ?? "") as ChargeBeneficiary];
+  return borne ? `Condonado (lo asume ${borne})` : "Condonado";
+}
+
 export interface LegChargesResult {
   paidAtClosing: number;
   financedTotal: number;
