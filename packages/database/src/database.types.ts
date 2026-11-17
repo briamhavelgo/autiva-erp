@@ -1439,12 +1439,14 @@ export type Database = {
           cedula_enc: string | null
           cedula_hash: string | null
           cedula_verified: boolean
+          civil_status: string | null
           created_at: string
           dealer_id: string
           email: string | null
           full_name: string
           id: string
           is_company: boolean
+          nationality: string | null
           notes: string | null
           phone: string | null
           rnc_enc: string | null
@@ -1530,6 +1532,7 @@ export type Database = {
           is_active: boolean
           kind: string
           name: string
+          rnc: string | null
         }
         Insert: {
           created_at?: string
@@ -1538,6 +1541,7 @@ export type Database = {
           is_active?: boolean
           kind: string
           name: string
+          rnc?: string | null
         }
         Update: {
           created_at?: string
@@ -1546,6 +1550,7 @@ export type Database = {
           is_active?: boolean
           kind?: string
           name?: string
+          rnc?: string | null
         }
         Relationships: [
           {
@@ -1897,7 +1902,12 @@ export type Database = {
           id: string
           issuer_document: string | null
           issuer_document_type: string
+          default_warranty_coverage: string | null
+          default_warranty_days: number | null
+          default_warranty_mileage: number | null
+          default_warranty_months: number | null
           legal_name: string | null
+          legal_representative: string | null
           license_exempt: boolean
           limits: Json
           logo_url: string | null
@@ -2154,39 +2164,66 @@ export type Database = {
       }
       documents: {
         Row: {
+          artifact_id: string | null
           category: string | null
           created_at: string
           dealer_id: string
+          evidence_entity_id: string | null
+          evidence_entity_type: string | null
           file_path: string | null
           id: string
+          is_external_evidence: boolean
+          is_signed_copy: boolean
           mime: string | null
           name: string
+          review_notes: string | null
+          review_status: string
+          reviewed_at: string | null
+          reviewed_by: string | null
           sale_document_code: string | null
           sale_order_id: string | null
           size: number | null
           uploaded_by: string | null
         }
         Insert: {
+          artifact_id?: string | null
           category?: string | null
           created_at?: string
           dealer_id: string
+          evidence_entity_id?: string | null
+          evidence_entity_type?: string | null
           file_path?: string | null
           id?: string
+          is_external_evidence?: boolean
+          is_signed_copy?: boolean
           mime?: string | null
           name: string
+          review_notes?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           sale_document_code?: string | null
           sale_order_id?: string | null
           size?: number | null
           uploaded_by?: string | null
         }
         Update: {
+          artifact_id?: string | null
           category?: string | null
           created_at?: string
           dealer_id?: string
+          evidence_entity_id?: string | null
+          evidence_entity_type?: string | null
           file_path?: string | null
           id?: string
+          is_external_evidence?: boolean
+          is_signed_copy?: boolean
           mime?: string | null
           name?: string
+          review_notes?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           sale_document_code?: string | null
           sale_order_id?: string | null
           size?: number | null
@@ -4647,6 +4684,57 @@ export type Database = {
           },
         ]
       }
+      sale_document_compliance: {
+        Row: {
+          dealer_id: string
+          document_code: string
+          id: string
+          is_stale: boolean
+          latest_artifact_id: string | null
+          review_notes: string | null
+          review_status: string
+          reviewed_at: string | null
+          reviewed_by: string | null
+          sale_order_id: string
+          signed_document_id: string | null
+          stale_reason: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          dealer_id: string
+          document_code: string
+          id?: string
+          is_stale?: boolean
+          latest_artifact_id?: string | null
+          review_notes?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          sale_order_id: string
+          signed_document_id?: string | null
+          stale_reason?: string | null
+          status: string
+          updated_at?: string
+        }
+        Update: {
+          dealer_id?: string
+          document_code?: string
+          id?: string
+          is_stale?: boolean
+          latest_artifact_id?: string | null
+          review_notes?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          sale_order_id?: string
+          signed_document_id?: string | null
+          stale_reason?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       sale_document_policies: {
         Row: {
           approved_at: string | null
@@ -4759,6 +4847,7 @@ export type Database = {
           marbete_amount: number
           ncf_type: Database["public"]["Enums"]["ncf_type"] | null
           notes: string | null
+          operation_context: Json
           order_no: string
           origin_bank_id: string | null
           payment_method: string | null
@@ -4841,6 +4930,7 @@ export type Database = {
           marbete_amount?: number
           ncf_type?: Database["public"]["Enums"]["ncf_type"] | null
           notes?: string | null
+          operation_context?: Json
           order_no?: string
           origin_bank_id?: string | null
           payment_method?: string | null
@@ -4981,10 +5071,13 @@ export type Database = {
           currency: Database["public"]["Enums"]["currency"]
           dealer_id: string
           document_id: string
+          has_pending_loan: boolean
           id: string
           owner_id: string
+          pending_loan_amount: number
           received_at: string
           sale_order_id: string
+          settlement_mode: string
           vehicle_id: string
         }
         Insert: {
@@ -6384,6 +6477,7 @@ export type Database = {
           photos: string[]
           placa_amount: number | null
           placa_currency: Database["public"]["Enums"]["currency"]
+          plate: string | null
           purchase_currency: Database["public"]["Enums"]["currency"]
           purchase_price: number | null
           source: string
@@ -6391,6 +6485,7 @@ export type Database = {
           stock_no: string
           supplier_id: string | null
           transmission: string | null
+          vehicle_type: string | null
           updated_at: string
           vin: string
           year: number | null
