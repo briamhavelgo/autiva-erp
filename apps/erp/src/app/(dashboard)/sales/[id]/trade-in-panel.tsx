@@ -1,158 +1,545 @@
 "use client";
 
-import { useActionState } from "react";
-import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
-import { fmtDate, fmtMoney } from "@/lib/format";
-import { SALE_DOCUMENT_LABELS } from "@/lib/sale-document-requirements";
-import { registerTradeInAction } from "./trade-in-actions";
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Input,
+  Label,
+  Select,
+  SelectContent,
+  SelectEmpty,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from "@autiva/ui/components";
+import { ArrowLeftRight, ExternalLink, RotateCcw } from "lucide-react";
+import { fmtDate, fmtMoney, fmtMoneyDecimal, ORDER_STATUS_LABELS, VEHICLE_STATUS_LABELS } from "@/lib/format";
+import { convertTradeInToSaleCurrency } from "@/lib/sale-trade-in";
+import { useToastAction } from "@/lib/use-toast-action";
+import { registerSaleTradeInAction, voidSaleTradeInAction } from "../actions";
 
-export interface TradeInView {
+export interface TradeInRecordView {
   id: string;
-  vehicleLabel: string;
-  ownerName: string;
-  documentId: string;
-  documentName: string;
-  agreedValue: number;
+  vehicle_id: string;
+  owner_id: string;
+  owner_authorization_ref: string | null;
+  purchase_order_id: string;
+  acquisition_doc_ref: string;
+  agreed_value: number;
   currency: "DOP" | "USD";
-  receivedAt: string;
+  exchange_rate: number | null;
+  applied_amount: number;
+  received_at: string;
+  notes: string | null;
+  status: string;
+  void_reason: string | null;
+  voided_at: string | null;
+  vehicle: {
+    id: string;
+    stock_no: string;
+    vin: string;
+    make: string;
+    model: string;
+    year: number | null;
+    status: string;
+  } | null;
+  owner: {
+    id: string;
+    full_name: string;
+  } | null;
+  purchase_order: {
+    id: string;
+    po_no: string;
+    status: string;
+    total: number;
+    currency: string;
+    dealer_invoice_no: string | null;
+  } | null;
 }
 
-export interface TradeInVehicleOption {
+interface TradeInVehicleOption {
   id: string;
-  make: string;
-  model: string;
-  year: number | null;
-  vin: string;
-  stockNo: string;
+  label: string;
+  purchase_price: number | null;
+  purchase_currency: string;
+  dealer_invoice_no: string | null;
 }
 
-export interface TradeInDocumentOption {
-  id: string;
-  name: string;
-  saleDocumentCode: string | null;
+interface Props {
+  orderId: string;
+  customerId: string | null;
+  orderCurrency: "DOP" | "USD";
+  orderStatus: string;
+  saleType: string;
+  downPayment: number;
+  orderTotal: number;
+  dealerFinancedAmount: number;
+  defaultExchangeRate: number | null;
+  canEdit: boolean;
+  activeTradeIn: TradeInRecordView | null;
+  voidedTradeIns: TradeInRecordView[];
+  resaleOrder: { id: string; order_no: string; status: string } | null;
+  customers: { id: string; full_name: string }[];
+  tradeInVehicles: TradeInVehicleOption[];
 }
+
+const PO_STATUS_LABELS: Record<string, string> = {
+  draft: "Borrador",
+  placed: "Emitida",
+  received: "Recibida",
+  cancelled: "Cancelada"
+};
 
 export function SaleTradeInPanel({
   orderId,
-  canEdit,
-  tradeIn,
+  customerId,
+  orderCurrency,
   orderStatus,
-  vehicles,
-  owners,
-  documents,
-  today
-}: {
-  orderId: string;
-  canEdit: boolean;
-  tradeIn: TradeInView | null;
-  orderStatus: string;
-  vehicles: TradeInVehicleOption[];
-  owners: Array<{ id: string; fullName: string }>;
-  documents: TradeInDocumentOption[];
-  today: string;
-}) {
-  const [state, action, pending] = useActionState(registerTradeInAction, {});
+  saleType,
+  downPayment,
+  orderTotal,
+  dealerFinancedAmount,
+  defaultExchangeRate,
+  canEdit,
+  activeTradeIn,
+  voidedTradeIns,
+  resaleOrder,
+  customers,
+  tradeInVehicles
+}: Props) {
+  const registerAction = useToastAction(registerSaleTradeInAction);
+  const voidAction = useToastAction(voidSaleTradeInAction);
 
-  if (tradeIn) {
-    return (
-      <div className="space-y-3 text-sm">
-        <dl className="grid gap-2 sm:grid-cols-2">
-          <div><dt className="text-muted-foreground">Vehículo recibido</dt><dd className="font-medium">{tradeIn.vehicleLabel}</dd></div>
-          <div><dt className="text-muted-foreground">Propietario / titular</dt><dd className="font-medium">{tradeIn.ownerName}</dd></div>
-          <div><dt className="text-muted-foreground">Valor pactado</dt><dd className="font-medium">{fmtMoney(tradeIn.agreedValue, tradeIn.currency)}</dd></div>
-          <div><dt className="text-muted-foreground">Fecha de recepción</dt><dd className="font-medium">{fmtDate(tradeIn.receivedAt)}</dd></div>
-          <div className="sm:col-span-2">
-            <dt className="text-muted-foreground">Comprobante de adquisición</dt>
-            <dd>
-              <a className="font-medium underline-offset-4 hover:underline" href={`/api/documents/${tradeIn.documentId}`} target="_blank" rel="noreferrer">
-                {tradeIn.documentName}
-              </a>
-            </dd>
-          </div>
-        </dl>
-        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
-          Venta con permuta registrada. La cancelación está bloqueada hasta que se apruebe la política de devolución de la unidad y de ajuste de inicial/saldos.
-        </p>
-      </div>
-    );
-  }
+  const [showForm, setShowForm] = useState(false);
+  const [mode, setMode] = useState<"new" | "existing">("new");
+  const [vehicleId, setVehicleId] = useState("");
+  const [stockNo, setStockNo] = useState("");
+  const [vin, setVin] = useState("");
+  const [make, setMake] = useState("");
+  const [model, setModel] = useState("");
+  const [year, setYear] = useState("");
+  const [color, setColor] = useState("");
+  const [mileage, setMileage] = useState("0");
+  const [ownerId, setOwnerId] = useState(customerId ?? "");
+  const [ownerAuthRef, setOwnerAuthRef] = useState("");
+  const [acquisitionRef, setAcquisitionRef] = useState("");
+  const [currency, setCurrency] = useState<"DOP" | "USD">(orderCurrency);
+  const [agreedValue, setAgreedValue] = useState(0);
+  const [exchangeRate, setExchangeRate] = useState<string>(defaultExchangeRate ? String(defaultExchangeRate) : "");
+  const [receivedAt, setReceivedAt] = useState(() => new Date().toISOString().slice(0, 10));
+  const [notes, setNotes] = useState("");
+  const [voidReason, setVoidReason] = useState("");
 
-  if (!canEdit) {
-    return <p className="text-sm text-muted-foreground">No tienes permiso para registrar una permuta en esta venta.</p>;
-  }
-  if (orderStatus !== "draft" && orderStatus !== "confirmed") {
-    return <p className="text-sm text-muted-foreground">La permuta solo puede registrarse antes de facturar la venta.</p>;
-  }
-  if (documents.length === 0) {
-    return <p className="text-sm text-muted-foreground">Adjunta primero el comprobante de adquisición en el expediente documental de la orden. La permuta no se registra sin soporte.</p>;
-  }
-  if (vehicles.length === 0 || owners.length === 0) {
-    return <p className="text-sm text-muted-foreground">Registra el vehículo recibido y su propietario/titular antes de vincular la permuta.</p>;
-  }
+  const isOrderEditable = orderStatus === "draft" || orderStatus === "confirmed";
+  const effectiveOwnerId = ownerId || customerId || "";
+  const requiresOwnerAuth = Boolean(customerId && effectiveOwnerId && effectiveOwnerId !== customerId);
+  const needsExchangeRate = currency !== orderCurrency;
+
+  const conversion = useMemo(() => {
+    if (agreedValue <= 0) return null;
+    const rate = exchangeRate ? Number(exchangeRate) : null;
+    return convertTradeInToSaleCurrency({
+      agreedValue,
+      tradeInCurrency: currency,
+      saleCurrency: orderCurrency,
+      exchangeRate: rate
+    });
+  }, [agreedValue, currency, orderCurrency, exchangeRate]);
+
+  const maxAllowedTradeIn = saleType === "cash"
+    ? Math.max(0, Math.round((orderTotal - downPayment) * 100) / 100)
+    : Math.max(0, Math.round((orderTotal - downPayment - dealerFinancedAmount) * 100) / 100);
+  const exceedsMax = Boolean(conversion?.ok && conversion.appliedAmount > maxAllowedTradeIn + 0.01);
+
+  const handleExistingSelect = (id: string) => {
+    setVehicleId(id);
+    const chosen = tradeInVehicles.find((item) => item.id === id);
+    if (chosen) {
+      if (chosen.purchase_price && chosen.purchase_price > 0) {
+        setAgreedValue(Number(chosen.purchase_price));
+      }
+      if (chosen.purchase_currency === "DOP" || chosen.purchase_currency === "USD") {
+        setCurrency(chosen.purchase_currency);
+      }
+      if (chosen.dealer_invoice_no) {
+        setAcquisitionRef(chosen.dealer_invoice_no);
+      }
+    }
+  };
 
   return (
-    <form action={action} className="grid gap-3 sm:grid-cols-2">
-      <input type="hidden" name="order_id" value={orderId} />
-      <div className="space-y-2">
-        <Label htmlFor="trade-in-vehicle">Vehículo recibido</Label>
-        <Select name="vehicle_id" required>
-          <SelectTrigger id="trade-in-vehicle"><SelectValue placeholder="Selecciona la unidad recibida" /></SelectTrigger>
-          <SelectContent>
-            {vehicles.map((vehicle) => (
-              <SelectItem key={vehicle.id} value={vehicle.id}>
-                {vehicle.make} {vehicle.model} {vehicle.year ?? ""} · {vehicle.vin} · {vehicle.stockNo}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="trade-in-owner">Propietario / titular</Label>
-        <Select name="owner_id" required>
-          <SelectTrigger id="trade-in-owner"><SelectValue placeholder="Selecciona el titular" /></SelectTrigger>
-          <SelectContent>
-            {owners.map((owner) => <SelectItem key={owner.id} value={owner.id}>{owner.fullName}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="space-y-2 sm:col-span-2">
-        <Label htmlFor="trade-in-document">Comprobante de adquisición</Label>
-        <Select name="document_id" required>
-          <SelectTrigger id="trade-in-document"><SelectValue placeholder="Selecciona el documento del expediente" /></SelectTrigger>
-          <SelectContent>
-            {documents.map((document) => (
-              <SelectItem key={document.id} value={document.id}>
-                {document.saleDocumentCode ? `${SALE_DOCUMENT_LABELS[document.saleDocumentCode] ?? document.saleDocumentCode} · ` : ""}{document.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="trade-in-value">Valor pactado</Label>
-        <Input id="trade-in-value" name="agreed_value" type="number" min="0.01" step="0.01" required placeholder="0.00" />
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-2">
-          <Label htmlFor="trade-in-currency">Moneda</Label>
-          <Select name="currency" defaultValue="DOP">
-            <SelectTrigger id="trade-in-currency"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="DOP">DOP</SelectItem>
-              <SelectItem value="USD">USD</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="trade-in-date">Recepción</Label>
-          <Input id="trade-in-date" name="received_at" type="date" defaultValue={today} required />
-        </div>
-      </div>
-      <div className="sm:col-span-2">
-        <Button type="submit" size="sm" disabled={pending}>{pending ? "Registrando..." : "Registrar permuta"}</Button>
-        {state.error ? <p className="mt-2 text-sm text-destructive">{state.error}</p> : null}
-        {state.success ? <p className="mt-2 text-sm text-muted-foreground">{state.success}</p> : null}
-      </div>
-    </form>
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <ArrowLeftRight className="h-4 w-4 text-muted-foreground" />
+          Permuta y vínculo de compra
+        </CardTitle>
+        {activeTradeIn ? (
+          <Badge variant="outline">Activa · {fmtMoney(activeTradeIn.applied_amount, orderCurrency)}</Badge>
+        ) : (
+          <Badge variant="outline">Sin permuta activa</Badge>
+        )}
+      </CardHeader>
+
+      <CardContent className="space-y-4 text-sm">
+        {activeTradeIn ? (
+          <div className="space-y-3 rounded-lg border bg-muted/20 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="font-semibold">
+                  {activeTradeIn.vehicle
+                    ? `${activeTradeIn.vehicle.make} ${activeTradeIn.vehicle.model} ${activeTradeIn.vehicle.year ?? ""}`
+                    : "Vehículo recibido"}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Stock {activeTradeIn.vehicle?.stock_no ?? "-"} ·{" "}
+                  <span className="font-mono">{activeTradeIn.vehicle?.vin ?? "-"}</span>
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {activeTradeIn.vehicle ? (
+                  <Badge variant="outline">
+                    {VEHICLE_STATUS_LABELS[activeTradeIn.vehicle.status] ?? activeTradeIn.vehicle.status}
+                  </Badge>
+                ) : null}
+                <Button asChild size="sm" variant="outline">
+                  <Link href={`/inventory/${activeTradeIn.vehicle_id}`}>
+                    Ver ficha
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </Link>
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <p className="text-xs text-muted-foreground">Titular de la unidad</p>
+                <p className="font-medium">{activeTradeIn.owner?.full_name ?? "-"}</p>
+                {activeTradeIn.owner_authorization_ref ? (
+                  <p className="text-xs text-muted-foreground">Autorización: {activeTradeIn.owner_authorization_ref}</p>
+                ) : null}
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Compra relacionada</p>
+                <p className="font-medium">
+                  {activeTradeIn.purchase_order?.po_no ?? "-"}{" "}
+                  <span className="text-xs font-normal text-muted-foreground">
+                    ({PO_STATUS_LABELS[activeTradeIn.purchase_order?.status ?? ""] ?? activeTradeIn.purchase_order?.status ?? "-"})
+                  </span>
+                </p>
+                <p className="text-xs text-muted-foreground">Comprobante: {activeTradeIn.acquisition_doc_ref}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Valoración y aplicación</p>
+                <p className="font-medium">
+                  Pactado: {fmtMoneyDecimal(activeTradeIn.agreed_value, activeTradeIn.currency)}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Aplicado: <b>{fmtMoney(activeTradeIn.applied_amount, orderCurrency)}</b>
+                  {activeTradeIn.exchange_rate ? ` (tasa ${Number(activeTradeIn.exchange_rate).toFixed(4)})` : ""} · {fmtDate(activeTradeIn.received_at)}
+                </p>
+              </div>
+            </div>
+
+            {activeTradeIn.notes ? (
+              <p className="text-xs text-muted-foreground border-t pt-2">{activeTradeIn.notes}</p>
+            ) : null}
+
+            {resaleOrder ? (
+              <div className="rounded-md border bg-background px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Unidad recibida asociada a reventa:{" "}
+                  <b>{resaleOrder.order_no}</b> ({ORDER_STATUS_LABELS[resaleOrder.status] ?? resaleOrder.status})
+                </span>
+                <Link href={`/sales/${resaleOrder.id}`} className="underline underline-offset-2 font-medium">
+                  Abrir orden de reventa
+                </Link>
+              </div>
+            ) : null}
+
+            {canEdit && isOrderEditable ? (
+              saleType === "financed" ? (
+                <form action={voidAction.submit} className="space-y-2 border-t pt-3">
+                  <input type="hidden" name="order_id" value={orderId} />
+                  <Label htmlFor="void_trade_in_reason" className="text-xs">
+                    Anular permuta antes de facturar (el monto pendiente se traslada al financiamiento bancario)
+                  </Label>
+                  <div className="flex flex-wrap gap-2">
+                    <Input
+                      id="void_trade_in_reason"
+                      name="void_reason"
+                      value={voidReason}
+                      onChange={(e) => setVoidReason(e.target.value)}
+                      placeholder="Motivo de anulación (mínimo 5 caracteres)"
+                      minLength={5}
+                      maxLength={300}
+                      required
+                      className="min-w-[240px] flex-1"
+                    />
+                    <Button type="submit" variant="destructive" size="sm" disabled={voidAction.pending}>
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      {voidAction.pending ? "Anulando…" : "Anular permuta"}
+                    </Button>
+                  </div>
+                  {voidAction.state.error ? <p className="text-xs text-destructive">{voidAction.state.error}</p> : null}
+                </form>
+              ) : (
+                <p className="border-t pt-2 text-xs text-muted-foreground">
+                  En ventas de contado debes cancelar la orden completa para revertir la permuta aplicada.
+                </p>
+              )
+            ) : null}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {!isOrderEditable ? (
+              <p className="text-muted-foreground">La orden ya no admite registro de permutas.</p>
+            ) : !canEdit ? (
+              <p className="text-muted-foreground">No hay permuta vinculada a esta orden.</p>
+            ) : saleType === "cash" && downPayment > 0 ? (
+              <p className="text-muted-foreground">
+                En ventas de contado con cobro inicial ya registrado, cancela la orden y créala nuevamente con la permuta para ajustar el efectivo.
+              </p>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-muted-foreground">
+                    Puedes recibir un vehículo como parte de pago antes de facturar. Disponible máximo: <b>{fmtMoney(maxAllowedTradeIn, orderCurrency)}</b>.
+                  </p>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setShowForm((v) => !v)}>
+                    {showForm ? "Cerrar formulario" : "Vincular permuta"}
+                  </Button>
+                </div>
+
+                {showForm ? (
+                  <form action={registerAction.submit} className="grid gap-3 rounded-lg border bg-muted/20 p-4 md:grid-cols-2">
+                    <input type="hidden" name="order_id" value={orderId} />
+                    <input type="hidden" name="has_trade_in" value="on" />
+
+                    <div className="grid gap-1.5">
+                      <Label>Origen de la unidad recibida *</Label>
+                      <Select name="trade_in_mode" value={mode} onValueChange={(v) => setMode(v === "existing" ? "existing" : "new")}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="new">Registrar vehículo nuevo en permuta</SelectItem>
+                          <SelectItem value="existing">Seleccionar unidad trade-in existente</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {mode === "existing" ? (
+                      <div className="grid gap-1.5">
+                        <Label>Unidad en inventario (origen permuta) *</Label>
+                        <Select name="trade_in_vehicle_id" value={vehicleId} onValueChange={handleExistingSelect}>
+                          <SelectTrigger><SelectValue placeholder="Selecciona unidad elegible" /></SelectTrigger>
+                          <SelectContent>
+                            {tradeInVehicles.length ? tradeInVehicles.map((v) => (
+                              <SelectItem key={v.id} value={v.id}>{v.label}</SelectItem>
+                            )) : <SelectEmpty>No hay unidades trade-in libres disponibles.</SelectEmpty>}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid gap-1.5">
+                          <Label htmlFor="panel_trade_in_stock_no">Stock *</Label>
+                          <Input id="panel_trade_in_stock_no" name="trade_in_stock_no" value={stockNo} onChange={(e) => setStockNo(e.target.value)} required maxLength={60} />
+                        </div>
+                        <div className="grid gap-1.5">
+                          <Label htmlFor="panel_trade_in_vin">VIN *</Label>
+                          <Input id="panel_trade_in_vin" name="trade_in_vin" value={vin} onChange={(e) => setVin(e.target.value.toUpperCase())} required minLength={5} maxLength={17} />
+                        </div>
+                        <div className="grid gap-1.5">
+                          <Label htmlFor="panel_trade_in_make">Marca *</Label>
+                          <Input id="panel_trade_in_make" name="trade_in_make" value={make} onChange={(e) => setMake(e.target.value)} required />
+                        </div>
+                        <div className="grid gap-1.5">
+                          <Label htmlFor="panel_trade_in_model">Modelo *</Label>
+                          <Input id="panel_trade_in_model" name="trade_in_model" value={model} onChange={(e) => setModel(e.target.value)} required />
+                        </div>
+                        <div className="grid gap-1.5">
+                          <Label htmlFor="panel_trade_in_year">Año</Label>
+                          <Input id="panel_trade_in_year" name="trade_in_year" type="number" min={1900} max={2100} value={year} onChange={(e) => setYear(e.target.value)} />
+                        </div>
+                        <div className="grid gap-1.5">
+                          <Label htmlFor="panel_trade_in_color">Color</Label>
+                          <Input id="panel_trade_in_color" name="trade_in_color" value={color} onChange={(e) => setColor(e.target.value)} />
+                        </div>
+                        <div className="grid gap-1.5">
+                          <Label htmlFor="panel_trade_in_mileage">Millaje / Km</Label>
+                          <Input id="panel_trade_in_mileage" name="trade_in_mileage" type="number" min={0} value={mileage} onChange={(e) => setMileage(e.target.value)} />
+                        </div>
+                      </>
+                    )}
+
+                    <div className="grid gap-1.5">
+                      <Label>Titular *</Label>
+                      <Select name="trade_in_owner_id" value={effectiveOwnerId} onValueChange={setOwnerId}>
+                        <SelectTrigger><SelectValue placeholder="Selecciona titular" /></SelectTrigger>
+                        <SelectContent>
+                          {customers.map((c) => (
+                            <SelectItem key={c.id} value={c.id}>
+                              {c.id === customerId ? `${c.full_name} (comprador)` : c.full_name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {requiresOwnerAuth ? (
+                      <div className="grid gap-1.5">
+                        <Label htmlFor="panel_trade_in_auth_ref">Autorización de venta del titular *</Label>
+                        <Input
+                          id="panel_trade_in_auth_ref"
+                          name="trade_in_authorization_ref"
+                          value={ownerAuthRef}
+                          onChange={(e) => setOwnerAuthRef(e.target.value)}
+                          required
+                          minLength={3}
+                          maxLength={120}
+                          placeholder="Poder o autorización"
+                        />
+                      </div>
+                    ) : null}
+
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="panel_trade_in_acq_ref">Referencia comprobante / acto *</Label>
+                      <Input
+                        id="panel_trade_in_acq_ref"
+                        name="trade_in_acquisition_ref"
+                        value={acquisitionRef}
+                        onChange={(e) => setAcquisitionRef(e.target.value)}
+                        required
+                        minLength={2}
+                        maxLength={120}
+                        placeholder="Ej. ACT-PERM-001"
+                      />
+                    </div>
+
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="panel_trade_in_agreed_value">Valor acordado *</Label>
+                      <Input
+                        id="panel_trade_in_agreed_value"
+                        name="trade_in_agreed_value"
+                        type="number"
+                        min={0.01}
+                        step="0.01"
+                        required
+                        value={agreedValue || ""}
+                        onChange={(e) => setAgreedValue(Number(e.target.value) || 0)}
+                      />
+                    </div>
+
+                    <div className="grid gap-1.5">
+                      <Label>Moneda de valoración *</Label>
+                      <Select name="trade_in_currency" value={currency} onValueChange={(v) => setCurrency(v === "USD" ? "USD" : "DOP")}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="DOP">DOP</SelectItem>
+                          <SelectItem value="USD">USD</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {needsExchangeRate ? (
+                      <div className="grid gap-1.5">
+                        <Label htmlFor="panel_trade_in_rate">Tasa de cambio USD→DOP *</Label>
+                        <Input
+                          id="panel_trade_in_rate"
+                          name="trade_in_exchange_rate"
+                          type="number"
+                          min={0.0001}
+                          step="0.0001"
+                          required
+                          value={exchangeRate}
+                          onChange={(e) => setExchangeRate(e.target.value)}
+                          placeholder="Ej. 60.2500"
+                        />
+                      </div>
+                    ) : (
+                      <input type="hidden" name="trade_in_exchange_rate" value={exchangeRate} />
+                    )}
+
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="panel_trade_in_received_at">Fecha de recepción *</Label>
+                      <Input
+                        id="panel_trade_in_received_at"
+                        name="trade_in_received_at"
+                        type="date"
+                        required
+                        value={receivedAt}
+                        onChange={(e) => setReceivedAt(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="grid gap-1.5 md:col-span-2">
+                      <Label htmlFor="panel_trade_in_notes">Observaciones</Label>
+                      <Input
+                        id="panel_trade_in_notes"
+                        name="trade_in_notes"
+                        maxLength={500}
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                      />
+                    </div>
+
+                    {conversion && !conversion.ok ? (
+                      <p className="text-xs font-medium text-destructive md:col-span-2">{conversion.error}</p>
+                    ) : conversion?.ok ? (
+                      <p className={`text-xs md:col-span-2 ${exceedsMax ? "font-medium text-destructive" : "text-muted-foreground"}`}>
+                        {exceedsMax
+                          ? `El monto aplicado (${fmtMoney(conversion.appliedAmount, orderCurrency)}) supera el saldo disponible (${fmtMoney(maxAllowedTradeIn, orderCurrency)}).`
+                          : `Se aplicarán ${fmtMoney(conversion.appliedAmount, orderCurrency)} como parte de pago de la orden.`}
+                      </p>
+                    ) : null}
+
+                    {registerAction.state.error ? (
+                      <p className="text-xs font-medium text-destructive md:col-span-2">{registerAction.state.error}</p>
+                    ) : null}
+
+                    <div className="md:col-span-2">
+                      <Button
+                        type="submit"
+                        disabled={registerAction.pending || exceedsMax || Boolean(conversion && !conversion.ok)}
+                      >
+                        {registerAction.pending ? "Registrando…" : "Registrar permuta"}
+                      </Button>
+                    </div>
+                  </form>
+                ) : null}
+              </>
+            )}
+          </div>
+        )}
+
+        {voidedTradeIns.length > 0 ? (
+          <div className="border-t pt-3 space-y-2">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Permutas anuladas en esta orden
+            </p>
+            <div className="space-y-1.5">
+              {voidedTradeIns.map((item) => (
+                <div key={item.id} className="rounded border px-3 py-2 text-xs text-muted-foreground flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    {item.vehicle ? `${item.vehicle.make} ${item.vehicle.model} (${item.vehicle.stock_no})` : "Unidad"} ·{" "}
+                    Comprobante {item.acquisition_doc_ref} · {fmtMoney(item.applied_amount, orderCurrency)}
+                  </span>
+                  <span>
+                    {item.voided_at ? `${fmtDate(item.voided_at)} · ` : ""}
+                    {item.void_reason ?? "Anulada"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }

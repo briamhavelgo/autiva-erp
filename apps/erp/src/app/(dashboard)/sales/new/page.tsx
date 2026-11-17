@@ -32,6 +32,9 @@ export default async function NewOrderPage({
     { data: b17Sequence },
     { data: cashBoxes },
     { data: bankAccounts },
+    { data: tradeInCandidates },
+    { data: activeTradeIns },
+    { data: openOrders },
     { data: activeSaleFeePolicy, error: saleFeePolicyError }
   ] = await Promise.all([
     supabase.from("customers").select("id, full_name").order("full_name"),
@@ -47,6 +50,24 @@ export default async function NewOrderPage({
     supabase.from("b17_sequences").select("range_end, current, valid_until").eq("enabled", true).maybeSingle(),
     admin.from("cash_boxes").select("id, name, currency, open_at, closed_at, is_active").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true),
     admin.from("bank_accounts").select("id, name, currency").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true),
+    admin
+      .from("vehicles")
+      .select("id, stock_no, vin, make, model, year, purchase_price, purchase_currency, dealer_invoice_no")
+      .eq("dealer_id", session.profile.dealer_id!)
+      .eq("source", "trade_in")
+      .in("status", ["in_stock", "available"])
+      .order("created_at", { ascending: false }),
+    admin
+      .from("sale_trade_ins")
+      .select("vehicle_id")
+      .eq("dealer_id", session.profile.dealer_id!)
+      .eq("status", "active"),
+    admin
+      .from("sale_orders")
+      .select("vehicle_id")
+      .eq("dealer_id", session.profile.dealer_id!)
+      .neq("status", "cancelled")
+      .not("vehicle_id", "is", null),
     admin.from("dealer_sale_fee_policy_versions").select("rules").eq("dealer_id", session.profile.dealer_id!).eq("status", "active").maybeSingle()
   ]);
   const saleFeePolicyRules = activeSaleFeePolicy?.rules as {
@@ -66,6 +87,20 @@ export default async function NewOrderPage({
       ? {}
       : saleFeePolicyRules!.origin_rules as Record<string, SaleFeeOriginClass | null>
     : null;
+
+  const blockedTradeInIds = new Set([
+    ...(activeTradeIns ?? []).map((row) => row.vehicle_id),
+    ...(openOrders ?? []).map((row) => row.vehicle_id).filter((id): id is string => Boolean(id))
+  ]);
+  const tradeInVehicles = (tradeInCandidates ?? [])
+    .filter((v) => !blockedTradeInIds.has(v.id))
+    .map((v) => ({
+      id: v.id,
+      label: `${v.stock_no} · ${v.make} ${v.model} ${v.year ?? ""} (${v.vin})`,
+      purchase_price: v.purchase_price,
+      purchase_currency: v.purchase_currency,
+      dealer_invoice_no: v.dealer_invoice_no
+    }));
 
   let leadHandoff: {
     leadId: string;
@@ -198,6 +233,7 @@ export default async function NewOrderPage({
         banks={banks}
         cashBoxes={openCashBoxes}
         bankAccounts={bankAccounts ?? []}
+        tradeInVehicles={tradeInVehicles}
         ecfWarnings={ecfWarnings}
         saleFeeOriginRules={saleFeeOriginRules}
         saleFeePolicyReadError={Boolean(saleFeePolicyError || saleFeePolicyInvalid)}

@@ -24,12 +24,18 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
   const { data: vehicle } = await admin.from("vehicles").select("*").eq("id", id).eq("dealer_id", dealerId).maybeSingle();
   if (!vehicle) notFound();
 
-  const [{ data: costs }, { data: exits }, { data: supplier }, { data: tracking }, { data: branches }, { data: costComponents }] = await Promise.all([
+  const [{ data: costs }, { data: exits }, { data: supplier }, { data: tracking }, { data: branches }, { data: originTradeIn }, { data: costComponents }] = await Promise.all([
     admin.from("vehicle_costs").select("*").eq("dealer_id", dealerId).eq("vehicle_id", id).order("date", { ascending: false }),
     supabase.from("vehicle_exits").select("id, reason, customer_name, out_at, returned_at").eq("vehicle_id", id).order("out_at", { ascending: false }),
     vehicle.supplier_id ? admin.from("suppliers").select("name").eq("id", vehicle.supplier_id).eq("dealer_id", dealerId).maybeSingle() : Promise.resolve({ data: null }),
     supabase.from("vehicle_tracking_events").select("stage, occurred_at, reference, notes, cost_id").eq("vehicle_id", id).order("occurred_at"),
     supabase.from("branches").select("id, name, is_main").order("name"),
+    supabase
+      .from("sale_trade_ins")
+      .select("id, sale_order_id, acquisition_doc_ref, agreed_value, currency, applied_amount, received_at, status, owner_authorization_ref, sale_orders!sale_trade_ins_same_dealer_order_fkey(id, order_no, status, sale_currency), customers!sale_trade_ins_same_dealer_owner_fkey(full_name), purchase_orders!sale_trade_ins_same_dealer_po_fkey(id, po_no, status)")
+      .eq("vehicle_id", id)
+      .eq("status", "active")
+      .maybeSingle(),
     supabase.from("vehicle_cost_components").select("id, concept, amount, currency, base_amount, capitalization, validation_status, document_ref").eq("dealer_id", dealerId).eq("vehicle_id", id).order("created_at", { ascending: false })
   ]);
 
@@ -182,6 +188,37 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
                         </span>
                       ) : null}
                     </b>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
+            {originTradeIn ? (
+              <div className="mt-6 rounded-md border bg-muted/20 p-4 text-sm space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Origen: Recibido en permuta
+                  </h4>
+                  <Link href={`/sales/${originTradeIn.sale_order_id}`} className="text-xs font-medium underline underline-offset-2">
+                    Ver orden {originTradeIn.sale_orders?.order_no ?? "origen"}
+                  </Link>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 text-xs">
+                  <div>
+                    <span className="block text-muted-foreground">Compra relacionada</span>
+                    <b>{originTradeIn.purchase_orders?.po_no ?? "-"} · {originTradeIn.acquisition_doc_ref}</b>
+                  </div>
+                  <div>
+                    <span className="block text-muted-foreground">Titular</span>
+                    <b>{originTradeIn.customers?.full_name ?? "-"}</b>
+                    {originTradeIn.owner_authorization_ref ? (
+                      <span className="block text-muted-foreground">Autorización: {originTradeIn.owner_authorization_ref}</span>
+                    ) : null}
+                  </div>
+                  <div>
+                    <span className="block text-muted-foreground">Valor pactado / recepción</span>
+                    <b>{fmtMoneyDecimal(originTradeIn.agreed_value, originTradeIn.currency)}</b>
+                    <span className="block text-muted-foreground">{fmtDate(originTradeIn.received_at)}</span>
                   </div>
                 </div>
               </div>

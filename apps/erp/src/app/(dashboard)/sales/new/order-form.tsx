@@ -8,6 +8,7 @@ import { createSaleOrderAction, getCustomerDocAction, type ActionResult } from "
 import { formatCedula, fmtMoney, fmtMoneyDecimal } from "@/lib/format";
 import { calcularFacturaDgii, calcularImpuestosVehiculo } from "@/lib/dgii-tax";
 import { buildFinancingPortion, splitSaleFinancing } from "@/lib/sale-financing";
+import { convertTradeInToSaleCurrency } from "@/lib/sale-trade-in";
 import { salePriceFromListPrice } from "@/lib/lead-quote-handoff";
 import { resolveSaleFeeOrigin, type SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
 import { HelpLabel } from "@/components/help-label";
@@ -48,6 +49,14 @@ interface VehicleOption {
   list_currency: string;
 }
 
+interface TradeInVehicleOption {
+  id: string;
+  label: string;
+  purchase_price: number | null;
+  purchase_currency: string;
+  dealer_invoice_no: string | null;
+}
+
 interface Props {
   customers: { id: string; full_name: string }[];
   vehicles: VehicleOption[];
@@ -56,6 +65,7 @@ interface Props {
   banks: { id: string; name: string }[];
   cashBoxes: { id: string; name: string; currency: string }[];
   bankAccounts: { id: string; name: string; currency: string }[];
+  tradeInVehicles?: TradeInVehicleOption[];
   ecfWarnings: EcfReadinessWarning[];
   saleFeeOriginRules: Record<string, SaleFeeOriginClass | null> | null;
   saleFeePolicyReadError: boolean;
@@ -65,7 +75,7 @@ interface Props {
   leadHandoffError?: string;
 }
 
-export function OrderForm({ customers, vehicles, salespeople, financingEntities, banks, cashBoxes, bankAccounts, ecfWarnings, saleFeeOriginRules, saleFeePolicyReadError, showSettingsLink, showNcfLink, leadHandoff, leadHandoffError }: Props) {
+export function OrderForm({ customers, vehicles, salespeople, financingEntities, banks, cashBoxes, bankAccounts, tradeInVehicles = [], ecfWarnings, saleFeeOriginRules, saleFeePolicyReadError, showSettingsLink, showNcfLink, leadHandoff, leadHandoffError }: Props) {
   const [state, action, pending] = useActionState(createSaleOrderAction, initialState);
   const [customerId, setCustomerId] = useState("");
   const [vehicleId, setVehicleId] = useState(leadHandoff?.vehicleId ?? "");
@@ -92,9 +102,34 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   const [customerDoc, setCustomerDoc] = useState("");
   const [customerDocVerified, setCustomerDocVerified] = useState(false);
   const [saveDoc, setSaveDoc] = useState(true);
+  const [hasTradeIn, setHasTradeIn] = useState(false);
+  const [tradeInMode, setTradeInMode] = useState<"new" | "existing">("new");
+  const [tradeInVehicleId, setTradeInVehicleId] = useState("");
+  const [tradeInStockNo, setTradeInStockNo] = useState("");
+  const [tradeInVin, setTradeInVin] = useState("");
+  const [tradeInMake, setTradeInMake] = useState("");
+  const [tradeInModel, setTradeInModel] = useState("");
+  const [tradeInYear, setTradeInYear] = useState("");
+  const [tradeInColor, setTradeInColor] = useState("");
+  const [tradeInMileage, setTradeInMileage] = useState("0");
+  const [tradeInOwnerId, setTradeInOwnerId] = useState("");
+  const [tradeInAuthRef, setTradeInAuthRef] = useState("");
+  const [tradeInAcqRef, setTradeInAcqRef] = useState("");
+  const [tradeInCurrency, setTradeInCurrency] = useState<"DOP" | "USD">("DOP");
+  const [tradeInAgreedValue, setTradeInAgreedValue] = useState(0);
+  const [tradeInReceivedAt, setTradeInReceivedAt] = useState(() => new Date().toISOString().slice(0, 10));
+  const [tradeInNotes, setTradeInNotes] = useState("");
   const [, fetchDoc] = useTransition();
 
   const vehicle = useMemo(() => vehicles.find((v) => v.id === vehicleId), [vehicles, vehicleId]);
+  const eligibleTradeInVehicles = useMemo(
+    () => tradeInVehicles.filter((item) => item.id !== vehicleId),
+    [tradeInVehicles, vehicleId]
+  );
+  const effectiveTradeInOwnerId = tradeInOwnerId || customerId;
+  const requiresTradeInOwnerAuth = Boolean(
+    hasTradeIn && customerId && effectiveTradeInOwnerId && effectiveTradeInOwnerId !== customerId
+  );
   const hasActiveSaleFeePolicy = saleFeeOriginRules !== null;
   const policyOrigin = hasActiveSaleFeePolicy && vehicle
     ? resolveSaleFeeOrigin(vehicle.source, { origin_rules: saleFeeOriginRules })
@@ -104,6 +139,9 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
 
   const handleCustomerChange = (nextCustomerId: string) => {
     if (!nextCustomerId) return;
+    if (!tradeInOwnerId || tradeInOwnerId === customerId) {
+      setTradeInOwnerId(nextCustomerId);
+    }
     setCustomerId(nextCustomerId);
     setCustomerDoc("");
     setNcfType("");
@@ -121,6 +159,9 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   const handleVehicleChange = (id: string) => {
     if (!id) return;
     setVehicleId(id);
+    if (tradeInVehicleId === id) {
+      setTradeInVehicleId("");
+    }
     const selected = vehicles.find((v) => v.id === id);
     if (selected) {
       setListPrice(selected.list_price ?? 0);
@@ -131,17 +172,24 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
     }
   };
 
-  const isFinanced = saleType === "financed";
-  const handleSaleTypeChange = (value: string) => {
-    setSaleType(value);
-    setPaymentMethod(value === "cash" ? "efectivo" : "financiamiento");
-    if (value === "cash") {
-      setDownPayment(vehicle?.source === "dealer_purchase" ? listPrice + taxes.totalTasas : listPrice);
-      setDealerFinanced(0);
-      setDealerTerm(0);
-      setDealerRate(0);
+  const handleExistingTradeInChange = (id: string) => {
+    setTradeInVehicleId(id);
+    const chosen = eligibleTradeInVehicles.find((item) => item.id === id);
+    if (chosen) {
+      if (chosen.purchase_price && chosen.purchase_price > 0) {
+        setTradeInAgreedValue(Number(chosen.purchase_price));
+      }
+      if (chosen.purchase_currency === "DOP" || chosen.purchase_currency === "USD") {
+        setTradeInCurrency(chosen.purchase_currency);
+      }
+      if (chosen.dealer_invoice_no) {
+        setTradeInAcqRef(chosen.dealer_invoice_no);
+      }
     }
   };
+
+  const cur = saleCurrency as "DOP" | "USD";
+  const isFinanced = saleType === "financed";
 
   // Cálculo de tasas del vehículo (en moneda de venta)
   const taxes = useMemo(() => {
@@ -208,12 +256,15 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   const additionalTaxes = 0;
   const nonAdditionalTaxes = taxes.totalTasas;
 
-  const requiresExchangeRate = Boolean(vehicle && (
-    saleCurrency === "USD"
-    || vehicle.cif_usd
-    || ((hasActiveSaleFeePolicy ? policyOrigin === "dealer_purchase" : vehicle.source === "dealer_purchase")
-      && [vehicle.placa_currency || "DOP", "DOP", vehicle.co2_currency || "DOP"].some((currency) => currency !== saleCurrency))
-  ));
+  const requiresExchangeRate = Boolean(
+    (vehicle && (
+      saleCurrency === "USD"
+      || vehicle.cif_usd
+      || ((hasActiveSaleFeePolicy ? policyOrigin === "dealer_purchase" : vehicle.source === "dealer_purchase")
+        && [vehicle.placa_currency || "DOP", "DOP", vehicle.co2_currency || "DOP"].some((currency) => currency !== saleCurrency))
+    ))
+    || (hasTradeIn && tradeInCurrency !== saleCurrency)
+  );
 
   // En importados se quitan las tasas del precio público; en compras a dealer ya se guardó limpio.
   const precioVentaLimpio = policyPreviewBlocked
@@ -222,8 +273,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   const baseImponible = Math.round((precioVentaLimpio / 1.18) * 100) / 100;
   const itbisVehiculo = Math.round((baseImponible * 0.18) * 100) / 100;
 
-  // Financiamiento: inicial + banco + dealer = total (la factura no cambia).
-  const cur = saleCurrency as "DOP" | "USD";
+  // Financiamiento: inicial + permuta + banco + dealer = total (la factura no cambia).
   const totalVenta = policyPreviewBlocked
     ? 0
     : hasActiveSaleFeePolicy
@@ -231,12 +281,46 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
       : Math.round((vehicle?.source === "dealer_purchase"
         ? listPrice + additionalTaxes
         : listPrice - nonAdditionalTaxes) * 100) / 100;
+  const tradeInConversion = useMemo(() => {
+    if (!hasTradeIn || tradeInAgreedValue <= 0) return null;
+    return convertTradeInToSaleCurrency({
+      agreedValue: tradeInAgreedValue,
+      tradeInCurrency,
+      saleCurrency: cur,
+      exchangeRate: tasaCambio ?? null
+    });
+  }, [hasTradeIn, tradeInAgreedValue, tradeInCurrency, cur, tasaCambio]);
+  const appliedTradeInAmount = hasTradeIn && tradeInConversion?.ok ? tradeInConversion.appliedAmount : 0;
+  const handleSaleTypeChange = (value: string) => {
+    setSaleType(value);
+    const cashInitial = Math.max(0, Math.round((totalVenta - appliedTradeInAmount) * 100) / 100);
+    setPaymentMethod(value === "cash" ? (cashInitial === 0 && appliedTradeInAmount > 0 ? "permuta" : "efectivo") : "financiamiento");
+    if (value === "cash") {
+      setDownPayment(cashInitial);
+      setDealerFinanced(0);
+      setDealerTerm(0);
+      setDealerRate(0);
+    }
+  };
+  const expectedCashDownPayment = Math.max(0, Math.round((totalVenta - appliedTradeInAmount) * 100) / 100);
   useEffect(() => {
-    if (saleType === "cash" && vehicle && downPayment !== totalVenta) setDownPayment(totalVenta);
-  }, [saleType, vehicle, totalVenta, downPayment]);
+    if (saleType === "cash" && vehicle && downPayment !== expectedCashDownPayment) {
+      setDownPayment(expectedCashDownPayment);
+    }
+  }, [saleType, vehicle, expectedCashDownPayment, downPayment]);
+  useEffect(() => {
+    if (saleType === "cash") {
+      if (expectedCashDownPayment === 0 && appliedTradeInAmount > 0 && paymentMethod === "efectivo") {
+        setPaymentMethod("permuta");
+      } else if (expectedCashDownPayment > 0 && paymentMethod === "permuta") {
+        setPaymentMethod("efectivo");
+      }
+    }
+  }, [saleType, expectedCashDownPayment, appliedTradeInAmount, paymentMethod]);
   const split = splitSaleFinancing({
     total: totalVenta,
     downPayment,
+    tradeInAmount: appliedTradeInAmount,
     dealerAmount: dealerFinanced,
     saleType: isFinanced ? "financed" : "cash"
   });
@@ -500,6 +584,199 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
             readOnly={saleType === "cash"}
             onChange={(e) => setDownPayment(Number(e.target.value))}
           />
+          {saleType === "cash" && appliedTradeInAmount > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Diferencia monetaria tras aplicar la permuta: {fmtMoney(downPayment, cur)}
+            </p>
+          ) : null}
+        </div>
+
+        {/* Vehículo recibido en permuta (parte de pago) */}
+        <div className="grid gap-4 rounded-lg border bg-muted/20 p-4 md:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="has_trade_in"
+                checked={hasTradeIn}
+                onCheckedChange={(checked) => setHasTradeIn(Boolean(checked))}
+              />
+              <Label htmlFor="has_trade_in" className="text-sm font-semibold cursor-pointer">
+                Recibir vehículo en permuta (parte de pago)
+              </Label>
+            </div>
+            {hasTradeIn ? (
+              <span className="text-xs font-medium text-brand">
+                Aplicado a la venta: {fmtMoney(appliedTradeInAmount, cur)}
+              </span>
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                No genera ingreso de caja/banco y crea la compra vinculada al inventario.
+              </span>
+            )}
+          </div>
+          <input type="hidden" name="has_trade_in" value={hasTradeIn ? "on" : ""} />
+
+          {hasTradeIn ? (
+            <div className="grid gap-4 border-t pt-4 md:grid-cols-2">
+              <input type="hidden" name="trade_in_exchange_rate" value={tasaCambio ?? ""} />
+              <div className="grid gap-2">
+                <Label>Origen de la unidad recibida *</Label>
+                <Select name="trade_in_mode" value={tradeInMode} onValueChange={(v) => setTradeInMode(v === "existing" ? "existing" : "new")}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="new">Registrar vehículo nuevo en permuta</SelectItem>
+                    <SelectItem value="existing">Seleccionar unidad trade-in existente</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {tradeInMode === "existing" ? (
+                <div className="grid gap-2">
+                  <Label>Unidad en inventario (origen permuta) *</Label>
+                  <Select name="trade_in_vehicle_id" value={tradeInVehicleId} onValueChange={handleExistingTradeInChange}>
+                    <SelectTrigger><SelectValue placeholder="Selecciona unidad elegible" /></SelectTrigger>
+                    <SelectContent>
+                      {eligibleTradeInVehicles.length ? eligibleTradeInVehicles.map((v) => (
+                        <SelectItem key={v.id} value={v.id}>{v.label}</SelectItem>
+                      )) : <SelectEmpty>No hay unidades trade-in libres disponibles.</SelectEmpty>}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : (
+                <>
+                  <div className="grid gap-2">
+                    <Label htmlFor="trade_in_stock_no">Stock vehículo recibido *</Label>
+                    <Input id="trade_in_stock_no" name="trade_in_stock_no" value={tradeInStockNo} onChange={(e) => setTradeInStockNo(e.target.value)} placeholder="TI-0001" required maxLength={60} />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="trade_in_vin">VIN vehículo recibido *</Label>
+                    <Input id="trade_in_vin" name="trade_in_vin" value={tradeInVin} onChange={(e) => setTradeInVin(e.target.value.toUpperCase())} placeholder="17 caracteres alfanuméricos" required minLength={5} maxLength={17} />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="trade_in_make">Marca recibida *</Label>
+                    <Input id="trade_in_make" name="trade_in_make" value={tradeInMake} onChange={(e) => setTradeInMake(e.target.value)} placeholder="Toyota" required />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="trade_in_model">Modelo recibido *</Label>
+                    <Input id="trade_in_model" name="trade_in_model" value={tradeInModel} onChange={(e) => setTradeInModel(e.target.value)} placeholder="Corolla" required />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="trade_in_year">Año</Label>
+                    <Input id="trade_in_year" name="trade_in_year" type="number" min={1900} max={2100} value={tradeInYear} onChange={(e) => setTradeInYear(e.target.value)} placeholder="2020" />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="trade_in_color">Color</Label>
+                    <Input id="trade_in_color" name="trade_in_color" value={tradeInColor} onChange={(e) => setTradeInColor(e.target.value)} placeholder="Blanco" />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="trade_in_mileage">Millaje / Km</Label>
+                    <Input id="trade_in_mileage" name="trade_in_mileage" type="number" min={0} value={tradeInMileage} onChange={(e) => setTradeInMileage(e.target.value)} />
+                  </div>
+                </>
+              )}
+
+              <div className="grid gap-2">
+                <HelpLabel help="Titular registrado en la matrícula del vehículo entregado en permuta.">Titular de la unidad recibida *</HelpLabel>
+                <Select name="trade_in_owner_id" value={effectiveTradeInOwnerId} onValueChange={setTradeInOwnerId}>
+                  <SelectTrigger><SelectValue placeholder="Igual al comprador" /></SelectTrigger>
+                  <SelectContent>
+                    {customers.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.id === customerId ? `${c.full_name} (comprador)` : c.full_name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {requiresTradeInOwnerAuth ? (
+                <div className="grid gap-2">
+                  <HelpLabel htmlFor="trade_in_authorization_ref" help="Documento que autoriza vender o ceder el vehículo cuando el titular no coincide con el comprador.">Autorización de venta del titular *</HelpLabel>
+                  <Input
+                    id="trade_in_authorization_ref"
+                    name="trade_in_authorization_ref"
+                    value={tradeInAuthRef}
+                    onChange={(e) => setTradeInAuthRef(e.target.value)}
+                    placeholder="Ej. Poder notarial / Autorización AUT-001"
+                    required
+                    minLength={3}
+                    maxLength={120}
+                  />
+                </div>
+              ) : null}
+
+              <div className="grid gap-2">
+                <HelpLabel htmlFor="trade_in_acquisition_ref" help="Referencia del acto de permuta, recibo o comprobante de compra de la unidad recibida.">Referencia comprobante / acto de permuta *</HelpLabel>
+                <Input
+                  id="trade_in_acquisition_ref"
+                  name="trade_in_acquisition_ref"
+                  value={tradeInAcqRef}
+                  onChange={(e) => setTradeInAcqRef(e.target.value)}
+                  placeholder="Ej. ACT-PERM-001"
+                  required
+                  minLength={2}
+                  maxLength={120}
+                />
+              </div>
+
+              <div className="grid gap-2">
+                <Label htmlFor="trade_in_agreed_value">Valor acordado *</Label>
+                <Input
+                  id="trade_in_agreed_value"
+                  name="trade_in_agreed_value"
+                  type="number"
+                  min={0.01}
+                  step="0.01"
+                  required
+                  value={tradeInAgreedValue || ""}
+                  onChange={(e) => setTradeInAgreedValue(Number(e.target.value) || 0)}
+                />
+              </div>
+
+              <div className="grid gap-2">
+                <Label>Moneda de valoración *</Label>
+                <Select name="trade_in_currency" value={tradeInCurrency} onValueChange={(v) => setTradeInCurrency(v === "USD" ? "USD" : "DOP")}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="DOP">DOP</SelectItem>
+                    <SelectItem value="USD">USD</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="grid gap-2">
+                <Label htmlFor="trade_in_received_at">Fecha de recepción *</Label>
+                <Input
+                  id="trade_in_received_at"
+                  name="trade_in_received_at"
+                  type="date"
+                  required
+                  value={tradeInReceivedAt}
+                  onChange={(e) => setTradeInReceivedAt(e.target.value)}
+                />
+              </div>
+
+              <div className="grid gap-2 md:col-span-2">
+                <Label htmlFor="trade_in_notes">Observaciones de recepción</Label>
+                <Input
+                  id="trade_in_notes"
+                  name="trade_in_notes"
+                  maxLength={500}
+                  value={tradeInNotes}
+                  onChange={(e) => setTradeInNotes(e.target.value)}
+                  placeholder="Condición, documentos entregados o detalle de valoración"
+                />
+              </div>
+
+              {tradeInConversion && !tradeInConversion.ok ? (
+                <p className="text-sm font-medium text-destructive md:col-span-2">{tradeInConversion.error}</p>
+              ) : tradeInAgreedValue > 0 && tradeInCurrency !== cur ? (
+                <p className="text-xs text-muted-foreground md:col-span-2">
+                  Equivalente aplicado a la venta ({cur}): <b>{fmtMoney(appliedTradeInAmount, cur)}</b> (tasa {tasaCambio?.toFixed(4)})
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         {initialPaymentAmount > 0 ? (
@@ -586,10 +863,12 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
               ) : null}
             </div>
             <div className="grid gap-2">
-               <HelpLabel help="Monto que financia el banco. Se calcula como el total menos la inicial y el financiamiento directo.">Monto del banco</HelpLabel>
+               <HelpLabel help="Monto que financia el banco. Se calcula como el total menos la inicial, la permuta y el financiamiento directo.">Monto del banco</HelpLabel>
               <Input value={fmtMoney(split.bankAmount, cur)} readOnly disabled />
               <p className="text-xs text-muted-foreground">
-                {fmtMoney(downPayment, cur)} inicial + {fmtMoney(split.bankAmount, cur)} banco + {fmtMoney(split.dealerAmount, cur)} dealer = {fmtMoney(totalVenta, cur)}
+                {fmtMoney(downPayment, cur)} inicial
+                {split.tradeInAmount > 0 ? ` + ${fmtMoney(split.tradeInAmount, cur)} permuta` : ""}
+                {` + ${fmtMoney(split.bankAmount, cur)} banco + ${fmtMoney(split.dealerAmount, cur)} dealer = ${fmtMoney(totalVenta, cur)}`}
               </p>
             </div>
             <div className="grid gap-2">
@@ -653,7 +932,6 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
                <HelpLabel htmlFor="due_date" help="Fecha límite para el pago asociado a la orden financiada.">Fecha límite de pago *</HelpLabel>
               <Input id="due_date" name="due_date" type="date" required={isFinanced} value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
             </div>
-            {split.error ? <p className="text-sm font-medium text-destructive md:col-span-2">{split.error}</p> : null}
           </>
         ) : (
           <>
@@ -664,6 +942,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
             <input type="hidden" name="interest_rate" value="0" />
           </>
         )}
+        {split.error ? <p className="text-sm font-medium text-destructive md:col-span-2">{split.error}</p> : null}
 
         <div className="grid gap-2">
            <HelpLabel help="Vendedor responsable de la operación. Se utiliza para trazabilidad y comisiones.">Vendedor</HelpLabel>
@@ -687,6 +966,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
               <SelectItem value="efectivo">Efectivo</SelectItem>
               <SelectItem value="tarjeta">Tarjeta</SelectItem>
               <SelectItem value="cheque">Cheque</SelectItem>
+              {split.tradeInAmount > 0 ? <SelectItem value="permuta">Permuta (100%)</SelectItem> : null}
             </SelectContent>
           </Select>
         </div>
@@ -762,10 +1042,12 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
         {nonAdditionalTaxes > 0 && feeModeLabel !== "Incluido" ? (
           <p className="text-xs text-muted-foreground">Los cargos marcados como informativos no suman al total cobrable.</p>
         ) : null}
-        {isFinanced ? (
+        {isFinanced || split.tradeInAmount > 0 ? (
           <p className="text-xs text-muted-foreground">
-            Forma de pago: {fmtMoney(downPayment, cur)} inicial · {fmtMoney(split.bankAmount, cur)} banco
-            {split.dealerAmount > 0 ? ` · ${fmtMoney(split.dealerAmount, cur)} dealer` : ""}
+            Reparto: {fmtMoney(downPayment, cur)} cobro inicial
+            {split.tradeInAmount > 0 ? ` · ${fmtMoney(split.tradeInAmount, cur)} permuta` : ""}
+            {isFinanced ? ` · ${fmtMoney(split.bankAmount, cur)} banco` : ""}
+            {isFinanced && split.dealerAmount > 0 ? ` · ${fmtMoney(split.dealerAmount, cur)} dealer` : ""}
           </p>
         ) : null}
 
@@ -782,7 +1064,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
       </div> : null}
 
       {state.error ? <p className="text-sm font-medium text-destructive">{state.error}</p> : null}
-      <Button type="submit" disabled={pending || Boolean(split.error) || Boolean(leadHandoffError) || policyPreviewBlocked}>{pending ? "Creando…" : "Crear orden (borrador)"}</Button>
+      <Button type="submit" disabled={pending || Boolean(split.error) || Boolean(leadHandoffError) || policyPreviewBlocked || Boolean(hasTradeIn && tradeInAgreedValue > 0 && tradeInConversion && !tradeInConversion.ok)}>{pending ? "Creando…" : "Crear orden (borrador)"}</Button>
     </form>
   );
 }

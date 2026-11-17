@@ -152,6 +152,7 @@ const RESET_ORDER = [
   "sale_profitability",
   "invoices",
   "sale_contracts",
+  "sale_trade_ins",
   "leads",
   "documents",
   "sale_orders",
