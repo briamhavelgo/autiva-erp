@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFinancingLegs, buildLegReceivablePayload, parseExtraFinancingLegs } from "../src/lib/financing-legs";
+import { attachClosingCharges, buildFinancingLegs, buildLegReceivablePayload, parseExtraFinancingLegs } from "../src/lib/financing-legs";
 
 const BANK = "11111111-1111-4111-8111-111111111111";
 const ALFA = "22222222-2222-4222-8222-222222222222";
@@ -120,5 +120,70 @@ describe("calendario de un tramo", () => {
 
   it("sin plazo no genera calendario", () => {
     expect(buildLegReceivablePayload({ ...leg, term_months: 0 }, "OV-1", now)).toBeNull();
+  });
+});
+
+describe("gastos de cierre por tramo", () => {
+  const ALFA_ID = "22222222-2222-4222-8222-222222222222";
+  const BANK_ID = "11111111-1111-4111-8111-111111111111";
+  const legs = [
+    { creditor_kind: "external" as const, financial_entity_id: BANK_ID, principal: 50_000, annual_rate: 12, term_months: 36 },
+    { creditor_kind: "external" as const, financial_entity_id: ALFA_ID, principal: 30_000, annual_rate: 0, term_months: 6 }
+  ];
+  const charge = (overrides = {}) => ({
+    leg_ref: ALFA_ID,
+    concept: "Gastos de cierre",
+    beneficiary_kind: "financier" as const,
+    basis: "fixed" as const,
+    value: 3_000,
+    mode: "financed" as const,
+    interest_on_charge: false,
+    tax_treatment: "none" as const,
+    tax_rate: 0,
+    amount_includes_tax: false,
+    ...overrides
+  });
+  const context = { salePrice: 1_000_000, actorId: "actor-1" };
+
+  it("sin cargos deja los tramos como están", () => {
+    expect(attachClosingCharges(legs, [], context).legs).toEqual(legs);
+  });
+
+  it("reparte cada cargo en su tramo (por financiera)", () => {
+    const { legs: result, error } = attachClosingCharges(legs, [charge(), charge({ leg_ref: BANK_ID, concept: "Comisión", mode: "paid" })], context);
+    expect(error).toBeUndefined();
+    expect(result[0]?.charges?.map((c) => c.concept)).toEqual(["Comisión"]);
+    expect(result[1]?.charges?.map((c) => c.concept)).toEqual(["Gastos de cierre"]);
+  });
+
+  it("un cargo con porcentaje usa el monto del tramo", () => {
+    const { legs: result } = attachClosingCharges(legs, [charge({ basis: "percent_leg", value: 10 })], context);
+    expect(result[1]?.charges?.[0]?.total_amount).toBe(3_000);
+  });
+
+  it("la condonación guarda quién la autorizó; los demás modos no", () => {
+    const waived = attachClosingCharges(legs, [charge({ mode: "waived", waiver_reason: "Promoción", waiver_cost_borne_by: "dealer" })], context);
+    expect(waived.legs[1]?.charges?.[0]?.waiver_authorized_by).toBe("actor-1");
+    const paid = attachClosingCharges(legs, [charge({ mode: "paid" })], context);
+    expect(paid.legs[1]?.charges?.[0]?.waiver_authorized_by).toBeNull();
+  });
+
+  it("rechaza un cargo sin tramo, o cargos sin ninguna financiera del catálogo", () => {
+    expect(attachClosingCharges(legs, [charge({ leg_ref: "otra" })], context).error).toMatch(/no existe/);
+    expect(attachClosingCharges([], [charge()], context).error).toMatch(/catálogo/);
+    expect(attachClosingCharges(legs, [charge({ leg_ref: "dealer" })], context).error).toMatch(/no existe/);
+  });
+
+  it("propaga los errores de validación de la línea", () => {
+    expect(attachClosingCharges(legs, [charge({ value: 0 })], context).error).toMatch(/mayor que cero/);
+    expect(attachClosingCharges([{ ...legs[1]!, term_months: 0 }], [charge()], context).error).toMatch(/plazo/);
+  });
+
+  it("el calendario del tramo suma el cargo financiado y cuadra", () => {
+    const leg = { id: "leg-2", position: 2, creditor_kind: "external" as const, entity_name: "Alfa Global", principal: "30000", annual_rate: "0", term_months: 6 };
+    const payload = buildLegReceivablePayload(leg, "OV-1", new Date("2026-11-17T12:00:00.000Z"), [{ mode: "financed", interest_on_charge: false, total_amount: "3000.01" }, { mode: "paid", interest_on_charge: false, total_amount: 500 }]);
+    expect(payload?.principal).toBe(33_000.01);
+    expect(payload?.total).toBe(33_000.01);
+    expect(payload?.amortizations.reduce((sum, item) => sum + Math.round(item.amount * 100), 0)).toBe(3_300_001);
   });
 });

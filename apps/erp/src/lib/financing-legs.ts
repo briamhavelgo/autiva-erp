@@ -7,7 +7,7 @@
  * financieras adicionales y el tramo del dealer llevan monto explícito.
  */
 
-import { buildAmortizationSchedule, buildFinancingPortion } from "./sale-financing";
+import { computeClosingCharge, computeLegWithCharges, type ClosingCharge, type ClosingChargeInput } from "./closing-charges";
 
 export interface FinancingLeg {
   creditor_kind: "external" | "dealer";
@@ -15,6 +15,8 @@ export interface FinancingLeg {
   principal: number;
   annual_rate: number;
   term_months: number;
+  /** Gastos de cierre del tramo (ya calculados). */
+  charges?: Array<ClosingCharge & { waiver_authorized_by: string | null }>;
 }
 
 export interface ExtraFinancingLegInput {
@@ -123,6 +125,26 @@ export function buildFinancingLegs(input: BuildFinancingLegsInput): BuildFinanci
   return { legs };
 }
 
+/** Reparte las líneas de gastos de cierre en sus tramos y calcula cada una. */
+export function attachClosingCharges(
+  legs: FinancingLeg[],
+  inputs: ClosingChargeInput[],
+  context: { salePrice: number; actorId: string }
+): { legs: FinancingLeg[]; error?: string } {
+  if (inputs.length === 0) return { legs };
+  if (legs.length === 0) return { legs, error: "Los gastos de cierre requieren una financiera del catálogo en la venta." };
+
+  const withCharges = legs.map((leg) => ({ ...leg, charges: [] as NonNullable<FinancingLeg["charges"]> }));
+  for (const input of inputs) {
+    const leg = withCharges.find((item) => (input.leg_ref === "dealer" ? item.creditor_kind === "dealer" : item.financial_entity_id === input.leg_ref));
+    if (!leg) return { legs, error: "Un gasto de cierre apunta a un tramo de financiamiento que no existe en la venta." };
+    const result = computeClosingCharge(input, { legPrincipal: leg.principal, legTermMonths: leg.term_months, salePrice: context.salePrice });
+    if (result.error || !result.charge) return { legs, error: result.error ?? "Gasto de cierre no válido." };
+    leg.charges.push({ ...result.charge, waiver_authorized_by: result.charge.mode === "waived" ? context.actorId : null });
+  }
+  return { legs: withCharges.map((leg) => (leg.charges.length > 0 ? leg : { ...leg, charges: undefined })) };
+}
+
 export interface StoredFinancingLeg {
   id: string;
   position: number;
@@ -157,10 +179,13 @@ export function buildLegReceivablePayload(
   leg: StoredFinancingLeg,
   orderNo: string,
   now: Date = new Date(),
-  extraPrincipal = 0
+  charges: Array<{ mode: string; interest_on_charge: boolean; total_amount: number | string }> = []
 ): LegReceivablePayload | null {
   if (leg.term_months <= 0) return null;
-  const portion = buildFinancingPortion(round2(Number(leg.principal) + extraPrincipal), Number(leg.annual_rate), leg.term_months);
+  const { portion, schedule } = computeLegWithCharges(
+    { principal: Number(leg.principal), annualRatePct: Number(leg.annual_rate), months: leg.term_months },
+    charges.map((charge) => ({ mode: charge.mode as "paid" | "financed" | "waived", interest_on_charge: charge.interest_on_charge, total_amount: Number(charge.total_amount) }))
+  );
   const iso = (offsetDays: number) => new Date(now.getTime() + offsetDays * DAY_MS).toISOString().slice(0, 10);
   const label = leg.creditor_kind === "dealer" ? "Financiamiento directo del dealer" : `Financiamiento ${leg.entity_name}`;
   return {
@@ -172,6 +197,6 @@ export function buildLegReceivablePayload(
     months: portion.months,
     start_date: iso(0),
     next_due_date: iso(30),
-    amortizations: buildAmortizationSchedule(portion).map((amount, index) => ({ due_date: iso((index + 1) * 30), amount }))
+    amortizations: schedule.map((amount, index) => ({ due_date: iso((index + 1) * 30), amount }))
   };
 }

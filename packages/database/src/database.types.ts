@@ -4558,6 +4558,92 @@ export type Database = {
           },
         ]
       }
+      sale_order_financing_leg_charges: {
+        Row: {
+          amount_includes_tax: boolean
+          basis: string
+          basis_value: number
+          beneficiary_kind: string
+          beneficiary_name: string | null
+          concept: string
+          created_at: string
+          dealer_id: string
+          id: string
+          interest_on_charge: boolean
+          leg_id: string
+          mode: string
+          net_amount: number
+          position: number
+          sale_order_id: string
+          support_ref: string | null
+          tax_amount: number
+          tax_rate: number
+          tax_treatment: string
+          total_amount: number
+          waiver_authorized_by: string | null
+          waiver_cost_borne_by: string | null
+          waiver_reason: string | null
+        }
+        Insert: {
+          amount_includes_tax?: boolean
+          basis: string
+          basis_value: number
+          beneficiary_kind: string
+          beneficiary_name?: string | null
+          concept: string
+          created_at?: string
+          dealer_id: string
+          id?: string
+          interest_on_charge?: boolean
+          leg_id: string
+          mode: string
+          net_amount: number
+          position: number
+          sale_order_id: string
+          support_ref?: string | null
+          tax_amount: number
+          tax_rate?: number
+          tax_treatment?: string
+          total_amount: number
+          waiver_authorized_by?: string | null
+          waiver_cost_borne_by?: string | null
+          waiver_reason?: string | null
+        }
+        Update: {
+          amount_includes_tax?: boolean
+          basis?: string
+          basis_value?: number
+          beneficiary_kind?: string
+          beneficiary_name?: string | null
+          concept?: string
+          created_at?: string
+          dealer_id?: string
+          id?: string
+          interest_on_charge?: boolean
+          leg_id?: string
+          mode?: string
+          net_amount?: number
+          position?: number
+          sale_order_id?: string
+          support_ref?: string | null
+          tax_amount?: number
+          tax_rate?: number
+          tax_treatment?: string
+          total_amount?: number
+          waiver_authorized_by?: string | null
+          waiver_cost_borne_by?: string | null
+          waiver_reason?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_order_financing_leg_charges_leg_id_fkey"
+            columns: ["leg_id"]
+            isOneToOne: false
+            referencedRelation: "sale_order_financing_legs"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       sale_order_financing_legs: {
         Row: {
           annual_rate: number

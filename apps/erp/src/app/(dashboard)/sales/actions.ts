@@ -10,7 +10,8 @@ import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { calcularFacturaDgii } from "@/lib/dgii-tax";
 import { splitSaleFinancing, buildFinancingPortion, buildAmortizationSchedule, financingInstitutionForPortion } from "@/lib/sale-financing";
-import { buildFinancingLegs, buildLegReceivablePayload, parseExtraFinancingLegs } from "@/lib/financing-legs";
+import { attachClosingCharges, buildFinancingLegs, buildLegReceivablePayload, parseExtraFinancingLegs } from "@/lib/financing-legs";
+import { parseClosingCharges } from "@/lib/closing-charges";
 import { parseSaleTradeInForm, tradeInErrorMessage } from "@/lib/sale-trade-in";
 import { transmitEcfInvoice } from "@/lib/ecf-transmission";
 import { verifyCustomerDocuments } from "@/lib/document-verification";
@@ -99,6 +100,7 @@ const orderSchema = z.object({
   financing_institution: z.string().trim().max(80).optional(),
   financing_institution_id: z.string().optional(),
   extra_financing_legs: z.string().optional(),
+  closing_charges: z.string().optional(),
   origin_bank_id: z.string().optional(),
   salesperson_id: z.string().optional(),
   sale_date: z.string().optional(),
@@ -459,9 +461,14 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
       })
     : { legs: [] };
   if (legsResult.error) return { error: legsResult.error };
+  const chargesParsed = d.sale_type === "financed" ? parseClosingCharges(d.closing_charges) : { charges: [] };
+  if (chargesParsed.error) return { error: chargesParsed.error };
+  const chargedLegs = attachClosingCharges(legsResult.legs, chargesParsed.charges, { salePrice, actorId: userId });
+  if (chargedLegs.error) return { error: chargedLegs.error };
+  const financingLegs = chargedLegs.legs;
   // Con tramos, las columnas anteriores de la orden resumen la primera financiera externa.
-  const firstExternalLeg = legsResult.legs.find((leg) => leg.creditor_kind === "external");
-  const hasLegs = legsResult.legs.length > 0;
+  const firstExternalLeg = financingLegs.find((leg) => leg.creditor_kind === "external");
+  const hasLegs = financingLegs.length > 0;
   const legacyInstitutionId = hasLegs ? firstExternalLeg?.financial_entity_id ?? null : financingInstitutionId;
   const legacyInstitutionName = hasLegs && firstExternalLeg?.financial_entity_id
     ? entityNames.get(firstExternalLeg.financial_entity_id) ?? financingInstitution
@@ -522,7 +529,7 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
     notes: toNull(d.notes),
     ncf_type: d.ncf_type ?? null,
     trade_in: tradeIn ? (tradeIn as unknown as Json) : null,
-    ...(hasLegs ? { financing_legs: legsResult.legs as unknown as Json } : {}),
+    ...(hasLegs ? { financing_legs: financingLegs as unknown as Json } : {}),
     ...(activePolicy ? {
       fee_policy_id: activePolicy.id,
       expected_vehicle_updated_at: vehicle.updated_at
@@ -795,11 +802,17 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
     .eq("dealer_id", dealerId)
     .eq("sale_order_id", order.id)
     .order("position");
+  const { data: storedCharges, error: storedChargesError } = await supabase
+    .from("sale_order_financing_leg_charges")
+    .select("leg_id, mode, interest_on_charge, total_amount")
+    .eq("dealer_id", dealerId)
+    .eq("sale_order_id", order.id);
+  if (storedChargesError) return { error: "No se pudieron leer los gastos de cierre." };
   if (storedLegsError) return { error: "No se pudieron leer los tramos de financiamiento." };
   const orderHasLegs = order.sale_type === "financed" && (storedLegs ?? []).length > 0;
   if (orderHasLegs) {
     payload.financing_legs = (storedLegs ?? [])
-      .map((leg) => buildLegReceivablePayload({ ...leg, creditor_kind: leg.creditor_kind as "external" | "dealer" }, order.order_no))
+      .map((leg) => buildLegReceivablePayload({ ...leg, creditor_kind: leg.creditor_kind as "external" | "dealer" }, order.order_no, new Date(), (storedCharges ?? []).filter((charge) => charge.leg_id === leg.id)))
       .filter((leg): leg is NonNullable<typeof leg> => leg !== null);
   }
 
