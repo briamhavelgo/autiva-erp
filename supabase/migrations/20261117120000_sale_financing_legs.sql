@@ -72,6 +72,8 @@ begin
 end;
 $function$;
 
+revoke all on function public.enforce_sale_order_financing_legs_draft() from public, anon, authenticated;
+
 create trigger sale_order_financing_legs_draft_only
   before update or delete on public.sale_order_financing_legs
   for each row execute function public.enforce_sale_order_financing_legs_draft();
