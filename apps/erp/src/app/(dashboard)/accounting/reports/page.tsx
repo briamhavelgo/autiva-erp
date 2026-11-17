@@ -5,15 +5,18 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label }
 import { PageHeader } from "@/components/page-header";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { fetchAccountingReportData } from "@/lib/accounting-report-query";
+import { buildCashFlowStatement } from "@/lib/bank-reconciliation";
 
 export default async function AccountingReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const filters = await searchParams;
   const session = await requireActiveDealer();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
-  const [{ data: profile }, report] = await Promise.all([
+  const [{ data: profile }, { data: cashBankRules }, report] = await Promise.all([
     supabase.from("dealer_accounting_profiles").select("base_currency")
       .eq("dealer_id", dealerId).eq("status", "active").maybeSingle(),
+    supabase.from("accounting_posting_rules").select("account_id")
+      .eq("dealer_id", dealerId).in("role", ["cash", "bank"]),
     fetchAccountingReportData(supabase, dealerId, {
       from: filters.from,
       to: filters.to,
@@ -25,6 +28,16 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
   const { accounts: accountList, entries, lines, trial, income, balance } = report;
   const accountsById = new Map(accountList.map((account) => [account.id, account]));
   const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
+  const cashAccountIds = new Set((cashBankRules ?? []).map((rule) => rule.account_id));
+  const cashFlow = buildCashFlowStatement(
+    lines
+      .filter((line) => cashAccountIds.has(line.account_id))
+      .map((line) => ({
+        sourceType: entriesById.get(line.entry_id)?.source_type ?? null,
+        debitCents: Math.round(line.debit * 100),
+        creditCents: Math.round(line.credit * 100)
+      }))
+  );
   const csvParams = new URLSearchParams();
   const pdfParams = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
@@ -97,6 +110,44 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader><CardTitle>Flujo de efectivo (caja y bancos)</CardTitle></CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          {cashFlow.rows.length === 0 ? (
+            <p className="text-muted-foreground">Sin movimientos efectivos en cuentas configuradas de caja o bancos para los filtros aplicados.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b text-left">
+                  <th className="p-2">Categoría</th>
+                  <th className="p-2 text-right">Entradas</th>
+                  <th className="p-2 text-right">Salidas</th>
+                  <th className="p-2 text-right">Flujo neto</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cashFlow.rows.map((row) => (
+                  <tr key={row.category} className="border-b">
+                    <td className="p-2">{row.category}</td>
+                    <td className="p-2 text-right">{fmtMoney(row.inflows, baseCurrency)}</td>
+                    <td className="p-2 text-right">{fmtMoney(row.outflows, baseCurrency)}</td>
+                    <td className="p-2 text-right">{fmtMoney(row.net, baseCurrency)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="font-semibold">
+                  <td className="p-2">Total flujo neto</td>
+                  <td className="p-2 text-right">{fmtMoney(cashFlow.totalInflows, baseCurrency)}</td>
+                  <td className="p-2 text-right">{fmtMoney(cashFlow.totalOutflows, baseCurrency)}</td>
+                  <td className="p-2 text-right">{fmtMoney(cashFlow.netCashFlow, baseCurrency)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader><CardTitle>Balance de comprobación</CardTitle></CardHeader>

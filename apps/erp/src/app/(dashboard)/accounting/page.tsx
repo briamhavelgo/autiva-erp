@@ -60,6 +60,7 @@ export default async function AccountingPage() {
         <Button asChild variant="outline" size="sm"><Link href="/accounting/imports">Importar apertura y auxiliares</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/reports">Estados financieros</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/reconciliation">Conciliación</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/bank-reconciliation">Conciliación bancaria</Link></Button>
       </div>
       <AccountingClient
         accounts={(accounts ?? []).map((account) => ({
