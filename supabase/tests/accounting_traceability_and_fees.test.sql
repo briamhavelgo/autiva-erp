@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(12);
+select plan(13);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -202,6 +202,12 @@ select is(
   ),
   0,
   'aislamiento entre dealers: dealer B no ve asientos del dealer A'
+);
+
+-- 13: get_accounting_event_reconciliation ejecuta sin errores en runtime
+select lives_ok(
+  $$select count(*) from public.get_accounting_event_reconciliation(null, null)$$,
+  'get_accounting_event_reconciliation ejecuta correctamente en runtime'
 );
 
 select * from finish();

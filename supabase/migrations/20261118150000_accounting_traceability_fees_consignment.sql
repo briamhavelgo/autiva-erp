@@ -824,7 +824,7 @@ begin
       'Cobro'::text as event_scope,
       'payment_collection'::text as source_type,
       p.id as source_id,
-      coalesce(p.reference, p.method, p.id::text) as document_no,
+      coalesce(nullif(btrim(p.note), ''), p.method || ' · ' || left(p.id::text, 8)) as document_no,
       p.date as event_date,
       p.currency,
       (p.amount + coalesce(p.itbis_retained, 0)) as expected_amount,
@@ -915,3 +915,12 @@ revoke all on function public.enqueue_accounting_event(uuid, text, text, uuid, d
 grant execute on function public.enqueue_accounting_event(uuid, text, text, uuid, date, text, jsonb, public.currency, numeric, jsonb, uuid, uuid, uuid, uuid) to service_role;
 revoke all on function public.get_accounting_event_reconciliation(date, date) from public, anon;
 grant execute on function public.get_accounting_event_reconciliation(date, date) to authenticated, service_role;
+
+-- Permitir lectura de vehículos al rol finance para trazabilidad contable por unidad
+drop policy if exists tenant_select on public.vehicles;
+create policy tenant_select on public.vehicles
+  for select to authenticated
+  using (
+    (dealer_id = public.current_dealer_id() and public.has_role(array['owner', 'admin', 'manager', 'finance', 'viewer', 'sales', 'service', 'mechanic']))
+    or public.is_superadmin()
+  );
