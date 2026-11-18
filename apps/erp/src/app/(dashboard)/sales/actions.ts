@@ -23,6 +23,7 @@ import { quoteListPrice } from "@/lib/consignment-sale-price";
 import { buildConsignmentCommissionLine } from "@/lib/consignment-invoice";
 import { salePriceFromListPrice, validateLeadQuoteHandoff, vehiclePriceBreakdown } from "@/lib/lead-quote-handoff";
 import { logEvent } from "@/lib/logger";
+import { saleDeliverySchema } from "@/lib/sale-delivery";
 import { isSellableVehicleStatus } from "@/lib/vehicle-sale-status";
 import { resolveSaleFeeOrigin, type SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
 import { syncOrderDocumentStaleness } from "@/lib/sale-document-compliance";
@@ -952,21 +953,81 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
   return { success: `Factura emitida con NCF ${rpcData.ncf}` };
 });
 
-export const deliverSaleOrderAction = withPermission("sales", async (formData: FormData, dealerId: string) => {
-  const orderId = String(formData.get("order_id") ?? "");
-  if (!orderId) return { error: "Orden no encontrada" };
+// Autorizar la entrega la hace el administrador (respuesta D2): la base marca la venta como entregada en la misma
+// operación y no deja que una sesión de usuario lo haga sin una entrega autorizada.
+async function authorizeDelivery(orderId: string, dealerId: string): Promise<ActionResult> {
   const documentError = await saleDocumentValidationError(orderId, dealerId, "before_delivery");
   if (documentError) return { error: documentError };
   const supabase = await createSupabaseServerClient();
-  const { error } = await supabase
-    .from("sale_orders")
-    .update({ status: "delivered", delivery_date: new Date().toISOString().slice(0, 10) })
-    .eq("id", orderId)
-    .eq("dealer_id", dealerId);
+  const { error } = await supabase.rpc("authorize_sale_delivery", { p_order_id: orderId });
   if (error) return { error: error.message };
-  await logAudit({ action: "update", entity: "sale_order", entityId: orderId, meta: { to: "delivered" }, dealerId });
+  await logAudit({ action: "update", entity: "sale_order", entityId: orderId, meta: { to: "delivered", authorized: true }, dealerId });
   revalidatePath(`/sales/${orderId}`);
-  return { success: "Entrega registrada" };
+  revalidatePath("/sales");
+  return { success: "Entrega autorizada y registrada" };
+}
+
+export const authorizeSaleDeliveryAction = withPermission("sales", async (formData: FormData, dealerId: string): Promise<ActionResult> => {
+  const orderId = String(formData.get("order_id") ?? "");
+  if (!z.uuid().safeParse(orderId).success) return { error: "Orden no encontrada" };
+  return authorizeDelivery(orderId, dealerId);
+});
+
+export const saveSaleDeliveryAction = withPermission("sales", async (formData: FormData, dealerId: string): Promise<ActionResult> => {
+  const field = (name: string) => {
+    const value = formData.get(name);
+    return typeof value === "string" ? value : "";
+  };
+  const parsed = saleDeliverySchema.safeParse({
+    order_id: field("order_id"),
+    delivered_at: field("delivered_at"),
+    odometer_km: field("odometer_km"),
+    received_by: field("received_by"),
+    vehicle_condition: field("vehicle_condition"),
+    accessories: field("accessories"),
+    keys_count: field("keys_count"),
+    documents_delivered: field("documents_delivered"),
+    pending_commitments: field("pending_commitments")
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos de entrega inválidos" };
+  const { order_id: orderId, ...delivery } = parsed.data;
+
+  const supabase = await createSupabaseServerClient();
+  const { data: existing, error: readError } = await supabase
+    .from("sale_deliveries")
+    .select("id, authorized_at")
+    .eq("dealer_id", dealerId)
+    .eq("sale_order_id", orderId)
+    .maybeSingle();
+  if (readError) return { error: readError.message };
+  if (existing?.authorized_at) return { error: "La entrega ya fue autorizada y no se puede modificar" };
+
+  const values = {
+    delivered_at: delivery.delivered_at,
+    odometer_km: delivery.odometer_km,
+    received_by: delivery.received_by,
+    vehicle_condition: delivery.vehicle_condition,
+    accessories: delivery.accessories || null,
+    keys_count: delivery.keys_count,
+    documents_delivered: delivery.documents_delivered,
+    pending_commitments: delivery.pending_commitments || null
+  };
+  const { error } = existing
+    ? await supabase.from("sale_deliveries").update(values).eq("id", existing.id).eq("dealer_id", dealerId)
+    : await supabase.from("sale_deliveries").insert({ dealer_id: dealerId, sale_order_id: orderId, ...values });
+  if (error) return { error: error.message };
+  await logAudit({
+    action: existing ? "update" : "create",
+    entity: "sale_delivery",
+    entityId: orderId,
+    meta: { odometer_km: values.odometer_km, delivered_at: values.delivered_at },
+    dealerId
+  });
+
+  // "Guardar y autorizar": la gerencia registra y autoriza en un solo paso.
+  if (String(formData.get("intent") ?? "") === "authorize") return authorizeDelivery(orderId, dealerId);
+  revalidatePath(`/sales/${orderId}`);
+  return { success: "Datos de entrega guardados; falta la autorización del administrador" };
 });
 
 export const registerSaleTradeInAction = withPermission("sales", async (formData: FormData, dealerId: string, userId: string): Promise<ActionResult> => {
