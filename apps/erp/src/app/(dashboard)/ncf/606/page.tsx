@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { redirect } from "next/navigation";
 import { canEditModule } from "@/lib/permissions";
 import { PageHeader } from "@/components/page-header";
@@ -42,8 +43,9 @@ export default async function Ncf606Page() {
     .limit(25);
   if (reportsError) throw new Error("No se pudo cargar el historial del 606.");
 
+  const admin = createSupabaseAdminClient();
   const [vehicleOrdersResult, activeDocumentsResult] = await Promise.all([
-    supabase.from("purchase_orders").select(VEHICLE_PURCHASE_SELECT).eq("dealer_id", dealerId).order("created_at", { ascending: false }).limit(100),
+    admin.from("purchase_orders").select(VEHICLE_PURCHASE_SELECT).eq("dealer_id", dealerId).order("created_at", { ascending: false }).limit(100),
     supabase.from("supplier_tax_documents").select("purchase_order_id, ncf, supplier_id").eq("dealer_id", dealerId).eq("record_status", "active").limit(500)
   ]);
   if (vehicleOrdersResult.error || activeDocumentsResult.error) throw new Error("No se pudieron cargar las compras de vehículos.");
