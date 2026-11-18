@@ -1,19 +1,32 @@
 "use client";
 
-import { useState } from "react";
-import { Button, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
+import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
+import { createSupabaseBrowserClient } from "@autiva/database/supabase-browser";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { fmtDate } from "@/lib/format";
-import { CLAIM_CATEGORIES, CLAIM_CATEGORY_LABELS, CLAIM_STATUSES, CLAIM_STATUS_LABELS, CLAIM_STATUS_VARIANTS } from "@/lib/claims";
-import { createClaimAction, updateClaimStatusAction } from "./actions";
+import {
+  CLAIM_CATEGORIES, CLAIM_CATEGORY_LABELS, CLAIM_PRIORITIES, CLAIM_PRIORITY_LABELS, CLAIM_PRIORITY_VARIANTS, CLAIM_RESPONSE_HOURS,
+  CLAIM_STATUSES, CLAIM_STATUS_LABELS, CLAIM_STATUS_VARIANTS, claimResponseState, WARRANTY_DECISION_STATUSES
+} from "@/lib/claims";
+import {
+  completeClaimAttachmentUploadAction, createClaimAction, prepareClaimAttachmentUploadAction, updateClaimStatusAction
+} from "./actions";
 
 export interface ClaimRow {
   id: string;
   claim_date: string;
   category: string;
   status: string;
+  priority: string;
+  assigned_to: string | null;
+  assigned_name: string | null;
+  due_at: string | null;
+  first_response_at: string | null;
+  attachments: { id: string; file_name: string; description: string | null; size_bytes: number }[];
   description: string;
   resolution: string | null;
   customer_name: string;
@@ -26,13 +39,111 @@ interface Props {
   customers: { id: string; full_name: string }[];
   vehicles: { id: string; label: string }[];
   saleOrders: { id: string; order_no: string; customer_id: string | null; vehicle_id: string | null }[];
+  assignees: { id: string; full_name: string }[];
+  currentUserId: string;
+  /** Solo el dueño y el administrador aprueban o rechazan una garantía. */
+  canDecideWarranty: boolean;
   canEdit: boolean;
   initialCustomerId: string | null;
   openNew: boolean;
   today: string;
 }
 
-export function ClaimsClient({ claims, customers, vehicles, saleOrders, canEdit, initialCustomerId, openNew, today }: Props) {
+function formatSize(bytes: number): string {
+  return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function ResponseBadge({ claim }: { claim: ClaimRow }) {
+  const state = claimResponseState(claim, new Date());
+  if (state.kind === "overdue") return <Badge variant="destructive">Sin responder · {state.hoursLate} h de atraso</Badge>;
+  if (state.kind === "on_time") return <Badge variant="warning">Responder en {state.hoursLeft} h</Badge>;
+  return null;
+}
+
+// Adjuntos de una reclamación: la carga va directo al almacenamiento con una URL firmada.
+function ClaimAttachmentsDialog({ claim, canEdit }: { claim: ClaimRow; canEdit: boolean }) {
+  const router = useRouter();
+  const [message, setMessage] = useState<{ error?: string; success?: string }>({});
+  const [pending, setPending] = useState(false);
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    const file = formData.get("file");
+    if (!(file instanceof File) || file.size === 0) {
+      setMessage({ error: "Selecciona un archivo" });
+      return;
+    }
+    const input = { fileName: file.name, contentType: file.type, size: file.size, description: String(formData.get("description") ?? "") };
+    setPending(true);
+    setMessage({});
+    try {
+      const prepared = await prepareClaimAttachmentUploadAction(claim.id, input);
+      if (prepared.error || !prepared.path || !prepared.token) {
+        setMessage({ error: prepared.error ?? "No se pudo preparar la carga del archivo" });
+        return;
+      }
+      const { error: uploadError } = await createSupabaseBrowserClient()
+        .storage.from("claim-attachments")
+        .uploadToSignedUrl(prepared.path, prepared.token, file, { contentType: file.type });
+      if (uploadError) {
+        setMessage({ error: "No se pudo guardar el archivo" });
+        return;
+      }
+      const result = await completeClaimAttachmentUploadAction(claim.id, { ...input, path: prepared.path });
+      setMessage(result);
+      if (result.success) {
+        form.reset();
+        router.refresh();
+      }
+    } catch {
+      setMessage({ error: "No se pudo guardar el archivo" });
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button variant="ghost" size="sm">Adjuntos ({claim.attachments.length})</Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Adjuntos de la reclamación</DialogTitle>
+          <DialogDescription>{claim.customer_name} · {fmtDate(claim.claim_date)}</DialogDescription>
+        </DialogHeader>
+        {claim.attachments.length === 0 ? <p className="text-sm text-muted-foreground">Sin archivos adjuntos.</p> : (
+          <ul className="divide-y rounded-md border px-3 text-sm">
+            {claim.attachments.map((attachment) => (
+              <li key={attachment.id} className="py-1.5">
+                <a href={`/api/claims/attachments/${attachment.id}`} className="text-primary underline-offset-2 hover:underline" target="_blank" rel="noopener noreferrer">{attachment.file_name}</a>
+                <span className="text-xs text-muted-foreground"> · {formatSize(attachment.size_bytes)}</span>
+                {attachment.description ? <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{attachment.description}</span> : null}
+              </li>
+            ))}
+          </ul>
+        )}
+        {canEdit ? (
+          <form onSubmit={handleSubmit} className="grid gap-2">
+            <Label htmlFor={`claim-file-${claim.id}`}>Foto o documento (PDF, JPEG, PNG o WEBP, máx. 10 MB)</Label>
+            <Input id={`claim-file-${claim.id}`} name="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required />
+            <Label htmlFor={`claim-file-desc-${claim.id}`}>Descripción (opcional)</Label>
+            <Input id={`claim-file-desc-${claim.id}`} name="description" maxLength={300} />
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="submit" size="sm" disabled={pending}>{pending ? "Subiendo…" : "Adjuntar archivo"}</Button>
+              {message.error ? <p role="alert" className="text-sm text-destructive">{message.error}</p> : null}
+              {message.success ? <p role="status" className="text-sm text-success">{message.success}</p> : null}
+            </div>
+          </form>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function ClaimsClient({ claims, customers, vehicles, saleOrders, assignees, currentUserId, canDecideWarranty, canEdit, initialCustomerId, openNew, today }: Props) {
   const [customerId, setCustomerId] = useState(initialCustomerId ?? "");
   const [orderId, setOrderId] = useState("none");
   const [vehicleId, setVehicleId] = useState("none");
@@ -72,8 +183,25 @@ export function ClaimsClient({ claims, customers, vehicles, saleOrders, canEdit,
       key: "status",
       header: "Estado",
       cell: (row) => (
-        <StatusBadge value={row.status} labels={CLAIM_STATUS_LABELS} variants={CLAIM_STATUS_VARIANTS} />
+        <div className="flex flex-col items-start gap-1">
+          <StatusBadge value={row.status} labels={CLAIM_STATUS_LABELS} variants={CLAIM_STATUS_VARIANTS} />
+          <ResponseBadge claim={row} />
+        </div>
       )
+    },
+    {
+      key: "priority",
+      header: "Prioridad",
+      hideOnMobile: true,
+      cell: (row) => <StatusBadge value={row.priority} labels={CLAIM_PRIORITY_LABELS} variants={CLAIM_PRIORITY_VARIANTS} />,
+      sortValue: (row) => ["urgent", "normal", "low"].indexOf(row.priority)
+    },
+    {
+      key: "assigned",
+      header: "Responsable",
+      hideOnMobile: true,
+      cell: (row) => row.assigned_name ?? <span className="text-muted-foreground">Sin responsable</span>,
+      sortValue: (row) => row.assigned_name ?? ""
     },
     {
       key: "description",
@@ -94,6 +222,8 @@ export function ClaimsClient({ claims, customers, vehicles, saleOrders, canEdit,
       className: "text-right",
       mobileFullWidth: true,
       cell: (row) => (
+        <div className="flex flex-wrap justify-end gap-1">
+        <ClaimAttachmentsDialog claim={row} canEdit={canEdit} />
         <FormDialog
           trigger={<Button variant="outline" size="sm">Editar</Button>}
           title="Actualizar reclamación"
@@ -108,7 +238,38 @@ export function ClaimsClient({ claims, customers, vehicles, saleOrders, canEdit,
               <SelectTrigger id={`claim-status-${row.id}`}><SelectValue /></SelectTrigger>
               <SelectContent>
                 {CLAIM_STATUSES.map((status) => (
-                  <SelectItem key={status.value} value={status.value}>{status.label}</SelectItem>
+                  <SelectItem
+                    key={status.value}
+                    value={status.value}
+                    disabled={
+                      row.category === "warranty" && !canDecideWarranty && status.value !== row.status &&
+                      (WARRANTY_DECISION_STATUSES as readonly string[]).includes(status.value)
+                    }
+                  >
+                    {status.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor={`claim-priority-${row.id}`}>Prioridad</Label>
+            <Select name="priority" defaultValue={row.priority}>
+              <SelectTrigger id={`claim-priority-${row.id}`}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {CLAIM_PRIORITIES.map((priority) => (
+                  <SelectItem key={priority.value} value={priority.value}>{priority.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor={`claim-assignee-${row.id}`}>Responsable</Label>
+            <Select name="assigned_to" defaultValue={row.assigned_to ?? undefined} required>
+              <SelectTrigger id={`claim-assignee-${row.id}`}><SelectValue placeholder="Selecciona" /></SelectTrigger>
+              <SelectContent>
+                {assignees.map((person) => (
+                  <SelectItem key={person.id} value={person.id}>{person.full_name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -124,8 +285,12 @@ export function ClaimsClient({ claims, customers, vehicles, saleOrders, canEdit,
               placeholder="Detalle de la resolución o seguimiento"
             />
           </div>
+          {row.category === "warranty" && !canDecideWarranty ? (
+            <p className="text-xs text-muted-foreground">Aprobar o rechazar una garantía lo hace el dueño o el administrador.</p>
+          ) : null}
           <p className="text-xs text-muted-foreground">{row.description}</p>
         </FormDialog>
+        </div>
       )
     });
   }
@@ -227,6 +392,30 @@ export function ClaimsClient({ claims, customers, vehicles, saleOrders, canEdit,
             ))}
           </SelectContent>
         </Select>
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor="claim-priority">Prioridad *</Label>
+        <Select name="priority" defaultValue="normal">
+          <SelectTrigger id="claim-priority"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {CLAIM_PRIORITIES.map((priority) => (
+              <SelectItem key={priority.value} value={priority.value}>{priority.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">Urgente: una falla mecánica grave.</p>
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor="claim-assignee">Responsable *</Label>
+        <Select name="assigned_to" defaultValue={assignees.some((person) => person.id === currentUserId) ? currentUserId : undefined} required>
+          <SelectTrigger id="claim-assignee"><SelectValue placeholder="Selecciona el responsable" /></SelectTrigger>
+          <SelectContent>
+            {assignees.map((person) => (
+              <SelectItem key={person.id} value={person.id}>{person.full_name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">Debe responder en {CLAIM_RESPONSE_HOURS} horas.</p>
       </div>
       <div className="grid gap-2">
         <Label htmlFor="claim-description">Descripción *</Label>
