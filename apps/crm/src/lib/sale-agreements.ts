@@ -40,7 +40,8 @@ export function normalizeNewlines(value: string): string {
 
 function optionalNumberField(message: string, options: { min: number; max: number; integer?: boolean }) {
   return z.string().default("").transform((raw, ctx) => {
-    const value = raw.trim().replace(/,/g, "");
+    const rawValue = raw.trim();
+    const value = rawValue.includes(".") ? rawValue.replace(/,/g, "") : rawValue.replace(",", ".");
     if (!value) return null;
     const number = Number(value);
     if (!Number.isFinite(number) || number < options.min || number > options.max || (options.integer && !Number.isInteger(number))) {
@@ -90,7 +91,7 @@ export const agreementFormSchema = withBenefitRules(
 );
 
 export const agreementUpdateSchema = withBenefitRules(
-  z.object({ ...agreementFields, reschedule_reason: z.string().trim().max(1000, "El motivo no puede superar 1,000 caracteres").optional() })
+  z.object({ ...agreementFields, reschedule_reason: z.string().transform(normalizeNewlines).pipe(z.string().trim().max(1000, "El motivo no puede superar 1,000 caracteres")).optional() })
 );
 
 // ---------------------------------------------------------------------------------------------
@@ -183,14 +184,14 @@ export function agreementRescheduleChange(meta: unknown): { from: string; to: st
 }
 
 export const stepTitleSchema = z.string().trim().min(1, "Describe el paso").max(300, "El paso no puede superar 300 caracteres");
-const reasonSchema = z.string().trim().max(1000, "El motivo no puede superar 1,000 caracteres");
+const reasonSchema = z.string().transform(normalizeNewlines).pipe(z.string().trim().max(1000, "El motivo no puede superar 1,000 caracteres"));
 
 export const fulfilSchema = z.object({
   fulfilled_on: z.string().refine(isValidCalendarDate, "Indica la fecha real de cumplimiento"),
   reason: reasonSchema
 });
-export const cancelSchema = z.object({ reason: reasonSchema.min(1, "Indica el motivo de la cancelación") });
-export const reopenSchema = z.object({ reason: reasonSchema.min(1, "Indica el motivo de la reapertura") });
+export const cancelSchema = z.object({ reason: reasonSchema.pipe(z.string().min(1, "Indica el motivo de la cancelación")) });
+export const reopenSchema = z.object({ reason: reasonSchema.pipe(z.string().min(1, "Indica el motivo de la reapertura")) });
 
 export function stepProgress(steps: readonly { status: string }[]): { done: number; total: number; pending: number } {
   const done = steps.filter(({ status }) => status === "done").length;

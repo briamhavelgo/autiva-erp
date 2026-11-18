@@ -12,6 +12,7 @@ import {
   isAgreementOverdue,
   isValidCalendarDate,
   normalizeAgreementText,
+  normalizeNewlines,
   reopenSchema,
   stepProgress,
   stepTitleSchema
@@ -127,9 +128,17 @@ describe("datos del beneficio o regalo (respuesta A2)", () => {
 
   it("acepta monto, cantidad, kilometraje límite y vigencia", () => {
     const parsed = agreementFormSchema.parse({
-      ...benefit, benefit_amount: "1,200.50", benefit_quantity: "24", benefit_km_limit: "5000", valid_until: "2027-12-01"
+      ...benefit, benefit_amount: "1200,50", benefit_quantity: "24", benefit_km_limit: "5000", valid_until: "2027-12-01"
     });
     expect(parsed).toMatchObject({ benefit_amount: 1200.5, benefit_quantity: 24, benefit_km_limit: 5000, valid_until: "2027-12-01" });
+  });
+
+  it.each([
+    ["1200,50", 1200.5],
+    ["1,200.50", 1200.5],
+    ["1200", 1200]
+  ])("interpreta el monto %s correctamente", (benefit_amount, expected) => {
+    expect(agreementFormSchema.parse({ ...benefit, benefit_amount }).benefit_amount).toBe(expected);
   });
 
   it.each([
@@ -166,6 +175,13 @@ describe("saltos de línea", () => {
     const parsed = agreementFormSchema.parse({ ...valid, description: "Línea 1\r\nLínea 2\rLínea 3", conditions: "A\r\nB" });
     expect(parsed.description).toBe("Línea 1\nLínea 2\nLínea 3");
     expect(parsed.conditions).toBe("A\nB");
+  });
+
+  it("normaliza motivos de estado, reprogramación y descripción de evidencia", () => {
+    const { idempotency_key: _key, ...edit } = valid;
+    expect(agreementUpdateSchema.parse({ ...edit, reschedule_reason: "A\r\nB" }).reschedule_reason).toBe("A\nB");
+    expect(cancelSchema.parse({ reason: "A\r\nB" }).reason).toBe("A\nB");
+    expect(normalizeNewlines("A\r\nB")).toBe("A\nB");
   });
 });
 

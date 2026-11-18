@@ -15,6 +15,7 @@ import {
   cancelSchema,
   findSimilarAgreement,
   fulfilSchema,
+  normalizeNewlines,
   reopenSchema,
   saleOrderIdSchema,
   stepTitleSchema
@@ -55,7 +56,7 @@ function parseEvidenceUploadInput(value: unknown): EvidenceUploadInput | null {
     fileName: input.fileName,
     contentType: input.contentType,
     size: input.size,
-    description: input.description,
+    description: normalizeNewlines(input.description),
     stepId: input.stepId
   };
 }
