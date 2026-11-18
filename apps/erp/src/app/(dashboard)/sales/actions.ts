@@ -20,6 +20,7 @@ import { validateDocument } from "@/lib/document-validation";
 import { validateFiscalInvoice } from "@/lib/fiscal-accounting-validation";
 import { evaluateTraditionalNcfEmission } from "@/lib/ecf-lifecycle";
 import { quoteListPrice } from "@/lib/consignment-sale-price";
+import { buildConsignmentCommissionLine } from "@/lib/consignment-invoice";
 import { salePriceFromListPrice, validateLeadQuoteHandoff, vehiclePriceBreakdown } from "@/lib/lead-quote-handoff";
 import { logEvent } from "@/lib/logger";
 import { isSellableVehicleStatus } from "@/lib/vehicle-sale-status";
@@ -663,55 +664,72 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
     .maybeSingle();
   if (!vehicle) return { error: "Vehículo de la orden no encontrado" };
 
-  // La unidad es de un tercero. Qué se factura (el total o solo la comisión) y con
-  // qué comprobante depende de la política contable aún no aprobada.
+  // En unidades consignadas se factura únicamente la comisión pactada con el propietario.
   const { data: consignment, error: consignmentError } = await createSupabaseAdminClient()
     .from("consignments")
-    .select("id")
+    .select("id, commission_rate, commission_amount")
     .eq("vehicle_id", order.vehicle_id)
     .eq("dealer_id", dealerId)
     .eq("status", "in")
     .maybeSingle();
   if (consignmentError) return { error: "No se pudo verificar la consignación del vehículo." };
-  if (consignment) {
-    return { error: "Este vehículo está en consignación. La facturación de unidades consignadas está pendiente de la política contable." };
-  }
+
   const price = Number(order.sale_price);
   const tasaCambio = Number(order.exchange_rate ?? 0);
-
-  const { vehicleSubtotal, vehicleItbis } = calcularFacturaDgii({
-    cifUsd: vehicle?.cif_usd,
-    tasaCambio,
-    co2GPerKm: vehicle?.co2_g_km,
-    anioFabricacion: vehicle?.year,
-    anioActual: new Date().getFullYear(),
-    precioVenta: price,
-    moneda: order.sale_currency as "DOP" | "USD",
-    tasasGuardadas: vehicle?.source === "dealer_purchase" ? {
-      placa: { amount: vehicle.placa_amount, currency: (vehicle.placa_currency || "DOP") as "DOP" | "USD" },
-      marbete: { amount: vehicle.marbete_amount, currency: "DOP" },
-      co2: { amount: vehicle.co2_amount, currency: (vehicle.co2_currency || "DOP") as "DOP" | "USD" }
-    } : undefined
-  });
-
   const placa = Number(order.placa_amount ?? 0);
   const marbete = Number(order.marbete_amount ?? 0);
   const co2 = Number(order.co2_amount ?? 0);
 
-  const lines: any[] = [
-    {
-      description: `Vehículo ${vehicle?.make} ${vehicle?.model} ${vehicle?.year ?? ""} · VIN ${vehicle?.vin}`,
-      qty: 1,
-      unit_price: vehicleSubtotal,
-      amount: vehicleSubtotal,
-      itbis: vehicleItbis,
-      itbis_rate: 18,
-      is_exempt: false
-    }
-  ];
-  if (placa > 0) lines.push({ description: "Primera Placa", qty: 1, unit_price: placa, amount: placa, itbis: 0, itbis_rate: 0, is_exempt: true });
-  if (marbete > 0) lines.push({ description: "Marbete", qty: 1, unit_price: marbete, amount: marbete, itbis: 0, itbis_rate: 0, is_exempt: true });
-  if (co2 > 0) lines.push({ description: "Emisiones CO2", qty: 1, unit_price: co2, amount: co2, itbis: 0, itbis_rate: 0, is_exempt: true });
+  let lines: Array<{
+    description: string;
+    qty: number;
+    unit_price: number;
+    amount: number;
+    itbis: number;
+    itbis_rate: number;
+    is_exempt: boolean;
+  }>;
+
+  if (consignment) {
+    const commissionResult = buildConsignmentCommissionLine({
+      salePrice: price,
+      commissionRate: Number(consignment.commission_rate ?? 0),
+      commissionAmount: consignment.commission_amount != null ? Number(consignment.commission_amount) : null,
+      vehicleLabel: `${vehicle.make} ${vehicle.model} ${vehicle.year ?? ""} · VIN ${vehicle.vin}`.trim()
+    });
+    if (!commissionResult.ok) return { error: commissionResult.error };
+    lines = [commissionResult.line];
+  } else {
+    const { vehicleSubtotal, vehicleItbis } = calcularFacturaDgii({
+      cifUsd: vehicle?.cif_usd,
+      tasaCambio,
+      co2GPerKm: vehicle?.co2_g_km,
+      anioFabricacion: vehicle?.year,
+      anioActual: new Date().getFullYear(),
+      precioVenta: price,
+      moneda: order.sale_currency as "DOP" | "USD",
+      tasasGuardadas: vehicle?.source === "dealer_purchase" ? {
+        placa: { amount: vehicle.placa_amount, currency: (vehicle.placa_currency || "DOP") as "DOP" | "USD" },
+        marbete: { amount: vehicle.marbete_amount, currency: "DOP" },
+        co2: { amount: vehicle.co2_amount, currency: (vehicle.co2_currency || "DOP") as "DOP" | "USD" }
+      } : undefined
+    });
+
+    lines = [
+      {
+        description: `Vehículo ${vehicle?.make} ${vehicle?.model} ${vehicle?.year ?? ""} · VIN ${vehicle?.vin}`,
+        qty: 1,
+        unit_price: vehicleSubtotal,
+        amount: vehicleSubtotal,
+        itbis: vehicleItbis,
+        itbis_rate: 18,
+        is_exempt: false
+      }
+    ];
+    if (placa > 0) lines.push({ description: "Primera Placa", qty: 1, unit_price: placa, amount: placa, itbis: 0, itbis_rate: 0, is_exempt: true });
+    if (marbete > 0) lines.push({ description: "Marbete", qty: 1, unit_price: marbete, amount: marbete, itbis: 0, itbis_rate: 0, is_exempt: true });
+    if (co2 > 0) lines.push({ description: "Emisiones CO2", qty: 1, unit_price: co2, amount: co2, itbis: 0, itbis_rate: 0, is_exempt: true });
+  }
 
   let customerDocument: { type: "rnc" | "cedula"; hash: string | null; value: string } | null = null;
   try {
