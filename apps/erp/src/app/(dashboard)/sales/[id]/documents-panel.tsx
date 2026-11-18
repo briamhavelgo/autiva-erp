@@ -10,12 +10,14 @@ import {
   PROCESS_LABELS,
   STAGE_LABELS,
   getAllowedManualFields,
+  mergeCatalogRulesWithDatabase,
   resolveApplicableDocuments,
   resolveApplicableEvidences,
   type ComplianceStatus,
   type DocumentFingerprintData,
   type DocumentStage,
   type GlobalDocumentDefinition,
+  type PersistedDbTemplateRule,
   type SaleOperationContext
 } from "@/lib/document-process-rules";
 import { getVariableLabel } from "@/lib/document-template-studio-shared";
@@ -348,7 +350,7 @@ export function SaleDocumentsPanel({
   documents,
   artifacts,
   complianceRows,
-  catalogDocs,
+  dbTemplates,
   initialContext,
   knownVariables,
   fingerprintData,
@@ -360,12 +362,13 @@ export function SaleDocumentsPanel({
   documents: SaleDocument[];
   artifacts: SaleArtifact[];
   complianceRows: ComplianceRow[];
-  catalogDocs: GlobalDocumentDefinition[];
+  dbTemplates: PersistedDbTemplateRule[];
   initialContext: SaleOperationContext;
   knownVariables: Record<string, string>;
   fingerprintData: DocumentFingerprintData;
   templateRequiredVars: Record<string, string[]>;
 }) {
+  const catalogDocs = mergeCatalogRulesWithDatabase(dbTemplates);
   const [state, action, pending] = useActionState(uploadSaleDocumentAction, {});
   const [ctxState, ctxAction, ctxPending] = useActionState(updateSaleOperationContextAction, {});
   const [ctx, setCtx] = useState<SaleOperationContext>(initialContext);
