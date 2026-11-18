@@ -15,6 +15,8 @@ import {
 } from "@/lib/sale-document-compliance";
 import { extractDocxText, extractTemplateVariables } from "@/lib/document-template-studio";
 import { fmtDate } from "@/lib/format";
+import { financingLegLabel } from "@/lib/financing-legs";
+import { chargeModeLabel } from "@/lib/closing-charges";
 import { canEditModule, canViewModule } from "@/lib/permissions";
 import {
   findMissingTemplateVariables,
@@ -245,6 +247,10 @@ export async function POST(
       render: async () => {
         let buffer: Buffer;
         if (useStructuredCuadre) {
+          const [{ data: legRows }, { data: chargeRows }] = await Promise.all([
+            supabase.from("sale_order_financing_legs").select("id, position, creditor_kind, entity_name, principal, annual_rate, term_months").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position"),
+            supabase.from("sale_order_financing_leg_charges").select("leg_id, concept, mode, interest_on_charge, total_amount, tax_amount, beneficiary_kind, beneficiary_name, waiver_cost_borne_by").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position")
+          ]);
           buffer = await renderToBuffer(
             <CuadrePdf
               dealer={dealerView(dealer)}
@@ -257,6 +263,8 @@ export async function POST(
               downPayment={Number(order.down_payment)}
               bankFinanced={Math.max(0, Number(order.financed_amount) - Number(order.dealer_financed_amount ?? 0))}
               dealerFinanced={Number(order.dealer_financed_amount ?? 0)}
+              financingLegs={(legRows ?? []).map((leg) => ({ label: financingLegLabel(leg), amount: Number(leg.principal) }))}
+              closingCharges={(chargeRows ?? []).map((charge) => ({ label: `Gasto de cierre · ${charge.concept}`, amount: Number(charge.total_amount), modeLabel: chargeModeLabel(charge) }))}
               fees={allFees}
               total={totalAmount}
               notes={order.notes}

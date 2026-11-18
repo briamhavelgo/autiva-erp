@@ -359,6 +359,10 @@ select is(
   'before_invoice has its own document configuration, separate from before_confirm'
 );
 
+-- Los documentos de venta ya no se pueden recodificar (#18). Esta prueba necesita simular que un
+-- documento deja de cumplir el código exigido, así que apaga la guarda solo dentro de su transacción.
+alter table public.documents disable trigger documents_sale_evidence_no_update;
+
 insert into public.invoices (
   id, dealer_id, invoice_no, order_id, ncf_type, ncf, customer_id, customer_name, total, currency
 ) values (

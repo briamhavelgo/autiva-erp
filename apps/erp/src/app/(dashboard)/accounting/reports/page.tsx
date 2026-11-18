@@ -166,7 +166,7 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>Mayor reciente</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Mayor reciente</CardTitle><p className="text-xs text-muted-foreground">Primeras 100 líneas. Para el saldo acumulado por cuenta usa el <Link className="underline underline-offset-4" href="/accounting/ledger">libro mayor</Link> y el <Link className="underline underline-offset-4" href="/accounting/journal">libro diario</Link>.</p></CardHeader>
         <CardContent className="space-y-3 text-sm">
           {(lines ?? []).slice(0, 100).map((line, index) => {
             const entry = entriesById.get(line.entry_id);

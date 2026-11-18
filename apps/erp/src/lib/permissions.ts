@@ -71,7 +71,21 @@ export function canViewModule(role: string | null | undefined, module: Module): 
   return allowed.includes(role as Role);
 }
 
-const CRM_ROLES: Role[] = ["owner", "admin", "manager", "sales"];
+/**
+ * Roles que pueden leer documentos de una venta. Replica la política RLS `tenant_select` de
+ * `documents` (`20261117220000_sale_document_dossier.sql`): si cambia allí, debe cambiar aquí.
+ * Sirve para no mostrar «0 recibidos» cuando la consulta vuelve vacía porque RLS oculta las filas.
+ * Ventas solo lee los ligados a una orden; los de oficina son de `DOCUMENT_OFFICE_READ_ROLES`.
+ */
+export const DOCUMENT_OFFICE_READ_ROLES: Role[] = ["owner", "admin", "manager", "viewer"];
+export const DOCUMENT_SALE_READ_ROLES: Role[] = [...DOCUMENT_OFFICE_READ_ROLES, "sales"];
+
+export function canReadDocuments(role: string | null | undefined): boolean {
+  if (!role) return false;
+  return DOCUMENT_SALE_READ_ROLES.includes(role as Role);
+}
+
+const CRM_ROLES: Role[] =["owner", "admin", "manager", "sales"];
 
 export function canAccessCRM(role: string | null | undefined): boolean {
   if (!role) return false;

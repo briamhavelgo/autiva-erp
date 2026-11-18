@@ -76,7 +76,7 @@ describe("uploadSaleDocumentAction", () => {
       table === "sale_orders" ? { data: { id: orderId }, error: null } : { data: null, error: null }
     ));
     mocks.adminFrom.mockImplementation(() => tableMock((operation) =>
-      operation === "insert" ? { data: { id: "document-1" }, error: null } : { data: null, error: null }
+      operation === "insert" ? { data: { id: "document-1", version: 1 }, error: null } : { data: null, error: null }
     ));
     mocks.adminRpc.mockResolvedValue({ data: "document-1", error: null });
     mocks.upload.mockResolvedValue({ error: null });
@@ -123,6 +123,17 @@ describe("uploadSaleDocumentAction", () => {
       expect.objectContaining({ p_sale_document_code: "conozca_cliente" })
     );
     expect(mocks.revalidatePath).toHaveBeenCalledWith(`/sales/${orderId}`);
+  });
+
+  it("registra evidencia externa con categoría evidencia cuando is_external_evidence es 1", async () => {
+    const externalForm = form();
+    externalForm.set("is_external_evidence", "1");
+    const result = await uploadSaleDocumentAction({}, externalForm);
+    expect(result).toEqual({ success: "Evidencia adjuntada (pendiente de revisión)" });
+    expect(mocks.adminRpc).toHaveBeenCalledWith(
+      "register_sale_document_upload",
+      expect.objectContaining({ p_category: "evidencia", p_is_external_evidence: true })
+    );
   });
 
   it("elimina el archivo subido si falla el registro en la base", async () => {
