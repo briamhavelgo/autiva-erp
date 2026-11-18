@@ -425,6 +425,19 @@ async function main() {
       description: `${seed.make} ${seed.model} ${seed.year} en excelente estado.`,
       photos: []
     });
+    if (seed.purchase > 0 && seed.source !== "consignment") {
+      const costDop = isDealerPurchase ? seed.purchase : round2(seed.purchase * FX);
+      await one("vehicle_cost_components", {
+        dealer_id: dealerId,
+        vehicle_id: row.id,
+        concept: "purchase",
+        amount: costDop,
+        currency: "DOP",
+        base_amount: costDop,
+        capitalization: "capitalize",
+        validation_status: "validated"
+      });
+    }
     vehicles.push(row);
   }
   const byStock = Object.fromEntries(vehicles.map((v) => [v.stock_no, v]));
