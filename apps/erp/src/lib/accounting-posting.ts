@@ -13,6 +13,7 @@ export type AccountRole =
   | "sales_revenue"
   | "tax_payable"
   | "tax_receivable"
+  | "fees_payable"
   | "cost_of_sales"
   | "consignment_payable"
   | "commission_income"
@@ -100,6 +101,7 @@ const ACCOUNT_ROLES = new Set<AccountRole>([
   "sales_revenue",
   "tax_payable",
   "tax_receivable",
+  "fees_payable",
   "cost_of_sales",
   "consignment_payable",
   "commission_income",
@@ -113,12 +115,14 @@ const RULES: Record<StandardPostingEventType, readonly RuleLine[]> = {
   sale_credit: [
     { role: "accounts_receivable", side: "debit" },
     { role: "sales_revenue", side: "credit" },
-    { role: "tax_payable", side: "credit", optional: true }
+    { role: "tax_payable", side: "credit", optional: true },
+    { role: "fees_payable", side: "credit", optional: true }
   ],
   sale_cash: [
     { role: "settlement", side: "debit" },
     { role: "sales_revenue", side: "credit" },
-    { role: "tax_payable", side: "credit", optional: true }
+    { role: "tax_payable", side: "credit", optional: true },
+    { role: "fees_payable", side: "credit", optional: true }
   ],
   cost_of_sale: [
     { role: "cost_of_sales", side: "debit" },
@@ -141,7 +145,9 @@ const RULES: Record<StandardPostingEventType, readonly RuleLine[]> = {
   consignment_sale: [
     { role: "accounts_receivable", side: "debit" },
     { role: "consignment_payable", side: "credit" },
-    { role: "commission_income", side: "credit" }
+    { role: "commission_income", side: "credit" },
+    { role: "tax_payable", side: "credit", optional: true },
+    { role: "fees_payable", side: "credit", optional: true }
   ],
   commission_accrued: [
     { role: "commission_expense", side: "debit" },
@@ -164,6 +170,7 @@ const RULES: Record<StandardPostingEventType, readonly RuleLine[]> = {
   credit_note: [
     { role: "sales_revenue", side: "debit" },
     { role: "tax_payable", side: "debit", optional: true },
+    { role: "fees_payable", side: "debit", optional: true },
     { role: "accounts_receivable", side: "credit" }
   ]
 };
