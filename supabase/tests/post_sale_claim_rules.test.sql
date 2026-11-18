@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(26);
+select plan(28);
 
 insert into public.dealers (id, name, slug, status, plan) values
   ('fa111111-1111-4111-8111-111111111111', 'Reclamos A', 'reclamos-a', 'active', 'pro'),
@@ -16,6 +16,7 @@ insert into auth.users (
   ('00000000-0000-0000-0000-000000000000', 'fa111111-1111-4111-8111-111111111110', 'authenticated', 'authenticated', 'cr-a-service@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"CR A Service"}', now(), now()),
   ('00000000-0000-0000-0000-000000000000', 'fa111111-1111-4111-8111-111111111120', 'authenticated', 'authenticated', 'cr-a-manager@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"CR A Manager"}', now(), now()),
   ('00000000-0000-0000-0000-000000000000', 'fa111111-1111-4111-8111-111111111140', 'authenticated', 'authenticated', 'cr-a-admin@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"CR A Admin"}', now(), now()),
+  ('00000000-0000-0000-0000-000000000000', 'fa111111-1111-4111-8111-111111111150', 'authenticated', 'authenticated', 'cr-a-owner@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"CR A Owner"}', now(), now()),
   ('00000000-0000-0000-0000-000000000000', 'fa111111-1111-4111-8111-111111111130', 'authenticated', 'authenticated', 'cr-a-sales@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"CR A Sales"}', now(), now()),
   ('00000000-0000-0000-0000-000000000000', 'fa222222-2222-4222-8222-222222222210', 'authenticated', 'authenticated', 'cr-b-service@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"CR B Service"}', now(), now());
 
@@ -24,6 +25,7 @@ update public.profiles set dealer_id = 'fa111111-1111-4111-8111-111111111111', r
 update public.profiles set dealer_id = 'fa111111-1111-4111-8111-111111111111', role = 'manager' where id = 'fa111111-1111-4111-8111-111111111120';
 update public.profiles set dealer_id = 'fa111111-1111-4111-8111-111111111111', role = 'sales'   where id = 'fa111111-1111-4111-8111-111111111130';
 update public.profiles set dealer_id = 'fa111111-1111-4111-8111-111111111111', role = 'admin'   where id = 'fa111111-1111-4111-8111-111111111140';
+update public.profiles set dealer_id = 'fa111111-1111-4111-8111-111111111111', role = 'owner'   where id = 'fa111111-1111-4111-8111-111111111150';
 update public.profiles set dealer_id = 'fa222222-2222-4222-8222-222222222222', role = 'service' where id = 'fa222222-2222-4222-8222-222222222210';
 select set_config('autiva.bypass_profile_trigger', 'false', true);
 
@@ -58,6 +60,18 @@ select lives_ok(
     values ('fa111111-1111-4111-8111-111111111111', 'fa111111-1111-4111-8111-111111111201', 'warranty', 'Falla mecánica grave', 'fa111111-1111-4111-8111-111111111110', 'urgent', now() + interval '30 days')$$,
   'se registra una reclamación urgente con responsable'
 );
+select throws_ok(
+  $$insert into public.post_sale_claims (dealer_id, customer_id, category, description, assigned_to, status)
+    values ('fa111111-1111-4111-8111-111111111111', 'fa111111-1111-4111-8111-111111111201', 'warranty', 'Aprobación directa de servicio', 'fa111111-1111-4111-8111-111111111110', 'approved')$$,
+  '42501', 'Solo el dueño o el administrador aprueban o rechazan una garantía', 'servicio no aprueba una garantía al insertarla directamente'
+);
+select set_config('request.jwt.claim.sub', 'fa111111-1111-4111-8111-111111111150', true);
+select lives_ok(
+  $$insert into public.post_sale_claims (dealer_id, customer_id, category, description, assigned_to, status)
+    values ('fa111111-1111-4111-8111-111111111111', 'fa111111-1111-4111-8111-111111111201', 'warranty', 'Aprobación directa de owner', 'fa111111-1111-4111-8111-111111111110', 'approved')$$,
+  'owner sí puede crear directamente una garantía aprobada'
+);
+select set_config('request.jwt.claim.sub', 'fa111111-1111-4111-8111-111111111110', true);
 select ok(
   (select due_at between now() + interval '23 hours' and now() + interval '25 hours' from public.post_sale_claims where description = 'Falla mecánica grave'),
   'el plazo de respuesta es de 24 horas aunque el cliente envíe otra fecha'

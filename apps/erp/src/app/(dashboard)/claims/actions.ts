@@ -241,8 +241,22 @@ async function claimWriterContext(): Promise<{ error: string } | { dealerId: str
   const supabase = await createSupabaseServerClient();
   const { data: user } = await supabase.auth.getUser();
   if (!user.user) return { error: "Sin sesión" };
-  const { data: profile } = await supabase.from("profiles").select("role, is_active").eq("id", user.user.id).maybeSingle();
-  if (!profile?.is_active || !canEditModule(profile.role, "claims")) return { error: "Acceso denegado. No tienes permisos para este módulo." };
+  const [{ data: profile }, { data: dealer }] = await Promise.all([
+    supabase.from("profiles").select("role, is_active").eq("id", user.user.id).maybeSingle(),
+    supabase.from("dealers").select("status, setup_completed_at").eq("id", dealerId).maybeSingle()
+  ]);
+  if (!dealer) return { error: "No se encontró el concesionario." };
+  if (!profile?.is_active || dealer.status === "suspended") {
+    return { error: "Tu usuario o el concesionario está inactivo. Contacta al administrador." };
+  }
+  if (dealer.setup_completed_at === null) {
+    return {
+      error: profile.role === "owner"
+        ? "Completa la configuración inicial del concesionario antes de continuar."
+        : "El concesionario está en configuración; el owner debe completarla."
+    };
+  }
+  if (!canEditModule(profile.role, "claims")) return { error: "Acceso denegado. No tienes permisos para este módulo." };
   return { dealerId };
 }
 
