@@ -68,7 +68,7 @@ describe("uploadSaleDocumentAction", () => {
       table === "sale_orders" ? { data: { id: orderId }, error: null } : { data: null, error: null }
     ));
     mocks.adminFrom.mockImplementation(() => tableMock((operation) =>
-      operation === "insert" ? { data: { id: "document-1" }, error: null } : { data: null, error: null }
+      operation === "insert" ? { data: { id: "document-1", version: 1 }, error: null } : { data: null, error: null }
     ));
     mocks.upload.mockResolvedValue({ error: null });
     mocks.remove.mockResolvedValue({ error: null });
@@ -107,11 +107,20 @@ describe("uploadSaleDocumentAction", () => {
       action: "create",
       entity: "sale_document",
       entityId: "document-1",
-      meta: { order_id: orderId }
+      meta: { order_id: orderId, sale_document_code: "conozca_cliente", version: 1 }
     }));
     expect(mocks.adminFrom).toHaveBeenCalledWith("documents");
     expect(mocks.insertRow).toHaveBeenCalledWith(expect.objectContaining({ sale_document_code: "conozca_cliente" }));
     expect(mocks.revalidatePath).toHaveBeenCalledWith(`/sales/${orderId}`);
+  });
+
+  it("avisa que la subida es una versión nueva cuando ya había un documento de ese tipo", async () => {
+    mocks.adminFrom.mockImplementation(() => tableMock((operation) =>
+      operation === "insert" ? { data: { id: "document-2", version: 2 }, error: null } : { data: null, error: null }
+    ));
+    const result = await uploadSaleDocumentAction({}, form());
+    expect(result).toEqual({ success: expect.stringMatching(/versión 2.*histórico/i) });
+    expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({ meta: expect.objectContaining({ version: 2 }) }));
   });
 
   it("elimina el archivo subido si falla el registro en la base", async () => {

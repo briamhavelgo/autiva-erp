@@ -74,7 +74,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     supabase.from("invoices").select("id, ncf, invoice_no, total, status").eq("order_id", id).maybeSingle(),
     admin.from("payments").select("id, amount, currency, method, date, record_status, void_reason").eq("dealer_id", dealerId).eq("sale_order_id", id).maybeSingle(),
     admin.from("transactions").select("cash_box_id, bank_account_id, cash_boxes(name), bank_accounts(name)").eq("dealer_id", dealerId).eq("sale_order_id", id).order("created_at", { ascending: false }).limit(1),
-    supabase.from("documents").select("id, name, mime, size, created_at, sale_document_code").eq("dealer_id", dealerId).eq("sale_order_id", id).order("created_at", { ascending: false }),
+    supabase.from("documents").select("id, name, mime, size, created_at, sale_document_code, version, is_current").eq("dealer_id", dealerId).eq("sale_order_id", id).order("created_at", { ascending: false }),
     supabase.from("sale_order_fees").select("concept, amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", id).order("sort_order"),
     supabase
       .from("sale_trade_ins")
