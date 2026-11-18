@@ -10,6 +10,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { fmtDate } from "@/lib/format";
 import {
   CLAIM_CATEGORIES, CLAIM_CATEGORY_LABELS, CLAIM_PRIORITIES, CLAIM_PRIORITY_LABELS, CLAIM_PRIORITY_VARIANTS, CLAIM_RESPONSE_HOURS,
+  CLAIM_URGENT_REASON_LABELS, CLAIM_URGENT_REASONS,
   CLAIM_STATUSES, CLAIM_STATUS_LABELS, CLAIM_STATUS_VARIANTS, claimResponseState, WARRANTY_DECISION_STATUSES
 } from "@/lib/claims";
 import {
@@ -22,6 +23,7 @@ export interface ClaimRow {
   category: string;
   status: string;
   priority: string;
+  urgent_reason: string | null;
   assigned_to: string | null;
   assigned_name: string | null;
   due_at: string | null;
@@ -51,6 +53,49 @@ interface Props {
 
 function formatSize(bytes: number): string {
   return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+// Prioridad y motivo de urgencia van juntos: elegir un caso urgente deja la prioridad en "Urgente".
+function PriorityFields({ idSuffix, initialPriority, initialReason, hint }: { idSuffix: string; initialPriority: string; initialReason: string | null; hint?: boolean }) {
+  const [priority, setPriority] = useState(initialPriority);
+  const [reason, setReason] = useState(initialReason ?? "none");
+  return (
+    <>
+      <div className="grid gap-2">
+        <Label htmlFor={`claim-priority-${idSuffix}`}>Prioridad{hint ? " *" : ""}</Label>
+        <Select name="priority" value={reason !== "none" ? "urgent" : priority} onValueChange={setPriority} disabled={reason !== "none"}>
+          <SelectTrigger id={`claim-priority-${idSuffix}`}><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {CLAIM_PRIORITIES.map((item) => (
+              <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor={`claim-urgent-${idSuffix}`}>Caso urgente (opcional)</Label>
+        <Select
+          name="urgent_reason"
+          value={reason}
+          onValueChange={(value) => {
+            setReason(value);
+            if (value !== "none") setPriority("urgent");
+          }}
+        >
+          <SelectTrigger id={`claim-urgent-${idSuffix}`}><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">No es un caso urgente</SelectItem>
+            {CLAIM_URGENT_REASONS.map((item) => (
+              <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {hint ? <p className="text-xs text-muted-foreground">Son urgentes: falla mecánica grave, vehículo inmovilizado, falla de frenos o dirección y documentos con error.</p> : null}
+      </div>
+      {/* El selector de prioridad se deshabilita con un caso urgente; este campo garantiza que viaje el valor. */}
+      {reason !== "none" ? <input type="hidden" name="priority" value="urgent" /> : null}
+    </>
+  );
 }
 
 function ResponseBadge({ claim }: { claim: ClaimRow }) {
@@ -193,7 +238,12 @@ export function ClaimsClient({ claims, customers, vehicles, saleOrders, assignee
       key: "priority",
       header: "Prioridad",
       hideOnMobile: true,
-      cell: (row) => <StatusBadge value={row.priority} labels={CLAIM_PRIORITY_LABELS} variants={CLAIM_PRIORITY_VARIANTS} />,
+      cell: (row) => (
+        <div className="flex flex-col items-start gap-1">
+          <StatusBadge value={row.priority} labels={CLAIM_PRIORITY_LABELS} variants={CLAIM_PRIORITY_VARIANTS} />
+          {row.urgent_reason ? <span className="text-xs text-muted-foreground">{CLAIM_URGENT_REASON_LABELS[row.urgent_reason] ?? row.urgent_reason}</span> : null}
+        </div>
+      ),
       sortValue: (row) => ["urgent", "normal", "low"].indexOf(row.priority)
     },
     {
@@ -252,17 +302,7 @@ export function ClaimsClient({ claims, customers, vehicles, saleOrders, assignee
               </SelectContent>
             </Select>
           </div>
-          <div className="grid gap-2">
-            <Label htmlFor={`claim-priority-${row.id}`}>Prioridad</Label>
-            <Select name="priority" defaultValue={row.priority}>
-              <SelectTrigger id={`claim-priority-${row.id}`}><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {CLAIM_PRIORITIES.map((priority) => (
-                  <SelectItem key={priority.value} value={priority.value}>{priority.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <PriorityFields idSuffix={row.id} initialPriority={row.priority} initialReason={row.urgent_reason} />
           <div className="grid gap-2">
             <Label htmlFor={`claim-assignee-${row.id}`}>Responsable</Label>
             <Select name="assigned_to" defaultValue={row.assigned_to ?? undefined} required>
@@ -393,18 +433,7 @@ export function ClaimsClient({ claims, customers, vehicles, saleOrders, assignee
           </SelectContent>
         </Select>
       </div>
-      <div className="grid gap-2">
-        <Label htmlFor="claim-priority">Prioridad *</Label>
-        <Select name="priority" defaultValue="normal">
-          <SelectTrigger id="claim-priority"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {CLAIM_PRIORITIES.map((priority) => (
-              <SelectItem key={priority.value} value={priority.value}>{priority.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <p className="text-xs text-muted-foreground">Urgente: una falla mecánica grave.</p>
-      </div>
+      <PriorityFields idSuffix="new" initialPriority="normal" initialReason={null} hint />
       <div className="grid gap-2">
         <Label htmlFor="claim-assignee">Responsable *</Label>
         <Select name="assigned_to" defaultValue={assignees.some((person) => person.id === currentUserId) ? currentUserId : undefined} required>

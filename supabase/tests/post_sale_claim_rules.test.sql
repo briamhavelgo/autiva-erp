@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(28);
+select plan(33);
 
 insert into public.dealers (id, name, slug, status, plan) values
   ('fa111111-1111-4111-8111-111111111111', 'Reclamos A', 'reclamos-a', 'active', 'pro'),
@@ -79,6 +79,31 @@ select ok(
 select is(
   (select priority from public.post_sale_claims where description = 'Falla mecánica grave'), 'urgent', 'la prioridad urgente queda guardada'
 );
+-- Casos urgentes: falla mecánica grave, vehículo inmovilizado, falla de frenos o dirección y documentos con error.
+select lives_ok(
+  $$insert into public.post_sale_claims (dealer_id, customer_id, category, description, assigned_to, priority, urgent_reason)
+    values ('fa111111-1111-4111-8111-111111111111', 'fa111111-1111-4111-8111-111111111201', 'service', 'Vehículo inmovilizado', 'fa111111-1111-4111-8111-111111111110', 'urgent', 'immobilized_vehicle')$$,
+  'se registra un caso urgente con su motivo'
+);
+select is(
+  (select urgent_reason from public.post_sale_claims where description = 'Vehículo inmovilizado'), 'immobilized_vehicle', 'el motivo de urgencia queda guardado'
+);
+select throws_ok(
+  $$insert into public.post_sale_claims (dealer_id, customer_id, category, description, assigned_to, priority, urgent_reason)
+    values ('fa111111-1111-4111-8111-111111111111', 'fa111111-1111-4111-8111-111111111201', 'service', 'Motivo con prioridad normal', 'fa111111-1111-4111-8111-111111111110', 'normal', 'brake_or_steering_failure')$$,
+  '23514', 'Un caso urgente debe tener prioridad urgente', 'un motivo de urgencia exige prioridad urgente'
+);
+select throws_ok(
+  $$insert into public.post_sale_claims (dealer_id, customer_id, category, description, assigned_to, priority, urgent_reason)
+    values ('fa111111-1111-4111-8111-111111111111', 'fa111111-1111-4111-8111-111111111201', 'service', 'Motivo inventado', 'fa111111-1111-4111-8111-111111111110', 'urgent', 'ruido_raro')$$,
+  '23514', null, 'el motivo de urgencia solo puede ser uno de los cuatro casos'
+);
+select lives_ok(
+  $$insert into public.post_sale_claims (dealer_id, customer_id, category, description, assigned_to, priority, urgent_reason)
+    values ('fa111111-1111-4111-8111-111111111111', 'fa111111-1111-4111-8111-111111111201', 'documentation', 'Documentos con error', 'fa111111-1111-4111-8111-111111111110', 'urgent', 'document_error')$$,
+  'documentos con error es un caso urgente'
+);
+
 select lives_ok(
   $$insert into public.post_sale_claims (dealer_id, customer_id, category, description, assigned_to)
     values ('fa111111-1111-4111-8111-111111111111', 'fa111111-1111-4111-8111-111111111201', 'documentation', 'Falta un documento', 'fa111111-1111-4111-8111-111111111120')$$,
