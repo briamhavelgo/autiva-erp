@@ -230,11 +230,10 @@ function ConsignmentStatusFields({ consignment }: { consignment: ConsignmentRow 
   return (
     <div className="grid gap-2">
       <HelpLabel htmlFor={`consignment-${consignment.id}-status`} help="Estado operativo del vehículo recibido en consignación.">Estado</HelpLabel>
-      <Select name="status" defaultValue={consignment.status}>
+      <Select name="status" defaultValue={consignment.status === "sold" ? "in" : consignment.status}>
         <SelectTrigger id={`consignment-${consignment.id}-status`} aria-label="Estado de la consignación"><SelectValue /></SelectTrigger>
         <SelectContent>
           <SelectItem value="in">En consignación</SelectItem>
-          <SelectItem value="sold">Vendida</SelectItem>
           <SelectItem value="returned">Devuelta</SelectItem>
         </SelectContent>
       </Select>
@@ -660,15 +659,17 @@ const consignmentColumns = (role: string, cashBoxes: MoneySource[], bankAccounts
             <ConsignmentTermsFields consignment={c} idPrefix={`con-${c.id}`} />
           </FormDialog>
         )}
-        <FormDialog
-          title="Gestionar estado de consignación"
-          action={updateConsignmentStatusAction}
-          submitLabel="Guardar estado"
-          hiddenInputs={[{ name: "consignment_id", value: c.id }]}
-          trigger={<Button size="sm" variant="outline">Gestionar</Button>}
-        >
-          <ConsignmentStatusFields consignment={c} />
-        </FormDialog>
+        {c.status !== "sold" && (
+          <FormDialog
+            title="Gestionar estado de consignación"
+            action={updateConsignmentStatusAction}
+            submitLabel="Guardar estado"
+            hiddenInputs={[{ name: "consignment_id", value: c.id }]}
+            trigger={<Button size="sm" variant="outline">Gestionar</Button>}
+          >
+            <ConsignmentStatusFields consignment={c} />
+          </FormDialog>
+        )}
       </RoleGate>
       </>
     )

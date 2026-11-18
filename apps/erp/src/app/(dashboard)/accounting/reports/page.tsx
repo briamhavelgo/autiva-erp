@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@autiva/ui/components";
@@ -6,10 +7,12 @@ import { PageHeader } from "@/components/page-header";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { fetchAccountingReportData } from "@/lib/accounting-report-query";
 import { buildCashFlowStatement } from "@/lib/bank-reconciliation";
+import { canViewModule } from "@/lib/permissions";
 
 export default async function AccountingReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const filters = await searchParams;
   const session = await requireActiveDealer();
+  if (!canViewModule(session.profile.role, "finance")) notFound();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
   const [{ data: profile }, { data: cashBankRules }, report] = await Promise.all([

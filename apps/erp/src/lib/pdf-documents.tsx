@@ -87,10 +87,11 @@ export type InvoicePdfProps = {
   bankOriginDestination: string | null;
   salesperson: string | null;
   notes: string | null;
+  tradeIn?: { amount: number; vehicleLabel: string | null } | null;
   ecf: { qrDataUrl: string; securityCode: string | null; trackId: string | null; encf: string } | null;
 };
 
-export function InvoicePdf({ dealer, title, ncfType, invoiceNo, ncf, issueDate, customerName, customerDoc, customerAddress, customerPhone, currency, exchangeRate, lines, subtotal, itbis, total, order, dueDate, paymentCondition, paymentMethod, bankOriginDestination, salesperson, notes, ecf }: InvoicePdfProps) {
+export function InvoicePdf({ dealer, title, ncfType, invoiceNo, ncf, issueDate, customerName, customerDoc, customerAddress, customerPhone, currency, exchangeRate, lines, subtotal, itbis, total, order, dueDate, paymentCondition, paymentMethod, bankOriginDestination, salesperson, notes, tradeIn, ecf }: InvoicePdfProps) {
   return (
     <Document title={`${customerName} ${invoiceNo}`} author="Autiva">
       <Page size="LETTER" style={styles.page}>
@@ -124,6 +125,12 @@ export function InvoicePdf({ dealer, title, ncfType, invoiceNo, ncf, issueDate, 
             <View style={styles.totalRow}><Text>MÉTODO</Text><Text>{paymentMethod ?? "-"}</Text></View>
             {bankOriginDestination ? <View style={styles.totalRow}><Text>BANCO</Text><Text>{bankOriginDestination}</Text></View> : null}
             {paymentCondition === "credit" && order ? <><View style={styles.totalRow}><Text>INICIAL</Text><Text>{money(order.downPayment, currency)}</Text></View><View style={styles.totalRow}><Text>MONTO A FINANCIAR</Text><Text>{money(order.financed, currency)}</Text></View><View style={styles.totalRow}><Text>INSTITUCIÓN</Text><Text>{order.financingInstitution ?? "-"}</Text></View></> : null}
+            {tradeIn && tradeIn.amount > 0 ? (
+              <>
+                <View style={styles.totalRow}><Text>PERMUTA</Text><Text>{money(tradeIn.amount, currency)}</Text></View>
+                {tradeIn.vehicleLabel ? <Text style={styles.small}>Unidad recibida: {tradeIn.vehicleLabel}</Text> : null}
+              </>
+            ) : null}
             <View style={styles.totalRow}><Text>VENCIMIENTO</Text><Text>{dueDate ?? "-"}</Text></View>
           </View>
           <View style={[styles.half, { textAlign: "right" }]}><View style={styles.totalRow}><Text>SubTotal</Text><Text>{money(subtotal, currency)}</Text></View><View style={styles.totalRow}><Text>ITBIS</Text><Text>{money(itbis, currency)}</Text></View><View style={[styles.totalRow, styles.grandTotal]}><Text>Total</Text><Text>{money(total, currency)}</Text></View></View>

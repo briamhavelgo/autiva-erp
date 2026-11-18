@@ -1,12 +1,15 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
+import { canViewModule } from "@/lib/permissions";
 import { AccountingClient } from "./accounting-client";
 
 export default async function AccountingPage() {
   const session = await requireActiveDealer();
+  if (!canViewModule(session.profile.role, "finance")) notFound();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 

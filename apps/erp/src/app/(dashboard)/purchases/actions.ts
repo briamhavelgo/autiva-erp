@@ -495,16 +495,30 @@ export const voidConsignmentSettlementAction = withPermission("finance", async (
   return { success: "Liquidación anulada" };
 });
 
-export const updateConsignmentStatusAction =withPermission("purchases", async (formData, dealerId) => {
+export const updateConsignmentStatusAction = withPermission("purchases", async (formData, dealerId) => {
   const consignmentId = String(formData.get("consignment_id") ?? "");
   const status = String(formData.get("status") ?? "");
   if (!consignmentId) return { error: "Consignación no encontrada" };
-  if (!["in", "sold", "returned"].includes(status)) return { error: "Estado de consignación inválido" };
+  if (status === "sold") {
+    return { error: "El estado «Vendida» se asigna automáticamente al facturar la venta." };
+  }
+  if (!["in", "returned"].includes(status)) return { error: "Estado de consignación inválido" };
 
   const supabase = await createSupabaseServerClient();
+  const { data: current, error: currentError } = await supabase
+    .from("consignments")
+    .select("id, status")
+    .eq("id", consignmentId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (currentError || !current) return { error: currentError?.message ?? "Consignación no encontrada" };
+  if (current.status === "sold") {
+    return { error: "Una consignación ya vendida no puede cambiar de estado manualmente." };
+  }
+
   const { data, error } = await supabase
     .from("consignments")
-    .update({ status: status as "in" | "sold" | "returned" })
+    .update({ status: status as "in" | "returned" })
     .eq("id", consignmentId)
     .eq("dealer_id", dealerId)
     .select("id")
