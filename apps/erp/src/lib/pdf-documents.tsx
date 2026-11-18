@@ -1,6 +1,7 @@
 import { Document, Page, StyleSheet, Text, View, Image } from "@react-pdf/renderer";
 import { ecfInvoiceTotalInDop } from "@/lib/ecf";
-import { formatCedula, formatCurrencyLabel, formatPhoneList, formatRnc } from "@/lib/format";
+import { fmtDate, formatCedula, formatCurrencyLabel, formatPhoneList, formatRnc } from "@/lib/format";
+import type { InvoiceBlock, PaymentCalendar } from "@/lib/cuadre-sections";
 
 const styles = StyleSheet.create({
   page: { padding: 42, fontFamily: "Helvetica", fontSize: 9, color: "#111827" },
@@ -246,6 +247,10 @@ export type CuadrePdfProps = {
   /** Valor de la permuta aplicada; 0 si la venta no tiene permuta. */
   tradeIn?: number;
   model?: DocumentModelInfo | null;
+  /** Bloque FACTURA del modelo del negocio: avance a compra, financiamiento y monto de la factura. */
+  invoiceBlock?: InvoiceBlock | null;
+  /** Calendario de pagos de los financiamientos adicionales (fecha, monto y financiera). */
+  paymentCalendars?: PaymentCalendar[];
   fees: Array<{ label: string; amount: string; modeLabel: string }>;
   total: number;
   notes?: string | null;
@@ -253,7 +258,7 @@ export type CuadrePdfProps = {
   draftLabel?: string | null;
 };
 
-export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, price, downPayment, bankFinanced, dealerFinanced, financingLegs = [], closingCharges = [], tradeIn = 0, model = null, fees, total, notes, taxNote = "Los importes se expresan en la moneda indicada; el desglose fiscal se emite en la factura.", draftLabel = null }: CuadrePdfProps) {
+export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, price, downPayment, bankFinanced, dealerFinanced, financingLegs = [], closingCharges = [], tradeIn = 0, model = null, invoiceBlock = null, paymentCalendars = [], fees, total, notes, taxNote = "Los importes se expresan en la moneda indicada; el desglose fiscal se emite en la factura.", draftLabel = null }: CuadrePdfProps) {
   return (
     <Document title={`${customer.fullName} CUADRE ${orderNo}`} author="Autiva">
       <Page size="LETTER" style={styles.page}>
@@ -295,6 +300,37 @@ export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, 
             ))}
           </View>
         ) : null}
+        {invoiceBlock ? (
+          <View style={styles.table} wrap={false}>
+            <Text style={styles.sectionTitle}>FACTURA{invoiceBlock.financierLabel ? ` · financiamiento ${invoiceBlock.financierLabel}` : ""}</Text>
+            {invoiceBlock.lines.map((line, index) => {
+              const isTotal = line.label === "Monto factura";
+              return (
+                <View key={`${index}-${line.label}`} style={[styles.row, ...(isTotal ? [styles.headerRow] : [])]}>
+                  <Text style={{ width: "70%", paddingLeft: line.indent ? 14 : 0 }}>{line.label}</Text>
+                  <Text style={{ width: "30%", textAlign: "right" }}>{money(line.amount, currency)}</Text>
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
+        {paymentCalendars.map((calendar) => (
+          <View key={calendar.financierLabel} style={styles.table} wrap={false}>
+            <Text style={styles.sectionTitle}>PAGOS A REALIZAR POR EL CLIENTE A {calendar.financierLabel.toUpperCase()}</Text>
+            <View style={[styles.row, styles.headerRow]}>
+              <Text style={{ width: "12%" }}>Cuota</Text><Text style={{ width: "30%" }}>Fecha de pago</Text><Text style={{ width: "26%", textAlign: "right" }}>Monto</Text><Text style={{ width: "32%", textAlign: "right" }}>Financiera</Text>
+            </View>
+            {calendar.rows.map((row) => (
+              <View key={row.number} style={styles.row}>
+                <Text style={{ width: "12%" }}>{row.number}</Text><Text style={{ width: "30%" }}>{fmtDate(row.dueDate)}</Text><Text style={{ width: "26%", textAlign: "right" }}>{money(row.amount, currency)}</Text><Text style={{ width: "32%", textAlign: "right" }}>{calendar.financierLabel}</Text>
+              </View>
+            ))}
+            <View style={[styles.row, styles.headerRow]}>
+              <Text style={{ width: "42%" }}>Total</Text><Text style={{ width: "26%", textAlign: "right" }}>{money(calendar.total, currency)}</Text>
+            </View>
+          </View>
+        ))}
+        {paymentCalendars.length > 0 ? <Text style={styles.small}>Fechas previstas: cada 30 días desde la fecha de la venta. Las fechas definitivas de cobro corren desde la emisión de la factura.</Text> : null}
         <Text style={styles.small}>{taxNote} Los conceptos informativos o incluidos no se suman de nuevo.</Text>
         {notes ? <Text style={styles.paragraph}>Observaciones: {notes}</Text> : null}
         <View style={styles.signatures}><View style={styles.signature}><Text>PREPARADO POR</Text></View><View style={styles.signature}><Text>AUTORIZADO POR</Text></View></View>

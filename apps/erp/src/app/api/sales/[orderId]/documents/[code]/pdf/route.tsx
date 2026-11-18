@@ -13,6 +13,7 @@ import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { createSupabaseArtifactStore, generateSaleDocumentArtifact } from "@/lib/sale-document-artifacts";
 import { documentModelInfo } from "@/lib/sale-document-model";
 import { chargeableFeesTotal, computeOrderFigures } from "@/lib/sale-order-figures";
+import { buildInvoiceBlock, buildPaymentCalendars } from "@/lib/cuadre-sections";
 
 export const runtime = "nodejs";
 
@@ -89,6 +90,20 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
     return new Response(figures.problem ?? "Los importes de la orden no cuadran.", { status: 409, headers: { "Cache-Control": "private, no-store" } });
   }
   const model = documentModelInfo(documentCode, templateVersion);
+  const storedLegs = (legRows ?? []).map((leg) => ({ ...leg, creditor_kind: leg.creditor_kind as "external" | "dealer" }));
+  const invoiceBlock = buildInvoiceBlock({
+    total: figures.total,
+    downPayment: figures.downPayment,
+    tradeIn: figures.tradeIn,
+    financedAmount: Number(order.financed_amount ?? 0),
+    legs: storedLegs
+  });
+  const paymentCalendars = buildPaymentCalendars({
+    legs: storedLegs,
+    charges: (chargeRows ?? []).map((charge) => ({ leg_id: charge.leg_id, mode: charge.mode, interest_on_charge: charge.interest_on_charge, total_amount: Number(charge.total_amount) })),
+    orderNo: order.order_no,
+    saleDate: order.sale_date ?? order.created_at.slice(0, 10)
+  });
   const snapshot = {
     order_no: order.order_no,
     customer_name: customerName,
@@ -131,6 +146,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
               fees={allFees}
               total={figures.total}
               tradeIn={figures.tradeIn}
+              invoiceBlock={invoiceBlock}
+              paymentCalendars={paymentCalendars}
               model={model}
               notes={order.notes}
             />)
