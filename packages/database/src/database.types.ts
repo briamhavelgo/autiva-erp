@@ -4592,6 +4592,135 @@ export type Database = {
         }
         Relationships: []
       }
+      post_sale_followups: {
+        Row: {
+          attempts_count: number
+          completed_at: string | null
+          completed_by: string | null
+          created_at: string
+          customer_id: string | null
+          dealer_id: string
+          due_date: string
+          experience_comment: string | null
+          failure_details: string | null
+          failure_reported: boolean | null
+          had_mechanical_failure: boolean | null
+          id: string
+          order_no: string
+          response_time_ok: boolean | null
+          sale_order_id: string
+          status: string
+          suggestions: string | null
+          updated_at: string
+          vehicle_label: string | null
+        }
+        Insert: {
+          attempts_count?: number
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string
+          customer_id?: string | null
+          dealer_id: string
+          due_date: string
+          experience_comment?: string | null
+          failure_details?: string | null
+          failure_reported?: boolean | null
+          had_mechanical_failure?: boolean | null
+          id?: string
+          order_no: string
+          response_time_ok?: boolean | null
+          sale_order_id: string
+          status?: string
+          suggestions?: string | null
+          updated_at?: string
+          vehicle_label?: string | null
+        }
+        Update: {
+          attempts_count?: number
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string
+          customer_id?: string | null
+          dealer_id?: string
+          due_date?: string
+          experience_comment?: string | null
+          failure_details?: string | null
+          failure_reported?: boolean | null
+          had_mechanical_failure?: boolean | null
+          id?: string
+          order_no?: string
+          response_time_ok?: boolean | null
+          sale_order_id?: string
+          status?: string
+          suggestions?: string | null
+          updated_at?: string
+          vehicle_label?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_sale_followups_completed_by_fkey"
+            columns: ["completed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "post_sale_followups_same_dealer_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: true
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          }
+        ]
+      }
+      post_sale_followup_attempts: {
+        Row: {
+          attempt_no: number
+          attempted_at: string
+          attempted_by: string | null
+          dealer_id: string
+          followup_id: string
+          id: string
+          notes: string | null
+          outcome: string
+        }
+        Insert: {
+          attempt_no: number
+          attempted_at?: string
+          attempted_by?: string | null
+          dealer_id: string
+          followup_id: string
+          id?: string
+          notes?: string | null
+          outcome: string
+        }
+        Update: {
+          attempt_no?: number
+          attempted_at?: string
+          attempted_by?: string | null
+          dealer_id?: string
+          followup_id?: string
+          id?: string
+          notes?: string | null
+          outcome?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_sale_followup_attempts_attempted_by_fkey"
+            columns: ["attempted_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "post_sale_followup_attempts_followup_fkey"
+            columns: ["dealer_id", "followup_id"]
+            isOneToOne: false
+            referencedRelation: "post_sale_followups"
+            referencedColumns: ["dealer_id", "id"]
+          }
+        ]
+      }
       sale_deliveries: {
         Row: {
           accessories: string | null
@@ -7204,6 +7333,10 @@ export type Database = {
           vehicle_vin: string | null
           vehicle_year: number | null
         }[]
+      }
+      record_followup_attempt: {
+        Args: { p_followup_id: string; p_notes?: string | null; p_outcome: string; p_survey?: Json | null }
+        Returns: string
       }
       authorize_sale_delivery: {
         Args: { p_order_id: string }
