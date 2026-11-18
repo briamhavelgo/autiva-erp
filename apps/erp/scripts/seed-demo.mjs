@@ -832,8 +832,16 @@ async function main() {
         codes.add(req.document_code);
       }
     }
+    for (const evidenceCode of [
+      "evidencia_aprobacion_bancaria",
+      "evidencia_comprobante_deposito",
+      "evidencia_placa_provisional",
+      "evidencia_autorizacion_pago_dgii"
+    ]) {
+      codes.add(evidenceCode);
+    }
     if (codes.size === 0) return;
-    await many(
+    const insertedDocs = await many(
       "documents",
       [...codes].map((code) => ({
         dealer_id: dealerId,
@@ -844,7 +852,20 @@ async function main() {
         file_path: orderPolicyPlaceholderPath,
         mime: "application/pdf",
         size: 900,
+        review_status: "accepted",
         uploaded_by: staff.sales
+      }))
+    );
+    await many(
+      "sale_document_compliance",
+      insertedDocs.map((doc) => ({
+        dealer_id: dealerId,
+        sale_order_id: order.id,
+        document_code: doc.sale_document_code,
+        status: "accepted",
+        review_status: "accepted",
+        signed_document_id: doc.id,
+        is_stale: false
       }))
     );
   }
