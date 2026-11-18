@@ -10,7 +10,7 @@ import { fmtDate } from "@/lib/format";
 import { FollowupsClient, type FollowupItem } from "./followups-client";
 
 const FOLLOWUP_SELECT =
-  "id, customer_id, order_no, vehicle_label, due_date, status, attempts_count, experience_comment, had_mechanical_failure, failure_details, failure_reported, response_time_ok, suggestions";
+  "id, customer_id, order_no, vehicle_label, due_date, status, attempts_count, experience_comment, had_mechanical_failure, failure_details, failure_reported, response_time_ok, suggestions, post_sale_followup_attempts!post_sale_followup_attempts_followup_fkey(followup_id, attempt_no, outcome, notes, attempted_at)";
 
 export default async function FollowupsPage() {
   const session = await requireActiveDealer();
@@ -25,6 +25,7 @@ export default async function FollowupsPage() {
       .eq("dealer_id", dealerId)
       .eq("status", "pending")
       .order("due_date")
+      .order("attempt_no", { referencedTable: "post_sale_followup_attempts" })
       .limit(200),
     supabase
       .from("post_sale_followups")
@@ -32,18 +33,15 @@ export default async function FollowupsPage() {
       .eq("dealer_id", dealerId)
       .neq("status", "pending")
       .order("updated_at", { ascending: false })
+      .order("attempt_no", { referencedTable: "post_sale_followup_attempts" })
       .limit(50)
   ]);
 
   const rows = [...(pending ?? []), ...(closed ?? [])];
   const customerIds = [...new Set(rows.map((row) => row.customer_id).filter((id): id is string => Boolean(id)))];
-  const followupIds = rows.map((row) => row.id);
-  const [{ data: customers }, { data: attempts }] = await Promise.all([
-    customerIds.length ? supabase.from("customers").select("id, full_name, phone").in("id", customerIds) : Promise.resolve({ data: [] }),
-    followupIds.length
-      ? supabase.from("post_sale_followup_attempts").select("followup_id, attempt_no, outcome, notes, attempted_at").eq("dealer_id", dealerId).in("followup_id", followupIds).order("attempt_no")
-      : Promise.resolve({ data: [] })
-  ]);
+  const { data: customers } = customerIds.length
+    ? await supabase.from("customers").select("id, full_name, phone").in("id", customerIds)
+    : { data: [] };
   const customerById = new Map((customers ?? []).map((customer) => [customer.id, customer]));
 
   const toItem = (row: (typeof rows)[number]): FollowupItem => {
@@ -58,7 +56,7 @@ export default async function FollowupsPage() {
       customer_name: customer?.full_name ?? "Sin cliente",
       customer_phone: customer?.phone ?? null,
       vehicle_label: row.vehicle_label,
-      attempts: (attempts ?? []).filter((attempt) => attempt.followup_id === row.id),
+      attempts: row.post_sale_followup_attempts ?? [],
       survey: row.experience_comment
         ? {
             experience_comment: row.experience_comment,
