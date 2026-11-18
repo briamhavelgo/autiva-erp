@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(24);
+select plan(30);
 
 insert into public.dealers (id, name, slug, status, plan) values
   ('f9111111-1111-4111-8111-111111111111', 'Seguimiento A', 'seguimiento-a', 'active', 'pro'),
@@ -16,12 +16,16 @@ insert into auth.users (
   ('00000000-0000-0000-0000-000000000000', 'f9111111-1111-4111-8111-111111111110', 'authenticated', 'authenticated', 'fu-a-sales@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"FU A Sales"}', now(), now()),
   ('00000000-0000-0000-0000-000000000000', 'f9111111-1111-4111-8111-111111111120', 'authenticated', 'authenticated', 'fu-a-manager@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"FU A Manager"}', now(), now()),
   ('00000000-0000-0000-0000-000000000000', 'f9111111-1111-4111-8111-111111111130', 'authenticated', 'authenticated', 'fu-a-service@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"FU A Service"}', now(), now()),
+  ('00000000-0000-0000-0000-000000000000', 'f9111111-1111-4111-8111-111111111140', 'authenticated', 'authenticated', 'fu-a-viewer@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"FU A Viewer"}', now(), now()),
+  ('00000000-0000-0000-0000-000000000000', 'f9111111-1111-4111-8111-111111111150', 'authenticated', 'authenticated', 'fu-a-finance@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"FU A Finance"}', now(), now()),
   ('00000000-0000-0000-0000-000000000000', 'f9222222-2222-4222-8222-222222222210', 'authenticated', 'authenticated', 'fu-b-service@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"FU B Service"}', now(), now());
 
 select set_config('autiva.bypass_profile_trigger', 'true', true);
 update public.profiles set dealer_id = 'f9111111-1111-4111-8111-111111111111', role = 'sales'   where id = 'f9111111-1111-4111-8111-111111111110';
 update public.profiles set dealer_id = 'f9111111-1111-4111-8111-111111111111', role = 'admin'   where id = 'f9111111-1111-4111-8111-111111111120';
 update public.profiles set dealer_id = 'f9111111-1111-4111-8111-111111111111', role = 'service' where id = 'f9111111-1111-4111-8111-111111111130';
+update public.profiles set dealer_id = 'f9111111-1111-4111-8111-111111111111', role = 'viewer' where id = 'f9111111-1111-4111-8111-111111111140';
+update public.profiles set dealer_id = 'f9111111-1111-4111-8111-111111111111', role = 'finance' where id = 'f9111111-1111-4111-8111-111111111150';
 update public.profiles set dealer_id = 'f9222222-2222-4222-8222-222222222222', role = 'service' where id = 'f9222222-2222-4222-8222-222222222210';
 select set_config('autiva.bypass_profile_trigger', 'false', true);
 
@@ -63,12 +67,46 @@ select is(
   'f9111111-1111-4111-8111-111111111201'::uuid, 'el seguimiento queda ligado al cliente de la venta'
 );
 
--- Ventas no ve ni registra el seguimiento.
+-- El backfill recupera seguimientos faltantes de entregas autorizadas y es idempotente.
+reset role;
+delete from public.post_sale_followups where sale_order_id = 'f9111111-1111-4111-8111-111111111402';
+select lives_ok($$insert into public.post_sale_followups (dealer_id, sale_order_id, customer_id, order_no, vehicle_label, due_date)
+  select d.dealer_id, d.sale_order_id, o.customer_id, o.order_no,
+         nullif(btrim(concat_ws(' ', v.make, v.model, v.year::text)), ''),
+         (d.delivered_at at time zone 'America/Santo_Domingo')::date + 30
+  from public.sale_deliveries d
+  join public.sale_orders o on o.id = d.sale_order_id and o.dealer_id = d.dealer_id
+  left join public.vehicles v on v.id = o.vehicle_id and v.dealer_id = o.dealer_id
+  where d.authorized_at is not null
+  on conflict do nothing$$, 'el backfill restaura seguimientos de entregas autorizadas');
+select lives_ok($$insert into public.post_sale_followups (dealer_id, sale_order_id, customer_id, order_no, vehicle_label, due_date)
+  select d.dealer_id, d.sale_order_id, o.customer_id, o.order_no,
+         nullif(btrim(concat_ws(' ', v.make, v.model, v.year::text)), ''),
+         (d.delivered_at at time zone 'America/Santo_Domingo')::date + 30
+  from public.sale_deliveries d
+  join public.sale_orders o on o.id = d.sale_order_id and o.dealer_id = d.dealer_id
+  left join public.vehicles v on v.id = o.vehicle_id and v.dealer_id = o.dealer_id
+  where d.authorized_at is not null
+  on conflict do nothing$$, 'el backfill repetido no falla');
+select is((select count(*) from public.post_sale_followups), 2::bigint, 'el backfill repetido no duplica seguimientos');
+
+-- Ventas puede consultar el seguimiento, pero no registrar intentos.
+set local role authenticated;
 select set_config('request.jwt.claim.sub', 'f9111111-1111-4111-8111-111111111110', true);
-select is((select count(*) from public.post_sale_followups), 0::bigint, 'ventas no ve el seguimiento');
+select is((select count(*) from public.post_sale_followups), 2::bigint, 'ventas ve los seguimientos');
 select throws_ok(
   $$select public.record_followup_attempt((select id from public.post_sale_followups where sale_order_id = 'f9111111-1111-4111-8111-111111111401' limit 1), 'no_answer')$$,
   '42501', null, 'ventas no registra intentos'
+);
+select set_config('request.jwt.claim.sub', 'f9111111-1111-4111-8111-111111111140', true);
+select throws_ok(
+  $$select public.record_followup_attempt('f9111111-1111-4111-8111-111111111401', 'no_answer')$$,
+  '42501', null, 'viewer no registra intentos'
+);
+select set_config('request.jwt.claim.sub', 'f9111111-1111-4111-8111-111111111150', true);
+select throws_ok(
+  $$select public.record_followup_attempt('f9111111-1111-4111-8111-111111111401', 'no_answer')$$,
+  '42501', null, 'finance no registra intentos'
 );
 
 -- Servicio al cliente.
@@ -115,6 +153,8 @@ select throws_ok(
 select is(
   (select count(*) from public.post_sale_followup_attempts), 3::bigint, 'cada intento queda registrado'
 );
+select set_config('request.jwt.claim.sub', 'f9111111-1111-4111-8111-111111111110', true);
+select is((select count(*) from public.post_sale_followup_attempts), 3::bigint, 'ventas ve los intentos registrados');
 
 -- Segundo seguimiento: el cliente contesta.
 reset role;

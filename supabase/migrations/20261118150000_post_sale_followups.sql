@@ -61,9 +61,9 @@ grant select on table public.post_sale_followups, public.post_sale_followup_atte
 grant all on table public.post_sale_followups, public.post_sale_followup_attempts to service_role;
 
 create policy post_sale_followups_select on public.post_sale_followups for select to authenticated
-  using (dealer_id = (select public.current_dealer_id()) and (select public.has_role(array['owner', 'admin', 'manager', 'viewer', 'service'])));
+  using (dealer_id = (select public.current_dealer_id()) and (select public.has_role(array['owner', 'admin', 'manager', 'viewer', 'service', 'sales'])));
 create policy post_sale_followup_attempts_select on public.post_sale_followup_attempts for select to authenticated
-  using (dealer_id = (select public.current_dealer_id()) and (select public.has_role(array['owner', 'admin', 'manager', 'viewer', 'service'])));
+  using (dealer_id = (select public.current_dealer_id()) and (select public.has_role(array['owner', 'admin', 'manager', 'viewer', 'service', 'sales'])));
 
 -- Al autorizarse la entrega nace el seguimiento a 30 días.
 create function public.create_followup_for_delivery()
@@ -200,3 +200,14 @@ end;
 $$;
 revoke all on function public.record_followup_attempt(uuid, text, text, jsonb) from public, anon, authenticated, service_role;
 grant execute on function public.record_followup_attempt(uuid, text, text, jsonb) to authenticated;
+
+-- Recupera seguimientos de entregas que fueron autorizadas antes de crear esta funcionalidad.
+insert into public.post_sale_followups (dealer_id, sale_order_id, customer_id, order_no, vehicle_label, due_date)
+select d.dealer_id, d.sale_order_id, o.customer_id, o.order_no,
+       nullif(btrim(concat_ws(' ', v.make, v.model, v.year::text)), ''),
+       (d.delivered_at at time zone 'America/Santo_Domingo')::date + 30
+from public.sale_deliveries d
+join public.sale_orders o on o.id = d.sale_order_id and o.dealer_id = d.dealer_id
+left join public.vehicles v on v.id = o.vehicle_id and v.dealer_id = o.dealer_id
+where d.authorized_at is not null
+on conflict do nothing;
