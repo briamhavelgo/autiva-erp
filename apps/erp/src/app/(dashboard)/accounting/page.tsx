@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { canViewModule } from "@/lib/permissions";
@@ -18,7 +19,7 @@ export default async function AccountingPage() {
     supabase.from("accounting_periods").select("id, name, starts_on, ends_on, status").eq("dealer_id", dealerId).order("starts_on", { ascending: false }),
     supabase
       .from("journal_entries")
-      .select("id, entry_no, entry_date, description, status, reversal_of, vehicle_id, invoice_id, customer_id, sale_order_id, vehicles!journal_entries_vehicle_fkey(vin, make, model, year), invoices!journal_entries_invoice_fkey(invoice_no, ncf), customers!journal_entries_customer_fkey(full_name)")
+      .select("id, entry_no, entry_date, description, status, reversal_of, vehicle_id, invoice_id, customer_id, sale_order_id, invoices!journal_entries_invoice_fkey(invoice_no, ncf), customers!journal_entries_customer_fkey(full_name)")
       .eq("dealer_id", dealerId)
       .order("entry_no", { ascending: false })
       .limit(100),
@@ -29,13 +30,24 @@ export default async function AccountingPage() {
   ]);
 
   const entryIds = (entries ?? []).map((entry) => entry.id);
-  const { data: lines } = entryIds.length
-    ? await supabase
-      .from("journal_lines")
-      .select("entry_id, debit, credit, currency, accounting_accounts!journal_lines_account_fkey(code, name)")
-      .eq("dealer_id", dealerId)
-      .in("entry_id", entryIds)
-    : { data: [] };
+  const vehicleIds = [...new Set((entries ?? []).map((entry) => entry.vehicle_id).filter((id): id is string => Boolean(id)))];
+  const [{ data: lines }, { data: vehicles }] = await Promise.all([
+    entryIds.length
+      ? supabase
+        .from("journal_lines")
+        .select("entry_id, debit, credit, currency, accounting_accounts!journal_lines_account_fkey(code, name)")
+        .eq("dealer_id", dealerId)
+        .in("entry_id", entryIds)
+      : Promise.resolve({ data: [] }),
+    vehicleIds.length
+      ? createSupabaseAdminClient()
+        .from("vehicles")
+        .select("id, vin, make, model, year")
+        .eq("dealer_id", dealerId)
+        .in("id", vehicleIds)
+      : Promise.resolve({ data: [] })
+  ]);
+  const vehicleById = new Map((vehicles ?? []).map((v) => [v.id, v]));
 
   const linesByEntry = new Map<string, { debit: number; credit: number; currency: string; code: string; name: string }[]>();
   for (const line of lines ?? []) {
@@ -87,7 +99,7 @@ export default async function AccountingPage() {
         accountingEvents={accountingEvents ?? []}
         reconciliationRows={(reconciliationRows ?? []).slice(0, 50)}
         entries={(entries ?? []).map((entry) => {
-          const vehicle = Array.isArray(entry.vehicles) ? entry.vehicles[0] : entry.vehicles;
+          const vehicle = entry.vehicle_id ? vehicleById.get(entry.vehicle_id) ?? null : null;
           const invoice = Array.isArray(entry.invoices) ? entry.invoices[0] : entry.invoices;
           const customer = Array.isArray(entry.customers) ? entry.customers[0] : entry.customers;
           return {
