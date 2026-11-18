@@ -25,6 +25,10 @@ begin
     if new.assigned_to is null and auth.uid() is not null then
       raise exception 'Asigna un responsable a la reclamación' using errcode = '23514';
     end if;
+    if new.category = 'warranty' and new.status in ('approved', 'rejected')
+      and not public.has_role(array['owner', 'admin']) then
+      raise exception 'Solo el dueño o el administrador aprueban o rechazan una garantía' using errcode = '42501';
+    end if;
   else
     if new.due_at is distinct from old.due_at or new.first_response_at is distinct from old.first_response_at then
       -- Solo el trigger escribe estas fechas.
