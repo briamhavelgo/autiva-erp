@@ -137,7 +137,7 @@ export function SaleDeliveryPanel({
           </p>
         ) : null}
 
-        {!authorized && canEdit ? (
+        {!authorized && canEdit && !(status === "delivered" && !delivery) ? (
           <form onSubmit={handleSubmit} className="grid gap-3 sm:grid-cols-2">
             <input type="hidden" name="order_id" value={orderId} />
             <div className="grid gap-2">
