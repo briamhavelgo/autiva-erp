@@ -11,7 +11,9 @@ import {
   agreementFormSchema,
   agreementIdSchema,
   agreementUpdateSchema,
+  canCancelAgreement,
   cancelSchema,
+  findSimilarAgreement,
   fulfilSchema,
   reopenSchema,
   saleOrderIdSchema,
@@ -21,6 +23,8 @@ import {
 export interface AgreementActionResult {
   error?: string;
   success?: string;
+  /** El acuerdo se parece a uno existente: no se guardó y el formulario pide confirmar. */
+  warning?: string;
 }
 
 export interface EvidenceUploadInput {
@@ -61,7 +65,7 @@ function text(formData: FormData, name: string): string {
   return typeof value === "string" ? value : "";
 }
 
-async function currentCrmContext(): Promise<{ error: string } | { dealerId: string }> {
+async function currentCrmContext(): Promise<{ error: string } | { dealerId: string; role: string }> {
   const session = await getSession();
   if (!session?.profile || !session.profile.is_active) return { error: "Sin permisos para el CRM" };
   if (session.dealer?.setup_completed_at === null) {
@@ -71,7 +75,7 @@ async function currentCrmContext(): Promise<{ error: string } | { dealerId: stri
     return { error: "Sin permisos para el CRM" };
   }
   if (!session.profile.dealer_id) return { error: "Sin concesionario" };
-  return { dealerId: session.profile.dealer_id };
+  return { dealerId: session.profile.dealer_id, role: session.profile.role };
 }
 
 type Supabase = Awaited<ReturnType<typeof createSupabaseServerClient>>;
@@ -96,6 +100,10 @@ export async function createSaleAgreementAction(_prev: AgreementActionResult, fo
     conditions: text(formData, "conditions"),
     assigned_to: text(formData, "assigned_to"),
     committed_date: text(formData, "committed_date"),
+    benefit_amount: text(formData, "benefit_amount"),
+    benefit_quantity: text(formData, "benefit_quantity"),
+    benefit_km_limit: text(formData, "benefit_km_limit"),
+    valid_until: text(formData, "valid_until"),
     idempotency_key: text(formData, "idempotency_key")
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
@@ -114,6 +122,22 @@ export async function createSaleAgreementAction(_prev: AgreementActionResult, fo
   if (!order) return { error: "La venta no existe en este concesionario" };
   if (order.status === "cancelled") return { error: "No se pueden registrar acuerdos sobre una venta cancelada" };
 
+  // Un acuerdo repetido se avisa, no se bloquea: quien registra confirma que de verdad es otro.
+  if (text(formData, "confirm_duplicate") !== "1") {
+    const { data: existing, error: existingError } = await supabase
+      .from("sale_agreements")
+      .select("id, agreement_type, description, status, committed_date")
+      .eq("dealer_id", context.dealerId)
+      .eq("sale_order_id", order.id);
+    if (existingError) return { error: existingError.message };
+    const similar = findSimilarAgreement(parsed.data, existing ?? []);
+    if (similar) {
+      return {
+        warning: `Ya hay un acuerdo parecido en esta venta ("${similar.description.slice(0, 80)}", ${similar.status === "fulfilled" ? "cumplido" : "pendiente"}). Si de verdad es otro, confírmalo para registrarlo.`
+      };
+    }
+  }
+
   const { data, error } = await supabase
     .from("sale_agreements")
     .insert({
@@ -124,6 +148,10 @@ export async function createSaleAgreementAction(_prev: AgreementActionResult, fo
       conditions: parsed.data.conditions || null,
       assigned_to: parsed.data.assigned_to,
       committed_date: parsed.data.committed_date,
+      benefit_amount: parsed.data.benefit_amount,
+      benefit_quantity: parsed.data.benefit_quantity,
+      benefit_km_limit: parsed.data.benefit_km_limit,
+      valid_until: parsed.data.valid_until,
       idempotency_key: parsed.data.idempotency_key
     })
     .select("id")
@@ -152,6 +180,10 @@ export async function updateSaleAgreementAction(agreementId: string, _prev: Agre
     conditions: text(formData, "conditions"),
     assigned_to: text(formData, "assigned_to"),
     committed_date: text(formData, "committed_date"),
+    benefit_amount: text(formData, "benefit_amount"),
+    benefit_quantity: text(formData, "benefit_quantity"),
+    benefit_km_limit: text(formData, "benefit_km_limit"),
+    valid_until: text(formData, "valid_until"),
     reschedule_reason: text(formData, "reschedule_reason")
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
@@ -159,7 +191,7 @@ export async function updateSaleAgreementAction(agreementId: string, _prev: Agre
   const supabase = await createSupabaseServerClient();
   const { data: existing, error: existingError } = await supabase
     .from("sale_agreements")
-    .select("id, status, agreement_type, description, conditions, assigned_to, committed_date, sale_order_id")
+    .select("id, status, agreement_type, description, conditions, assigned_to, committed_date, sale_order_id, benefit_amount, benefit_quantity, benefit_km_limit, valid_until")
     .eq("id", id.data)
     .eq("dealer_id", context.dealerId)
     .maybeSingle();
@@ -177,7 +209,11 @@ export async function updateSaleAgreementAction(agreementId: string, _prev: Agre
     description: parsed.data.description,
     conditions: parsed.data.conditions || null,
     assigned_to: parsed.data.assigned_to,
-    committed_date: parsed.data.committed_date
+    committed_date: parsed.data.committed_date,
+    benefit_amount: parsed.data.benefit_amount,
+    benefit_quantity: parsed.data.benefit_quantity,
+    benefit_km_limit: parsed.data.benefit_km_limit,
+    valid_until: parsed.data.valid_until
   };
   const changedFields = (Object.keys(changes) as (keyof typeof changes)[]).filter((key) => changes[key] !== existing[key]);
   if (changedFields.length === 0) return { success: "Sin cambios" };
@@ -314,6 +350,8 @@ export async function changeAgreementStatusAction(
   if ("error" in context) return { error: context.error };
   const id = agreementIdSchema.safeParse(agreementId);
   if (!id.success) return { error: "Acuerdo inválido" };
+
+  if (kind === "cancel" && !canCancelAgreement(context.role)) return { error: "Solo el gerente o el administrador puede cancelar un acuerdo" };
 
   let changes: { status: "fulfilled" | "cancelled" | "pending"; fulfilled_on?: string; status_reason: string | null };
   if (kind === "fulfill") {

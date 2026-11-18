@@ -4,10 +4,14 @@ import {
   agreementsByOrder,
   agreementUpdateSchema,
   cancelSchema,
+  canCancelAgreement,
+  canManageAgreement,
   canReopenAgreement,
+  findSimilarAgreement,
   fulfilSchema,
   isAgreementOverdue,
   isValidCalendarDate,
+  normalizeAgreementText,
   reopenSchema,
   stepProgress,
   stepTitleSchema
@@ -110,5 +114,110 @@ describe("agreementsByOrder", () => {
     ]);
     expect(grouped.get("o1")?.map((r) => r.id)).toEqual(["a", "c"]);
     expect(grouped.get("o2")?.map((r) => r.id)).toEqual(["b"]);
+  });
+});
+
+describe("datos del beneficio o regalo (respuesta A2)", () => {
+  const benefit = { ...valid, agreement_type: "benefit", description: "24 lavados gratis" };
+
+  it("los datos son opcionales y vacíos se guardan como nulos", () => {
+    const parsed = agreementFormSchema.parse(benefit);
+    expect(parsed).toMatchObject({ benefit_amount: null, benefit_quantity: null, benefit_km_limit: null, valid_until: null });
+  });
+
+  it("acepta monto, cantidad, kilometraje límite y vigencia", () => {
+    const parsed = agreementFormSchema.parse({
+      ...benefit, benefit_amount: "1,200.50", benefit_quantity: "24", benefit_km_limit: "5000", valid_until: "2027-12-01"
+    });
+    expect(parsed).toMatchObject({ benefit_amount: 1200.5, benefit_quantity: 24, benefit_km_limit: 5000, valid_until: "2027-12-01" });
+  });
+
+  it.each([
+    [{ benefit_amount: "-1" }, "monto"],
+    [{ benefit_amount: "abc" }, "monto"],
+    [{ benefit_quantity: "0" }, "cantidad"],
+    [{ benefit_quantity: "1.5" }, "cantidad"],
+    [{ benefit_km_limit: "0" }, "kilometraje"],
+    [{ valid_until: "2027-02-30" }, "Vigencia"],
+    [{ valid_until: "2026-11-30" }, "anterior"]
+  ])("rechaza %j", (override, fragment) => {
+    const result = agreementFormSchema.safeParse({ ...benefit, ...override });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.issues[0]?.message).toContain(fragment);
+  });
+
+  it("una revisión u otro compromiso no lleva datos de beneficio", () => {
+    for (const type of ["review", "other"]) {
+      const result = agreementFormSchema.safeParse({ ...benefit, agreement_type: type, benefit_quantity: "3" });
+      expect(result.success).toBe(false);
+    }
+    expect(agreementFormSchema.safeParse({ ...benefit, agreement_type: "review" }).success).toBe(true);
+  });
+
+  it("la edición aplica las mismas reglas", () => {
+    const { idempotency_key: _key, ...edit } = benefit;
+    expect(agreementUpdateSchema.safeParse({ ...edit, benefit_quantity: "12" }).success).toBe(true);
+    expect(agreementUpdateSchema.safeParse({ ...edit, agreement_type: "review", benefit_quantity: "12" }).success).toBe(false);
+  });
+});
+
+describe("saltos de línea", () => {
+  it("se guardan como LF aunque el navegador envíe CRLF", () => {
+    const parsed = agreementFormSchema.parse({ ...valid, description: "Línea 1\r\nLínea 2\rLínea 3", conditions: "A\r\nB" });
+    expect(parsed.description).toBe("Línea 1\nLínea 2\nLínea 3");
+    expect(parsed.conditions).toBe("A\nB");
+  });
+});
+
+describe("aviso de acuerdo repetido (respuesta A9)", () => {
+  const existing = [
+    { agreement_type: "benefit", description: "24 lavados gratis durante un año", status: "pending" },
+    { agreement_type: "review", description: "Revisión a los 30 días", status: "fulfilled" },
+    { agreement_type: "gift", description: "Kit de emergencia", status: "cancelled" }
+  ];
+
+  it("ignora mayúsculas, tildes y espacios", () => {
+    expect(normalizeAgreementText("  REVISIÓN   a los 30 Días ")).toBe("revision a los 30 dias");
+    expect(findSimilarAgreement({ agreement_type: "review", description: "revision a los 30  dias" }, existing)).toBe(existing[1]);
+  });
+
+  it("detecta una descripción contenida en otra del mismo tipo", () => {
+    expect(findSimilarAgreement({ agreement_type: "benefit", description: "24 lavados gratis" }, existing)).toBe(existing[0]);
+    // Un texto demasiado corto no se considera parecido solo por estar contenido en otro.
+    expect(findSimilarAgreement({ agreement_type: "benefit", description: "24 lavados" }, existing)).toBeUndefined();
+    expect(findSimilarAgreement({ agreement_type: "benefit", description: "24 lavados gratis durante un año con cera" }, existing)).toBe(existing[0]);
+  });
+
+  it("no avisa con otro tipo ni con un acuerdo cancelado", () => {
+    expect(findSimilarAgreement({ agreement_type: "gift", description: "Revisión a los 30 días" }, existing)).toBeUndefined();
+    expect(findSimilarAgreement({ agreement_type: "gift", description: "Kit de emergencia" }, existing)).toBeUndefined();
+  });
+
+  it("no avisa con una descripción vacía", () => {
+    expect(findSimilarAgreement({ agreement_type: "benefit", description: "   " }, existing)).toBeUndefined();
+  });
+});
+
+describe("quién gestiona un acuerdo (respuestas A5 y B4)", () => {
+  const agreement = { assigned_to: "resp", created_by: "creador" };
+
+  it("gestionan el responsable, quien lo registró y la gerencia", () => {
+    expect(canManageAgreement("sales", "resp", agreement)).toBe(true);
+    expect(canManageAgreement("sales", "creador", agreement)).toBe(true);
+    expect(canManageAgreement("manager", "otro", agreement)).toBe(true);
+    expect(canManageAgreement("admin", "otro", agreement)).toBe(true);
+    expect(canManageAgreement("owner", "otro", agreement)).toBe(true);
+  });
+
+  it("otro vendedor no gestiona un acuerdo ajeno", () => {
+    expect(canManageAgreement("sales", "otro", agreement)).toBe(false);
+    expect(canManageAgreement("sales", null, agreement)).toBe(false);
+    expect(canManageAgreement("sales", "otro", { assigned_to: null, created_by: null })).toBe(false);
+  });
+
+  it("solo la gerencia cancela", () => {
+    expect(canCancelAgreement("manager")).toBe(true);
+    expect(canCancelAgreement("admin")).toBe(true);
+    expect(canCancelAgreement("sales")).toBe(false);
   });
 });
