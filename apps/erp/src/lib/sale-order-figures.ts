@@ -38,6 +38,10 @@ export interface OrderFigures {
   problem: string | null;
 }
 
+export function contractDraftLabel(status: string): string | null {
+  return status === "draft" ? "BORRADOR" : null;
+}
+
 /**
  * Cargos cobrables de la orden. Las órdenes con filas en `sale_order_fees` usan su total cobrable;
  * las anteriores a esa tabla guardan placa, marbete y CO2 en columnas de la propia orden.

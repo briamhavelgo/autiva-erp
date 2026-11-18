@@ -1,3 +1,4 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { SALE_DOCUMENT_LABELS } from "./sale-document-requirements";
 
 export interface DossierDocument {
@@ -19,6 +20,38 @@ export interface DossierGroup {
   current: DossierDocument;
   /** Versiones anteriores, de la más reciente a la más antigua. */
   history: DossierDocument[];
+}
+
+export interface DossierOrderDocument {
+  id: string;
+  name: string;
+  sale_order_id: string;
+  sale_document_code: string | null;
+  version: number;
+  created_at: string;
+}
+
+/** Tamaño por lotes acordado en el arreglo del expediente de #101. */
+export const DOSSIER_ORDER_BATCH = 200;
+
+export async function currentDocumentsForOrders(
+  supabase: SupabaseClient,
+  dealerId: string,
+  orderIds: string[]
+): Promise<DossierOrderDocument[]> {
+  const documents: DossierOrderDocument[] = [];
+  for (let start = 0; start < orderIds.length; start += DOSSIER_ORDER_BATCH) {
+    const { data, error } = await supabase
+      .from("documents")
+      .select("id, name, created_at, sale_order_id, sale_document_code, version")
+      .eq("dealer_id", dealerId)
+      .eq("is_current", true)
+      .in("sale_order_id", orderIds.slice(start, start + DOSSIER_ORDER_BATCH))
+      .order("created_at", { ascending: false });
+    if (error) throw new Error(`No se pudo leer el expediente: ${error.message}`);
+    documents.push(...(data ?? []));
+  }
+  return documents;
 }
 
 function byVersionDesc(a: DossierDocument, b: DossierDocument): number {

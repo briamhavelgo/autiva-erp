@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { chargeableFeesTotal, computeOrderFigures, type OrderFiguresInput } from "../src/lib/sale-order-figures";
+import { chargeableFeesTotal, computeOrderFigures, contractDraftLabel, type OrderFiguresInput } from "../src/lib/sale-order-figures";
+import { groupSaleOrderFees } from "../src/lib/sale-fee-presentation";
 
 describe("chargeableFeesTotal", () => {
   it("usa el total cobrable cuando la orden tiene filas de cargos", () => {
@@ -24,6 +25,32 @@ function input(overrides: Partial<OrderFiguresInput> = {}): OrderFiguresInput {
 }
 
 describe("computeOrderFigures", () => {
+  it("permite emitir un borrador descuadrado y conserva la banda BORRADOR", () => {
+    const figures = computeOrderFigures(input({ downPayment: 100000 }));
+    expect(figures.reconciled).toBe(false);
+    expect(contractDraftLabel("draft")).toBe("BORRADOR");
+  });
+
+  it("reconcilia una orden DOP aunque el cargo cobrable esté expresado en USD", () => {
+    const fee = groupSaleOrderFees([{ concept: "placa", mode: "additional", currency: "USD", amount: 100, base_amount: 5900 }]);
+    const figures = computeOrderFigures(input({
+      salePrice: 100000,
+      storedTotal: 105900,
+      chargeableFees: chargeableFeesTotal({ chargeableCount: fee.chargeable.length, chargeableTotal: fee.chargeableTotal }, {}),
+      downPayment: 10000,
+      legPrincipals: [95900],
+      financedAmount: 95900
+    }));
+
+    expect(fee.chargeableTotal).toBe(5900);
+    expect(figures.reconciled).toBe(true);
+  });
+
+  it("mantiene el mismo total para cargos DOP cuyo base_amount coincide con amount", () => {
+    const fee = groupSaleOrderFees([{ concept: "placa", mode: "additional", currency: "DOP", amount: 5900, base_amount: 5900 }]);
+    expect(fee.chargeableTotal).toBe(5900);
+  });
+
   it("cuadra una venta financiada: inicial + tramos = total", () => {
     const figures = computeOrderFigures(input());
     expect(figures).toMatchObject({ total: 1990163, financed: 1590163, difference: 0, reconciled: true, problem: null });
