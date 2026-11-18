@@ -406,57 +406,69 @@ export type Database = {
           attempts: number
           created_at: string
           currency: Database["public"]["Enums"]["currency"]
+          customer_id: string | null
           dealer_id: string
           description: string
           entry_date: string
           event_type: string
           exchange_rate: number | null
           id: string
+          invoice_id: string | null
           last_error: string | null
           metadata: Json
           processed_entry_id: string | null
+          sale_order_id: string | null
           source_id: string
           source_type: string
           status: string
           updated_at: string
+          vehicle_id: string | null
         }
         Insert: {
           amounts?: Json
           attempts?: number
           created_at?: string
           currency?: Database["public"]["Enums"]["currency"]
+          customer_id?: string | null
           dealer_id: string
           description: string
           entry_date: string
           event_type: string
           exchange_rate?: number | null
           id?: string
+          invoice_id?: string | null
           last_error?: string | null
           metadata?: Json
           processed_entry_id?: string | null
+          sale_order_id?: string | null
           source_id: string
           source_type: string
           status?: string
           updated_at?: string
+          vehicle_id?: string | null
         }
         Update: {
           amounts?: Json
           attempts?: number
           created_at?: string
           currency?: Database["public"]["Enums"]["currency"]
+          customer_id?: string | null
           dealer_id?: string
           description?: string
           entry_date?: string
           event_type?: string
           exchange_rate?: number | null
           id?: string
+          invoice_id?: string | null
           last_error?: string | null
           metadata?: Json
           processed_entry_id?: string | null
+          sale_order_id?: string | null
           source_id?: string
           source_type?: string
           status?: string
           updated_at?: string
+          vehicle_id?: string | null
         }
         Relationships: [
           {
@@ -3292,49 +3304,68 @@ export type Database = {
         Row: {
           created_at: string
           created_by: string | null
+          customer_id: string | null
           dealer_id: string
           description: string
           entry_date: string
           entry_no: number
           id: string
+          invoice_id: string | null
           posted_at: string | null
           posted_by: string | null
           reversal_of: string | null
+          sale_order_id: string | null
           source_id: string | null
           source_type: string | null
           status: string
+          vehicle_id: string | null
         }
         Insert: {
           created_at?: string
           created_by?: string | null
+          customer_id?: string | null
           dealer_id: string
           description: string
           entry_date: string
           entry_no?: number
           id?: string
+          invoice_id?: string | null
           posted_at?: string | null
           posted_by?: string | null
           reversal_of?: string | null
+          sale_order_id?: string | null
           source_id?: string | null
           source_type?: string | null
           status?: string
+          vehicle_id?: string | null
         }
         Update: {
           created_at?: string
           created_by?: string | null
+          customer_id?: string | null
           dealer_id?: string
           description?: string
           entry_date?: string
           entry_no?: number
           id?: string
+          invoice_id?: string | null
           posted_at?: string | null
           posted_by?: string | null
           reversal_of?: string | null
+          sale_order_id?: string | null
           source_id?: string | null
           source_type?: string | null
           status?: string
+          vehicle_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "journal_entries_customer_fkey"
+            columns: ["dealer_id", "customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["dealer_id", "id"]
+          },
           {
             foreignKeyName: "journal_entries_dealer_id_fkey"
             columns: ["dealer_id"]
@@ -3343,10 +3374,31 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "journal_entries_invoice_fkey"
+            columns: ["invoice_id", "dealer_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id", "dealer_id"]
+          },
+          {
             foreignKeyName: "journal_entries_reversal_fkey"
             columns: ["dealer_id", "reversal_of"]
             isOneToOne: false
             referencedRelation: "journal_entries"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "journal_entries_sale_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "journal_entries_vehicle_fkey"
+            columns: ["dealer_id", "vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
             referencedColumns: ["dealer_id", "id"]
           },
         ]
@@ -6942,6 +6994,27 @@ export type Database = {
       admin_approve_global_template_version: { Args: { p_actor_id: string; p_effective_from: string; p_version_id: string }; Returns: string }
       admin_retire_global_template_version: { Args: { p_actor_id: string; p_version_id: string }; Returns: string }
       close_accounting_period: { Args: { p_period_id: string; p_reason: string }; Returns: undefined }
+      get_accounting_event_reconciliation: {
+        Args: { p_from?: string | null; p_to?: string | null }
+        Returns: {
+          currency: Database["public"]["Enums"]["currency"]
+          customer_id: string | null
+          document_no: string
+          entry_no: number | null
+          event_date: string
+          event_scope: string
+          expected_amount: number
+          invoice_id: string | null
+          journal_entry_id: string | null
+          last_error: string | null
+          outbox_status: string | null
+          posted_amount: number
+          reconciliation_status: string
+          source_id: string
+          source_type: string
+          vehicle_id: string | null
+        }[]
+      }
       reopen_accounting_period: { Args: { p_period_id: string; p_reason: string }; Returns: undefined }
       activate_dealer_accounting_profile: { Args: { p_actor_id: string; p_approver_function: string; p_approver_name: string; p_effective_from: string; p_evidence_reference: string; p_profile_id: string }; Returns: string }
       has_active_accounting_profile: { Args: { p_dealer_id: string }; Returns: boolean }
