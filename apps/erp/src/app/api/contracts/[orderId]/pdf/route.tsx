@@ -7,9 +7,12 @@ import { ContractPdf } from "@/lib/pdf-documents";
 import { documentFileName } from "@/lib/document-file-name";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { financingLegLabel } from "@/lib/financing-legs";
+import { chargeModeLabel } from "@/lib/closing-charges";
 import { canViewModule } from "@/lib/permissions";
 import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { createSupabaseArtifactStore, generateSaleDocumentArtifact } from "@/lib/sale-document-artifacts";
+import { documentModelInfo } from "@/lib/sale-document-model";
+import { chargeableFeesTotal, computeOrderFigures } from "@/lib/sale-order-figures";
 
 export const runtime = "nodejs";
 
@@ -21,11 +24,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
   }
   const supabase = await createSupabaseServerClient();
   const dealerId = session.profile.dealer_id!;
-  const [{ data: order }, { data: dealer }, { data: feeRows }, { data: legRows }] = await Promise.all([
+  const [{ data: order }, { data: dealer }, { data: feeRows }, { data: legRows }, { data: chargeRows }] = await Promise.all([
     supabase.from("sale_orders").select(`*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(id, dealer_id, branch_id, stock_no, vin, make, model, year, color, mileage, engine, transmission, status, source, lot_number, co2_g_km, list_price, list_currency, acquired_at, arrived_at, location, description, created_at, updated_at, photos), profiles!sale_orders_salesperson_id_fkey(full_name)`).eq("id", orderId).eq("dealer_id", dealerId).maybeSingle(),
     supabase.from("dealers").select("name, legal_name, rnc, address, phone, email, logo_url").eq("id", dealerId).maybeSingle(),
     supabase.from("sale_order_fees").select("concept, amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("sort_order"),
-    supabase.from("sale_order_financing_legs").select("id, position, creditor_kind, entity_name, principal, annual_rate, term_months").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position")
+    supabase.from("sale_order_financing_legs").select("id, position, creditor_kind, entity_name, principal, annual_rate, term_months").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position"),
+    supabase.from("sale_order_financing_leg_charges").select("leg_id, concept, mode, interest_on_charge, total_amount, tax_amount, beneficiary_kind, beneficiary_name, waiver_cost_borne_by").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position")
   ]);
   if (!order || !dealer) return new Response("Contrato no encontrado", { status: 404 });
   let cedula: string | null = null;
@@ -76,12 +80,31 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
     }
   }
 
+  // Un contrato definitivo no se emite si los importes no cuadran (inicial + permuta + financiamiento = total).
+  const figures = computeOrderFigures({
+    salePrice: Number(order.sale_price),
+    chargeableFees: chargeableFeesTotal({ chargeableCount: feeGroups.chargeable.length, chargeableTotal: feeGroups.chargeableTotal }, { placa: Number(order.placa_amount ?? 0), marbete: Number(order.marbete_amount ?? 0), co2: Number(order.co2_amount ?? 0) }),
+    storedTotal: order.total == null ? null : Number(order.total),
+    downPayment: Number(order.down_payment ?? 0),
+    legPrincipals: (legRows ?? []).map((leg) => Number(leg.principal)),
+    financedAmount: Number(order.financed_amount ?? 0),
+    tradeInAmount: Number(order.trade_in_amount ?? 0)
+  });
+  if (!figures.reconciled) {
+    return new Response(figures.problem ?? "Los importes de la orden no cuadran.", { status: 409, headers: { "Cache-Control": "private, no-store" } });
+  }
+
   const snapshot = {
     order_no: order.order_no,
     customer_name: customerName,
     vehicle_vin: order.vehicles?.vin ?? "",
     sale_price: Number(order.sale_price),
-    currency
+    currency,
+    total: figures.total,
+    down_payment: figures.downPayment,
+    trade_in: figures.tradeIn,
+    financed: figures.financed,
+    template_version_no: templateVersion.version_no
   };
   let rendered: Uint8Array | null = null;
   try {
@@ -96,7 +119,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
       data: snapshot,
       requiredVariables: ["order_no", "customer_name", "vehicle_vin", "sale_price", "currency"],
       render: async () => {
-        const buffer = await renderToBuffer(<ContractPdf dealer={{ name: dealer.name, legalName: dealer.legal_name, rnc: dealer.rnc, address: dealer.address, phone: dealer.phone, email: dealer.email, logoUrl: dealer.logo_url }} orderNo={order.order_no} date={fmtDate(order.sale_date)} customer={{ fullName: customerName, document: cedula ? `Cédula No. ${cedula}` : rnc ? `RNC No. ${rnc}` : "", address: order.customers?.address ?? null }} vehicle={{ make: order.vehicles?.make ?? "", model: order.vehicles?.model ?? "", year: order.vehicles?.year ?? null, vin: order.vehicles?.vin ?? "", stockNo: order.vehicles?.stock_no ?? "", color: order.vehicles?.color ?? null, mileage: order.vehicles?.mileage ?? 0 }} price={fmtMoney(order.sale_price, currency)} currency={currency} downPayment={fmtMoney(order.down_payment, currency)} bankFinanced={fmtMoney(Math.max(0, Number(order.financed_amount) - Number(order.dealer_financed_amount ?? 0)), currency)} term={order.term_months} rate={order.interest_rate} dealerFinanced={fmtMoney(order.dealer_financed_amount ?? 0, currency)} dealerTerm={order.dealer_term_months ?? 0} dealerRate={order.dealer_interest_rate ?? 0} financingLegs={(legRows ?? []).map((leg) => ({ label: financingLegLabel(leg), amount: fmtMoney(leg.principal, currency), term: leg.term_months, rate: Number(leg.annual_rate) }))} fees={fees} nonChargeableFees={nonChargeableFees} financingInstitution={order.financing_institution ?? null} salesperson={order.profiles?.full_name ?? null} total={order.total == null ? null : fmtMoney(Number(order.total), currency)} />);
+        const buffer = await renderToBuffer(<ContractPdf dealer={{ name: dealer.name, legalName: dealer.legal_name, rnc: dealer.rnc, address: dealer.address, phone: dealer.phone, email: dealer.email, logoUrl: dealer.logo_url }} orderNo={order.order_no} date={fmtDate(order.sale_date)} customer={{ fullName: customerName, document: cedula ? `Cédula No. ${cedula}` : rnc ? `RNC No. ${rnc}` : "", address: order.customers?.address ?? null }} vehicle={{ make: order.vehicles?.make ?? "", model: order.vehicles?.model ?? "", year: order.vehicles?.year ?? null, vin: order.vehicles?.vin ?? "", stockNo: order.vehicles?.stock_no ?? "", color: order.vehicles?.color ?? null, mileage: order.vehicles?.mileage ?? 0 }} price={fmtMoney(order.sale_price, currency)} currency={currency} downPayment={fmtMoney(order.down_payment, currency)} bankFinanced={fmtMoney(Math.max(0, Number(order.financed_amount) - Number(order.dealer_financed_amount ?? 0)), currency)} term={order.term_months} rate={order.interest_rate} dealerFinanced={fmtMoney(order.dealer_financed_amount ?? 0, currency)} dealerTerm={order.dealer_term_months ?? 0} dealerRate={order.dealer_interest_rate ?? 0} financingLegs={(legRows ?? []).map((leg) => ({ label: financingLegLabel(leg), amount: fmtMoney(leg.principal, currency), term: leg.term_months, rate: Number(leg.annual_rate) }))} fees={fees} nonChargeableFees={nonChargeableFees} financingInstitution={order.financing_institution ?? null} salesperson={order.profiles?.full_name ?? null} total={fmtMoney(figures.total, currency)} tradeIn={figures.tradeIn > 0 ? fmtMoney(figures.tradeIn, currency) : null} closingCharges={(chargeRows ?? []).map((charge) => ({ label: `Gasto de cierre · ${charge.concept}`, amount: fmtMoney(Number(charge.total_amount), currency), modeLabel: chargeModeLabel(charge) }))} model={documentModelInfo("contrato_venta_vehiculo", templateVersion)} />);
         rendered = new Uint8Array(buffer);
         return rendered;
       }

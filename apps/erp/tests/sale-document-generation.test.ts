@@ -18,6 +18,7 @@ function version(overrides: Partial<TemplateVersionRecord> = {}): TemplateVersio
   return {
     id: versionId,
     template_id: "e7444444-4444-4444-8444-444444444446",
+    version_no: 1,
     status: "approved",
     effective_from: "2026-01-01",
     variables: {},

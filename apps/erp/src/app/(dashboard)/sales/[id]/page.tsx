@@ -17,6 +17,7 @@ import { buildOrderChecklists, pendingByStage, resolveOrderModalities } from "@/
 import { SaleTradeInPanel, type TradeInRecordView } from "./trade-in-panel";
 import { SaleAgreementsPanel } from "@/components/sale-agreements-panel";
 import { JournalLinkPanel } from "@/components/journal-link-panel";
+import { SaleIssuedDocumentsPanel } from "@/components/sale-issued-documents-panel";
 
 const FLOW = ["draft", "confirmed", "invoiced", "delivered"] as const;
 const FEE_LABELS: Record<string, string> = { placa: "Primera Placa", marbete: "Marbete", co2: "Emisiones CO2" };
@@ -403,6 +404,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
           <SaleDocumentsPanel orderId={order.id} documents={saleDocuments ?? []} checklists={documentChecklists} pendingStages={documentPendingStages} canReadDocuments={canReadDocuments(session.profile.role)} />
         </CardContent>
       </Card>
+      <SaleIssuedDocumentsPanel orderId={order.id} />
       <SaleAgreementsPanel orderId={order.id} />
       <JournalLinkPanel orderId={order.id} />
     </div>

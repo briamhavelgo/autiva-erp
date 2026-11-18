@@ -5,6 +5,7 @@ import type { createSupabaseAdminClient } from "@autiva/database/supabase-admin"
 export interface TemplateVersionRecord {
   id: string;
   template_id: string;
+  version_no: number;
   status: string;
   effective_from: string | null;
   variables: Record<string, unknown>;
@@ -131,7 +132,7 @@ export function createSupabaseArtifactStore(admin: AdminClient): ArtifactStore {
     async getTemplateVersion(dealerId, versionId) {
       const { data } = await admin
         .from("document_template_versions")
-        .select("id, template_id, status, effective_from, variables")
+        .select("id, template_id, version_no, status, effective_from, variables")
         .eq("dealer_id", dealerId)
         .eq("id", versionId)
         .maybeSingle();
@@ -157,7 +158,7 @@ export function createSupabaseArtifactStore(admin: AdminClient): ArtifactStore {
       if (!template) return null;
       const { data } = await admin
         .from("document_template_versions")
-        .select("id, template_id, status, effective_from, variables")
+        .select("id, template_id, version_no, status, effective_from, variables")
         .eq("dealer_id", dealerId)
         .eq("template_id", template.id)
         .eq("status", "approved")

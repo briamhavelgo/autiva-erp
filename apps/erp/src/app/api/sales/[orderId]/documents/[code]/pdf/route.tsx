@@ -11,6 +11,8 @@ import { chargeModeLabel } from "@/lib/closing-charges";
 import { canViewModule } from "@/lib/permissions";
 import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { createSupabaseArtifactStore, generateSaleDocumentArtifact } from "@/lib/sale-document-artifacts";
+import { documentModelInfo } from "@/lib/sale-document-model";
+import { chargeableFeesTotal, computeOrderFigures } from "@/lib/sale-order-figures";
 
 export const runtime = "nodejs";
 
@@ -73,12 +75,30 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
     amount: new Intl.NumberFormat("es-DO", { style: "currency", currency: fee.currency === "USD" ? "USD" : "DOP" }).format(fee.amount),
     modeLabel: fee.modeLabel
   }));
+  // El cuadre es un documento de importes: no se emite si inicial + permuta + financiamiento no igualan el total.
+  const figures = computeOrderFigures({
+    salePrice: Number(order.sale_price),
+    chargeableFees: chargeableFeesTotal({ chargeableCount: feeGroups.chargeable.length, chargeableTotal: feeGroups.chargeableTotal }, { placa: Number(order.placa_amount ?? 0), marbete: Number(order.marbete_amount ?? 0), co2: Number(order.co2_amount ?? 0) }),
+    storedTotal: order.total == null ? null : Number(order.total),
+    downPayment: Number(order.down_payment ?? 0),
+    legPrincipals: (legRows ?? []).map((leg) => Number(leg.principal)),
+    financedAmount: Number(order.financed_amount ?? 0),
+    tradeInAmount: Number(order.trade_in_amount ?? 0)
+  });
+  if (documentCode === "cuadre_operacion" && !figures.reconciled) {
+    return new Response(figures.problem ?? "Los importes de la orden no cuadran.", { status: 409, headers: { "Cache-Control": "private, no-store" } });
+  }
+  const model = documentModelInfo(documentCode, templateVersion);
   const snapshot = {
     order_no: order.order_no,
     customer_name: customerName,
     vehicle_vin: order.vehicles?.vin ?? "",
     sale_price: Number(order.sale_price),
-    currency
+    currency,
+    template_version_no: templateVersion.version_no,
+    ...(documentCode === "cuadre_operacion"
+      ? { total: figures.total, down_payment: figures.downPayment, trade_in: figures.tradeIn, financed: figures.financed }
+      : {})
   };
 
   let rendered: Uint8Array | null = null;
@@ -109,7 +129,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
               financingLegs={(legRows ?? []).map((leg) => ({ label: financingLegLabel(leg), amount: Number(leg.principal) }))}
               closingCharges={(chargeRows ?? []).map((charge) => ({ label: `Gasto de cierre · ${charge.concept}`, amount: Number(charge.total_amount), modeLabel: chargeModeLabel(charge) }))}
               fees={allFees}
-              total={Number(order.total || Math.round((Number(order.sale_price) + feeGroups.chargeableTotal) * 100) / 100)}
+              total={figures.total}
+              tradeIn={figures.tradeIn}
+              model={model}
               notes={order.notes}
             />)
           : await renderToBuffer(<ReceiptPdf
@@ -120,6 +142,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
               vehicle={vehicleView(order.vehicles)}
               salesperson={order.profiles?.full_name ?? null}
               notes={order.notes}
+              model={model}
             />);
         rendered = new Uint8Array(buffer);
         return rendered;
