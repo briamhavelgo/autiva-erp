@@ -3902,6 +3902,7 @@ export type Database = {
           sale_order_id: string | null
           status: string
           updated_at: string
+          urgent_reason: string | null
           vehicle_id: string | null
         }
         Insert: {
@@ -3922,6 +3923,7 @@ export type Database = {
           sale_order_id?: string | null
           status?: string
           updated_at?: string
+          urgent_reason?: string | null
           vehicle_id?: string | null
         }
         Update: {
@@ -3942,6 +3944,7 @@ export type Database = {
           sale_order_id?: string | null
           status?: string
           updated_at?: string
+          urgent_reason?: string | null
           vehicle_id?: string | null
         }
         Relationships: [

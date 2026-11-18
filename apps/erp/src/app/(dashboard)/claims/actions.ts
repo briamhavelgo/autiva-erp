@@ -8,13 +8,20 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { currentDealerId, logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { canEditModule } from "@/lib/permissions";
-import { canDecideWarranty, resolveClaimVehicle, WARRANTY_DECISION_STATUSES, type ClaimOrderLink } from "@/lib/claims";
+import { canDecideWarranty, CLAIM_URGENT_REASONS, claimPriorityFor, resolveClaimVehicle, WARRANTY_DECISION_STATUSES, type ClaimOrderLink } from "@/lib/claims";
+
+const CLAIM_URGENT_REASON_VALUES = CLAIM_URGENT_REASONS.map((reason) => reason.value) as [string, ...string[]];
 import { claimAttachmentPath, safeClaimFileName, validateClaimAttachment, validateClaimAttachmentMetadata } from "@/lib/claim-attachments";
 import type { ActionResult } from "@/lib/use-toast-action";
 
 const claimCategorySchema = z.enum(["warranty", "service", "documentation", "other"]);
 const claimStatusSchema = z.enum(["open", "in_review", "approved", "rejected", "closed"]);
 const claimPrioritySchema = z.enum(["urgent", "normal", "low"], { message: "Selecciona la prioridad" });
+// Vacío o "none" = no es un caso urgente.
+const claimUrgentReasonSchema = z
+  .string()
+  .transform((value) => (value === "" || value === "none" ? null : value))
+  .pipe(z.enum(CLAIM_URGENT_REASON_VALUES, { message: "Motivo de urgencia inválido" }).nullable());
 
 const createClaimSchema = z.object({
   customer_id: z.string().uuid("Selecciona un cliente"),
@@ -23,6 +30,7 @@ const createClaimSchema = z.object({
   claim_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida"),
   category: claimCategorySchema,
   priority: claimPrioritySchema,
+  urgent_reason: claimUrgentReasonSchema,
   assigned_to: z.string().uuid("Selecciona el responsable de la reclamación"),
   description: z.string().trim().min(3, "Describe la reclamación").max(2000)
 });
@@ -31,6 +39,7 @@ const updateClaimSchema = z.object({
   claim_id: z.string().uuid("Reclamación inválida"),
   status: claimStatusSchema,
   priority: claimPrioritySchema,
+  urgent_reason: claimUrgentReasonSchema,
   assigned_to: z.string().uuid("Selecciona el responsable de la reclamación"),
   resolution: z.string().trim().max(2000).optional()
 });
@@ -57,6 +66,7 @@ export const createClaimAction = withPermission("claims", async (formData, deale
     claim_date: formText(formData, "claim_date"),
     category: formText(formData, "category"),
     priority: formText(formData, "priority"),
+    urgent_reason: formText(formData, "urgent_reason"),
     assigned_to: formText(formData, "assigned_to"),
     description: formText(formData, "description")
   });
@@ -128,7 +138,8 @@ export const createClaimAction = withPermission("claims", async (formData, deale
       sale_order_id: parsed.data.sale_order_id,
       claim_date: parsed.data.claim_date,
       category: parsed.data.category,
-      priority: parsed.data.priority,
+      priority: claimPriorityFor(parsed.data.priority, parsed.data.urgent_reason),
+      urgent_reason: parsed.data.urgent_reason,
       assigned_to: parsed.data.assigned_to,
       description: parsed.data.description,
       created_by: userId
@@ -159,6 +170,7 @@ export const updateClaimStatusAction = withPermission("claims", async (formData,
     claim_id: formText(formData, "claim_id"),
     status: formText(formData, "status"),
     priority: formText(formData, "priority"),
+    urgent_reason: formText(formData, "urgent_reason"),
     assigned_to: formText(formData, "assigned_to"),
     resolution: formText(formData, "resolution")
   });
@@ -187,7 +199,8 @@ export const updateClaimStatusAction = withPermission("claims", async (formData,
     .from("post_sale_claims")
     .update({
       status: parsed.data.status,
-      priority: parsed.data.priority,
+      priority: claimPriorityFor(parsed.data.priority, parsed.data.urgent_reason),
+      urgent_reason: parsed.data.urgent_reason,
       assigned_to: parsed.data.assigned_to,
       resolution: parsed.data.resolution || null,
       closed_at: parsed.data.status === "closed" ? new Date().toISOString() : null
@@ -202,7 +215,7 @@ export const updateClaimStatusAction = withPermission("claims", async (formData,
     action: "update",
     entity: "post_sale_claim",
     entityId: parsed.data.claim_id,
-    meta: { status: parsed.data.status, priority: parsed.data.priority, assigned_to: parsed.data.assigned_to, customer_id: existing.customer_id },
+    meta: { status: parsed.data.status, priority: claimPriorityFor(parsed.data.priority, parsed.data.urgent_reason), urgent_reason: parsed.data.urgent_reason, assigned_to: parsed.data.assigned_to, customer_id: existing.customer_id },
     dealerId
   });
   revalidatePath("/claims");
