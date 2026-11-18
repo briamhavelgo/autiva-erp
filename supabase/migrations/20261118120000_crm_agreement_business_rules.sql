@@ -157,7 +157,7 @@ begin
         if not v_system_cancel and not v_manager then
           raise exception 'Solo el gerente o el administrador puede cancelar un acuerdo' using errcode = '42501';
         end if;
-        if v_new_reason is null then
+        if not v_system_cancel and v_new_reason is null then
           raise exception 'Indica el motivo de la cancelación' using errcode = '23514';
         end if;
       elsif old.status in ('fulfilled', 'cancelled') and new.status = 'pending' then

@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(52);
+select plan(56);
 
 insert into public.dealers (id, name, slug, status, plan) values
   ('f6111111-1111-4111-8111-111111111111', 'Followthrough A', 'followthrough-a', 'active', 'pro'),
@@ -283,20 +283,40 @@ select is(
 );
 
 reset role;
+select set_config('request.jwt.claim.sub', 'f6111111-1111-4111-8111-111111111130', true);
+select is(
+  public.can_manage_sale_agreement(null, null),
+  false, 'can_manage_sale_agreement devuelve false sin responsable ni creador'
+);
 select is(
   (select public from storage.buckets where id = 'agreement-evidence'),
   false, 'el bucket de evidencia es privado'
 );
 
 -- A8: al cancelar la venta, sus acuerdos pendientes se cancelan solos.
+select set_config('request.jwt.claim.sub', 'f6111111-1111-4111-8111-111111111120', true);
+update public.sale_agreements
+set status = 'pending', status_reason = 'Venta cancelada: el acuerdo se canceló automáticamente'
+where id = 'f6111111-1111-4111-8111-111111111503';
 select is(
   (select count(*) from public.sale_agreements where sale_order_id = 'f6111111-1111-4111-8111-111111111401' and status = 'pending'),
-  3::bigint, 'antes de cancelar la venta hay tres acuerdos pendientes'
+  4::bigint, 'antes de cancelar la venta hay cuatro acuerdos pendientes'
 );
-update public.sale_orders set status = 'cancelled' where id = 'f6111111-1111-4111-8111-111111111401';
+select lives_ok(
+  $$update public.sale_orders set status = 'cancelled' where id = 'f6111111-1111-4111-8111-111111111401'$$,
+  'cancelar la venta no exige reemplazar el motivo del sistema'
+);
 select is(
   (select count(*) from public.sale_agreements where sale_order_id = 'f6111111-1111-4111-8111-111111111401' and status = 'pending'),
   0::bigint, 'al cancelar la venta no quedan acuerdos pendientes'
+);
+select is(
+  (select status from public.sale_agreements where id = 'f6111111-1111-4111-8111-111111111503'),
+  'cancelled', 'el acuerdo con motivo de sistema también queda cancelado'
+);
+select is(
+  (select status from public.sale_agreements where id = 'f6222222-2222-4222-8222-222222222501'),
+  'pending', 'cancelar la venta del dealer A no cambia los acuerdos del dealer B'
 );
 select is(
   (select status_reason from public.sale_agreements where idempotency_key = 'f6111111-1111-4111-8111-111111111805'),
