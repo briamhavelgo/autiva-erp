@@ -78,6 +78,21 @@ export const EVENT_LABELS: Record<string, string> = {
   rescheduled: "Acuerdo reprogramado"
 };
 
+/** Fecha de calendario (sin hora) en formato legible, sin desfase de zona horaria. */
+export function formatCalendarDate(value: string): string {
+  if (!isValidCalendarDate(value)) return value;
+  return new Intl.DateTimeFormat("es-DO", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
+}
+
+/** Fecha anterior y nueva de una reprogramación, tal como las guarda el historial en `meta`. */
+export function agreementRescheduleChange(meta: unknown): { from: string; to: string } | null {
+  if (!meta || typeof meta !== "object") return null;
+  const { from, to } = meta as { from?: unknown; to?: unknown };
+  if (typeof from !== "string" || typeof to !== "string") return null;
+  if (!isValidCalendarDate(from) || !isValidCalendarDate(to)) return null;
+  return { from, to };
+}
+
 export const stepTitleSchema = z.string().trim().min(1, "Describe el paso").max(300, "El paso no puede superar 300 caracteres");
 const reasonSchema = z.string().trim().max(1000, "El motivo no puede superar 1,000 caracteres");
 

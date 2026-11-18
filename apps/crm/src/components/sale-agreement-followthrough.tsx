@@ -11,11 +11,14 @@ import {
   type AgreementActionResult
 } from "@/app/(app)/agreements/actions";
 import { createSupabaseBrowserClient } from "@autiva/database/supabase-browser";
-import { EVENT_LABELS, stepProgress } from "@/lib/sale-agreements";
+import { agreementRescheduleChange, EVENT_LABELS, formatCalendarDate, stepProgress } from "@/lib/sale-agreements";
 
 type Step = { id: string; title: string; status: string; assigned_to: string | null };
 type Evidence = { id: string; file_name: string; description: string | null; step_id: string | null; size_bytes: number };
-type AgreementEvent = { id: string; event_type: string; reason: string | null; created_at: string; actor_name: string };
+type AgreementEvent = { id: string; event_type: string; reason: string | null; meta?: unknown; created_at: string; actor_name: string };
+
+// Un texto largo sin espacios no debe ensanchar la página.
+const WRAP = "[overflow-wrap:anywhere]";
 
 function formatDateTime(value: string): string {
   return new Intl.DateTimeFormat("es-DO", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Santo_Domingo" }).format(new Date(value));
@@ -51,7 +54,7 @@ function StepRow({ step, assigneeName, locked }: { step: Step; assigneeName: str
       >
         {done ? "✓ Hecho" : "Pendiente"}
       </Button>
-      <span className={done ? "text-muted-foreground line-through" : ""}>{step.title}</span>
+      <span className={`min-w-0 ${WRAP} ${done ? "text-muted-foreground line-through" : ""}`}>{step.title}</span>
       {assigneeName ? <span className="text-xs text-muted-foreground">· {assigneeName}</span> : null}
       {message.error ? <span role="alert" className="text-xs text-destructive">{message.error}</span> : null}
     </li>
@@ -90,14 +93,24 @@ function StatusForm({
   agreementId,
   kind,
   today,
-  pendingSteps
+  pendingSteps,
+  onDone
 }: {
   agreementId: string;
   kind: "fulfill" | "cancel" | "reopen";
   today: string;
   pendingSteps?: number;
+  /** Se llama con el mensaje de éxito: al cambiar el estado este formulario desaparece y su aviso con él. */
+  onDone?: (message: string) => void;
 }) {
-  const [state, action, pending] = useActionState(changeAgreementStatusAction.bind(null, agreementId, kind), {} as AgreementActionResult);
+  const [state, action, pending] = useActionState(
+    async (previous: AgreementActionResult, formData: FormData) => {
+      const result = await changeAgreementStatusAction(agreementId, kind, previous, formData);
+      if (result.success) onDone?.(result.success);
+      return result;
+    },
+    {} as AgreementActionResult
+  );
   const id = `${kind}-${agreementId}`;
   const label = kind === "fulfill" ? "Marcar cumplido" : kind === "cancel" ? "Cancelar acuerdo" : "Reabrir acuerdo";
   const reasonLabel =
@@ -216,6 +229,7 @@ export function SaleAgreementFollowthrough({
   today: string;
   canReopen: boolean;
 }) {
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const progress = stepProgress(steps);
   const names = new Map(assignees.map((person) => [person.id, person.full_name]));
   const isPending = agreement.status === "pending";
@@ -246,7 +260,7 @@ export function SaleAgreementFollowthrough({
                 <span className="min-w-0">
                   <a href={`/agreements/evidence/${item.id}`} className="text-primary underline-offset-2 hover:underline" target="_blank" rel="noopener noreferrer">{item.file_name}</a>
                   <span className="text-xs text-muted-foreground"> · {formatSize(item.size_bytes)}{item.step_id ? ` · ${stepTitles.get(item.step_id) ?? "paso"}` : ""}</span>
-                  {item.description ? <span className="block text-xs text-muted-foreground">{item.description}</span> : null}
+                  {item.description ? <span className={`block text-xs text-muted-foreground ${WRAP}`}>{item.description}</span> : null}
                 </span>
               </li>
             ))}
@@ -257,17 +271,18 @@ export function SaleAgreementFollowthrough({
 
       <section aria-label="Estado" className="space-y-2">
         <h3 className="font-medium">Cierre del acuerdo</h3>
+        {statusNotice ? <p role="status" className="text-sm text-success">{statusNotice}</p> : null}
         {agreement.status === "fulfilled" ? (
-          <p>Cumplido el {agreement.fulfilled_on ?? "—"}{agreement.status_reason ? ` · ${agreement.status_reason}` : ""}</p>
+          <p className={WRAP}>Cumplido el {agreement.fulfilled_on ? formatCalendarDate(agreement.fulfilled_on) : "—"}{agreement.status_reason ? ` · ${agreement.status_reason}` : ""}</p>
         ) : null}
-        {agreement.status === "cancelled" ? <p>Cancelado · {agreement.status_reason}</p> : null}
+        {agreement.status === "cancelled" ? <p className={WRAP}>Cancelado · {agreement.status_reason}</p> : null}
         {isPending ? (
           <div className="grid gap-3 lg:grid-cols-2">
-            <StatusForm agreementId={agreement.id} kind="fulfill" today={today} pendingSteps={progress.pending} />
-            <StatusForm agreementId={agreement.id} kind="cancel" today={today} />
+            <StatusForm agreementId={agreement.id} kind="fulfill" today={today} pendingSteps={progress.pending} onDone={setStatusNotice} />
+            <StatusForm agreementId={agreement.id} kind="cancel" today={today} onDone={setStatusNotice} />
           </div>
         ) : canReopen ? (
-          <StatusForm agreementId={agreement.id} kind="reopen" today={today} />
+          <StatusForm agreementId={agreement.id} kind="reopen" today={today} onDone={setStatusNotice} />
         ) : (
           <p className="text-muted-foreground">Solo owner, admin o gerente puede reabrir un acuerdo cerrado.</p>
         )}
@@ -276,13 +291,17 @@ export function SaleAgreementFollowthrough({
       <section aria-label="Historial" className="space-y-2">
         <h3 className="font-medium">Historial</h3>
         <ol className="space-y-1 border-l pl-3">
-          {events.map((event) => (
-            <li key={event.id}>
-              <span className="font-medium">{EVENT_LABELS[event.event_type] ?? event.event_type}</span>
-              <span className="text-muted-foreground"> · {formatDateTime(event.created_at)} · {event.actor_name}</span>
-              {event.reason ? <span className="block text-muted-foreground">Motivo: {event.reason}</span> : null}
-            </li>
-          ))}
+          {events.map((event) => {
+            const change = event.event_type === "rescheduled" ? agreementRescheduleChange(event.meta) : null;
+            return (
+              <li key={event.id}>
+                <span className="font-medium">{EVENT_LABELS[event.event_type] ?? event.event_type}</span>
+                {change ? <span> · de {formatCalendarDate(change.from)} a {formatCalendarDate(change.to)}</span> : null}
+                <span className="text-muted-foreground"> · {formatDateTime(event.created_at)} · {event.actor_name}</span>
+                {event.reason ? <span className={`block text-muted-foreground ${WRAP}`}>Motivo: {event.reason}</span> : null}
+              </li>
+            );
+          })}
         </ol>
       </section>
     </div>
