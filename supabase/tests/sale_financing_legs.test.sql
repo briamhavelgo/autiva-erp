@@ -167,8 +167,8 @@ select ok(
   'banco + Alfa externa exige expediente de banco con pago adicional'
 );
 select ok(
-  public.validate_sale_order_documents('dddddddd-dddd-4ddd-8ddd-000000000202', 'dddddddd-dddd-4ddd-8ddd-000000000001', 'before_confirm')->>'message' like '%alfa_global%',
-  'solo Alfa Global usa la modalidad alfa_global'
+  public.validate_sale_order_documents('dddddddd-dddd-4ddd-8ddd-000000000202', 'dddddddd-dddd-4ddd-8ddd-000000000001', 'before_confirm')->>'message' like '%financing%',
+  'solo Alfa Global usa la modalidad financing'
 );
 select ok(
   public.validate_sale_order_documents('dddddddd-dddd-4ddd-8ddd-000000000203', 'dddddddd-dddd-4ddd-8ddd-000000000001', 'before_confirm')->>'message' like '%bank, bank_additional%',
@@ -182,9 +182,15 @@ select pg_temp.create_active_sale_document_policy(
 select pg_temp.create_active_sale_document_policy(
   'dddddddd-dddd-4ddd-8ddd-000000000052', 'dddddddd-dddd-4ddd-8ddd-000000000001', 'bank_additional', 'dddddddd-dddd-4ddd-8ddd-000000000030'
 );
-insert into public.documents (dealer_id, sale_order_id, name, sale_document_code)
-select 'dddddddd-dddd-4ddd-8ddd-000000000001', ('dddddddd-dddd-4ddd-8ddd-0000000002' || lpad(n::text, 2, '0'))::uuid, 'Doc de prueba', code
-from generate_series(1, 1) n, unnest(array['test_confirm', 'test_invoice', 'test_delivery']) as code;
+with inserted as (
+  insert into public.documents (dealer_id, sale_order_id, name, sale_document_code, review_status, is_external_evidence)
+  select 'dddddddd-dddd-4ddd-8ddd-000000000001', ('dddddddd-dddd-4ddd-8ddd-0000000002' || lpad(n::text, 2, '0'))::uuid, 'Doc de prueba', code, 'accepted', code like 'evidencia_%'
+  from generate_series(1, 1) n, unnest(array['test_confirm', 'test_invoice', 'test_delivery', 'evidencia_aprobacion_bancaria', 'evidencia_comprobante_deposito']) as code
+  returning id, dealer_id, sale_order_id, sale_document_code
+)
+insert into public.sale_document_compliance (dealer_id, sale_order_id, document_code, status, review_status, signed_document_id)
+select dealer_id, sale_order_id, sale_document_code, 'accepted', 'accepted', id
+from inserted;
 
 select throws_ok(
   format($f$select public.emit_invoice_transaction('dddddddd-dddd-4ddd-8ddd-000000000201', 'dddddddd-dddd-4ddd-8ddd-000000000001',

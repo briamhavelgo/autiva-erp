@@ -72,11 +72,17 @@ select ('eeeeeeee-eeee-4eee-8eee-0000000002' || lpad(n::text, 2, '0'))::uuid,
 from generate_series(1, 2) n;
 
 select pg_temp.create_active_sale_document_policy(
-  'eeeeeeee-eeee-4eee-8eee-000000000051', 'eeeeeeee-eeee-4eee-8eee-000000000001', 'alfa_global', 'eeeeeeee-eeee-4eee-8eee-000000000030'
+  'eeeeeeee-eeee-4eee-8eee-000000000051', 'eeeeeeee-eeee-4eee-8eee-000000000001', 'financing', 'eeeeeeee-eeee-4eee-8eee-000000000030'
 );
-insert into public.documents (dealer_id, sale_order_id, name, sale_document_code)
-select 'eeeeeeee-eeee-4eee-8eee-000000000001', 'eeeeeeee-eeee-4eee-8eee-000000000201', 'Doc de prueba', code
-from unnest(array['test_confirm', 'test_invoice', 'test_delivery']) as code;
+with inserted as (
+  insert into public.documents (dealer_id, sale_order_id, name, sale_document_code, review_status, is_external_evidence)
+  select 'eeeeeeee-eeee-4eee-8eee-000000000001', 'eeeeeeee-eeee-4eee-8eee-000000000201', 'Doc de prueba', code, 'accepted', code like 'evidencia_%'
+  from unnest(array['test_confirm', 'test_invoice', 'test_delivery', 'evidencia_aprobacion_bancaria', 'evidencia_comprobante_deposito']) as code
+  returning id, dealer_id, sale_order_id, sale_document_code
+)
+insert into public.sale_document_compliance (dealer_id, sale_order_id, document_code, status, review_status, signed_document_id)
+select dealer_id, sale_order_id, sale_document_code, 'accepted', 'accepted', id
+from inserted;
 
 update public.sale_orders set status = 'draft' where id = 'eeeeeeee-eeee-4eee-8eee-000000000202';
 

@@ -70,11 +70,19 @@ $function$;
 
 create function pg_temp.attach_test_sale_documents(p_dealer_id uuid, p_order_id uuid)
 returns void language sql as $function$
-  insert into public.documents (dealer_id, sale_order_id, name, sale_document_code)
-  values
-    (p_dealer_id, p_order_id, 'Synthetic test document', 'test_confirm'),
-    (p_dealer_id, p_order_id, 'Synthetic test document', 'test_invoice'),
-    (p_dealer_id, p_order_id, 'Synthetic test document', 'test_delivery')
+  with inserted as (
+    insert into public.documents (dealer_id, sale_order_id, name, sale_document_code, review_status, is_external_evidence)
+    values
+      (p_dealer_id, p_order_id, 'Synthetic test document', 'test_confirm', 'accepted', false),
+      (p_dealer_id, p_order_id, 'Synthetic test document', 'test_invoice', 'accepted', false),
+      (p_dealer_id, p_order_id, 'Synthetic test document', 'test_delivery', 'accepted', false),
+      (p_dealer_id, p_order_id, 'Synthetic test evidence', 'evidencia_aprobacion_bancaria', 'accepted', true),
+      (p_dealer_id, p_order_id, 'Synthetic test evidence', 'evidencia_comprobante_deposito', 'accepted', true)
+    returning id, dealer_id, sale_order_id, sale_document_code
+  )
+  insert into public.sale_document_compliance (dealer_id, sale_order_id, document_code, status, review_status, signed_document_id)
+  select dealer_id, sale_order_id, sale_document_code, 'accepted', 'accepted', id
+  from inserted;
 $function$;
 
 select pg_temp.create_active_sale_document_policy(
