@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(58);
+select plan(59);
 
 insert into public.dealers (id, name, slug, status, plan) values
   ('f6111111-1111-4111-8111-111111111111', 'Followthrough A', 'followthrough-a', 'active', 'pro'),
@@ -177,6 +177,10 @@ select throws_ok(
   $$insert into public.sale_agreement_steps (dealer_id, agreement_id, title)
     values ('f6111111-1111-4111-8111-111111111111', 'f6111111-1111-4111-8111-111111111501', 'Paso ajeno')$$,
   '42501', 'Solo el responsable, quien registró el acuerdo o la gerencia pueden gestionar sus pasos', 'otro vendedor no agrega pasos a un acuerdo ajeno'
+);
+select throws_ok(
+  $$update public.sale_agreement_steps set status = 'done' where title = 'Confirmar con el cliente' and agreement_id = 'f6111111-1111-4111-8111-111111111501'$$,
+  '42501', 'Solo el responsable, quien registró el acuerdo o la gerencia pueden gestionar sus pasos', 'otro vendedor no completa un paso sin responsable de un acuerdo ajeno'
 );
 select throws_ok(
   $$insert into public.sale_agreement_evidence (dealer_id, agreement_id, file_path, file_name, content_type, size_bytes)

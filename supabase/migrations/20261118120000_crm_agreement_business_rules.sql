@@ -278,7 +278,8 @@ begin
     raise exception 'Solo se gestionan pasos de un acuerdo pendiente' using errcode = '23514';
   end if;
   if not public.can_manage_sale_agreement(v_assigned_to, v_created_by)
-    and not (tg_op = 'UPDATE' and auth.uid() = old.assigned_to) then
+    -- coalesce: un paso sin responsable (assigned_to nulo) no debe dejar pasar a cualquier vendedor.
+    and not (tg_op = 'UPDATE' and coalesce(auth.uid() = old.assigned_to, false)) then
     raise exception 'Solo el responsable, quien registró el acuerdo o la gerencia pueden gestionar sus pasos' using errcode = '42501';
   end if;
 
