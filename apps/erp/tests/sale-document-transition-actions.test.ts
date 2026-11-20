@@ -23,11 +23,11 @@ vi.mock("@/lib/server-action", () => ({
     (_previous: unknown, formData: FormData) => action(formData, "dealer-1", "user-1")
 }));
 
-import { confirmSaleOrderAction, deliverSaleOrderAction, emitInvoiceAction } from "@/app/(dashboard)/sales/actions";
+import { authorizeSaleDeliveryAction, confirmSaleOrderAction, emitInvoiceAction } from "@/app/(dashboard)/sales/actions";
 
 function form() {
   const data = new FormData();
-  data.set("order_id", "order-1");
+  data.set("order_id", "11111111-1111-4111-8111-111111111111");
   return data;
 }
 
@@ -43,13 +43,13 @@ describe("sale order document transition validation", () => {
   it.each([
     { name: "confirmar", action: confirmSaleOrderAction, stage: "before_confirm" },
     { name: "facturar", action: emitInvoiceAction, stage: "before_invoice" },
-    { name: "entregar", action: deliverSaleOrderAction, stage: "before_delivery" }
+    { name: "autorizar la entrega", action: authorizeSaleDeliveryAction, stage: "before_delivery" }
   ])("bloquea $name si la política documental no está activa", async ({ action, stage }) => {
     const result = await action({}, form());
 
     expect(result).toMatchObject({ error: expect.stringMatching(/política documental activa/i) });
     expect(mocks.adminRpc).toHaveBeenCalledWith("validate_sale_order_documents", {
-      p_order_id: "order-1",
+      p_order_id: "11111111-1111-4111-8111-111111111111",
       p_dealer_id: "dealer-1",
       p_stage: stage
     });

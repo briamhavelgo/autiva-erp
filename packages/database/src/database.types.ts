@@ -4592,6 +4592,81 @@ export type Database = {
         }
         Relationships: []
       }
+      sale_deliveries: {
+        Row: {
+          accessories: string | null
+          authorized_at: string | null
+          authorized_by: string | null
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          delivered_at: string
+          documents_delivered: string
+          id: string
+          keys_count: number
+          odometer_km: number
+          pending_commitments: string | null
+          received_by: string
+          sale_order_id: string
+          updated_at: string
+          updated_by: string | null
+          vehicle_condition: string
+        }
+        Insert: {
+          accessories?: string | null
+          authorized_at?: string | null
+          authorized_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          delivered_at: string
+          documents_delivered: string
+          id?: string
+          keys_count: number
+          odometer_km: number
+          pending_commitments?: string | null
+          received_by: string
+          sale_order_id: string
+          updated_at?: string
+          updated_by?: string | null
+          vehicle_condition: string
+        }
+        Update: {
+          accessories?: string | null
+          authorized_at?: string | null
+          authorized_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          delivered_at?: string
+          documents_delivered?: string
+          id?: string
+          keys_count?: number
+          odometer_km?: number
+          pending_commitments?: string | null
+          received_by?: string
+          sale_order_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          vehicle_condition?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_deliveries_authorized_by_fkey"
+            columns: ["authorized_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_deliveries_same_dealer_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: true
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          }
+        ]
+      }
       sale_agreements: {
         Row: {
           agreement_type: string
@@ -7129,6 +7204,10 @@ export type Database = {
           vehicle_vin: string | null
           vehicle_year: number | null
         }[]
+      }
+      authorize_sale_delivery: {
+        Args: { p_order_id: string }
+        Returns: undefined
       }
       get_service_claim_orders: {
         Args: { p_claim_order_ids?: string[] | null; p_customer_id?: string | null }
