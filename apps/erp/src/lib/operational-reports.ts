@@ -272,7 +272,7 @@ export function toReceivablesByClientCsv(rows: ReceivablesByClientRow[]): string
 
 export function toOwnInventoryCsv(rows: OwnInventoryReportRow[]): string {
   return toCsv(
-    ["VIN", "Stock", "Marca", "Modelo", "Origen", "Fecha de ingreso", "Ubicación", "Estado", "Moneda", "Precio compra (referencia)", "Costo validado DOP", "Estado de validación", "Sucursal"],
+    ["VIN", "Stock", "Marca", "Modelo", "Origen", "Fecha de ingreso", "Ubicación", "Estado", "Moneda", "Compra (referencia)", "Costo validado DOP", "Validación", "Sucursal"],
     rows.map((row) => [row.vin, row.stock_no, row.make, row.model, row.source, row.entered_at, row.location, row.status, row.currency, row.reference_purchase_price, row.validated_cost_amount, row.cost_status === "validated" ? "Validado" : "Pendiente", row.branch])
   );
 }
@@ -897,6 +897,7 @@ export async function fetchOwnInventoryReport(supabase: SupabaseClient, adminSup
     let query = adminSupabase.from("vehicles")
       .select("id, vin, stock_no, make, model, source, arrived_at, acquired_at, created_at, location, status, purchase_currency, purchase_price, branch_id")
       .eq("dealer_id", dealerId)
+      .neq("source", "consignment")
       .order("created_at", { ascending: false })
       .order("id", { ascending: true });
     query = status ? query.eq("status", status) : query.in("status", ACTIVE_VEHICLE_STATUSES);

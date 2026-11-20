@@ -123,7 +123,7 @@ describe("reportes operativos CSV", () => {
       '"Cliente","Factura","Deudor","Fecha","Vencimiento","Moneda","Total","Aplicado","Saldo","Días de mora"'
     );
     expect(toOwnInventoryCsv([ownInventoryRow]).split("\r\n")[0]).toBe(
-      '"VIN","Stock","Marca","Modelo","Origen","Fecha de ingreso","Ubicación","Estado","Moneda","Precio compra (referencia)","Costo validado DOP","Estado de validación","Sucursal"'
+      '"VIN","Stock","Marca","Modelo","Origen","Fecha de ingreso","Ubicación","Estado","Moneda","Compra (referencia)","Costo validado DOP","Validación","Sucursal"'
     );
     expect(toConsignmentCsv([consignmentRow]).split("\r\n")[0]).toBe(
       '"VIN","Propietario","Recepción","Valor pactado","Moneda pactada","Precio","Moneda precio","Comisión","Estado","Saldo propietario"'

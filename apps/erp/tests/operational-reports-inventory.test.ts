@@ -6,6 +6,7 @@ type QueryCall = { table: string; method: string; args: unknown[] };
 type QueryBuilder = {
   select: (columns: string) => QueryBuilder;
   eq: (column: string, value: unknown) => QueryBuilder;
+  neq: (column: string, value: unknown) => QueryBuilder;
   in: (column: string, values: readonly unknown[]) => QueryBuilder;
   order: (column: string, options?: { ascending?: boolean }) => QueryBuilder;
   range: (from: number, to: number) => Promise<{ data: Row[]; error: null }>;
@@ -25,6 +26,11 @@ function mockClient(tables: Record<string, Row[]>) {
         eq: (column, value) => {
           calls.push({ table, method: "eq", args: [column, value] });
           filters.push((row) => row[column] === value);
+          return query;
+        },
+        neq: (column, value) => {
+          calls.push({ table, method: "neq", args: [column, value] });
+          filters.push((row) => row[column] !== value);
           return query;
         },
         in: (column, values) => {
@@ -83,6 +89,23 @@ describe("fetchOwnInventoryReport", () => {
         purchase_currency: "DOP",
         purchase_price: 500000,
         branch_id: null
+      },
+      {
+        id: "vehicle-consigned",
+        dealer_id: "dealer-a",
+        vin: "VIN-C",
+        stock_no: "C-1",
+        make: "Mazda",
+        model: "CX-5",
+        source: "consignment",
+        arrived_at: null,
+        acquired_at: null,
+        created_at: "2026-11-03T00:00:00.000Z",
+        location: "Patio A",
+        status: "available",
+        purchase_currency: "DOP",
+        purchase_price: null,
+        branch_id: null
       }
     ] });
 
@@ -97,6 +120,7 @@ describe("fetchOwnInventoryReport", () => {
     expect(rows[0]).toMatchObject({ currency: "USD", reference_purchase_price: 10000 });
     expect(authenticated.calls.some((call) => call.table === "vehicles")).toBe(false);
     expect(admin.calls).toContainEqual({ table: "vehicles", method: "eq", args: ["dealer_id", "dealer-a"] });
+    expect(admin.calls).toContainEqual({ table: "vehicles", method: "neq", args: ["source", "consignment"] });
     expect(admin.calls.some((call) => call.table === "vehicles" && call.method === "select" && String(call.args[0]).includes("purchase_price"))).toBe(true);
   });
 });
