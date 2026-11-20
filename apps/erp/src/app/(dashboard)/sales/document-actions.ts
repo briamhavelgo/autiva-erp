@@ -20,6 +20,17 @@ export const emitSaleDocumentAction = withPermission("sales", async (formData) =
   const response = code === "contrato_venta_vehiculo"
     ? await emitContract(new Request("http://localhost", { method: "POST" }), { params: Promise.resolve({ orderId }) })
     : await emitSaleDocument(new Request("http://localhost", { method: "POST" }), { params: Promise.resolve({ orderId, code }) });
-  if (!response.ok) return { error: await response.text() };
+  if (!response.ok) {
+    const body = await response.text();
+    try {
+      const parsed: unknown = JSON.parse(body);
+      if (parsed && typeof parsed === "object" && "error" in parsed && typeof parsed.error === "string") {
+        return { error: parsed.error };
+      }
+    } catch {
+      // Mantener el cuerpo original para handlers que no responden JSON.
+    }
+    return { error: body };
+  }
   return { success: "Documento emitido" };
 });

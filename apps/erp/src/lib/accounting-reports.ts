@@ -1,3 +1,5 @@
+import { csvRows } from "@/lib/csv";
+
 export type AccountingAccountType = "asset" | "liability" | "equity" | "income" | "expense";
 
 export interface AccountingAccountMeta {
@@ -108,16 +110,6 @@ export interface TrialBalanceCsvRow {
   balance: number;
 }
 
-function csvCell(value: string | number): string {
-  const raw = String(value);
-  const safe = typeof value === "string" && /^[\t\r\n ]*[=+\-@]/.test(raw) ? `'${raw}` : raw;
-  return `"${safe.replaceAll('"', '""')}"`;
-}
-
-function csvRows(rows: Array<Array<string | number>>) {
-  return rows.map((line) => line.map(csvCell).join(",")).join("\r\n");
-}
-
 export function toTrialBalanceCsv(rows: TrialBalanceCsvRow[], accounts: AccountingAccountMeta[]): string {
   const byId = new Map(accounts.map((account) => [account.id, account]));
   const header = ["Código", "Cuenta", "Débito", "Crédito", "Saldo"];
@@ -125,7 +117,7 @@ export function toTrialBalanceCsv(rows: TrialBalanceCsvRow[], accounts: Accounti
     const account = byId.get(row.accountId);
     return [account?.code ?? row.accountId, account?.name ?? "", row.debit, row.credit, row.balance];
   });
-  return csvRows([header, ...lines]);
+  return csvRows([header, ...lines], /^[\t\r\n ]*[=+\-@]/);
 }
 
 export function toAccountingStatementsCsv(report: {
@@ -181,7 +173,8 @@ export function toAccountingStatementsCsv(report: {
       report.trial.balanced ? "OK" : "Diferencia"
     ]
   ];
-  return [csvRows(incomeRows), csvRows(balanceRows), csvRows(trialRows)].join("\r\n\r\n");
+  const formulaPrefix = /^[\t\r\n ]*[=+\-@]/;
+  return [csvRows(incomeRows, formulaPrefix), csvRows(balanceRows, formulaPrefix), csvRows(trialRows, formulaPrefix)].join("\r\n\r\n");
 }
 
 export function buildBalanceSheet(accounts: AccountingAccountMeta[], lines: AccountingReportLine[]): BalanceSheet {

@@ -140,4 +140,47 @@ describe("saveSaleDeliveryAction", () => {
     expect(updateApplied).toBe(false);
     expect(mocks.logAudit).not.toHaveBeenCalled();
   });
+
+  it("no sobrescribe una entrega autorizada entre la lectura inicial y el update normal", async () => {
+    let authorized = false;
+    let updateApplied = false;
+    let authorizationGuard = false;
+    mocks.serverFrom.mockImplementation((table: string) => {
+      if (table === "sale_deliveries") {
+        let operation: "select" | "update" = "select";
+        let updateGuard = false;
+        const query: Query = {
+          select: () => query,
+          insert: () => query,
+          update: () => { operation = "update"; return query; },
+          eq: () => query,
+          is: (column, value) => {
+            if (column === "authorized_at" && value === null) {
+              updateGuard = true;
+              authorized = true;
+            }
+            return query;
+          },
+          maybeSingle: async () => {
+            if (operation === "update") {
+              authorizationGuard = updateGuard;
+              updateApplied = !(authorized && updateGuard);
+              return { data: updateApplied ? { id: "delivery-existing" } : null, error: null };
+            }
+            return { data: { id: "delivery-existing", authorized_at: null }, error: null };
+          },
+          then: (resolve) => Promise.resolve({ error: null }).then(resolve)
+        };
+        return query;
+      }
+      return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: orderId }, error: null }) }) }) };
+    });
+
+    const result = await saveSaleDeliveryAction({}, form());
+
+    expect(result).toMatchObject({ error: expect.stringMatching(/recarga/i) });
+    expect(authorizationGuard).toBe(true);
+    expect(updateApplied).toBe(false);
+    expect(mocks.logAudit).not.toHaveBeenCalled();
+  });
 });

@@ -100,12 +100,12 @@ select throws_ok(
 );
 select set_config('request.jwt.claim.sub', 'f9111111-1111-4111-8111-111111111140', true);
 select throws_ok(
-  $$select public.record_followup_attempt('f9111111-1111-4111-8111-111111111401', 'no_answer')$$,
+  $$select public.record_followup_attempt((select id from public.post_sale_followups where sale_order_id = 'f9111111-1111-4111-8111-111111111401'), 'no_answer')$$,
   '42501', null, 'viewer no registra intentos'
 );
 select set_config('request.jwt.claim.sub', 'f9111111-1111-4111-8111-111111111150', true);
 select throws_ok(
-  $$select public.record_followup_attempt('f9111111-1111-4111-8111-111111111401', 'no_answer')$$,
+  $$select public.record_followup_attempt((select id from public.post_sale_followups where sale_order_id = 'f9111111-1111-4111-8111-111111111401'), 'no_answer')$$,
   '42501', null, 'finance no registra intentos'
 );
 

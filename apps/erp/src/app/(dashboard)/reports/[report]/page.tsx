@@ -22,6 +22,7 @@ import {
   fetchSalesReport,
   fetchVehicleHistoryReport,
   OPERATIONAL_REPORTS,
+  OPERATIONAL_REPORT_HEADERS,
   parseReportFilters,
   type OperationalReport
 } from "@/lib/operational-reports";
@@ -83,7 +84,7 @@ export default async function OperationalReportPage({
   const noVinHistory = report === "vehicle-history" && !filters.vin;
   const showDateRange = report !== "receivables-aging" && report !== "receivables-statement";
   let customerOptions: Array<{ id: string; full_name: string }> = [];
-  let headers: string[] = noVinHistory ? ["Fecha", "Tipo de evento", "Referencia", "Descripción", "Estado", "Actor", "Importe", "Moneda"] : [];
+  let headers: string[] = noVinHistory ? [...OPERATIONAL_REPORT_HEADERS["vehicle-history"]] : [];
   let rows: DisplayRow[] = [];
 
   if (!noVinHistory) {
@@ -94,7 +95,7 @@ export default async function OperationalReportPage({
     switch (report) {
     case "sales": {
       const data = await fetchSalesReport(supabase, session.profile.dealer_id!, filters);
-      headers = ["Fecha", "NCF", "Factura", "Orden", "VIN", "Cliente", "Origen", "Modalidad", "Vendedor", "Moneda", "Neto", "Cargos", "ITBIS", "Total", "Estado"];
+      headers = [...OPERATIONAL_REPORT_HEADERS.sales];
       rows = data.map((row) => ({ id: row.id, cells: [
         fmtDate(row.issue_date), row.ncf,
         <Link className="underline underline-offset-2" href={`/invoices/${row.id}`} key="invoice">{row.invoice_no}</Link>,
@@ -106,7 +107,7 @@ export default async function OperationalReportPage({
     }
     case "receivables": {
       const data = await fetchReceivablesReport(supabase, session.profile.dealer_id!, filters);
-      headers = ["Cliente", "Factura", "Deudor", "Fecha", "Vencimiento", "Moneda", "Total", "Aplicado", "Saldo", "Días de mora"];
+      headers = [...OPERATIONAL_REPORT_HEADERS.receivables];
       rows = data.map((row) => ({ id: row.id, cells: [
         row.customer, row.invoice_no, row.debtor, fmtDate(row.start_date), fmtDate(row.due_date), row.currency,
         money(row.total_amount, row.currency), money(row.applied_amount, row.currency), money(row.balance_amount, row.currency), row.days_overdue
@@ -115,7 +116,7 @@ export default async function OperationalReportPage({
     }
     case "receivables-aging": {
       const data = await fetchReceivablesAgingReport(supabase, session.profile.dealer_id!, filters);
-      headers = ["Cliente", "Moneda", "0-30 días", "31-60 días", "61-90 días", "Más de 90 días", "Total"];
+      headers = [...OPERATIONAL_REPORT_HEADERS["receivables-aging"]];
       rows = data.map((row) => ({ id: row.id, cells: [
         row.customer, row.currency, money(row.age_0_30, row.currency), money(row.age_31_60, row.currency),
         money(row.age_61_90, row.currency), money(row.age_over_90, row.currency), money(row.balance_amount, row.currency)
@@ -123,7 +124,7 @@ export default async function OperationalReportPage({
       break;
     }
     case "receivables-statement": {
-      headers = ["Fecha", "Tipo", "Cliente", "Factura", "CxC", "Vencimiento", "Método", "Moneda", "Importe", "Débito", "Crédito", "Saldo", "Estado", "Aplicación"];
+      headers = [...OPERATIONAL_REPORT_HEADERS["receivables-statement"]];
       if (!filters.customerId) break;
       const data = await fetchReceivablesStatementReport(supabase, session.profile.dealer_id!, filters);
       rows = data.map((row) => ({ id: row.id, cells: [
@@ -137,7 +138,7 @@ export default async function OperationalReportPage({
     }
     case "receivables-receipts": {
       const data = await fetchReceivablesReceiptsReport(supabase, session.profile.dealer_id!, filters);
-      headers = ["Fecha", "Cliente", "Factura", "CxC", "Método", "Moneda", "Importe", "ITBIS retenido", "Estado", "Aplicación"];
+      headers = [...OPERATIONAL_REPORT_HEADERS["receivables-receipts"]];
       rows = data.map((row) => ({ id: row.id, cells: [
         fmtDate(row.date), row.customer, row.invoice_no,
         row.receivable_id ? <Link className="underline underline-offset-2" href={`/finance/receivables/${row.receivable_id}`} key="receivable">CxC · {row.receivable_id.slice(0, 8)}</Link> : "—",
@@ -148,7 +149,7 @@ export default async function OperationalReportPage({
     }
     case "receivables-by-client": {
       const data = await fetchReceivablesByClientReport(supabase, session.profile.dealer_id!, filters);
-      headers = ["Cliente", "Moneda", "Total", "Aplicado", "Saldo", "Documentos"];
+      headers = [...OPERATIONAL_REPORT_HEADERS["receivables-by-client"]];
       rows = data.map((row) => ({ id: row.id, cells: [
         row.customer, row.currency, money(row.total_amount, row.currency), money(row.applied_amount, row.currency),
         money(row.balance_amount, row.currency), row.document_count
@@ -157,7 +158,7 @@ export default async function OperationalReportPage({
     }
     case "inventory": {
       const data = await fetchOwnInventoryReport(supabase, createSupabaseAdminClient(), session.profile.dealer_id!, filters);
-      headers = ["VIN", "Stock", "Marca", "Modelo", "Origen", "Fecha de ingreso", "Ubicación", "Estado", "Moneda", "Compra (referencia)", "Costo validado DOP", "Validación", "Sucursal"];
+      headers = [...OPERATIONAL_REPORT_HEADERS.inventory];
       rows = data.map((row) => ({ id: row.id, cells: [
         row.vin, row.stock_no, row.make, row.model, row.source, fmtDate(row.entered_at), row.location,
         VEHICLE_STATUS_LABELS[row.status] ?? row.status, row.currency, money(row.reference_purchase_price, row.currency),
@@ -167,7 +168,7 @@ export default async function OperationalReportPage({
     }
     case "consignments": {
       const data = await fetchConsignmentsReport(supabase, session.profile.dealer_id!, filters);
-      headers = ["VIN", "Propietario", "Recepción", "Valor pactado", "Moneda pactada", "Precio", "Moneda precio", "Comisión", "Estado", "Saldo propietario"];
+      headers = [...OPERATIONAL_REPORT_HEADERS.consignments];
       rows = data.map((row) => ({ id: row.id, cells: [
         row.vin, row.owner, fmtDate(row.received_at), money(row.agreed_amount, row.currency), row.currency,
         money(row.price_amount, row.price_currency), row.price_currency, row.commission_amount ?? "—",
@@ -177,7 +178,7 @@ export default async function OperationalReportPage({
     }
     case "cost-of-sales": {
       const data = await fetchCostOfSalesReport(supabase, session.profile.dealer_id!, filters);
-      headers = ["VIN", "Factura", "Orden", "Fecha", "Tipo", "Costo DOP", "Estado del costo", "Versión de política", "Margen DOP"];
+      headers = [...OPERATIONAL_REPORT_HEADERS["cost-of-sales"]];
       rows = data.map((row) => ({ id: row.id, cells: [
         row.vin, row.invoice_no, row.order_no, fmtDate(row.recognized_at),
         row.sale_kind === "consignment" ? "Consignación" : "Propia",
@@ -189,7 +190,7 @@ export default async function OperationalReportPage({
     }
     case "vehicle-history": {
       const data = await fetchVehicleHistoryReport(supabase, createSupabaseAdminClient(), session.profile.dealer_id!, filters);
-      headers = ["Fecha", "Tipo de evento", "Referencia", "Descripción", "Estado", "Actor", "Importe", "Moneda"];
+      headers = [...OPERATIONAL_REPORT_HEADERS["vehicle-history"]];
       rows = data.map((row) => ({ id: row.id, cells: [
         fmtDateTime(row.occurred_at), row.type, row.reference, row.description ?? "—", row.status ?? "—", row.actor ?? "—",
         money(row.amount, row.currency), row.currency ?? "—"
