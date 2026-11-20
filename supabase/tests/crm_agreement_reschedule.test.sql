@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(11);
+select plan(12);
 
 insert into public.dealers (id, name, slug, status, plan) values
   ('f7111111-1111-4111-8111-111111111111', 'Reschedule A', 'reschedule-a', 'active', 'pro'),
@@ -79,10 +79,18 @@ select throws_ok(
 );
 
 -- Un acuerdo cerrado no se reprograma.
+select throws_ok(
+  $$update public.sale_agreements set status = 'cancelled', status_reason = 'Renunció' where id = 'f7111111-1111-4111-8111-111111111502'$$,
+  '42501', 'Solo el gerente o el administrador puede cancelar un acuerdo', 'un vendedor no cancela el segundo acuerdo'
+);
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
 select lives_ok(
   $$update public.sale_agreements set status = 'cancelled', status_reason = 'Renunció' where id = 'f7111111-1111-4111-8111-111111111502'$$,
   'se cancela el segundo acuerdo'
 );
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'f7111111-1111-4111-8111-111111111110', true);
 select throws_ok(
   $$update public.sale_agreements set committed_date = '2026-12-30', reschedule_reason = 'Intento' where id = 'f7111111-1111-4111-8111-111111111502'$$,
   '42501', null, 'un acuerdo cerrado no se reprograma'

@@ -4670,6 +4670,9 @@ export type Database = {
       sale_agreements: {
         Row: {
           agreement_type: string
+          benefit_amount: number | null
+          benefit_km_limit: number | null
+          benefit_quantity: number | null
           assigned_to: string | null
           committed_date: string
           conditions: string | null
@@ -4690,10 +4693,14 @@ export type Database = {
           status_reason: string | null
           updated_at: string
           updated_by: string | null
+          valid_until: string | null
           vehicle_id: string | null
         }
         Insert: {
           agreement_type: string
+          benefit_amount?: number | null
+          benefit_km_limit?: number | null
+          benefit_quantity?: number | null
           assigned_to?: string | null
           committed_date: string
           conditions?: string | null
@@ -4714,10 +4721,14 @@ export type Database = {
           status_reason?: string | null
           updated_at?: string
           updated_by?: string | null
+          valid_until?: string | null
           vehicle_id?: string | null
         }
         Update: {
           agreement_type?: string
+          benefit_amount?: number | null
+          benefit_km_limit?: number | null
+          benefit_quantity?: number | null
           assigned_to?: string | null
           committed_date?: string
           conditions?: string | null
@@ -4738,6 +4749,7 @@ export type Database = {
           status_reason?: string | null
           updated_at?: string
           updated_by?: string | null
+          valid_until?: string | null
           vehicle_id?: string | null
         }
         Relationships: [
