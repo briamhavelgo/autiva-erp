@@ -1,0 +1,107 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { createSupabaseAdminClientMock } = vi.hoisted(() => ({
+  createSupabaseAdminClientMock: vi.fn()
+}));
+
+vi.mock("server-only", () => ({}));
+vi.mock("@autiva/database/supabase-admin", () => ({ createSupabaseAdminClient: createSupabaseAdminClientMock }));
+vi.mock("@/lib/logger", () => ({ logEvent: vi.fn() }));
+vi.mock("@/lib/mailer", () => ({ sendMail: vi.fn() }));
+vi.mock("@/lib/notification-email", () => ({ renderNotificationDigest: vi.fn() }));
+
+import { GET } from "@/app/api/cron/notifications/route";
+
+type QueryResult = { data: unknown; count?: number; error: null };
+type Query = {
+  select: (...args: unknown[]) => Query;
+  eq: (column: string, value: unknown) => Query;
+  neq: (column: string, value: unknown) => Query;
+  is: (column: string, value: unknown) => Query;
+  not: (column: string, operator: string, value: unknown) => Query;
+  gte: (column: string, value: unknown) => Query;
+  gt: (column: string, value: unknown) => Query;
+  lt: (column: string, value: unknown) => Query;
+  lte: (column: string, value: unknown) => Query;
+  order: (...args: unknown[]) => Query;
+  limit: (value: number) => Query;
+  maybeSingle: () => Promise<QueryResult>;
+  upsert: (...args: unknown[]) => Promise<{ error: null }>;
+  then: Promise<QueryResult>["then"];
+};
+
+function createQuery(result: QueryResult, agreementsFilters: Array<[string, unknown]> = []): Query {
+  const promise = Promise.resolve(result);
+  let query: Query;
+  const filter = (column: string, value: unknown) => {
+    agreementsFilters.push([column, value]);
+    return query;
+  };
+  query = {
+    select: () => query,
+    eq: filter,
+    neq: filter,
+    is: filter,
+    not: () => query,
+    gte: filter,
+    gt: filter,
+    lt: filter,
+    lte: filter,
+    order: () => query,
+    limit: () => query,
+    maybeSingle: async () => result,
+    upsert: async () => ({ error: null }),
+    then: promise.then.bind(promise)
+  };
+  return query;
+}
+
+describe("GET /api/cron/notifications CRM agreements", () => {
+  beforeEach(() => {
+    vi.stubEnv("CRON_SECRET", "test-secret");
+    createSupabaseAdminClientMock.mockReturnValue({
+      from: (table: string) => {
+        if (table === "dealers") {
+          return createQuery({
+            data: [{ id: "dealer-1", name: "Dealer", settings: {}, ecf_enabled: false, ecf_cert_meta: null, ecf_mandatory_at: null }],
+            error: null
+          });
+        }
+        if (table === "sale_agreements") {
+          return createQuery({
+            data: [
+              { id: "fulfilled", dealer_id: "dealer-1", status: "fulfilled", committed_date: "2026-11-19", profiles: null },
+              { id: "cancelled", dealer_id: "dealer-1", status: "cancelled", committed_date: "2026-11-19", profiles: null }
+            ],
+            error: null
+          }, agreementFilters);
+        }
+        return createQuery({ data: [], count: table === "vehicles" ? 10 : 0, error: null });
+      },
+      auth: { admin: { getUserById: vi.fn() } }
+    });
+  });
+
+  const agreementFilters: Array<[string, unknown]> = [];
+
+  it("queries only pending agreements, excluding fulfilled and cancelled records", async () => {
+    agreementFilters.length = 0;
+    const upsert = vi.fn();
+    const admin = createSupabaseAdminClientMock.getMockImplementation();
+    createSupabaseAdminClientMock.mockImplementation(() => {
+      const client = admin?.();
+      return { ...client, from: (table: string) => {
+        const query = client?.from(table);
+        return table === "notifications" ? { ...query, upsert } : query;
+      } };
+    });
+
+    const response = await GET(new Request("http://localhost/api/cron/notifications", {
+      headers: { authorization: "Bearer test-secret" }
+    }) as never);
+
+    expect(response.status).toBe(200);
+    expect(agreementFilters).toContainEqual(["status", "pending"]);
+    expect(upsert).not.toHaveBeenCalled();
+  });
+});
