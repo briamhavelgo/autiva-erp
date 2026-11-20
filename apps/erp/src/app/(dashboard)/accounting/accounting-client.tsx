@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { useToastAction } from "@/lib/use-toast-action";
@@ -456,7 +457,12 @@ export function AccountingClient({
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>Conciliación operativa (factura, costo y cobro)</CardTitle></CardHeader>
+        <CardHeader>
+          <CardTitle className="flex flex-wrap items-center justify-between gap-2">
+            <span>Conciliación operativa (factura, costo y cobro)</span>
+            <Link href="/accounting/event-reconciliation" className="text-sm font-normal underline underline-offset-4">Ver conciliación completa</Link>
+          </CardTitle>
+        </CardHeader>
         <CardContent className="space-y-3">
           {reconciliationRows.length > 0 ? (
             <ul className="space-y-2 text-sm">
