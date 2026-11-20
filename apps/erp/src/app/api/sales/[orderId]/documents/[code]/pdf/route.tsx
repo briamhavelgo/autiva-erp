@@ -12,7 +12,7 @@ import { canEditModule, canViewModule } from "@/lib/permissions";
 import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { createSupabaseArtifactStore, generateSaleDocumentArtifact } from "@/lib/sale-document-artifacts";
 import { documentModelInfo } from "@/lib/sale-document-model";
-import { chargeableFeesTotal, computeOrderFigures } from "@/lib/sale-order-figures";
+import { chargeableFeesTotal, computeOrderFigures, contractDraftLabel } from "@/lib/sale-order-figures";
 
 export const runtime = "nodejs";
 
@@ -96,7 +96,8 @@ async function handleSaleDocumentPdf(request: Request, params: Promise<{ orderId
     financedAmount: Number(order.financed_amount ?? 0),
     tradeInAmount: Number(order.trade_in_amount ?? 0)
   });
-  if (documentCode === "cuadre_operacion" && !figures.reconciled) {
+  const draftLabel = contractDraftLabel(order.status);
+  if (documentCode === "cuadre_operacion" && !draftLabel && !figures.reconciled) {
     return new Response(figures.problem ?? "Los importes de la orden no cuadran.", { status: 409, headers: { "Cache-Control": "private, no-store" } });
   }
   const model = documentModelInfo(documentCode, templateVersion);
@@ -144,6 +145,7 @@ async function handleSaleDocumentPdf(request: Request, params: Promise<{ orderId
               tradeIn={figures.tradeIn}
               model={model}
               notes={order.notes}
+              draftLabel={draftLabel}
             />)
           : await renderToBuffer(<ReceiptPdf
               dealer={dealerView(dealer)}
