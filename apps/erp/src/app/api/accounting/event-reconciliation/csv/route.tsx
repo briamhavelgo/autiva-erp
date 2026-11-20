@@ -18,7 +18,13 @@ export async function GET(request: Request) {
     p_from: url.searchParams.get("from") || null,
     p_to: url.searchParams.get("to") || null
   });
-  if (error) return new Response("No se pudo generar la conciliación", { status: 500, headers: { "Cache-Control": "private, no-store" } });
+  if (error) {
+    const forbidden = error.code === "42501";
+    return new Response(
+      forbidden ? "No autorizado para consultar la conciliación" : "No se pudo generar la conciliación; revisa los filtros e inténtalo de nuevo.",
+      { status: forbidden ? 403 : 400, headers: { "Cache-Control": "private, no-store" } }
+    );
+  }
 
   const rows = filterEventReconciliationRows((data ?? []) as EventReconciliationRow[], url.searchParams.get("status") ?? undefined);
   const csv = toEventReconciliationCsv(rows);

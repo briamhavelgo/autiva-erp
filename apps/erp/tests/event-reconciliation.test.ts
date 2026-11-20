@@ -1,4 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { requireActiveDealerMock, rpcMock } = vi.hoisted(() => ({
+  requireActiveDealerMock: vi.fn(),
+  rpcMock: vi.fn()
+}));
+
+vi.mock("@autiva/auth", () => ({ requireActiveDealer: requireActiveDealerMock }));
+vi.mock("@autiva/database", () => ({
+  createSupabaseServerClient: async () => ({ rpc: rpcMock })
+}));
+
+import { GET } from "@/app/api/accounting/event-reconciliation/csv/route";
 import {
   RECONCILIATION_STATUS,
   filterEventReconciliationRows,
@@ -26,6 +38,12 @@ const row: EventReconciliationRow = {
 };
 
 describe("event reconciliation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    requireActiveDealerMock.mockResolvedValue({ profile: { role: "viewer" } });
+    rpcMock.mockResolvedValue({ data: null, error: { code: "42501" } });
+  });
+
   it("exports all reconciliation columns and neutralizes spreadsheet formulas", () => {
     const csv = toEventReconciliationCsv([row]);
 
@@ -55,5 +73,13 @@ describe("event reconciliation", () => {
     expect(filterEventReconciliationRows([row], "amount_mismatch")).toEqual([row]);
     expect(filterEventReconciliationRows([row], "failed")).toEqual([]);
     expect(filterEventReconciliationRows([row], "unknown")).toEqual([row]);
+  });
+
+  it("returns a readable forbidden response when the reconciliation RPC denies the role", async () => {
+    const response = await GET(new Request("http://localhost/api/accounting/event-reconciliation/csv"));
+
+    expect(response.status).toBe(403);
+    expect(await response.text()).toContain("No autorizado para consultar la conciliación");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
   });
 });
