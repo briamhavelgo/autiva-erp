@@ -615,14 +615,15 @@ export const confirmSaleOrderAction = withPermission("sales", async (formData: F
 });
 
 export const cancelSaleOrderAction = withPermission("sales", async (formData: FormData, dealerId: string, userId: string) => {
-  const orderId = String(formData.get("order_id"));
-  const { error } = await createSupabaseAdminClient().rpc("cancel_sale_order_with_initial_payment", {
-    p_dealer_id: dealerId,
-    p_actor_id: userId,
-    p_order_id: orderId
+  const orderId = String(formData.get("order_id") ?? "");
+  const reason = String(formData.get("reason") ?? "");
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.rpc("cancel_sale_order_with_agreements", {
+    p_order_id: orderId,
+    p_reason: reason
   });
   if (error) return { error: tradeInErrorMessage(error, error.message) };
-  await logAudit({ action: "update", entity: "sale_order", entityId: orderId, meta: { to: "cancelled" }, dealerId });
+  await logAudit({ action: "update", entity: "sale_order", entityId: orderId, meta: { to: "cancelled", reason }, dealerId, actorId: userId });
   revalidatePath(`/sales/${orderId}`);
   revalidatePath("/sales");
   revalidatePath("/inventory");
