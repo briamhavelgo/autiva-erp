@@ -96,6 +96,8 @@ export interface LoadedSaleDocumentOrderData {
   order: Record<string, unknown> & {
     id: string;
     order_no: string;
+    status: string;
+    created_at: string;
     customer_id: string | null;
     vehicle_id: string | null;
     sale_date: string | null;
@@ -186,7 +188,7 @@ export async function loadSaleDocumentOrderData(
         .maybeSingle(),
       admin
         .from("sale_order_fees")
-        .select("concept, amount, currency, mode")
+        .select("concept, amount, base_amount, currency, mode")
         .eq("dealer_id", dealerId)
         .eq("sale_order_id", orderId)
         .order("sort_order"),

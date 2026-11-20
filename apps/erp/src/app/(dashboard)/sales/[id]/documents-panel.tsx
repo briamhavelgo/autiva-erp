@@ -28,7 +28,7 @@ import {
   isArtifactSnapshotStaleWithManualFields
 } from "@/lib/sale-document-data";
 import { SALE_DOCUMENT_LABELS } from "@/lib/sale-document-requirements";
-import { DOCUMENT_STAGE_LABELS, type ModalityChecklist } from "@/lib/sale-document-checklist";
+import type { ModalityChecklist } from "@/lib/sale-document-checklist";
 import { groupDossier } from "@/lib/sale-document-dossier";
 import { reviewSaleDocumentAction, updateSaleOperationContextAction, uploadSaleDocumentAction } from "./documents-actions";
 
@@ -375,7 +375,7 @@ export function SaleDocumentsPanel({
   fingerprintData: DocumentFingerprintData;
   templateRequiredVars: Record<string, string[]>;
   checklists: ModalityChecklist[];
-  pendingStages: Record<DocumentStage, string[]>;
+  pendingStages: Partial<Record<DocumentStage, string[]>>;
   canReadDocuments: boolean;
 }) {
   const catalogDocs = mergeCatalogRulesWithDatabase(dbTemplates);
@@ -391,7 +391,7 @@ export function SaleDocumentsPanel({
   const activeStage = NEXT_STAGE_BY_STATUS[orderStatus] ?? null;
   const dossierGroups = groupDossier(documents);
   const blockedStages = canReadDocuments
-    ? (Object.keys(DOCUMENT_STAGE_LABELS) as DocumentStage[]).filter((stage) => pendingStages[stage].length > 0)
+    ? (Object.keys(STAGE_LABELS) as DocumentStage[]).filter((stage) => (pendingStages[stage] ?? []).length > 0)
     : [];
 
   const selectedDocDef = catalogDocs.find((d) => d.code === selectedCode) ?? null;
@@ -468,7 +468,7 @@ export function SaleDocumentsPanel({
             <p className="font-medium">Documentos que todavía bloquean el avance</p>
             <ul className="mt-1 space-y-1">
               {blockedStages.map((stage) => (
-                <li key={stage}><span className="font-medium">Para {DOCUMENT_STAGE_LABELS[stage].toLowerCase()}:</span> {pendingStages[stage].join(" · ")}</li>
+                <li key={stage}><span className="font-medium">Para {STAGE_LABELS[stage]}:</span> {(pendingStages[stage] ?? []).join(" · ")}</li>
               ))}
             </ul>
           </div>
@@ -492,7 +492,7 @@ export function SaleDocumentsPanel({
                     {canReadDocuments && item.received
                       ? `Recibido${item.currentVersion ? ` · v${item.currentVersion}` : ""}`
                       : item.stages.length > 0
-                        ? `Requerido · ${item.stages.map((stage) => DOCUMENT_STAGE_LABELS[stage].toLowerCase()).join(", ")}`
+                         ? `Requerido · ${item.stages.map((stage) => STAGE_LABELS[stage].toLowerCase()).join(", ")}`
                         : "Requerido"}
                   </span>
                 </li>

@@ -10,7 +10,7 @@ export interface TemplateVersionRecord {
   variables: Record<string, unknown>;
   file_path?: string;
   mime?: string | null;
-  version_no?: number;
+  version_no: number;
 }
 
 export interface TemplateRecord {
