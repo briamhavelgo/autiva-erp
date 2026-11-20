@@ -14,6 +14,7 @@ import { createSupabaseArtifactStore, generateSaleDocumentArtifact } from "@/lib
 import { documentModelInfo } from "@/lib/sale-document-model";
 import { chargeableFeesTotal, computeOrderFigures, contractDraftLabel } from "@/lib/sale-order-figures";
 import { buildInvoiceBlock, buildPaymentCalendars } from "@/lib/cuadre-sections";
+import { santoDomingoDate } from "@/lib/time-alerts";
 
 export const runtime = "nodejs";
 
@@ -114,7 +115,10 @@ async function handleSaleDocumentPdf(request: Request, params: Promise<{ orderId
     legs: storedLegs,
     charges: (chargeRows ?? []).map((charge) => ({ leg_id: charge.leg_id, mode: charge.mode, interest_on_charge: charge.interest_on_charge, total_amount: Number(charge.total_amount) })),
     orderNo: order.order_no,
-    saleDate: order.sale_date ?? order.created_at.slice(0, 10)
+    saleDate: order.sale_date ?? santoDomingoDate(new Date(order.created_at)),
+    total: figures.total,
+    downPayment: figures.downPayment,
+    tradeIn: figures.tradeIn
   });
   const snapshot = {
     order_no: order.order_no,

@@ -312,6 +312,7 @@ export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, 
                 </View>
               );
             })}
+            {!invoiceBlock.reconciled ? <Text style={styles.small}>El desglose no cuadra con el total de la orden</Text> : null}
           </View>
         ) : null}
         {paymentCalendars.map((calendar) => (

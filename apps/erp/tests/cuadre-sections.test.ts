@@ -42,6 +42,22 @@ describe("buildInvoiceBlock (bloque FACTURA del cuadre)", () => {
     expect(block.reconciled).toBe(true);
   });
 
+  it("sin banco factura la financiera adicional y conserva su calendario", () => {
+    const legs = [leg(1, { entity_name: "Alfa Global", principal: 22000, term_months: 6 })];
+    const block = buildInvoiceBlock({ total: 100000, downPayment: 78000, tradeIn: 0, financedAmount: 22000, legs });
+    const calendars = buildPaymentCalendars({
+      legs, charges: [], orderNo: "OV-4", saleDate: "2026-03-11",
+      total: 100000, downPayment: 78000, tradeIn: 0
+    });
+
+    expect(block.financierLabel).toBe("Alfa Global");
+    expect(block.lines.find((line) => line.label === "Monto financiamiento")?.amount).toBe(22000);
+    expect(calendars).toHaveLength(1);
+    expect(calendars[0]?.financierLabel).toBe("Alfa Global");
+    expect(calendars[0]?.rows).toHaveLength(6);
+    expect(calendars[0]?.total).toBe(22000);
+  });
+
   it("con permuta la desglosa dentro del avance", () => {
     const block = buildInvoiceBlock({
       total: 980000, downPayment: 0, tradeIn: 290000, financedAmount: 690000,
@@ -77,7 +93,8 @@ describe("buildPaymentCalendars (calendario de pagos adicionales)", () => {
     // Cuadre real: seis pagos de 3,666.67 a Alfa Global.
     const calendars = buildPaymentCalendars({
       legs: [leg(1, { principal: 750000, annual_rate: 12, term_months: 60 }), leg(2, { principal: 22000, annual_rate: 0, term_months: 6 })],
-      charges: [], orderNo: "OV-1", saleDate: "2026-03-11"
+      charges: [], orderNo: "OV-1", saleDate: "2026-03-11",
+      total: 1000000, downPayment: 228000, tradeIn: 0
     });
     expect(calendars).toHaveLength(1);
     const [alfa] = calendars;
@@ -90,7 +107,8 @@ describe("buildPaymentCalendars (calendario de pagos adicionales)", () => {
   it("el tramo principal no lleva calendario y un tramo sin plazo tampoco", () => {
     const calendars = buildPaymentCalendars({
       legs: [leg(1, { principal: 100, term_months: 12 }), leg(2, { principal: 50, term_months: 0 })],
-      charges: [], orderNo: "OV-2", saleDate: "2026-03-11"
+      charges: [], orderNo: "OV-2", saleDate: "2026-03-11",
+      total: 150, downPayment: 0, tradeIn: 0
     });
     expect(calendars).toEqual([]);
   });
@@ -99,13 +117,17 @@ describe("buildPaymentCalendars (calendario de pagos adicionales)", () => {
     const calendars = buildPaymentCalendars({
       legs: [leg(1, { principal: 100 }), leg(2, { principal: 600, annual_rate: 0, term_months: 6 })],
       charges: [{ leg_id: "leg-2", mode: "financed", interest_on_charge: false, total_amount: 60 }],
-      orderNo: "OV-3", saleDate: "2026-03-11"
+      orderNo: "OV-3", saleDate: "2026-03-11",
+      total: 700, downPayment: 0, tradeIn: 0
     });
     expect(calendars[0]?.total).toBe(660);
     expect(calendars[0]?.rows).toHaveLength(6);
   });
 
   it("una fecha de venta inválida no genera calendarios", () => {
-    expect(buildPaymentCalendars({ legs: [leg(1), leg(2, { principal: 10, term_months: 2 })], charges: [], orderNo: "x", saleDate: "no" })).toEqual([]);
+    expect(buildPaymentCalendars({
+      legs: [leg(1), leg(2, { principal: 10, term_months: 2 })], charges: [], orderNo: "x", saleDate: "no",
+      total: 10, downPayment: 0, tradeIn: 0
+    })).toEqual([]);
   });
 });

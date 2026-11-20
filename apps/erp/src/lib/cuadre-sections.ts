@@ -32,6 +32,22 @@ export interface InvoiceBlock {
 const cents = (value: number | string | null | undefined): number => Math.round(Number(value ?? 0) * 100);
 const amount = (valueInCents: number): number => valueInCents / 100;
 
+function principalLegOf<T extends Pick<StoredFinancingLeg, "position" | "principal">>(
+  legs: T[],
+  total: number,
+  downPayment: number,
+  tradeIn: number
+): T | null {
+  const sorted = [...legs].sort((a, b) => a.position - b.position);
+  const remainingCents = cents(total) - cents(downPayment) - cents(tradeIn);
+  return sorted.find((candidate) => {
+    const otherLegsCents = sorted
+      .filter((leg) => leg !== candidate)
+      .reduce((sum, leg) => sum + cents(leg.principal), 0);
+    return Math.abs(cents(candidate.principal) - (remainingCents - otherLegsCents)) <= 1;
+  }) ?? null;
+}
+
 /**
  * Bloque FACTURA del modelo del negocio:
  *   avance a compra     = total − financiamiento principal (cuota inicial + permuta + financiamientos adicionales)
@@ -48,15 +64,15 @@ export function buildInvoiceBlock(input: {
 }): InvoiceBlock {
   const totalCents = cents(input.total);
   const sorted = [...input.legs].sort((a, b) => a.position - b.position);
-  const primary = sorted[0] ?? null;
+  const primary = principalLegOf(sorted, input.total, input.downPayment, input.tradeIn) ?? sorted[0] ?? null;
   const financingCents = primary ? cents(primary.principal) : cents(input.financedAmount);
   const advanceCents = totalCents - financingCents;
 
   const lines: InvoiceBlockLine[] = [{ label: "Avance a compra", amount: amount(advanceCents) }];
-  const additional = sorted.slice(1);
+  const additional = sorted.filter((leg) => leg !== primary);
   // Cuando el avance incluye algo más que la cuota inicial se desglosa, como hace el cuadre del negocio.
   if (cents(input.tradeIn) > 0 || additional.length > 0) {
-    lines.push({ label: "Cuota inicial", amount: input.downPayment, indent: true });
+    lines.push({ label: "Cuota inicial", amount: amount(cents(input.downPayment)), indent: true });
     if (cents(input.tradeIn) > 0) lines.push({ label: "Permuta (vehículo recibido)", amount: input.tradeIn, indent: true });
     for (const leg of additional) {
       lines.push({ label: leg.creditor_kind === "dealer" ? "Financiamiento del dealer" : `Financiamiento adicional ${leg.entity_name}`, amount: Number(leg.principal), indent: true });
@@ -89,13 +105,17 @@ export function buildPaymentCalendars(input: {
   charges: CuadreChargeInput[];
   orderNo: string;
   saleDate: string;
+  total: number;
+  downPayment: number;
+  tradeIn: number;
 }): PaymentCalendar[] {
   const sorted = [...input.legs].sort((a, b) => a.position - b.position);
+  const principal = principalLegOf(sorted, input.total, input.downPayment, input.tradeIn);
   const start = new Date(`${input.saleDate}T00:00:00Z`);
   if (Number.isNaN(start.getTime())) return [];
 
   const calendars: PaymentCalendar[] = [];
-  for (const leg of sorted.slice(1)) {
+  for (const leg of sorted.filter((candidate) => candidate !== principal || sorted.length === 1)) {
     const payload = buildLegReceivablePayload(leg, input.orderNo, start, input.charges.filter((charge) => charge.leg_id === leg.id));
     if (!payload) continue;
     const rows = payload.amortizations.map((installment, index) => ({ number: index + 1, dueDate: installment.due_date, amount: installment.amount }));

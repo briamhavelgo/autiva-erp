@@ -14,7 +14,10 @@ const legs = [
 describe("cuadre de operación con bloque FACTURA y calendario", () => {
   it("genera un PDF válido con las dos secciones", async () => {
     const invoiceBlock = buildInvoiceBlock({ total: 1000000, downPayment: 228000, tradeIn: 0, financedAmount: 772000, legs });
-    const paymentCalendars = buildPaymentCalendars({ legs, charges: [], orderNo: "OV-1", saleDate: "2026-03-11" });
+    const paymentCalendars = buildPaymentCalendars({
+      legs, charges: [], orderNo: "OV-1", saleDate: "2026-03-11",
+      total: 1000000, downPayment: 228000, tradeIn: 0
+    });
     const buffer = await renderToBuffer(
       <CuadrePdf
         dealer={{ name: "El Tanque Motors", legalName: "EL TANQUE MOTORS, SRL", rnc: "119017592", address: "Av. Barceló" }}
@@ -50,4 +53,23 @@ describe("cuadre de operación con bloque FACTURA y calendario", () => {
     );
     expect(buffer.subarray(0, 5).toString()).toBe("%PDF-");
   });
+
+  it("advierte cuando el desglose de FACTURA no está reconciliado", () => {
+    const pdf = CuadrePdf({
+      dealer: { name: "Dealer", legalName: null, rnc: null, address: null },
+      orderNo: "OV-3", date: "1 ene 2026", customer: { fullName: "Cliente", document: "" },
+      vehicle: { make: "A", model: "B", year: null, vin: "V", stockNo: "S" },
+      currency: "DOP", price: 100, downPayment: 80, bankFinanced: 20, dealerFinanced: 0,
+      fees: [], total: 100,
+      invoiceBlock: { financierLabel: "Banco", lines: [], invoiceTotal: 99, reconciled: false }
+    });
+    expect(collectText(pdf)).toContain("El desglose no cuadra con el total de la orden");
+  });
 });
+
+function collectText(node: unknown): string {
+  if (typeof node === "string") return node;
+  if (Array.isArray(node)) return node.map(collectText).join("");
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) return collectText(node.props.children);
+  return "";
+}
