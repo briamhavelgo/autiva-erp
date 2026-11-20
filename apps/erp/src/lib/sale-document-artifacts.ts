@@ -185,7 +185,7 @@ export function createSupabaseArtifactStore(admin: AdminClient): ArtifactStore {
 
       const { data } = await admin
         .from("document_template_versions")
-        .select("id, template_id, status, effective_from, variables, file_path, mime, version_no")
+          .select("id, template_id, status, effective_from, variables, file_path, mime, version_no")
         .is("dealer_id", null)
         .eq("template_id", globalTemplate.id)
         .eq("status", "approved")

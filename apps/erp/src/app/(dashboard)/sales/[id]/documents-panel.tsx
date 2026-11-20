@@ -28,6 +28,8 @@ import {
   isArtifactSnapshotStaleWithManualFields
 } from "@/lib/sale-document-data";
 import { SALE_DOCUMENT_LABELS } from "@/lib/sale-document-requirements";
+import { DOCUMENT_STAGE_LABELS, type ModalityChecklist } from "@/lib/sale-document-checklist";
+import { groupDossier } from "@/lib/sale-document-dossier";
 import { reviewSaleDocumentAction, updateSaleOperationContextAction, uploadSaleDocumentAction } from "./documents-actions";
 
 interface SaleDocument {
@@ -37,6 +39,8 @@ interface SaleDocument {
   size: number | null;
   created_at: string;
   sale_document_code: string | null;
+  version: number;
+  is_current: boolean;
   review_status?: string;
   review_notes?: string | null;
   is_signed_copy?: boolean;
@@ -354,7 +358,10 @@ export function SaleDocumentsPanel({
   initialContext,
   knownVariables,
   fingerprintData,
-  templateRequiredVars
+  templateRequiredVars,
+  checklists,
+  pendingStages,
+  canReadDocuments
 }: {
   orderId: string;
   orderStatus: string;
@@ -367,6 +374,9 @@ export function SaleDocumentsPanel({
   knownVariables: Record<string, string>;
   fingerprintData: DocumentFingerprintData;
   templateRequiredVars: Record<string, string[]>;
+  checklists: ModalityChecklist[];
+  pendingStages: Record<DocumentStage, string[]>;
+  canReadDocuments: boolean;
 }) {
   const catalogDocs = mergeCatalogRulesWithDatabase(dbTemplates);
   const [state, action, pending] = useActionState(uploadSaleDocumentAction, {});
@@ -379,6 +389,10 @@ export function SaleDocumentsPanel({
   const applicableDocs = resolveApplicableDocuments(ctx, catalogDocs);
   const applicableEvidences = resolveApplicableEvidences(ctx, catalogDocs);
   const activeStage = NEXT_STAGE_BY_STATUS[orderStatus] ?? null;
+  const dossierGroups = groupDossier(documents);
+  const blockedStages = canReadDocuments
+    ? (Object.keys(DOCUMENT_STAGE_LABELS) as DocumentStage[]).filter((stage) => pendingStages[stage].length > 0)
+    : [];
 
   const selectedDocDef = catalogDocs.find((d) => d.code === selectedCode) ?? null;
   const selectedDocArtifacts = selectedCode ? artifacts.filter((a) => a.documentCode === selectedCode) : [];
@@ -442,6 +456,51 @@ export function SaleDocumentsPanel({
 
   return (
     <div className="space-y-5">
+      <div className="space-y-3">
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Checklist documental</p>
+        {!canReadDocuments ? (
+          <div role="status" className="rounded-lg border p-3 text-xs">
+            No tienes permiso para comprobar desde aquí cuáles documentos ya se recibieron.
+          </div>
+        ) : null}
+        {blockedStages.length > 0 ? (
+          <div role="status" className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
+            <p className="font-medium">Documentos que todavía bloquean el avance</p>
+            <ul className="mt-1 space-y-1">
+              {blockedStages.map((stage) => (
+                <li key={stage}><span className="font-medium">Para {DOCUMENT_STAGE_LABELS[stage].toLowerCase()}:</span> {pendingStages[stage].join(" · ")}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {checklists.map((checklist) => (
+          <section key={checklist.modality} aria-label={checklist.label} className="rounded-lg border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-medium">{checklist.label}</p>
+              <p className="text-xs text-muted-foreground">
+                {checklist.source === "policy" ? `Política activa v${checklist.policyVersion}` : "Vista previa; no bloquea"}
+                {" · "}{canReadDocuments ? `${checklist.received} de ${checklist.items.length} recibidos` : `${checklist.items.length} requeridos`}
+              </p>
+            </div>
+            <ul className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
+              {checklist.items.map((item) => (
+                <li key={item.code} className="flex items-start justify-between gap-2">
+                  <span className={canReadDocuments && !item.received ? "text-muted-foreground" : ""}>
+                    {canReadDocuments ? (item.received ? "✓" : "◌") : "◌"} {item.label}
+                  </span>
+                  <span className="shrink-0 text-muted-foreground">
+                    {canReadDocuments && item.received
+                      ? `Recibido${item.currentVersion ? ` · v${item.currentVersion}` : ""}`
+                      : item.stages.length > 0
+                        ? `Requerido · ${item.stages.map((stage) => DOCUMENT_STAGE_LABELS[stage].toLowerCase()).join(", ")}`
+                        : "Requerido"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
       {/* Contexto operativo persistido */}
       <div className="rounded-lg border bg-muted/20 p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -682,28 +741,40 @@ export function SaleDocumentsPanel({
         </form>
       ) : null}
 
-      {documents.length > 0 ? (
+      {dossierGroups.length > 0 ? (
         <ul className="space-y-2 text-sm">
-          {documents.map((document) => (
-            <li key={document.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
-              <div className="min-w-0">
-                <a className="font-medium underline-offset-4 hover:underline" href={`/api/documents/${document.id}`} target="_blank" rel="noreferrer">
-                  {document.name}
-                </a>
-                <p className="text-xs text-muted-foreground">
-                  {document.sale_document_code ? `${SALE_DOCUMENT_LABELS[document.sale_document_code] ?? document.sale_document_code} · ` : ""}
-                  {fmtDate(document.created_at)}{document.size ? ` · ${Math.max(1, Math.round(document.size / 1024))} KB` : ""}
-                </p>
-              </div>
-              <Badge variant="outline" className="text-[10px]">
-                {document.review_status === "accepted"
-                  ? "Aceptado"
-                  : document.review_status === "rejected"
-                    ? "Rechazado"
-                    : document.review_status === "superseded"
-                      ? "Sustituido"
+          {dossierGroups.map((group) => (
+            <li key={group.current.id} className="rounded-lg border p-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <a className="font-medium underline-offset-4 hover:underline" href={`/api/documents/${group.current.id}`} target="_blank" rel="noreferrer">{group.current.name}</a>
+                  <p className="text-xs text-muted-foreground">
+                    {group.label}{group.code ? ` · v${group.current.version}${group.history.length ? " · vigente" : ""}` : ""}
+                    {" · "}{fmtDate(group.current.created_at)}
+                    {group.current.size ? ` · ${Math.max(1, Math.round(group.current.size / 1024))} KB` : ""}
+                  </p>
+                </div>
+                <Badge variant="outline" className="text-[10px]">
+                  {documents.find((document) => document.id === group.current.id)?.review_status === "accepted"
+                    ? "Aceptado"
+                    : documents.find((document) => document.id === group.current.id)?.review_status === "rejected"
+                      ? "Rechazado"
                       : "Pendiente revisión"}
-              </Badge>
+                </Badge>
+              </div>
+              {group.history.length > 0 ? (
+                <details className="mt-2 text-xs">
+                  <summary className="cursor-pointer text-muted-foreground">Versiones anteriores ({group.history.length})</summary>
+                  <ul className="mt-1 space-y-1">
+                    {group.history.map((previous) => (
+                      <li key={previous.id}>
+                        <a className="underline-offset-4 hover:underline" href={`/api/documents/${previous.id}`} target="_blank" rel="noreferrer">v{previous.version} · {previous.name}</a>
+                        <span className="ml-2 text-muted-foreground">{fmtDate(previous.created_at)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
             </li>
           ))}
         </ul>

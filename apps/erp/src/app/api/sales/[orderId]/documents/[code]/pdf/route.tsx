@@ -3,7 +3,7 @@ import { renderToBuffer } from "@react-pdf/renderer";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
-import { CuadrePdf, TemplateMarkdownPdf } from "@/lib/pdf-documents";
+import { CuadrePdf, ReceiptPdf, TemplateMarkdownPdf } from "@/lib/pdf-documents";
 import { documentFileName } from "@/lib/document-file-name";
 import {
   computeOperationFingerprint,
@@ -25,6 +25,7 @@ import {
 } from "@/lib/sale-document-data";
 import { SALE_DOCUMENT_LABELS } from "@/lib/sale-document-requirements";
 import { createSupabaseArtifactStore, generateSaleDocumentArtifact } from "@/lib/sale-document-artifacts";
+import { chargeableFeesTotal as reconciledChargeableFeesTotal, computeOrderFigures, contractDraftLabel } from "@/lib/sale-order-figures";
 
 export const runtime = "nodejs";
 
@@ -148,6 +149,26 @@ export async function POST(
   const loaded = await loadSaleDocumentOrderData(admin, dealerId, orderId);
   if (!loaded) return new Response("Orden no encontrada", { status: 404 });
   const { order, dealer, allFees, chargeableFeesTotal } = loaded;
+  const [{ data: financingLegs }, { data: closingCharges }] = await Promise.all([
+    supabase.from("sale_order_financing_legs").select("principal").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position"),
+    supabase.from("sale_order_financing_leg_charges").select("leg_id, concept, mode, interest_on_charge, total_amount, tax_amount, beneficiary_kind, beneficiary_name, waiver_cost_borne_by").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position")
+  ]);
+  const figures = computeOrderFigures({
+    salePrice: Number(order.sale_price),
+    chargeableFees: reconciledChargeableFeesTotal(
+      { chargeableCount: allFees.filter((fee) => fee.modeLabel === "Cobrable").length, chargeableTotal: chargeableFeesTotal },
+      { placa: Number(order.placa_amount ?? 0), marbete: Number(order.marbete_amount ?? 0), co2: Number(order.co2_amount ?? 0) }
+    ),
+    storedTotal: order.total == null ? null : Number(order.total),
+    downPayment: Number(order.down_payment ?? 0),
+    legPrincipals: (financingLegs ?? []).map((leg) => Number(leg.principal)),
+    financedAmount: Number(order.financed_amount ?? 0),
+    tradeInAmount: Number(order.trade_in_amount ?? 0)
+  });
+  const draftLabel = contractDraftLabel(order.status);
+  if (code === "cuadre_operacion" && !draftLabel && !figures.reconciled) {
+    return new Response(figures.problem ?? "Los importes de la orden no cuadran.", { status: 409, headers: { "Cache-Control": "private, no-store" } });
+  }
 
   const store = createSupabaseArtifactStore(admin);
   const templateVersion = await store.findApprovedTemplateVersion(dealerId, code);
@@ -247,10 +268,7 @@ export async function POST(
       render: async () => {
         let buffer: Buffer;
         if (useStructuredCuadre) {
-          const [{ data: legRows }, { data: chargeRows }] = await Promise.all([
-            supabase.from("sale_order_financing_legs").select("id, position, creditor_kind, entity_name, principal, annual_rate, term_months").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position"),
-            supabase.from("sale_order_financing_leg_charges").select("leg_id, concept, mode, interest_on_charge, total_amount, tax_amount, beneficiary_kind, beneficiary_name, waiver_cost_borne_by").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position")
-          ]);
+          const { data: legRows } = await supabase.from("sale_order_financing_legs").select("id, position, creditor_kind, entity_name, principal, annual_rate, term_months").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position");
           buffer = await renderToBuffer(
             <CuadrePdf
               dealer={dealerView(dealer)}
@@ -264,10 +282,24 @@ export async function POST(
               bankFinanced={Math.max(0, Number(order.financed_amount) - Number(order.dealer_financed_amount ?? 0))}
               dealerFinanced={Number(order.dealer_financed_amount ?? 0)}
               financingLegs={(legRows ?? []).map((leg) => ({ label: financingLegLabel(leg), amount: Number(leg.principal) }))}
-              closingCharges={(chargeRows ?? []).map((charge) => ({ label: `Gasto de cierre · ${charge.concept}`, amount: Number(charge.total_amount), modeLabel: chargeModeLabel(charge) }))}
+              closingCharges={(closingCharges ?? []).map((charge) => ({ label: `Gasto de cierre · ${charge.concept}`, amount: Number(charge.total_amount), modeLabel: chargeModeLabel(charge) }))}
               fees={allFees}
-              total={totalAmount}
+              total={figures.total}
               notes={order.notes}
+              draftLabel={draftLabel}
+            />
+          );
+        } else if (code === "declaracion_responsabilidad_recepcion") {
+          buffer = await renderToBuffer(
+            <ReceiptPdf
+              dealer={dealerView(dealer)}
+              orderNo={order.order_no}
+              date={fmtDate(order.sale_date)}
+              customer={{ fullName: customerName, document: customerDocument, address: order.customers?.address ?? null, phone: order.customers?.phone ?? null }}
+              vehicle={vehicleView(order.vehicles)}
+              salesperson={order.profiles?.full_name ?? null}
+              notes={order.notes}
+              model={documentModelInfo(code, templateVersion)}
             />
           );
         } else {
