@@ -21,6 +21,17 @@ describe("reports catalog", () => {
     expect(ids).toContain("profitability");
   });
 
+  it("keeps report URLs aligned with their catalog and operational report keys", () => {
+    for (const report of REPORTS_CATALOG) {
+      const segment = report.href.slice(report.href.lastIndexOf("/") + 1);
+
+      expect(segment).toBe(report.id);
+      if (report.id !== "profitability") {
+        expect(Object.hasOwn(OPERATIONAL_REPORTS, segment)).toBe(true);
+      }
+    }
+  });
+
   it("filters visible reports and categories by role", () => {
     expect(canViewAnyReport(null)).toBe(false);
     expect(canViewAnyReport("owner")).toBe(true);
