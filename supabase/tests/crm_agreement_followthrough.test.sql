@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(56);
+select plan(58);
 
 insert into public.dealers (id, name, slug, status, plan) values
   ('f6111111-1111-4111-8111-111111111111', 'Followthrough A', 'followthrough-a', 'active', 'pro'),
@@ -293,6 +293,30 @@ select is(
   false, 'el bucket de evidencia es privado'
 );
 
+set local role service_role;
+insert into public.sale_agreements (
+  id, dealer_id, sale_order_id, agreement_type, description, assigned_to,
+  created_by, committed_date, idempotency_key
+) values (
+  'f6111111-1111-4111-8111-111111111504', 'f6111111-1111-4111-8111-111111111111',
+  'f6111111-1111-4111-8111-111111111401', 'review', 'Acuerdo sin creador',
+  null, null, '2026-12-15',
+  'f6111111-1111-4111-8111-111111111807'
+);
+reset role;
+select is(
+  (select created_by from public.sale_agreements where id = 'f6111111-1111-4111-8111-111111111504'),
+  null::uuid, 'un acuerdo creado por service_role conserva created_by NULL'
+);
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'f6111111-1111-4111-8111-111111111140', true);
+select throws_ok(
+  $$update public.sale_agreements set description = 'Edición de tercero' where id = 'f6111111-1111-4111-8111-111111111504'$$,
+  '42501', 'Solo el responsable, quien registró el acuerdo o la gerencia pueden modificarlo',
+  'el trigger bloquea a un tercero si el creador fue dado de baja'
+);
+reset role;
+
 -- A8: al cancelar la venta, sus acuerdos pendientes se cancelan solos.
 select set_config('request.jwt.claim.sub', 'f6111111-1111-4111-8111-111111111120', true);
 update public.sale_agreements
@@ -300,7 +324,7 @@ set status = 'pending', status_reason = 'Venta cancelada: el acuerdo se canceló
 where id = 'f6111111-1111-4111-8111-111111111503';
 select is(
   (select count(*) from public.sale_agreements where sale_order_id = 'f6111111-1111-4111-8111-111111111401' and status = 'pending'),
-  4::bigint, 'antes de cancelar la venta hay cuatro acuerdos pendientes'
+  5::bigint, 'antes de cancelar la venta hay cinco acuerdos pendientes'
 );
 select lives_ok(
   $$update public.sale_orders set status = 'cancelled' where id = 'f6111111-1111-4111-8111-111111111401'$$,
