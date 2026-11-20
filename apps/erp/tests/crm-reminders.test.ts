@@ -3,8 +3,10 @@ import {
   buildCrmAgreementDueAlerts,
   buildCrmAgreementOverdueAlerts,
   buildCrmDeliveryFollowupAlerts,
-  buildCrmPostSaleFollowupAlerts
+  buildCrmPostSaleFollowupAlerts,
+  crmDeliveryQueryCutoff
 } from "@/lib/crm-reminders";
+import { santoDomingoDate } from "@/lib/time-alerts";
 
 describe("CRM reminder builders", () => {
   const today = "2026-11-20";
@@ -78,5 +80,14 @@ describe("CRM reminder builders", () => {
     ], "dealer-1", today);
 
     expect(alerts.map((alert) => alert.dedupe_key)).toEqual(["crm-delivery-followup:tomorrow:2026-11-20"]);
+  });
+
+  it("sets the delivery query cutoff after the full Santo Domingo day", () => {
+    const cutoff = crmDeliveryQueryCutoff(today);
+    const scheduledAt = new Date("2026-11-22T01:00:00.000Z");
+
+    expect(cutoff).toBe("2026-11-22T04:00:00.000Z");
+    expect(santoDomingoDate(scheduledAt)).toBe("2026-11-21");
+    expect(scheduledAt.toISOString() < cutoff).toBe(true);
   });
 });

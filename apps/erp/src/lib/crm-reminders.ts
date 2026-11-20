@@ -41,6 +41,12 @@ function tomorrow(date: string): string {
   return value.toISOString().slice(0, 10);
 }
 
+export function crmDeliveryQueryCutoff(today: string): string {
+  const value = new Date(`${today}T00:00:00.000Z`);
+  value.setUTCDate(value.getUTCDate() + 2);
+  return `${value.toISOString().slice(0, 10)}T04:00:00.000Z`;
+}
+
 function responsible(name: string | null): string {
   return name?.trim() || "el equipo de servicio";
 }

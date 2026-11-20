@@ -11,6 +11,7 @@ import {
   buildCrmAgreementOverdueAlerts,
   buildCrmDeliveryFollowupAlerts,
   buildCrmPostSaleFollowupAlerts,
+  crmDeliveryQueryCutoff,
   type CrmReminder
 } from "@/lib/crm-reminders";
 import { certificateValidTo, type EcfReadinessInput } from "@/lib/ecf-readiness";
@@ -218,7 +219,7 @@ async function collectDailyAlerts(
       .eq("dealer_id", dealer.id)
       .eq("followup_type", "delivery")
       .eq("status", "pending")
-      .lt("scheduled_at", `${new Date(Date.parse(`${date}T00:00:00Z`) + 2 * 86_400_000).toISOString().slice(0, 10)}T23:59:59.999Z`),
+      .lt("scheduled_at", crmDeliveryQueryCutoff(date)),
     admin
       .from("post_sale_followups")
       .select("id, dealer_id, status, due_date")
