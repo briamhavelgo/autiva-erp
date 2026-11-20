@@ -237,3 +237,33 @@ describe("quién gestiona un acuerdo (respuestas A5 y B4)", () => {
     expect(canCancelAgreement("sales")).toBe(false);
   });
 });
+
+describe("números con separador de miles o decimal (es-DO)", () => {
+  const benefit = { ...valid, agreement_type: "benefit" };
+
+  it.each([
+    ["1,200", 1200],
+    ["12,000", 12000],
+    ["1,234,567", 1234567],
+    ["1200,50", 1200.5],
+    ["1200,5", 1200.5],
+    ["1,200.50", 1200.5],
+    ["1.200,50", 1200.5],
+    ["1200.50", 1200.5],
+    ["1200", 1200]
+  ])("el monto %s se guarda como %s", (benefit_amount, expected) => {
+    expect(agreementFormSchema.parse({ ...benefit, benefit_amount }).benefit_amount).toBe(expected);
+  });
+
+  it.each([
+    ["5,000", 5000],
+    ["10,000", 10000],
+    ["5000", 5000]
+  ])("el kilometraje %s se guarda como %s", (benefit_km_limit, expected) => {
+    expect(agreementFormSchema.parse({ ...benefit, benefit_km_limit }).benefit_km_limit).toBe(expected);
+  });
+
+  it.each(["12,34,56", "1,2,3", "1..2", "abc", "1,", ",5"])("rechaza el valor ambiguo o inválido %s", (benefit_amount) => {
+    expect(agreementFormSchema.safeParse({ ...benefit, benefit_amount }).success).toBe(false);
+  });
+});

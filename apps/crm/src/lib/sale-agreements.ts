@@ -38,10 +38,28 @@ export function normalizeNewlines(value: string): string {
   return value.replace(/\r\n?/g, "\n");
 }
 
+/**
+ * Convierte lo que se escribe en un monto a un número con punto decimal ("" si no hay nada, "NaN" si es ambiguo).
+ * La coma es separador de miles cuando agrupa de tres en tres (1,200 · 12,000 · 1,234,567) y decimal cuando le siguen
+ * uno o dos dígitos (1200,50). Con punto y coma juntos manda el último: 1,200.50 y 1.200,50 son 1200.50.
+ */
+export function normalizeLocaleNumber(raw: string): string {
+  const text = raw.trim().replace(/\s+/g, "");
+  if (!text) return "";
+  const lastComma = text.lastIndexOf(",");
+  const lastDot = text.lastIndexOf(".");
+  if (lastComma >= 0 && lastDot >= 0) {
+    return lastComma > lastDot ? text.replace(/\./g, "").replace(",", ".") : text.replace(/,/g, "");
+  }
+  if (lastComma < 0) return text;
+  if (/^\d{1,3}(,\d{3})+$/.test(text)) return text.replace(/,/g, "");
+  if (/^\d+,\d{1,2}$/.test(text)) return text.replace(",", ".");
+  return "NaN";
+}
+
 function optionalNumberField(message: string, options: { min: number; max: number; integer?: boolean }) {
   return z.string().default("").transform((raw, ctx) => {
-    const rawValue = raw.trim();
-    const value = rawValue.includes(".") ? rawValue.replace(/,/g, "") : rawValue.replace(",", ".");
+    const value = normalizeLocaleNumber(raw);
     if (!value) return null;
     const number = Number(value);
     if (!Number.isFinite(number) || number < options.min || number > options.max || (options.integer && !Number.isInteger(number))) {
