@@ -6,6 +6,7 @@ import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { canEditModule } from "@/lib/permissions";
 import { santoDomingoDate } from "@/lib/time-alerts";
+import { CLAIM_ASSIGNEE_ROLES, canDecideWarranty } from "@/lib/claims";
 import { ClaimsClient } from "./claims-client";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -20,15 +21,21 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
 
   const baseClaimsQuery = supabase
     .from("post_sale_claims")
-    .select("id, claim_date, category, status, description, resolution, customer_id, sale_order_id, customers!post_sale_claims_same_dealer_customer_fkey(full_name), vehicles!post_sale_claims_same_dealer_vehicle_fkey(make, model, year, stock_no), sale_orders!post_sale_claims_same_dealer_order_fkey(order_no)")
+    .select("id, claim_date, category, status, priority, urgent_reason, assigned_to, due_at, first_response_at, description, resolution, customer_id, sale_order_id, customers!post_sale_claims_same_dealer_customer_fkey(full_name), vehicles!post_sale_claims_same_dealer_vehicle_fkey(make, model, year, stock_no), sale_orders!post_sale_claims_same_dealer_order_fkey(order_no)")
     .order("claim_date", { ascending: false })
     .limit(200);
 
-  const [{ data: claims }, { data: customers }, { data: vehicles }] = await Promise.all([
+  const [{ data: claims }, { data: customers }, { data: vehicles }, { data: assigneeRows }] = await Promise.all([
     customerFilter ? baseClaimsQuery.eq("customer_id", customerFilter) : baseClaimsQuery,
     supabase.from("customers").select("id, full_name").order("full_name"),
-    supabase.from("vehicles").select("id, stock_no, make, model, year").order("stock_no").limit(500)
+    supabase.from("vehicles").select("id, stock_no, make, model, year").order("stock_no").limit(500),
+    supabase.from("profiles").select("id, full_name, role, is_active").eq("dealer_id", dealerId).in("role", [...CLAIM_ASSIGNEE_ROLES]).eq("is_active", true).order("full_name")
   ]);
+  const claimIds = (claims ?? []).map((claim) => claim.id);
+  const { data: attachmentRows } = claimIds.length
+    ? await supabase.from("post_sale_claim_attachments").select("id, claim_id, file_name, description, size_bytes").eq("dealer_id", dealerId).in("claim_id", claimIds).order("created_at")
+    : { data: [] };
+  const assigneeNames = new Map((assigneeRows ?? []).map((person) => [person.id, person.full_name || "Usuario"]));
 
   let saleOrders: { id: string; order_no: string; customer_id: string | null; vehicle_id: string | null }[];
   if (session.profile.role === "service") {
@@ -49,6 +56,13 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     claim_date: claim.claim_date,
     category: claim.category,
     status: claim.status,
+    priority: claim.priority,
+    urgent_reason: claim.urgent_reason,
+    assigned_to: claim.assigned_to,
+    assigned_name: claim.assigned_to ? assigneeNames.get(claim.assigned_to) ?? "Usuario" : null,
+    due_at: claim.due_at,
+    first_response_at: claim.first_response_at,
+    attachments: (attachmentRows ?? []).filter((attachment) => attachment.claim_id === claim.id),
     description: claim.description,
     resolution: claim.resolution,
     customer_name: claim.customers?.full_name ?? "-",
@@ -65,11 +79,16 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
           title="Reclamaciones post-venta"
           description="Casos de garantía, servicio y documentación vinculados a clientes y vehículos."
         />
-        {customerFilter ? (
+        <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline" size="sm">
-            <Link href="/claims">Ver todas</Link>
+            <Link href="/claims/followups">Seguimiento post-entrega</Link>
           </Button>
-        ) : null}
+          {customerFilter ? (
+            <Button asChild variant="outline" size="sm">
+              <Link href="/claims">Ver todas</Link>
+            </Button>
+          ) : null}
+        </div>
       </div>
       <ClaimsClient
         claims={claimRows}
@@ -79,6 +98,9 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
           label: `${vehicle.stock_no} · ${[vehicle.make, vehicle.model, vehicle.year].filter(Boolean).join(" ")}`
         }))}
         saleOrders={saleOrders ?? []}
+        assignees={(assigneeRows ?? []).map((person) => ({ id: person.id, full_name: person.full_name || "Usuario" }))}
+        currentUserId={session.user.id}
+        canDecideWarranty={canDecideWarranty(session.profile.role)}
         canEdit={canEditModule(session.profile.role, "claims")}
         initialCustomerId={customerFilter}
         openNew={params.new === "1"}

@@ -14,14 +14,19 @@ import { loadSaleDocumentOrderData } from "@/lib/sale-document-compliance";
 import { COMMISSION_STATUS_LABELS, fmtMoney, fmtMoneyDecimal, fmtDate, ORDER_STATUS_LABELS, ORDER_STATUS_VARIANTS } from "@/lib/format";
 import { financingLegLabel } from "@/lib/financing-legs";
 import { chargeModeLabel } from "@/lib/closing-charges";
-import { canEditModule } from "@/lib/permissions";
+import { canEditModule, canReadDocuments } from "@/lib/permissions";
+import { canAuthorizeDelivery } from "@/lib/sale-delivery";
+import { saleAgreementTypeLabel } from "@/lib/sale-agreements";
 import { buildSaleDocumentVariables, buildStructuredFingerprintData } from "@/lib/sale-document-data";
 import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { OrderActions } from "./order-actions";
 import { SaleDocumentsPanel } from "./documents-panel";
+import { SaleDeliveryPanel, type DeliveryView, type PendingAgreementView } from "./delivery-panel";
 import { SaleTradeInPanel, type TradeInRecordView } from "./trade-in-panel";
 import { SaleAgreementsPanel } from "@/components/sale-agreements-panel";
 import { JournalLinkPanel } from "@/components/journal-link-panel";
+import { SaleIssuedDocumentsPanel } from "@/components/sale-issued-documents-panel";
+import { buildOrderChecklists, pendingByStage, resolveOrderModalities } from "@/lib/sale-document-checklist";
 
 const FLOW = ["draft", "confirmed", "invoiced", "delivered"] as const;
 const FEE_LABELS: Record<string, string> = { placa: "Primera Placa", marbete: "Marbete", co2: "Emisiones CO2" };
@@ -80,7 +85,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     admin.from("payments").select("id, amount, currency, method, date, record_status, void_reason").eq("dealer_id", dealerId).eq("sale_order_id", id).maybeSingle(),
     admin.from("transactions").select("cash_box_id, bank_account_id, cash_boxes(name), bank_accounts(name)").eq("dealer_id", dealerId).eq("sale_order_id", id).order("created_at", { ascending: false }).limit(1),
     supabase.from("documents").select("id, name, mime, size, created_at, sale_document_code, version, is_current, review_status, review_notes, is_signed_copy, is_external_evidence, artifact_id").eq("dealer_id", dealerId).eq("sale_order_id", id).order("created_at", { ascending: false }),
-    supabase.from("sale_order_fees").select("concept, amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", id).order("sort_order"),
+    supabase.from("sale_order_fees").select("concept, amount, base_amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", id).order("sort_order"),
     supabase
       .from("sale_trade_ins")
       .select("*, vehicles!sale_trade_ins_same_dealer_vehicle_fkey(id, stock_no, vin, make, model, year, status, plate, vehicle_type, color, mileage), customers!sale_trade_ins_same_dealer_owner_fkey(id, full_name), purchase_orders!sale_trade_ins_same_dealer_po_fkey(id, po_no, status, total, currency, dealer_invoice_no)")
@@ -97,6 +102,36 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     supabase.from("sale_order_financing_legs").select("id, position, creditor_kind, entity_name, principal, annual_rate, term_months").eq("dealer_id", dealerId).eq("sale_order_id", id).order("position"),
     supabase.from("sale_order_financing_leg_charges").select("leg_id, concept, mode, interest_on_charge, total_amount, tax_amount, beneficiary_kind, beneficiary_name, waiver_cost_borne_by").eq("dealer_id", dealerId).eq("sale_order_id", id).order("position")
   ]);
+  const orderModalities = resolveOrderModalities({
+    saleType: order.sale_type,
+    financingInstitutionName: order.financing_institution ?? null,
+    dealerFinancedAmount: Number(order.dealer_financed_amount ?? 0),
+    legs: (financingLegs ?? []).map((leg) => ({ position: leg.position, creditor_kind: leg.creditor_kind, entity_name: leg.entity_name }))
+  });
+  const { data: activePolicies } = await supabase
+    .from("sale_document_policies")
+    .select("id, modality, version")
+    .eq("dealer_id", dealerId)
+    .eq("status", "active")
+    .in("modality", orderModalities.modalities);
+  const { data: policyRequirements } = (activePolicies ?? []).length > 0
+    ? await supabase
+        .from("sale_document_policy_requirements")
+        .select("policy_id, stage, document_code")
+        .eq("dealer_id", dealerId)
+        .in("policy_id", (activePolicies ?? []).map((policy) => policy.id))
+    : { data: [] as Array<{ policy_id: string; stage: string; document_code: string }> };
+  const documentChecklists = buildOrderChecklists({
+    modalities: orderModalities.modalities,
+    policies: (activePolicies ?? []).map((policy) => ({
+      modality: policy.modality,
+      version: policy.version,
+      requirements: (policyRequirements ?? []).filter((row) => row.policy_id === policy.id)
+    })),
+    documents: saleDocuments ?? [],
+    hasTradeIn: (tradeInRows ?? []).length > 0
+  });
+  const documentPendingStages = pendingByStage(documentChecklists);
 
   const templateIds = (activeTemplates ?? []).map((t) => t.id);
   const { data: approvedVersions } = templateIds.length > 0
@@ -129,6 +164,42 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       templateRequiredVars[tpl.code] = req.map(String);
     }
   }
+  const [{ data: deliveryRow }, { data: pendingAgreementRows }] = await Promise.all([
+    supabase
+      .from("sale_deliveries")
+      .select("delivered_at, odometer_km, received_by, vehicle_condition, accessories, keys_count, documents_delivered, pending_commitments, authorized_at, profiles!sale_deliveries_authorized_by_fkey(full_name)")
+      .eq("dealer_id", dealerId)
+      .eq("sale_order_id", id)
+      .maybeSingle(),
+    // Los acuerdos los protege el CRM: sin rol o plan para verlos la lista llega vacía.
+    supabase
+      .from("sale_agreements")
+      .select("id, agreement_type, description, committed_date")
+      .eq("dealer_id", dealerId)
+      .eq("sale_order_id", id)
+      .eq("status", "pending")
+      .order("committed_date")
+  ]);
+  const deliveryView: DeliveryView | null = deliveryRow
+    ? {
+        delivered_at: deliveryRow.delivered_at,
+        odometer_km: deliveryRow.odometer_km,
+        received_by: deliveryRow.received_by,
+        vehicle_condition: deliveryRow.vehicle_condition,
+        accessories: deliveryRow.accessories,
+        keys_count: deliveryRow.keys_count,
+        documents_delivered: deliveryRow.documents_delivered,
+        pending_commitments: deliveryRow.pending_commitments,
+        authorized_at: deliveryRow.authorized_at,
+        authorized_by_name: deliveryRow.profiles?.full_name ?? null
+      }
+    : null;
+  const pendingAgreementViews: PendingAgreementView[] = (pendingAgreementRows ?? []).map((agreement) => ({
+    id: agreement.id,
+    type_label: saleAgreementTypeLabel(agreement.agreement_type),
+    description: agreement.description,
+    committed_date: fmtDate(agreement.committed_date)
+  }));
   const feeGroups = groupSaleOrderFees(feeLines ?? []);
   const mappedTradeIns: TradeInRecordView[] = (tradeInRows ?? []).map((row) => ({
     id: row.id,
@@ -340,6 +411,16 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
 
       <OrderActions orderId={order.id} status={order.status} ncfType={order.ncf_type} />
 
+      <SaleDeliveryPanel
+        orderId={order.id}
+        status={order.status}
+        delivery={deliveryView}
+        canEdit={canEditModule(session.profile.role, "sales")}
+        canAuthorize={canAuthorizeDelivery(session.profile.role)}
+        pendingAgreements={pendingAgreementViews}
+        nowIso={new Date().toISOString()}
+      />
+
       <div className="grid min-w-0 gap-6 lg:grid-cols-2 [&>*]:min-w-0">
         <Card>
           <CardHeader><CardTitle>Detalle</CardTitle></CardHeader>
@@ -525,7 +606,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       <Card>
         <CardHeader><CardTitle>Expediente de la venta</CardTitle></CardHeader>
         <CardContent>
-          <SaleDocumentsPanel
+            <SaleDocumentsPanel
             orderId={order.id}
             orderStatus={order.status}
             canEdit={canEditSales}
@@ -542,10 +623,14 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             initialContext={initialOperationContext}
             knownVariables={knownVariables}
             fingerprintData={fingerprintData}
-            templateRequiredVars={templateRequiredVars}
-          />
+              templateRequiredVars={templateRequiredVars}
+              checklists={documentChecklists}
+              pendingStages={documentPendingStages}
+              canReadDocuments={canReadDocuments(session.profile.role)}
+            />
         </CardContent>
       </Card>
+      <SaleIssuedDocumentsPanel orderId={order.id} />
       <SaleAgreementsPanel orderId={order.id} />
       <JournalLinkPanel orderId={order.id} />
     </div>

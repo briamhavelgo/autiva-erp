@@ -118,7 +118,7 @@ export default async function ContractPage({ params }: { params: Promise<{ order
   const dealerId = session.profile.dealer_id!;
   const [{ data: dealer }, { data: feeRows }, { data: legRows }] = await Promise.all([
     supabase.from("dealers").select("name, legal_name, rnc, address, logo_url").eq("id", dealerId).maybeSingle(),
-    supabase.from("sale_order_fees").select("concept, amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("sort_order"),
+    supabase.from("sale_order_fees").select("concept, amount, base_amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("sort_order"),
     supabase.from("sale_order_financing_legs").select("id, position, creditor_kind, entity_name, principal, annual_rate, term_months").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position")
   ]);
   if (!dealer) notFound();

@@ -3888,8 +3888,56 @@ export type Database = {
           },
         ]
       }
+      post_sale_claim_attachments: {
+        Row: {
+          claim_id: string
+          content_type: string
+          created_at: string
+          dealer_id: string
+          description: string | null
+          file_name: string
+          file_path: string
+          id: string
+          size_bytes: number
+          uploaded_by: string | null
+        }
+        Insert: {
+          claim_id: string
+          content_type: string
+          created_at?: string
+          dealer_id: string
+          description?: string | null
+          file_name: string
+          file_path: string
+          id?: string
+          size_bytes: number
+          uploaded_by?: string | null
+        }
+        Update: {
+          claim_id?: string
+          content_type?: string
+          created_at?: string
+          dealer_id?: string
+          description?: string | null
+          file_name?: string
+          file_path?: string
+          id?: string
+          size_bytes?: number
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_sale_claim_attachments_claim_fkey"
+            columns: ["dealer_id", "claim_id"]
+            isOneToOne: false
+            referencedRelation: "post_sale_claims"
+            referencedColumns: ["dealer_id", "id"]
+          }
+        ]
+      }
       post_sale_claims: {
         Row: {
+          assigned_to: string | null
           category: string
           claim_date: string
           closed_at: string | null
@@ -3898,14 +3946,19 @@ export type Database = {
           customer_id: string
           dealer_id: string
           description: string
+          due_at: string | null
+          first_response_at: string | null
           id: string
+          priority: string
           resolution: string | null
           sale_order_id: string | null
           status: string
           updated_at: string
+          urgent_reason: string | null
           vehicle_id: string | null
         }
         Insert: {
+          assigned_to?: string | null
           category: string
           claim_date?: string
           closed_at?: string | null
@@ -3914,14 +3967,19 @@ export type Database = {
           customer_id: string
           dealer_id: string
           description: string
+          due_at?: string | null
+          first_response_at?: string | null
           id?: string
+          priority?: string
           resolution?: string | null
           sale_order_id?: string | null
           status?: string
           updated_at?: string
+          urgent_reason?: string | null
           vehicle_id?: string | null
         }
         Update: {
+          assigned_to?: string | null
           category?: string
           claim_date?: string
           closed_at?: string | null
@@ -3930,14 +3988,25 @@ export type Database = {
           customer_id?: string
           dealer_id?: string
           description?: string
+          due_at?: string | null
+          first_response_at?: string | null
           id?: string
+          priority?: string
           resolution?: string | null
           sale_order_id?: string | null
           status?: string
           updated_at?: string
+          urgent_reason?: string | null
           vehicle_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "post_sale_claims_assigned_to_fkey"
+            columns: ["assigned_to"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "post_sale_claims_created_by_fkey"
             columns: ["created_by"]
@@ -4644,9 +4713,216 @@ export type Database = {
         }
         Relationships: []
       }
+      post_sale_followups: {
+        Row: {
+          attempts_count: number
+          completed_at: string | null
+          completed_by: string | null
+          created_at: string
+          customer_id: string | null
+          dealer_id: string
+          due_date: string
+          experience_comment: string | null
+          failure_details: string | null
+          failure_reported: boolean | null
+          had_mechanical_failure: boolean | null
+          id: string
+          order_no: string
+          response_time_ok: boolean | null
+          sale_order_id: string
+          status: string
+          suggestions: string | null
+          updated_at: string
+          vehicle_label: string | null
+        }
+        Insert: {
+          attempts_count?: number
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string
+          customer_id?: string | null
+          dealer_id: string
+          due_date: string
+          experience_comment?: string | null
+          failure_details?: string | null
+          failure_reported?: boolean | null
+          had_mechanical_failure?: boolean | null
+          id?: string
+          order_no: string
+          response_time_ok?: boolean | null
+          sale_order_id: string
+          status?: string
+          suggestions?: string | null
+          updated_at?: string
+          vehicle_label?: string | null
+        }
+        Update: {
+          attempts_count?: number
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string
+          customer_id?: string | null
+          dealer_id?: string
+          due_date?: string
+          experience_comment?: string | null
+          failure_details?: string | null
+          failure_reported?: boolean | null
+          had_mechanical_failure?: boolean | null
+          id?: string
+          order_no?: string
+          response_time_ok?: boolean | null
+          sale_order_id?: string
+          status?: string
+          suggestions?: string | null
+          updated_at?: string
+          vehicle_label?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_sale_followups_completed_by_fkey"
+            columns: ["completed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "post_sale_followups_same_dealer_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: true
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          }
+        ]
+      }
+      post_sale_followup_attempts: {
+        Row: {
+          attempt_no: number
+          attempted_at: string
+          attempted_by: string | null
+          dealer_id: string
+          followup_id: string
+          id: string
+          notes: string | null
+          outcome: string
+        }
+        Insert: {
+          attempt_no: number
+          attempted_at?: string
+          attempted_by?: string | null
+          dealer_id: string
+          followup_id: string
+          id?: string
+          notes?: string | null
+          outcome: string
+        }
+        Update: {
+          attempt_no?: number
+          attempted_at?: string
+          attempted_by?: string | null
+          dealer_id?: string
+          followup_id?: string
+          id?: string
+          notes?: string | null
+          outcome?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_sale_followup_attempts_attempted_by_fkey"
+            columns: ["attempted_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "post_sale_followup_attempts_followup_fkey"
+            columns: ["dealer_id", "followup_id"]
+            isOneToOne: false
+            referencedRelation: "post_sale_followups"
+            referencedColumns: ["dealer_id", "id"]
+          }
+        ]
+      }
+      sale_deliveries: {
+        Row: {
+          accessories: string | null
+          authorized_at: string | null
+          authorized_by: string | null
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          delivered_at: string
+          documents_delivered: string
+          id: string
+          keys_count: number
+          odometer_km: number
+          pending_commitments: string | null
+          received_by: string
+          sale_order_id: string
+          updated_at: string
+          updated_by: string | null
+          vehicle_condition: string
+        }
+        Insert: {
+          accessories?: string | null
+          authorized_at?: string | null
+          authorized_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          delivered_at: string
+          documents_delivered: string
+          id?: string
+          keys_count: number
+          odometer_km: number
+          pending_commitments?: string | null
+          received_by: string
+          sale_order_id: string
+          updated_at?: string
+          updated_by?: string | null
+          vehicle_condition: string
+        }
+        Update: {
+          accessories?: string | null
+          authorized_at?: string | null
+          authorized_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          delivered_at?: string
+          documents_delivered?: string
+          id?: string
+          keys_count?: number
+          odometer_km?: number
+          pending_commitments?: string | null
+          received_by?: string
+          sale_order_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          vehicle_condition?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_deliveries_authorized_by_fkey"
+            columns: ["authorized_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_deliveries_same_dealer_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: true
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          }
+        ]
+      }
       sale_agreements: {
         Row: {
           agreement_type: string
+          benefit_amount: number | null
+          benefit_km_limit: number | null
+          benefit_quantity: number | null
           assigned_to: string | null
           committed_date: string
           conditions: string | null
@@ -4667,10 +4943,14 @@ export type Database = {
           status_reason: string | null
           updated_at: string
           updated_by: string | null
+          valid_until: string | null
           vehicle_id: string | null
         }
         Insert: {
           agreement_type: string
+          benefit_amount?: number | null
+          benefit_km_limit?: number | null
+          benefit_quantity?: number | null
           assigned_to?: string | null
           committed_date: string
           conditions?: string | null
@@ -4691,10 +4971,14 @@ export type Database = {
           status_reason?: string | null
           updated_at?: string
           updated_by?: string | null
+          valid_until?: string | null
           vehicle_id?: string | null
         }
         Update: {
           agreement_type?: string
+          benefit_amount?: number | null
+          benefit_km_limit?: number | null
+          benefit_quantity?: number | null
           assigned_to?: string | null
           committed_date?: string
           conditions?: string | null
@@ -4715,6 +4999,7 @@ export type Database = {
           status_reason?: string | null
           updated_at?: string
           updated_by?: string | null
+          valid_until?: string | null
           vehicle_id?: string | null
         }
         Relationships: [
@@ -7202,6 +7487,14 @@ export type Database = {
           vehicle_vin: string | null
           vehicle_year: number | null
         }[]
+      }
+      record_followup_attempt: {
+        Args: { p_followup_id: string; p_notes?: string | null; p_outcome: string; p_survey?: Json | null }
+        Returns: string
+      }
+      authorize_sale_delivery: {
+        Args: { p_order_id: string }
+        Returns: undefined
       }
       get_service_claim_orders: {
         Args: { p_claim_order_ids?: string[] | null; p_customer_id?: string | null }

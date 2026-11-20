@@ -11,11 +11,14 @@ import {
   type AgreementActionResult
 } from "@/app/(app)/agreements/actions";
 import { createSupabaseBrowserClient } from "@autiva/database/supabase-browser";
-import { EVENT_LABELS, stepProgress } from "@/lib/sale-agreements";
+import { agreementRescheduleChange, EVENT_LABELS, formatCalendarDate, hasBenefitDetails, stepProgress } from "@/lib/sale-agreements";
 
 type Step = { id: string; title: string; status: string; assigned_to: string | null };
 type Evidence = { id: string; file_name: string; description: string | null; step_id: string | null; size_bytes: number };
-type AgreementEvent = { id: string; event_type: string; reason: string | null; created_at: string; actor_name: string };
+type AgreementEvent = { id: string; event_type: string; reason: string | null; meta?: unknown; created_at: string; actor_name: string };
+
+// Un texto largo sin espacios no debe ensanchar la página.
+const WRAP = "[overflow-wrap:anywhere]";
 
 function formatDateTime(value: string): string {
   return new Intl.DateTimeFormat("es-DO", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Santo_Domingo" }).format(new Date(value));
@@ -51,7 +54,7 @@ function StepRow({ step, assigneeName, locked }: { step: Step; assigneeName: str
       >
         {done ? "✓ Hecho" : "Pendiente"}
       </Button>
-      <span className={done ? "text-muted-foreground line-through" : ""}>{step.title}</span>
+      <span className={`min-w-0 ${WRAP} ${done ? "text-muted-foreground line-through" : ""}`}>{step.title}</span>
       {assigneeName ? <span className="text-xs text-muted-foreground">· {assigneeName}</span> : null}
       {message.error ? <span role="alert" className="text-xs text-destructive">{message.error}</span> : null}
     </li>
@@ -90,14 +93,27 @@ function StatusForm({
   agreementId,
   kind,
   today,
-  pendingSteps
+  pendingSteps,
+  blockedReason,
+  onDone
 }: {
   agreementId: string;
   kind: "fulfill" | "cancel" | "reopen";
   today: string;
   pendingSteps?: number;
+  /** Regla del negocio que hoy impide cerrar (evidencia faltante, pasos pendientes sin gerencia). */
+  blockedReason?: string | null;
+  /** Se llama con el mensaje de éxito: al cambiar el estado este formulario desaparece y su aviso con él. */
+  onDone?: (message: string) => void;
 }) {
-  const [state, action, pending] = useActionState(changeAgreementStatusAction.bind(null, agreementId, kind), {} as AgreementActionResult);
+  const [state, action, pending] = useActionState(
+    async (previous: AgreementActionResult, formData: FormData) => {
+      const result = await changeAgreementStatusAction(agreementId, kind, previous, formData);
+      if (result.success) onDone?.(result.success);
+      return result;
+    },
+    {} as AgreementActionResult
+  );
   const id = `${kind}-${agreementId}`;
   const label = kind === "fulfill" ? "Marcar cumplido" : kind === "cancel" ? "Cancelar acuerdo" : "Reabrir acuerdo";
   const reasonLabel =
@@ -117,9 +133,10 @@ function StatusForm({
         <Textarea id={`${id}-reason`} name="reason" maxLength={1000} required={kind !== "fulfill" || Boolean(pendingSteps)} rows={2} />
       </div>
       <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
-        <Button type="submit" size="sm" variant={kind === "cancel" ? "destructive" : "default"} disabled={pending}>
+        <Button type="submit" size="sm" variant={kind === "cancel" ? "destructive" : "default"} disabled={pending || Boolean(blockedReason)}>
           {pending ? "Guardando…" : label}
         </Button>
+        {blockedReason ? <p className="text-sm text-muted-foreground">{blockedReason}</p> : null}
         <Feedback state={state} />
       </div>
     </form>
@@ -206,20 +223,36 @@ export function SaleAgreementFollowthrough({
   events,
   assignees,
   today,
-  canReopen
+  canReopen,
+  canCancel,
+  canManage,
+  currentUserId
 }: {
-  agreement: { id: string; status: string; fulfilled_on: string | null; status_reason: string | null };
+  agreement: { id: string; status: string; agreement_type: string; fulfilled_on: string | null; status_reason: string | null };
   steps: Step[];
   evidence: Evidence[];
   events: AgreementEvent[];
   assignees: { id: string; full_name: string }[];
   today: string;
   canReopen: boolean;
+  /** Solo el gerente o el administrador cancelan un acuerdo. */
+  canCancel: boolean;
+  /** El responsable, quien lo registró y la gerencia gestionan pasos, evidencia y cierre. */
+  canManage: boolean;
+  currentUserId: string;
 }) {
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const progress = stepProgress(steps);
   const names = new Map(assignees.map((person) => [person.id, person.full_name]));
   const isPending = agreement.status === "pending";
   const stepTitles = new Map(steps.map((step) => [step.id, step.title]));
+  // La gerencia es la única que autoriza cerrar con pasos pendientes; un beneficio o regalo exige evidencia.
+  const fulfilBlockedReason =
+    hasBenefitDetails(agreement.agreement_type) && evidence.length === 0
+      ? "Adjunta la evidencia (foto o documento firmado) antes de cumplir un beneficio o regalo."
+      : progress.pending > 0 && !canReopen
+        ? "Hay pasos pendientes: solo la gerencia puede autorizar el cierre."
+        : null;
 
   return (
     <div className="mt-3 space-y-4 text-sm">
@@ -230,11 +263,11 @@ export function SaleAgreementFollowthrough({
         {steps.length === 0 ? <p className="text-muted-foreground">Sin pasos registrados.</p> : (
           <ul className="divide-y rounded-md border px-3">
             {steps.map((step) => (
-              <StepRow key={step.id} step={step} assigneeName={step.assigned_to ? names.get(step.assigned_to) ?? "Usuario" : null} locked={!isPending} />
+              <StepRow key={step.id} step={step} assigneeName={step.assigned_to ? names.get(step.assigned_to) ?? "Usuario" : null} locked={!isPending || (!canManage && step.assigned_to !== currentUserId)} />
             ))}
           </ul>
         )}
-        {isPending ? <AddStepForm agreementId={agreement.id} assignees={assignees} /> : null}
+        {isPending && canManage ? <AddStepForm agreementId={agreement.id} assignees={assignees} /> : null}
       </section>
 
       <section aria-label="Evidencia" className="space-y-2">
@@ -246,28 +279,35 @@ export function SaleAgreementFollowthrough({
                 <span className="min-w-0">
                   <a href={`/agreements/evidence/${item.id}`} className="text-primary underline-offset-2 hover:underline" target="_blank" rel="noopener noreferrer">{item.file_name}</a>
                   <span className="text-xs text-muted-foreground"> · {formatSize(item.size_bytes)}{item.step_id ? ` · ${stepTitles.get(item.step_id) ?? "paso"}` : ""}</span>
-                  {item.description ? <span className="block text-xs text-muted-foreground">{item.description}</span> : null}
+                  {item.description ? <span className={`block text-xs text-muted-foreground ${WRAP}`}>{item.description}</span> : null}
                 </span>
               </li>
             ))}
           </ul>
         )}
-        {agreement.status !== "cancelled" ? <EvidenceUpload agreementId={agreement.id} steps={steps} /> : null}
+        {agreement.status !== "cancelled" && canManage ? <EvidenceUpload agreementId={agreement.id} steps={steps} /> : null}
       </section>
 
       <section aria-label="Estado" className="space-y-2">
         <h3 className="font-medium">Cierre del acuerdo</h3>
+        {statusNotice ? <p role="status" className="text-sm text-success">{statusNotice}</p> : null}
         {agreement.status === "fulfilled" ? (
-          <p>Cumplido el {agreement.fulfilled_on ?? "—"}{agreement.status_reason ? ` · ${agreement.status_reason}` : ""}</p>
+          <p className={WRAP}>Cumplido el {agreement.fulfilled_on ? formatCalendarDate(agreement.fulfilled_on) : "—"}{agreement.status_reason ? ` · ${agreement.status_reason}` : ""}</p>
         ) : null}
-        {agreement.status === "cancelled" ? <p>Cancelado · {agreement.status_reason}</p> : null}
-        {isPending ? (
+        {agreement.status === "cancelled" ? <p className={WRAP}>Cancelado · {agreement.status_reason}</p> : null}
+        {isPending && !canManage ? (
+          <p className="text-muted-foreground">Solo el responsable, quien registró el acuerdo o la gerencia pueden cerrarlo.</p>
+        ) : isPending ? (
           <div className="grid gap-3 lg:grid-cols-2">
-            <StatusForm agreementId={agreement.id} kind="fulfill" today={today} pendingSteps={progress.pending} />
-            <StatusForm agreementId={agreement.id} kind="cancel" today={today} />
+            <StatusForm agreementId={agreement.id} kind="fulfill" today={today} pendingSteps={progress.pending} blockedReason={fulfilBlockedReason} onDone={setStatusNotice} />
+            {canCancel ? (
+              <StatusForm agreementId={agreement.id} kind="cancel" today={today} onDone={setStatusNotice} />
+            ) : (
+              <p className="text-muted-foreground">Solo el gerente o el administrador puede cancelar un acuerdo.</p>
+            )}
           </div>
         ) : canReopen ? (
-          <StatusForm agreementId={agreement.id} kind="reopen" today={today} />
+          <StatusForm agreementId={agreement.id} kind="reopen" today={today} onDone={setStatusNotice} />
         ) : (
           <p className="text-muted-foreground">Solo owner, admin o gerente puede reabrir un acuerdo cerrado.</p>
         )}
@@ -276,13 +316,17 @@ export function SaleAgreementFollowthrough({
       <section aria-label="Historial" className="space-y-2">
         <h3 className="font-medium">Historial</h3>
         <ol className="space-y-1 border-l pl-3">
-          {events.map((event) => (
-            <li key={event.id}>
-              <span className="font-medium">{EVENT_LABELS[event.event_type] ?? event.event_type}</span>
-              <span className="text-muted-foreground"> · {formatDateTime(event.created_at)} · {event.actor_name}</span>
-              {event.reason ? <span className="block text-muted-foreground">Motivo: {event.reason}</span> : null}
-            </li>
-          ))}
+          {events.map((event) => {
+            const change = event.event_type === "rescheduled" ? agreementRescheduleChange(event.meta) : null;
+            return (
+              <li key={event.id}>
+                <span className="font-medium">{EVENT_LABELS[event.event_type] ?? event.event_type}</span>
+                {change ? <span> · de {formatCalendarDate(change.from)} a {formatCalendarDate(change.to)}</span> : null}
+                <span className="text-muted-foreground"> · {formatDateTime(event.created_at)} · {event.actor_name}</span>
+                {event.reason ? <span className={`block text-muted-foreground ${WRAP}`}>Motivo: {event.reason}</span> : null}
+              </li>
+            );
+          })}
         </ol>
       </section>
     </div>

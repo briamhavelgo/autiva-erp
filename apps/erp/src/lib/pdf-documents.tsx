@@ -1,6 +1,7 @@
 import { Document, Page, StyleSheet, Text, View, Image } from "@react-pdf/renderer";
 import { ecfInvoiceTotalInDop } from "@/lib/ecf";
-import { formatCedula, formatCurrencyLabel, formatPhoneList, formatRnc } from "@/lib/format";
+import { fmtDate, formatCedula, formatCurrencyLabel, formatPhoneList, formatRnc } from "@/lib/format";
+import type { InvoiceBlock, PaymentCalendar } from "@/lib/cuadre-sections";
 
 const styles = StyleSheet.create({
   page: { padding: 42, fontFamily: "Helvetica", fontSize: 9, color: "#111827" },
@@ -30,8 +31,17 @@ const styles = StyleSheet.create({
   signatures: { flexDirection: "row", justifyContent: "space-between", marginTop: 52 },
   signature: { width: "43%", textAlign: "center", borderTop: "1px solid #111827", paddingTop: 6 },
   draftBanner: { borderWidth: 1, borderColor: "#b91c1c", backgroundColor: "#fef2f2", padding: 6, marginTop: 8 },
-  draftText: { color: "#b91c1c", textAlign: "center", fontFamily: "Helvetica-Bold", fontSize: 9 }
+  draftText: { color: "#b91c1c", textAlign: "center", fontFamily: "Helvetica-Bold", fontSize: 9 },
+  modelFooter: { position: "absolute", bottom: 20, left: 42, right: 42, textAlign: "center", fontSize: 7, color: "#64748b" }
 });
+
+/** Modelo aprobado con el que se emite el documento; queda impreso en cada página. */
+export type DocumentModelInfo = { label: string; versionNo: number; effectiveFrom: string };
+
+function ModelFooter({ model }: { model?: DocumentModelInfo | null }) {
+  if (!model) return null;
+  return <Text fixed style={styles.modelFooter}>Modelo: {model.label} · versión {model.versionNo} · vigente desde {model.effectiveFrom}</Text>;
+}
 
 type Dealer = { name: string; legalName: string | null; rnc: string | null; documentType?: "rnc" | "cedula"; document?: string; address: string | null; phone?: string | null; email?: string | null; logoUrl?: string | null };
 
@@ -175,11 +185,16 @@ export type ContractPdfProps = {
   financingInstitution: string | null;
   salesperson: string | null;
   total?: string | null;
+  /** Valor de la permuta aplicada, ya formateado; null si la venta no tiene permuta. */
+  tradeIn?: string | null;
+  /** Gastos de cierre por tramo; van aparte del precio y no suman al total comercial. */
+  closingCharges?: Array<{ label: string; amount: string; modeLabel: string }>;
+  model?: DocumentModelInfo | null;
   taxNote?: string | null;
   draftLabel?: string | null;
 };
 
-export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, currency, downPayment, bankFinanced, term, rate, dealerFinanced, dealerTerm, dealerRate, financingLegs = [], fees, nonChargeableFees = [], financingInstitution, salesperson, total = null, taxNote = "Los importes se expresan en la moneda indicada; el desglose fiscal se emite en la factura.", draftLabel = null }: ContractPdfProps) {
+export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, currency, downPayment, bankFinanced, term, rate, dealerFinanced, dealerTerm, dealerRate, financingLegs = [], fees, nonChargeableFees = [], financingInstitution, salesperson, total = null, tradeIn = null, closingCharges = [], model = null, taxNote = "Los importes se expresan en la moneda indicada; el desglose fiscal se emite en la factura.", draftLabel = null }: ContractPdfProps) {
   return (
     <Document title={`${customer.fullName} CONTRATO ${orderNo}`} author="Autiva">
       <Page size="LETTER" style={styles.page}>
@@ -199,6 +214,7 @@ export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, c
         {nonChargeableFees.length > 0 ? <Text style={styles.small}>Conceptos no cobrables (solo informativos; no suman al precio): {nonChargeableFees.map((fee) => `${fee.label} ${fee.amount} (${fee.modeLabel})`).join(" · ")}</Text> : null}
         <Text style={styles.paragraph}>La forma de pago es la siguiente:</Text>
         <Text style={styles.listItem}>• Cuota inicial: {downPayment}</Text>
+        {tradeIn ? <Text style={styles.listItem}>• Vehículo recibido en permuta (valor aplicado): {tradeIn}</Text> : null}
         {financingLegs.length > 0 ? financingLegs.map((leg, index) => (
           <Text key={`${index}-${leg.label}`} style={styles.listItem}>• {leg.label}: {leg.amount}{leg.term > 0 ? ` · Plazo: ${leg.term} meses · Tasa anual: ${leg.rate}%` : ""}</Text>
         )) : null}
@@ -207,12 +223,15 @@ export function ContractPdf({ dealer, orderNo, date, customer, vehicle, price, c
         {financingLegs.length === 0 && dealerTerm > 0 ? <Text style={styles.listItem}>• Financiamiento directo del dealer: {dealerFinanced}</Text> : null}
         {financingLegs.length === 0 && dealerTerm > 0 ? <Text style={styles.listItem}>• Plazo dealer: {dealerTerm} meses · Tasa anual: {dealerRate}%</Text> : null}
         {total ? <Text style={styles.paragraph}>Total comercial: {total}.</Text> : null}
+        {closingCharges.length > 0 ? <Text style={styles.paragraph}>Gastos de cierre (aparte del precio; no suman al total comercial):</Text> : null}
+        {closingCharges.map((charge, index) => <Text key={`${index}-${charge.label}`} style={styles.listItem}>• {charge.label}: {charge.amount} ({charge.modeLabel})</Text>)}
         <Text style={styles.small}>{taxNote}</Text>
         <Text style={styles.sectionTitle}>TERCERO — ENTREGA</Text>
         <Text style={styles.paragraph}>El VENDEDOR entregará el vehículo libre de gravámenes y en el estado en que se encuentra. El COMPRADOR declara haberlo inspeccionado y acepta su estado.</Text>
         <Text style={styles.sectionTitle}>CUARTO — ACEPTACIÓN</Text>
         <Text style={styles.paragraph}>Las partes aceptan el presente contrato en todas sus partes.</Text>
         <View style={styles.signatures}><View style={styles.signature}><Text>EL VENDEDOR</Text><Text>{salesperson ?? ""}</Text></View><View style={styles.signature}><Text>EL COMPRADOR</Text><Text>{customer.fullName}</Text></View></View>
+        <ModelFooter model={model} />
       </Page>
     </Document>
   );
@@ -232,6 +251,13 @@ export type CuadrePdfProps = {
   financingLegs?: Array<{ label: string; amount: number }>;
   /** Gastos de cierre por tramo; van aparte del precio y no suman al total comercial. */
   closingCharges?: Array<{ label: string; amount: number; modeLabel: string }>;
+  /** Valor de la permuta aplicada; 0 si la venta no tiene permuta. */
+  tradeIn?: number;
+  model?: DocumentModelInfo | null;
+  /** Bloque FACTURA del modelo del negocio: avance a compra, financiamiento y monto de la factura. */
+  invoiceBlock?: InvoiceBlock | null;
+  /** Calendario de pagos de los financiamientos adicionales (fecha, monto y financiera). */
+  paymentCalendars?: PaymentCalendar[];
   fees: Array<{ label: string; amount: string; modeLabel: string }>;
   total: number;
   notes?: string | null;
@@ -239,7 +265,7 @@ export type CuadrePdfProps = {
   draftLabel?: string | null;
 };
 
-export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, price, downPayment, bankFinanced, dealerFinanced, financingLegs = [], closingCharges = [], fees, total, notes, taxNote = "Los importes se expresan en la moneda indicada; el desglose fiscal se emite en la factura.", draftLabel = null }: CuadrePdfProps) {
+export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, price, downPayment, bankFinanced, dealerFinanced, financingLegs = [], closingCharges = [], tradeIn = 0, model = null, invoiceBlock = null, paymentCalendars = [], fees, total, notes, taxNote = "Los importes se expresan en la moneda indicada; el desglose fiscal se emite en la factura.", draftLabel = null }: CuadrePdfProps) {
   return (
     <Document title={`${customer.fullName} CUADRE ${orderNo}`} author="Autiva">
       <Page size="LETTER" style={styles.page}>
@@ -264,6 +290,7 @@ export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, 
         </View>
         <View style={styles.totals}>
           <View style={styles.totalRow}><Text>Cuota inicial</Text><Text>{money(downPayment, currency)}</Text></View>
+          {tradeIn > 0 ? <View style={styles.totalRow}><Text>Permuta (vehículo recibido)</Text><Text>{money(tradeIn, currency)}</Text></View> : null}
           {financingLegs.length > 0
             ? financingLegs.map((leg, index) => <View key={`${index}-${leg.label}`} style={styles.totalRow}><Text>{leg.label}</Text><Text>{money(leg.amount, currency)}</Text></View>)
             : <>
@@ -280,9 +307,42 @@ export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, 
             ))}
           </View>
         ) : null}
+        {invoiceBlock ? (
+          <View style={styles.table} wrap={false}>
+            <Text style={styles.sectionTitle}>FACTURA{invoiceBlock.financierLabel ? ` · financiamiento ${invoiceBlock.financierLabel}` : ""}</Text>
+            {invoiceBlock.lines.map((line, index) => {
+              const isTotal = line.label === "Monto factura";
+              return (
+                <View key={`${index}-${line.label}`} style={[styles.row, ...(isTotal ? [styles.headerRow] : [])]}>
+                  <Text style={{ width: "70%", paddingLeft: line.indent ? 14 : 0 }}>{line.label}</Text>
+                  <Text style={{ width: "30%", textAlign: "right" }}>{money(line.amount, currency)}</Text>
+                </View>
+              );
+            })}
+            {!invoiceBlock.reconciled ? <Text style={styles.small}>El desglose no cuadra con el total de la orden</Text> : null}
+          </View>
+        ) : null}
+        {paymentCalendars.map((calendar) => (
+          <View key={calendar.financierLabel} style={styles.table} wrap={false}>
+            <Text style={styles.sectionTitle}>PAGOS A REALIZAR POR EL CLIENTE A {calendar.financierLabel.toUpperCase()}</Text>
+            <View style={[styles.row, styles.headerRow]}>
+              <Text style={{ width: "12%" }}>Cuota</Text><Text style={{ width: "30%" }}>Fecha de pago</Text><Text style={{ width: "26%", textAlign: "right" }}>Monto</Text><Text style={{ width: "32%", textAlign: "right" }}>Financiera</Text>
+            </View>
+            {calendar.rows.map((row) => (
+              <View key={row.number} style={styles.row}>
+                <Text style={{ width: "12%" }}>{row.number}</Text><Text style={{ width: "30%" }}>{fmtDate(row.dueDate)}</Text><Text style={{ width: "26%", textAlign: "right" }}>{money(row.amount, currency)}</Text><Text style={{ width: "32%", textAlign: "right" }}>{calendar.financierLabel}</Text>
+              </View>
+            ))}
+            <View style={[styles.row, styles.headerRow]}>
+              <Text style={{ width: "42%" }}>Total</Text><Text style={{ width: "26%", textAlign: "right" }}>{money(calendar.total, currency)}</Text>
+            </View>
+          </View>
+        ))}
+        {paymentCalendars.length > 0 ? <Text style={styles.small}>Fechas previstas: cada 30 días desde la fecha de la venta. Las fechas definitivas de cobro corren desde la emisión de la factura.</Text> : null}
         <Text style={styles.small}>{taxNote} Los conceptos informativos o incluidos no se suman de nuevo.</Text>
         {notes ? <Text style={styles.paragraph}>Observaciones: {notes}</Text> : null}
         <View style={styles.signatures}><View style={styles.signature}><Text>PREPARADO POR</Text></View><View style={styles.signature}><Text>AUTORIZADO POR</Text></View></View>
+        <ModelFooter model={model} />
       </Page>
     </Document>
   );
@@ -296,10 +356,11 @@ export type ReceiptPdfProps = {
   vehicle: { make: string; model: string; year: number | null; vin: string; stockNo: string; color: string | null; mileage: number };
   salesperson: string | null;
   notes?: string | null;
+  model?: DocumentModelInfo | null;
   draftLabel?: string | null;
 };
 
-export function ReceiptPdf({ dealer, orderNo, date, customer, vehicle, salesperson, notes, draftLabel = null }: ReceiptPdfProps) {
+export function ReceiptPdf({ dealer, orderNo, date, customer, vehicle, salesperson, notes, model = null, draftLabel = null }: ReceiptPdfProps) {
   return (
     <Document title={`${customer.fullName} RECEPCION ${orderNo}`} author="Autiva">
       <Page size="LETTER" style={styles.page}>
@@ -316,6 +377,7 @@ export function ReceiptPdf({ dealer, orderNo, date, customer, vehicle, salespers
         <Text style={styles.paragraph}>Recibí el vehículo y sus documentos asociados. Declaro haber inspeccionado su estado y aceptar las condiciones informadas por el vendedor. La firma de esta constancia no sustituye los documentos legales del expediente.</Text>
         {notes ? <Text style={styles.paragraph}>Observaciones: {notes}</Text> : null}
         <View style={styles.signatures}><View style={styles.signature}><Text>ENTREGA — VENDEDOR</Text><Text>{salesperson ?? ""}</Text></View><View style={styles.signature}><Text>RECIBE — CLIENTE</Text><Text>{customer.fullName}</Text></View></View>
+        <ModelFooter model={model} />
       </Page>
     </Document>
   );
