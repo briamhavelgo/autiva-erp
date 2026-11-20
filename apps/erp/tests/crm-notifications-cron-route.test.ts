@@ -32,12 +32,11 @@ type Query = {
 
 function createQuery(result: QueryResult, agreementsFilters: Array<[string, unknown]> = []): Query {
   const promise = Promise.resolve(result);
-  let query: Query;
   const filter = (column: string, value: unknown) => {
     agreementsFilters.push([column, value]);
     return query;
   };
-  query = {
+  const query: Query = {
     select: () => query,
     eq: filter,
     neq: filter,
