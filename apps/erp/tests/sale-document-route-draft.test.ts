@@ -42,7 +42,9 @@ vi.mock("@autiva/database", () => ({
   createSupabaseServerClient: async () => ({ from: mocks.from }),
   decryptPii: vi.fn()
 }));
-vi.mock("@autiva/database/supabase-admin", () => ({ createSupabaseAdminClient: () => ({}) }));
+vi.mock("@autiva/database/supabase-admin", () => ({
+  createSupabaseAdminClient: () => ({ from: mocks.from, rpc: vi.fn(async () => ({ data: null, error: null })) })
+}));
 vi.mock("@react-pdf/renderer", () => ({
   renderToBuffer: mocks.renderToBuffer,
   StyleSheet: { create: (styles: unknown) => styles },
@@ -53,7 +55,15 @@ vi.mock("@react-pdf/renderer", () => ({
   Image: "Image"
 }));
 vi.mock("@/lib/sale-document-artifacts", () => ({
-  createSupabaseArtifactStore: () => ({ findApprovedTemplateVersion: async () => ({ id: "template-1", version_no: 1 }) }),
+  createSupabaseArtifactStore: () => ({
+    findApprovedTemplateVersion: async () => ({
+      id: "template-1",
+      version_no: 1,
+      file_path: "template.md",
+      variables: { renderer: "structured_cuadre" }
+    }),
+    downloadArtifact: async () => new TextEncoder().encode("Cuadre")
+  }),
   generateSaleDocumentArtifact: mocks.generateArtifact
 }));
 
@@ -66,6 +76,7 @@ describe("sale document PDF handler draft reconciliation", () => {
       const query = {
         select: () => query,
         eq: () => query,
+        or: () => query,
         order: () => query,
         maybeSingle: async () => ({ data: rowsFor(table), error: null }),
         then: (resolve: (value: { data: unknown; error: null }) => unknown) =>
