@@ -65,11 +65,16 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
           title="Reclamaciones post-venta"
           description="Casos de garantía, servicio y documentación vinculados a clientes y vehículos."
         />
-        {customerFilter ? (
+        <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline" size="sm">
-            <Link href="/claims">Ver todas</Link>
+            <Link href="/claims/followups">Seguimiento post-entrega</Link>
           </Button>
-        ) : null}
+          {customerFilter ? (
+            <Button asChild variant="outline" size="sm">
+              <Link href="/claims">Ver todas</Link>
+            </Button>
+          ) : null}
+        </div>
       </div>
       <ClaimsClient
         claims={claimRows}
