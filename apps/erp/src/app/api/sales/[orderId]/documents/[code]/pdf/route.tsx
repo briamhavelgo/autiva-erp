@@ -8,11 +8,11 @@ import { documentFileName } from "@/lib/document-file-name";
 import { fmtDate } from "@/lib/format";
 import { financingLegLabel } from "@/lib/financing-legs";
 import { chargeModeLabel } from "@/lib/closing-charges";
-import { canViewModule } from "@/lib/permissions";
+import { canEditModule, canViewModule } from "@/lib/permissions";
 import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { createSupabaseArtifactStore, generateSaleDocumentArtifact } from "@/lib/sale-document-artifacts";
 import { documentModelInfo } from "@/lib/sale-document-model";
-import { chargeableFeesTotal, computeOrderFigures } from "@/lib/sale-order-figures";
+import { chargeableFeesTotal, computeOrderFigures, contractDraftLabel } from "@/lib/sale-order-figures";
 import { buildInvoiceBlock, buildPaymentCalendars } from "@/lib/cuadre-sections";
 
 export const runtime = "nodejs";
@@ -24,12 +24,23 @@ const DOCUMENTS = {
 
 type DocumentCode = keyof typeof DOCUMENTS;
 
-export async function GET(request: Request, { params }: { params: Promise<{ orderId: string; code: string }> }) {
+export async function GET(request: Request, context: { params: Promise<{ orderId: string; code: string }> }) {
+  return handleSaleDocumentPdf(request, context.params, false);
+}
+
+export async function POST(request: Request, context: { params: Promise<{ orderId: string; code: string }> }) {
+  return handleSaleDocumentPdf(request, context.params, true);
+}
+
+async function handleSaleDocumentPdf(request: Request, params: Promise<{ orderId: string; code: string }>, shouldGenerate: boolean) {
   const { orderId, code } = await params;
   if (!(code in DOCUMENTS)) return new Response("Documento no soportado", { status: 404 });
   const documentCode = code as DocumentCode;
   const session = await requireActiveDealer();
   if (!canViewModule(session.profile.role, "sales")) {
+    return new Response("No autorizado", { status: 403, headers: { "Cache-Control": "private, no-store" } });
+  }
+  if (shouldGenerate && !canEditModule(session.profile.role, "sales")) {
     return new Response("No autorizado", { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }
 
@@ -38,7 +49,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
   const [{ data: order }, { data: dealer }, { data: feeRows }, { data: legRows }, { data: chargeRows }] = await Promise.all([
     supabase.from("sale_orders").select(`*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(id, dealer_id, branch_id, stock_no, vin, make, model, year, color, mileage, engine, transmission, status, source, lot_number, co2_g_km, list_price, list_currency, acquired_at, arrived_at, location, description, created_at, updated_at, photos), profiles!sale_orders_salesperson_id_fkey(full_name)`).eq("id", orderId).eq("dealer_id", dealerId).maybeSingle(),
     supabase.from("dealers").select("name, legal_name, rnc, address, phone, email, logo_url").eq("id", dealerId).maybeSingle(),
-    supabase.from("sale_order_fees").select("concept, amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("sort_order"),
+    supabase.from("sale_order_fees").select("concept, amount, base_amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("sort_order"),
     supabase.from("sale_order_financing_legs").select("id, position, creditor_kind, entity_name, principal, annual_rate, term_months").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position"),
     supabase.from("sale_order_financing_leg_charges").select("leg_id, concept, mode, interest_on_charge, total_amount, tax_amount, beneficiary_kind, beneficiary_name, waiver_cost_borne_by").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position")
   ]);
@@ -54,7 +65,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
   }
 
   const url = new URL(request.url);
-  const shouldGenerate = url.searchParams.get("generate") === "1";
   if (!shouldGenerate) {
     const latest = await store.findLatestArtifact(dealerId, orderId, documentCode);
     if (latest) {
@@ -65,6 +75,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
         return new Response("No se pudo recuperar el documento emitido.", { status: 500, headers: { "Cache-Control": "private, no-store" } });
       }
     }
+    return new Response("No hay un documento emitido para descargar.", { status: 404, headers: { "Cache-Control": "private, no-store" } });
   }
 
   const customerName = order.customers?.full_name ?? "Cliente";
@@ -86,7 +97,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
     financedAmount: Number(order.financed_amount ?? 0),
     tradeInAmount: Number(order.trade_in_amount ?? 0)
   });
-  if (documentCode === "cuadre_operacion" && !figures.reconciled) {
+  const draftLabel = contractDraftLabel(order.status);
+  if (documentCode === "cuadre_operacion" && !draftLabel && !figures.reconciled) {
     return new Response(figures.problem ?? "Los importes de la orden no cuadran.", { status: 409, headers: { "Cache-Control": "private, no-store" } });
   }
   const model = documentModelInfo(documentCode, templateVersion);
@@ -150,6 +162,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ orde
               paymentCalendars={paymentCalendars}
               model={model}
               notes={order.notes}
+              draftLabel={draftLabel}
             />)
           : await renderToBuffer(<ReceiptPdf
               dealer={dealerView(dealer)}

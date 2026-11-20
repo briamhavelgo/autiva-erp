@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components"
 import { fmtDate } from "@/lib/format";
 import { canReadDocuments } from "@/lib/permissions";
 import { SALE_DOCUMENT_LABELS } from "@/lib/sale-document-requirements";
+import { currentDocumentsForOrders } from "@/lib/sale-document-dossier";
 
 /**
  * Expediente de un cliente o de un vehículo: los documentos vigentes de sus ventas, agrupados por
@@ -22,14 +23,8 @@ export async function SaleDossierPanel({ customerId, vehicleId }: { customerId?:
   const { data: orders } = await (customerId ? ordersQuery.eq("customer_id", customerId) : ordersQuery.eq("vehicle_id", vehicleId!)).order("created_at", { ascending: false });
   if (!orders || orders.length === 0) return null;
 
-  const { data: documents } = await supabase
-    .from("documents")
-    .select("id, name, created_at, sale_order_id, sale_document_code, version")
-    .eq("dealer_id", dealerId)
-    .eq("is_current", true)
-    .in("sale_order_id", orders.map((order) => order.id))
-    .order("created_at", { ascending: false });
-  const withDocuments = orders.map((order) => ({ order, documents: (documents ?? []).filter((document) => document.sale_order_id === order.id) })).filter((entry) => entry.documents.length > 0);
+  const documents = await currentDocumentsForOrders(supabase, dealerId, orders.map((order) => order.id));
+  const withDocuments = orders.map((order) => ({ order, documents: documents.filter((document) => document.sale_order_id === order.id) })).filter((entry) => entry.documents.length > 0);
 
   return (
     <Card>

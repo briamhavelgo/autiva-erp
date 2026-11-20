@@ -5,6 +5,7 @@ import { fmtDate } from "@/lib/format";
 import { canViewModule } from "@/lib/permissions";
 import { createSupabaseArtifactStore } from "@/lib/sale-document-artifacts";
 import { SALE_DOCUMENT_LABELS } from "@/lib/sale-document-requirements";
+import { SaleDocumentEmitButton } from "@/components/sale-document-emit-button";
 
 const ISSUED_DOCUMENTS = [
   { code: "contrato_venta_vehiculo", href: (orderId: string) => `/api/contracts/${orderId}/pdf` },
@@ -57,7 +58,7 @@ export async function SaleIssuedDocumentsPanel({ orderId }: { orderId: string })
               <div className="flex shrink-0 flex-wrap items-center gap-3 text-xs">
                 {!model ? <Badge variant="outline">No disponible</Badge> : null}
                 {model && latest ? <a className="underline underline-offset-4" href={href(orderId)} target="_blank" rel="noreferrer">Descargar última</a> : null}
-                {model ? <a className="underline underline-offset-4" href={`${href(orderId)}?generate=1`} target="_blank" rel="noreferrer">{latest ? "Emitir nueva versión" : "Emitir"}</a> : null}
+                {model ? <SaleDocumentEmitButton orderId={orderId} code={code} label={latest ? "Emitir nueva versión" : "Emitir"} /> : null}
               </div>
             </li>
           ))}
