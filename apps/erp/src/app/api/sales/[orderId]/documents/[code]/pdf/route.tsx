@@ -25,7 +25,10 @@ import {
 } from "@/lib/sale-document-data";
 import { SALE_DOCUMENT_LABELS } from "@/lib/sale-document-requirements";
 import { createSupabaseArtifactStore, generateSaleDocumentArtifact } from "@/lib/sale-document-artifacts";
+import { documentModelInfo } from "@/lib/sale-document-model";
 import { chargeableFeesTotal as reconciledChargeableFeesTotal, computeOrderFigures, contractDraftLabel } from "@/lib/sale-order-figures";
+import { buildInvoiceBlock, buildPaymentCalendars } from "@/lib/cuadre-sections";
+import { santoDomingoDate } from "@/lib/time-alerts";
 
 export const runtime = "nodejs";
 
@@ -150,7 +153,7 @@ export async function POST(
   if (!loaded) return new Response("Orden no encontrada", { status: 404 });
   const { order, dealer, allFees, chargeableFeesTotal } = loaded;
   const [{ data: financingLegs }, { data: closingCharges }] = await Promise.all([
-    supabase.from("sale_order_financing_legs").select("principal").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position"),
+    supabase.from("sale_order_financing_legs").select("id, position, creditor_kind, entity_name, principal, annual_rate, term_months").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position"),
     supabase.from("sale_order_financing_leg_charges").select("leg_id, concept, mode, interest_on_charge, total_amount, tax_amount, beneficiary_kind, beneficiary_name, waiver_cost_borne_by").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position")
   ]);
   const figures = computeOrderFigures({
@@ -220,7 +223,6 @@ export async function POST(
       { status: 409, headers: { "Cache-Control": "private, no-store" } }
     );
   }
-
   const totalAmount = Number(order.total || Math.round((Number(order.sale_price) + chargeableFeesTotal) * 100) / 100);
   const opFingerprint = computeOperationFingerprint({
     customerId: order.customer_id ?? "",
@@ -249,6 +251,31 @@ export async function POST(
     _template_version_id: templateVersion.id,
     _template_version_no: templateVersion.version_no ?? null
   };
+
+  const model = documentModelInfo(code, templateVersion);
+  const storedLegs = (financingLegs ?? []).map((leg) => ({ ...leg, creditor_kind: leg.creditor_kind as "external" | "dealer" }));
+  const invoiceBlock = buildInvoiceBlock({
+    total: figures.total,
+    downPayment: figures.downPayment,
+    tradeIn: figures.tradeIn,
+    financedAmount: Number(order.financed_amount ?? 0),
+    legs: storedLegs
+  });
+  const paymentCalendars = buildPaymentCalendars({
+    legs: storedLegs,
+    charges: (closingCharges ?? []).map((charge) => ({ leg_id: charge.leg_id, mode: charge.mode, interest_on_charge: charge.interest_on_charge, total_amount: Number(charge.total_amount) })),
+    orderNo: order.order_no,
+    saleDate: order.sale_date ?? santoDomingoDate(new Date(order.created_at)),
+    total: figures.total,
+    downPayment: figures.downPayment,
+    tradeIn: figures.tradeIn
+  });
+
+  Object.assign(snapshot, {
+    ...(code === "cuadre_operacion"
+      ? { total: figures.total, down_payment: figures.downPayment, trade_in: figures.tradeIn, financed: figures.financed }
+      : {})
+  });
 
   const requestId = validRequestId(typeof body.requestId === "string" ? body.requestId : null);
   const useStructuredCuadre = code === "cuadre_operacion" && (templateVersion.variables as { renderer?: string })?.renderer === "structured_cuadre";
@@ -281,10 +308,14 @@ export async function POST(
               downPayment={Number(order.down_payment)}
               bankFinanced={Math.max(0, Number(order.financed_amount) - Number(order.dealer_financed_amount ?? 0))}
               dealerFinanced={Number(order.dealer_financed_amount ?? 0)}
-              financingLegs={(legRows ?? []).map((leg) => ({ label: financingLegLabel(leg), amount: Number(leg.principal) }))}
+              financingLegs={(financingLegs ?? []).map((leg) => ({ label: financingLegLabel(leg), amount: Number(leg.principal) }))}
               closingCharges={(closingCharges ?? []).map((charge) => ({ label: `Gasto de cierre · ${charge.concept}`, amount: Number(charge.total_amount), modeLabel: chargeModeLabel(charge) }))}
               fees={allFees}
               total={figures.total}
+              tradeIn={figures.tradeIn}
+              invoiceBlock={invoiceBlock}
+              paymentCalendars={paymentCalendars}
+              model={model}
               notes={order.notes}
               draftLabel={draftLabel}
             />
@@ -299,7 +330,7 @@ export async function POST(
               vehicle={vehicleView(order.vehicles)}
               salesperson={order.profiles?.full_name ?? null}
               notes={order.notes}
-              model={documentModelInfo(code, templateVersion)}
+              model={model}
             />
           );
         } else {
