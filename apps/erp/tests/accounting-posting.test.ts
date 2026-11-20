@@ -357,4 +357,30 @@ describe("validatePosting", () => {
       line({ role: "cash", credit: "100.00", baseAmount: "100.00" })
     ])).toThrow();
   });
+
+  it("separa fees_payable en venta a crédito, venta de contado y consignación", () => {
+    const creditLines = buildPosting(
+      { type: "sale_credit", currency: "DOP" },
+      { accounts_receivable: "1205000", sales_revenue: "1000000", tax_payable: "180000", fees_payable: "25000" }
+    );
+    expect(sides(creditLines)).toEqual([
+      { role: "accounts_receivable", debit: "1205000.00", credit: "0.00" },
+      { role: "sales_revenue", debit: "0.00", credit: "1000000.00" },
+      { role: "tax_payable", debit: "0.00", credit: "180000.00" },
+      { role: "fees_payable", debit: "0.00", credit: "25000.00" }
+    ]);
+    expect(() => validatePosting(creditLines)).not.toThrow();
+
+    const consignmentLines = buildPosting(
+      { type: "consignment_sale", currency: "DOP" },
+      { accounts_receivable: "1025000", consignment_payable: "950000", commission_income: "50000", fees_payable: "25000" }
+    );
+    expect(sides(consignmentLines)).toEqual([
+      { role: "accounts_receivable", debit: "1025000.00", credit: "0.00" },
+      { role: "consignment_payable", debit: "0.00", credit: "950000.00" },
+      { role: "commission_income", debit: "0.00", credit: "50000.00" },
+      { role: "fees_payable", debit: "0.00", credit: "25000.00" }
+    ]);
+    expect(() => validatePosting(consignmentLines)).not.toThrow();
+  });
 });

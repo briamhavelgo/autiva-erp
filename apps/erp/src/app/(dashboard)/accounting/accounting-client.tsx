@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { useToastAction } from "@/lib/use-toast-action";
@@ -47,7 +48,26 @@ interface JournalEntry {
   description: string;
   status: string;
   reversal_of: string | null;
+  vehicle_label: string | null;
+  invoice_label: string | null;
+  customer_label: string | null;
   lines: EntryLine[];
+}
+
+interface ReconciliationRow {
+  event_scope: string;
+  source_type: string;
+  source_id: string;
+  document_no: string;
+  event_date: string;
+  currency: string;
+  expected_amount: number;
+  posted_amount: number;
+  outbox_status: string | null;
+  last_error: string | null;
+  journal_entry_id: string | null;
+  entry_no: number | null;
+  reconciliation_status: string;
 }
 
 interface PostingRule {
@@ -84,6 +104,7 @@ const ROLE_LABELS: Record<string, string> = {
   sales_revenue: "Ingresos por venta",
   tax_payable: "Impuesto por pagar",
   tax_receivable: "Impuesto adelantado",
+  fees_payable: "Tasas y cargos por pagar",
   cost_of_sales: "Costo de venta",
   consignment_payable: "Por pagar a tercero",
   commission_income: "Ingreso por comisión",
@@ -104,6 +125,15 @@ function EntryRow({ entry, today }: { entry: JournalEntry; today: string }) {
         <div>
           <p className="font-medium">#{entry.entry_no} · {entry.description}</p>
           <p className="text-xs text-muted-foreground">{fmtDate(entry.entry_date)} · {fmtMoney(total, entry.lines[0]?.currency ?? "DOP")}</p>
+          {(entry.invoice_label || entry.vehicle_label || entry.customer_label) ? (
+            <p className="text-xs text-muted-foreground">
+              {[
+                entry.invoice_label ? `Factura: ${entry.invoice_label}` : null,
+                entry.vehicle_label ? `Vehículo: ${entry.vehicle_label}` : null,
+                entry.customer_label ? `Cliente: ${entry.customer_label}` : null
+              ].filter(Boolean).join(" · ")}
+            </p>
+          ) : null}
         </div>
         <Badge variant={entry.status === "posted" ? "default" : entry.status === "reversed" ? "outline" : "secondary"}>
           {entry.status === "posted" ? "Contabilizado" : entry.status === "reversed" ? "Reversado" : "Borrador"}
@@ -186,19 +216,30 @@ function EventRow({ event }: { event: AccountingEvent }) {
   );
 }
 
+const RECON_STATUS_LABELS: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
+  reconciled: { label: "Conciliado", variant: "default" },
+  pending: { label: "Pendiente", variant: "secondary" },
+  failed: { label: "Fallido", variant: "destructive" },
+  amount_mismatch: { label: "Diferencia", variant: "destructive" },
+  missing: { label: "Sin asiento", variant: "outline" }
+};
+
 export function AccountingClient({
   accounts,
   periods,
   entries,
   postingRules,
-  accountingEvents
+  accountingEvents,
+  reconciliationRows = []
 }: {
   accounts: AccountOption[];
   periods: { id: string; name: string; starts_on: string; ends_on: string; status: string }[];
   entries: JournalEntry[];
   postingRules: PostingRule[];
   accountingEvents: AccountingEvent[];
+  reconciliationRows?: ReconciliationRow[];
 }) {
+  const [traceFilter, setTraceFilter] = useState("");
   const accountForm = useToastAction(createAccountingAccountAction);
   const periodForm = useToastAction(createAccountingPeriodAction);
   const entryForm = useToastAction(createJournalEntryAction);
@@ -206,6 +247,13 @@ export function AccountingClient({
   const today = new Date().toISOString().slice(0, 10);
   const postableAccounts = accounts.filter((account) => account.is_active && account.is_postable);
   const activePeriods = periods.filter((period) => period.status === "open");
+  const normalizedFilter = traceFilter.trim().toLowerCase();
+  const filteredEntries = normalizedFilter
+    ? entries.filter((entry) =>
+      [entry.description, entry.invoice_label, entry.vehicle_label, entry.customer_label, `#${entry.entry_no}`]
+        .some((value) => value?.toLowerCase().includes(normalizedFilter))
+    )
+    : entries;
 
   return (
     <div className="space-y-6">
@@ -389,11 +437,47 @@ export function AccountingClient({
             </div>
           </form>
 
-          {entries.length > 0 ? (
+          <div className="space-y-1">
+            <Label htmlFor="trace-filter">Buscar por vehículo, VIN, factura o cliente</Label>
+            <Input
+              id="trace-filter"
+              value={traceFilter}
+              onChange={(event) => setTraceFilter(event.target.value)}
+              placeholder="Ej. FAC-0001, VIN, nombre del cliente..."
+            />
+          </div>
+
+          {filteredEntries.length > 0 ? (
             <ul className="space-y-3">
-              {entries.map((entry) => <EntryRow key={entry.id} entry={entry} today={today} />)}
+              {filteredEntries.map((entry) => <EntryRow key={entry.id} entry={entry} today={today} />)}
             </ul>
-          ) : <p className="text-sm text-muted-foreground">Aún no hay asientos.</p>}
+          ) : <p className="text-sm text-muted-foreground">No hay asientos que coincidan con el filtro.</p>}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Conciliación operativa (factura, costo y cobro)</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          {reconciliationRows.length > 0 ? (
+            <ul className="space-y-2 text-sm">
+              {reconciliationRows.map((row) => {
+                const statusInfo = RECON_STATUS_LABELS[row.reconciliation_status] ?? { label: row.reconciliation_status, variant: "outline" as const };
+                return (
+                  <li key={`${row.source_type}-${row.source_id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2.5">
+                    <div>
+                      <p className="font-medium">{row.event_scope} · {row.document_no}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {fmtDate(row.event_date)} · Esperado {fmtMoney(row.expected_amount, row.currency)} · Contabilizado {fmtMoney(row.posted_amount, row.currency)}
+                        {row.entry_no ? ` · Asiento #${row.entry_no}` : ""}
+                      </p>
+                      {row.last_error ? <p className="text-xs text-destructive">{row.last_error}</p> : null}
+                    </div>
+                    <Badge variant={statusInfo.variant}>{statusInfo.label}</Badge>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : <p className="text-sm text-muted-foreground">No hay operaciones registradas para conciliar.</p>}
         </CardContent>
       </Card>
     </div>

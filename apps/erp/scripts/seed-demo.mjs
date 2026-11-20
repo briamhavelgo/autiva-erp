@@ -425,6 +425,19 @@ async function main() {
       description: `${seed.make} ${seed.model} ${seed.year} en excelente estado.`,
       photos: []
     });
+    if (seed.purchase > 0 && seed.source !== "consignment") {
+      const costDop = isDealerPurchase ? seed.purchase : round2(seed.purchase * FX);
+      await one("vehicle_cost_components", {
+        dealer_id: dealerId,
+        vehicle_id: row.id,
+        concept: "purchase",
+        amount: costDop,
+        currency: "DOP",
+        base_amount: costDop,
+        capitalization: "capitalize",
+        validation_status: "validated"
+      });
+    }
     vehicles.push(row);
   }
   const byStock = Object.fromEntries(vehicles.map((v) => [v.stock_no, v]));
@@ -832,8 +845,16 @@ async function main() {
         codes.add(req.document_code);
       }
     }
+    for (const evidenceCode of [
+      "evidencia_aprobacion_bancaria",
+      "evidencia_comprobante_deposito",
+      "evidencia_placa_provisional",
+      "evidencia_autorizacion_pago_dgii"
+    ]) {
+      codes.add(evidenceCode);
+    }
     if (codes.size === 0) return;
-    await many(
+    const insertedDocs = await many(
       "documents",
       [...codes].map((code) => ({
         dealer_id: dealerId,
@@ -844,7 +865,20 @@ async function main() {
         file_path: orderPolicyPlaceholderPath,
         mime: "application/pdf",
         size: 900,
+        review_status: "accepted",
         uploaded_by: staff.sales
+      }))
+    );
+    await many(
+      "sale_document_compliance",
+      insertedDocs.map((doc) => ({
+        dealer_id: dealerId,
+        sale_order_id: order.id,
+        document_code: doc.sale_document_code,
+        status: "accepted",
+        review_status: "accepted",
+        signed_document_id: doc.id,
+        is_stale: false
       }))
     );
   }
