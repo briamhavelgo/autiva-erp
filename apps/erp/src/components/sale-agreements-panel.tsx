@@ -45,7 +45,7 @@ export async function SaleAgreementsPanel({ orderId, customerId }: { orderId?: s
                     {saleAgreementTypeLabel(agreement.agreement_type)}
                     {customerId && agreement.sale_orders?.order_no ? <span className="font-normal text-muted-foreground"> · {agreement.sale_orders.order_no}</span> : null}
                   </p>
-                  <p className="line-clamp-2 text-muted-foreground">{agreement.description}</p>
+                  <p className="line-clamp-2 text-muted-foreground [overflow-wrap:anywhere]">{agreement.description}</p>
                   <p className={overdue ? "text-destructive" : "text-muted-foreground"}>
                     {agreement.status === "fulfilled" && agreement.fulfilled_on
                       ? `Cumplido el ${fmtDate(agreement.fulfilled_on)}`

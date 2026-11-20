@@ -123,7 +123,7 @@ export default async function AgreementsPage({
     ? await Promise.all([
         supabase.from("sale_agreement_steps").select("id, agreement_id, title, status, assigned_to").eq("dealer_id", dealerId).in("agreement_id", agreementIds).order("position"),
         supabase.from("sale_agreement_evidence").select("id, agreement_id, step_id, file_name, description, size_bytes").eq("dealer_id", dealerId).in("agreement_id", agreementIds).order("created_at"),
-        supabase.from("sale_agreement_events").select("id, agreement_id, event_type, reason, created_at, actor_id").eq("dealer_id", dealerId).in("agreement_id", agreementIds).order("created_at")
+        supabase.from("sale_agreement_events").select("id, agreement_id, event_type, reason, meta, created_at, actor_id").eq("dealer_id", dealerId).in("agreement_id", agreementIds).order("created_at")
       ])
     : [emptyResult, emptyResult, emptyResult];
   if (stepsResult.error) throw stepsResult.error;
@@ -205,8 +205,8 @@ export default async function AgreementsPage({
                         </p>
                       </div>
                     </div>
-                    <p className="whitespace-pre-line text-sm">{agreement.description}</p>
-                    {agreement.conditions ? <p className="whitespace-pre-line text-sm text-muted-foreground">Condiciones: {agreement.conditions}</p> : null}
+                    <p className="whitespace-pre-line text-sm [overflow-wrap:anywhere]">{agreement.description}</p>
+                    {agreement.conditions ? <p className="whitespace-pre-line text-sm text-muted-foreground [overflow-wrap:anywhere]">Condiciones: {agreement.conditions}</p> : null}
                     <details className="text-sm" open={focusId === agreement.id}>
                       <summary className="cursor-pointer text-primary">
                         Seguimiento · {(stepsByAgreement.get(agreement.id) ?? []).filter(({ status: s }) => s === "done").length} de {(stepsByAgreement.get(agreement.id) ?? []).length} pasos · {(evidenceByAgreement.get(agreement.id) ?? []).length} archivo(s)
@@ -219,6 +219,7 @@ export default async function AgreementsPage({
                           id: event.id,
                           event_type: event.event_type,
                           reason: event.reason,
+                          meta: event.meta,
                           created_at: event.created_at,
                           actor_name: event.actor_id ? names.get(event.actor_id) ?? "Usuario" : "Sistema"
                         }))}

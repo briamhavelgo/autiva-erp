@@ -58,7 +58,7 @@ function ItemDetails({ item, names, today, erpUrl }: { item: CalendarItem; names
             {CALENDAR_KIND_LABELS[item.kind]}
             {item.orderNo ? <span className="font-normal text-muted-foreground"> · {item.orderNo}</span> : null}
           </p>
-          <p className="whitespace-pre-line text-muted-foreground">{item.title}</p>
+          <p className="whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{item.title}</p>
         </div>
         <div className="text-right">
           <p className={overdue ? "font-medium text-destructive" : ""}>
