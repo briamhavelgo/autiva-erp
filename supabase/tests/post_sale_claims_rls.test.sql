@@ -44,13 +44,13 @@ values
   ('aaaaaaaa-aaaa-4aaa-8aaa-000000000024', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'CLAIM-A', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000022'),
   ('aaaaaaaa-aaaa-4aaa-8aaa-000000000025', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002', 'CLAIM-B', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000021', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000023');
 
-insert into public.post_sale_claims (id, dealer_id, customer_id, category, status, description)
+insert into public.post_sale_claims (id, dealer_id, customer_id, category, status, description, assigned_to)
 values (
   'aaaaaaaa-aaaa-4aaa-8aaa-000000000030',
   'aaaaaaaa-aaaa-4aaa-8aaa-000000000001',
   'aaaaaaaa-aaaa-4aaa-8aaa-000000000020',
   'warranty', 'open', 'Reclamo inicial de garantía'
-);
+, 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010');
 
 select ok(
   (select relrowsecurity from pg_class where oid = 'public.post_sale_claims'::regclass),
@@ -99,18 +99,18 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010', true);
 
 select throws_ok(
-  $$insert into public.post_sale_claims (dealer_id, customer_id, category, status, description)
-    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000021', 'service', 'open', 'Cliente de otro dealer')$$,
+  $$insert into public.post_sale_claims (dealer_id, customer_id, category, status, description, assigned_to)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000021', 'service', 'open', 'Cliente de otro dealer', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010')$$,
   '23503', null, 'direct insert rejects a customer from another dealer'
 );
 select throws_ok(
-  $$insert into public.post_sale_claims (dealer_id, customer_id, vehicle_id, category, status, description)
-    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000023', 'service', 'open', 'Vehículo de otro dealer')$$,
+  $$insert into public.post_sale_claims (dealer_id, customer_id, vehicle_id, category, status, description, assigned_to)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000023', 'service', 'open', 'Vehículo de otro dealer', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010')$$,
   '23503', null, 'direct insert rejects a vehicle from another dealer'
 );
 select throws_ok(
-  $$insert into public.post_sale_claims (dealer_id, customer_id, sale_order_id, category, status, description)
-    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000025', 'service', 'open', 'Orden de otro dealer')$$,
+  $$insert into public.post_sale_claims (dealer_id, customer_id, sale_order_id, category, status, description, assigned_to)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000025', 'service', 'open', 'Orden de otro dealer', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010')$$,
   '23503', null, 'direct insert rejects an order from another dealer'
 );
 select throws_ok(
@@ -147,8 +147,8 @@ reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010', true);
 select lives_ok(
-  $$insert into public.post_sale_claims (id, dealer_id, customer_id, vehicle_id, sale_order_id, category, status, description)
-    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000032', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000022', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000024', 'service', 'open', 'Vínculos del mismo dealer')$$,
+  $$insert into public.post_sale_claims (id, dealer_id, customer_id, vehicle_id, sale_order_id, category, status, description, assigned_to)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000032', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000022', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000024', 'service', 'open', 'Vínculos del mismo dealer', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010')$$,
   'direct insert accepts valid same-dealer relationships'
 );
 select throws_ok(
@@ -183,8 +183,8 @@ select is(
   'owner A sees its dealer claims'
 );
 select throws_ok(
-  $$insert into public.post_sale_claims (dealer_id, customer_id, category, status, description)
-    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000002', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000021', 'service', 'open', 'Intento cruzado')$$,
+  $$insert into public.post_sale_claims (dealer_id, customer_id, category, status, description, assigned_to)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000002', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000021', 'service', 'open', 'Intento cruzado', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010')$$,
   '42501', null, 'owner A cannot insert a claim for another dealer'
 );
 delete from public.post_sale_claims where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000030';
@@ -201,8 +201,8 @@ select is(
   'viewer A can read its dealer claims'
 );
 select throws_ok(
-  $$insert into public.post_sale_claims (dealer_id, customer_id, category, status, description)
-    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'service', 'open', 'Viewer intent')$$,
+  $$insert into public.post_sale_claims (dealer_id, customer_id, category, status, description, assigned_to)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'service', 'open', 'Viewer intent', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010')$$,
   '42501', null, 'viewer cannot insert claims'
 );
 update public.post_sale_claims set resolution = 'viewer' where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000030';
@@ -213,12 +213,12 @@ select is(
 );
 
 select set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000012', true);
-insert into public.post_sale_claims (dealer_id, customer_id, category, status, description)
+insert into public.post_sale_claims (dealer_id, customer_id, category, status, description, assigned_to)
 values (
   'aaaaaaaa-aaaa-4aaa-8aaa-000000000001',
   'aaaaaaaa-aaaa-4aaa-8aaa-000000000020',
   'service', 'open', 'Reclamo de servicio'
-);
+, 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010');
 select is(
   (select count(*) from public.post_sale_claims),
   3::bigint,
@@ -241,8 +241,8 @@ select is(
 
 reset role;
 select throws_ok(
-  $$insert into public.post_sale_claims (dealer_id, customer_id, category, status, description)
-    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'warranty', 'invalid', 'Estado inválido')$$,
+  $$insert into public.post_sale_claims (dealer_id, customer_id, category, status, description, assigned_to)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'warranty', 'invalid', 'Estado inválido', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010')$$,
   '23514', null, 'status check rejects unknown values'
 );
 

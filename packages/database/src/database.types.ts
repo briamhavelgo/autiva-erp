@@ -3836,8 +3836,56 @@ export type Database = {
           },
         ]
       }
+      post_sale_claim_attachments: {
+        Row: {
+          claim_id: string
+          content_type: string
+          created_at: string
+          dealer_id: string
+          description: string | null
+          file_name: string
+          file_path: string
+          id: string
+          size_bytes: number
+          uploaded_by: string | null
+        }
+        Insert: {
+          claim_id: string
+          content_type: string
+          created_at?: string
+          dealer_id: string
+          description?: string | null
+          file_name: string
+          file_path: string
+          id?: string
+          size_bytes: number
+          uploaded_by?: string | null
+        }
+        Update: {
+          claim_id?: string
+          content_type?: string
+          created_at?: string
+          dealer_id?: string
+          description?: string | null
+          file_name?: string
+          file_path?: string
+          id?: string
+          size_bytes?: number
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_sale_claim_attachments_claim_fkey"
+            columns: ["dealer_id", "claim_id"]
+            isOneToOne: false
+            referencedRelation: "post_sale_claims"
+            referencedColumns: ["dealer_id", "id"]
+          }
+        ]
+      }
       post_sale_claims: {
         Row: {
+          assigned_to: string | null
           category: string
           claim_date: string
           closed_at: string | null
@@ -3846,14 +3894,19 @@ export type Database = {
           customer_id: string
           dealer_id: string
           description: string
+          due_at: string | null
+          first_response_at: string | null
           id: string
+          priority: string
           resolution: string | null
           sale_order_id: string | null
           status: string
           updated_at: string
+          urgent_reason: string | null
           vehicle_id: string | null
         }
         Insert: {
+          assigned_to?: string | null
           category: string
           claim_date?: string
           closed_at?: string | null
@@ -3862,14 +3915,19 @@ export type Database = {
           customer_id: string
           dealer_id: string
           description: string
+          due_at?: string | null
+          first_response_at?: string | null
           id?: string
+          priority?: string
           resolution?: string | null
           sale_order_id?: string | null
           status?: string
           updated_at?: string
+          urgent_reason?: string | null
           vehicle_id?: string | null
         }
         Update: {
+          assigned_to?: string | null
           category?: string
           claim_date?: string
           closed_at?: string | null
@@ -3878,14 +3936,25 @@ export type Database = {
           customer_id?: string
           dealer_id?: string
           description?: string
+          due_at?: string | null
+          first_response_at?: string | null
           id?: string
+          priority?: string
           resolution?: string | null
           sale_order_id?: string | null
           status?: string
           updated_at?: string
+          urgent_reason?: string | null
           vehicle_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "post_sale_claims_assigned_to_fkey"
+            columns: ["assigned_to"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "post_sale_claims_created_by_fkey"
             columns: ["created_by"]
