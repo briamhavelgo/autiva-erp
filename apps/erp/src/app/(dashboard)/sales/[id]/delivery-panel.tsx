@@ -137,6 +137,12 @@ export function SaleDeliveryPanel({
           </p>
         ) : null}
 
+        {status === "delivered" && !delivery && canEdit ? (
+          <p className="text-muted-foreground">
+            Esta venta se registró como entregada antes del registro de entregas. No se puede completar retroactivamente.
+          </p>
+        ) : null}
+
         {!authorized && canEdit && !(status === "delivered" && !delivery) ? (
           <form onSubmit={handleSubmit} className="grid gap-3 sm:grid-cols-2">
             <input type="hidden" name="order_id" value={orderId} />

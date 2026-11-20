@@ -1013,9 +1013,13 @@ export const saveSaleDeliveryAction = withPermission("sales", async (formData: F
     documents_delivered: delivery.documents_delivered,
     pending_commitments: delivery.pending_commitments || null
   };
-  let { error } = existing
+  let { data: updatedDelivery, error } = existing
     ? await supabase.from("sale_deliveries").update(values).eq("id", existing.id).eq("dealer_id", dealerId)
+      .is("authorized_at", null).select("id").maybeSingle()
     : await supabase.from("sale_deliveries").insert({ dealer_id: dealerId, sale_order_id: orderId, ...values });
+  if (existing && !updatedDelivery && !error) {
+    return { error: "No se pudo guardar la entrega. Recarga la página e inténtalo de nuevo." };
+  }
   if (
     !existing &&
     error?.code === "23505" &&
@@ -1030,8 +1034,9 @@ export const saveSaleDeliveryAction = withPermission("sales", async (formData: F
     if (retryReadError || !concurrentDelivery) return { error: "No se pudo guardar la entrega. Recarga la página e inténtalo de nuevo." };
     if (concurrentDelivery.authorized_at) return { error: "La entrega ya fue autorizada y no se puede modificar" };
     existing = concurrentDelivery;
-    ({ error } = await supabase.from("sale_deliveries").update(values).eq("id", existing.id).eq("dealer_id", dealerId));
-    if (error) return { error: "No se pudo actualizar la entrega existente. Recarga la página e inténtalo de nuevo." };
+    ({ data: updatedDelivery, error } = await supabase.from("sale_deliveries").update(values)
+      .eq("id", existing.id).eq("dealer_id", dealerId).is("authorized_at", null).select("id").maybeSingle());
+    if (error || !updatedDelivery) return { error: "No se pudo actualizar la entrega existente. Recarga la página e inténtalo de nuevo." };
   } else if (error) {
     return { error: error.message };
   }
