@@ -42,6 +42,7 @@ export async function SaleAgreementsPanel({ orderId, customerId }: { orderId?: s
         .eq("event_type", "rescheduled")
         .in("agreement_id", rescheduledIds)
         .order("created_at", { ascending: false })
+        .limit(500)
     : { data: [] };
   const lastRescheduleReason = new Map<string, string | null>();
   for (const event of rescheduleEvents ?? []) {
@@ -58,6 +59,7 @@ export async function SaleAgreementsPanel({ orderId, customerId }: { orderId?: s
             const overdue = isSaleAgreementOverdue(agreement.status, agreement.committed_date, today);
             const benefitParts = agreementBenefitParts(agreement, fmtDate);
             const rescheduled = wasRescheduled(agreement);
+            const rescheduleReason = lastRescheduleReason.get(agreement.id);
             return (
               <li key={agreement.id} className="flex flex-wrap items-start justify-between gap-3 p-3">
                 <div className="min-w-0">
@@ -77,7 +79,7 @@ export async function SaleAgreementsPanel({ orderId, customerId }: { orderId?: s
                   {rescheduled ? (
                     <p className={`text-muted-foreground ${WRAP}`}>
                       Reprogramado · fecha original {fmtDate(agreement.original_committed_date)}
-                      {lastRescheduleReason.get(agreement.id) ? ` · Motivo: ${lastRescheduleReason.get(agreement.id)}` : ""}
+                      {rescheduleReason ? ` · Motivo: ${rescheduleReason}` : ""}
                     </p>
                   ) : null}
                   {agreement.status === "cancelled" && agreement.status_reason ? <p className={`text-muted-foreground ${WRAP}`}>Cancelado · {agreement.status_reason}</p> : null}
