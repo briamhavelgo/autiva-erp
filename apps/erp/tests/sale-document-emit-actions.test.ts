@@ -40,4 +40,16 @@ describe("emitSaleDocumentAction", () => {
     expect(mocks.contractPost).not.toHaveBeenCalled();
     expect(mocks.documentPost).not.toHaveBeenCalled();
   });
+
+  it("muestra el error JSON legible del handler de emisión", async () => {
+    mocks.contractPost.mockResolvedValue(Response.json({ error: "Falta el modelo aprobado." }, { status: 400 }));
+
+    await expect(emitSaleDocumentAction({}, form())).resolves.toEqual({ error: "Falta el modelo aprobado." });
+  });
+
+  it("conserva el texto crudo si el handler no devuelve JSON", async () => {
+    mocks.contractPost.mockResolvedValue(new Response("Error interno", { status: 500 }));
+
+    await expect(emitSaleDocumentAction({}, form())).resolves.toEqual({ error: "Error interno" });
+  });
 });

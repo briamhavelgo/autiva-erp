@@ -133,7 +133,9 @@ export function SaleDeliveryPanel({
 
         {!authorized && !canEdit ? (
           <p className="text-muted-foreground">
-            {delivery ? "Los datos de la entrega están guardados; falta la autorización del administrador." : "La entrega aún no se ha registrado."}
+            {status === "delivered" && !delivery
+              ? "Esta venta se registró como entregada antes del registro de entregas. No se puede completar retroactivamente."
+              : delivery ? "Los datos de la entrega están guardados; falta la autorización del administrador." : "La entrega aún no se ha registrado."}
           </p>
         ) : null}
 

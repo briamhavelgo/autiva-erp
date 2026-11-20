@@ -20,6 +20,7 @@ import {
   toReceivablesStatementCsv,
   toSalesCsv,
   toVehicleHistoryCsv,
+  OPERATIONAL_REPORT_HEADERS,
   type ConsignmentReportRow,
   type CostOfSalesReportRow,
   type OwnInventoryReportRow,
@@ -115,6 +116,25 @@ const historyEvent = (event: Partial<VehicleHistoryEvent> & Pick<VehicleHistoryE
 });
 
 describe("reportes operativos CSV", () => {
+  it("mantiene los encabezados de los diez CSV iguales a los de sus tablas", () => {
+    const csvByReport = {
+      sales: toSalesCsv([]),
+      receivables: toReceivablesCsv([]),
+      "receivables-aging": toReceivablesAgingCsv([]),
+      "receivables-statement": toReceivablesStatementCsv([]),
+      "receivables-receipts": toReceivablesReceiptsCsv([]),
+      "receivables-by-client": toReceivablesByClientCsv([]),
+      inventory: toOwnInventoryCsv([]),
+      consignments: toConsignmentCsv([]),
+      "cost-of-sales": toCostOfSalesCsv([]),
+      "vehicle-history": toVehicleHistoryCsv([])
+    } as const;
+
+    for (const [report, csv] of Object.entries(csvByReport) as Array<[keyof typeof csvByReport, string]>) {
+      expect(csv.split("\r\n")[0]).toBe(OPERATIONAL_REPORT_HEADERS[report].map((header) => `"${header}"`).join(","));
+    }
+  });
+
   it("usa encabezados legibles para cada reporte", () => {
     expect(toSalesCsv([salesRow]).split("\r\n")[0]).toBe(
       '"Fecha","NCF","Factura","Orden","VIN","Cliente","Origen","Modalidad","Vendedor","Moneda","Neto","Cargos","ITBIS","Total","Estado"'

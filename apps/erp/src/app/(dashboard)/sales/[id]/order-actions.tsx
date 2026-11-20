@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@autiva/ui/components";
+import { Button, Input, Label } from "@autiva/ui/components";
 import { useToastAction } from "@/lib/use-toast-action";
 import {
   cancelSaleOrderAction, confirmSaleOrderAction, emitInvoiceAction
@@ -41,6 +41,10 @@ export function OrderActions({ orderId, status, ncfType, hasTradeIn = false }: {
         ) : (
           <form action={cancel.submit}>
             <input type="hidden" name="order_id" value={orderId} />
+            <div className="grid gap-2">
+              <Label htmlFor={`cancel-reason-${orderId}`}>Motivo de cancelación *</Label>
+              <Input id={`cancel-reason-${orderId}`} name="reason" maxLength={1000} required />
+            </div>
             <Button type="submit" variant="outline" disabled={cancel.pending}>Cancelar</Button>
           </form>
         )

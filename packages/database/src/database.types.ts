@@ -7706,6 +7706,10 @@ export type Database = {
         Args: { p_actor_id: string; p_dealer_id: string; p_order_id: string }
         Returns: undefined
       }
+      cancel_sale_order_with_agreements: {
+        Args: { p_order_id: string; p_reason: string }
+        Returns: undefined
+      }
       record_supplier_payable_payment: {
         Args: {
           p_actor_id: string

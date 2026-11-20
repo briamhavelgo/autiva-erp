@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(12);
+select plan(14);
 
 insert into public.dealers (id, name, slug, status, legal_name, issuer_document_type, issuer_document, address, phone, email) values
   ('f1111111-1111-4111-8111-111111111111', 'Guard Dealer A', 'guard-dealer-a', 'active', 'Guard A SRL', 'rnc', '132000005', 'Av. Guard 1', '8095550000', 'guard@example.test');
@@ -16,11 +16,18 @@ insert into auth.users (
   'authenticated', 'authenticated', 'guard-sales@example.test', '', now(),
   '', '', '', '', '', '', '',
   '{"provider":"email","providers":["email"]}', '{"full_name":"Guard Seller"}', now(), now()
+), (
+  '00000000-0000-0000-0000-000000000000', 'f1111111-1111-4111-8111-111111111120',
+  'authenticated', 'authenticated', 'guard-manager@example.test', '', now(),
+  '', '', '', '', '', '', '',
+  '{"provider":"email","providers":["email"]}', '{"full_name":"Guard Manager"}', now(), now()
 );
 
 select set_config('autiva.bypass_profile_trigger', 'true', true);
 update public.profiles set dealer_id = 'f1111111-1111-4111-8111-111111111111', role = 'sales'
 where id = 'f1111111-1111-4111-8111-111111111110';
+update public.profiles set dealer_id = 'f1111111-1111-4111-8111-111111111111', role = 'manager'
+where id = 'f1111111-1111-4111-8111-111111111120';
 select set_config('autiva.bypass_profile_trigger', 'false', true);
 
 insert into public.customers (id, dealer_id, full_name, cedula_enc, cedula_hash)
@@ -105,8 +112,18 @@ select lives_ok(
 );
 
 -- Una orden cancelada libera la unidad para una nueva orden.
+select set_config('autiva.agreement_cascade', 'on', true);
+select throws_ok(
+  $$update public.sale_orders set status = 'cancelled' where id = 'f1111111-1111-4111-8111-111111111502'$$,
+  '42501', null, 'ventas no cancela directamente aunque intente activar el GUC'
+);
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"f1111111-1111-4111-8111-111111111120"}', true);
+select set_config('request.jwt.claim.sub', 'f1111111-1111-4111-8111-111111111120', true);
+select lives_ok(
+  $$select public.cancel_sale_order_with_agreements('f1111111-1111-4111-8111-111111111502', 'Prueba de liberación de unidad')$$,
+  'gerencia cancela la orden mediante el RPC autorizado'
+);
 reset role;
-update public.sale_orders set status = 'cancelled' where id = 'f1111111-1111-4111-8111-111111111502';
 select lives_ok(
   $$insert into public.sale_orders (dealer_id, order_no, customer_id, vehicle_id, status, sale_price, sale_currency, subtotal, itbis, total)
     values ('f1111111-1111-4111-8111-111111111111', 'OV-G-6', 'f1111111-1111-4111-8111-111111111201', 'f1111111-1111-4111-8111-111111111304', 'draft', 1, 'DOP', 1, 0, 1)$$,

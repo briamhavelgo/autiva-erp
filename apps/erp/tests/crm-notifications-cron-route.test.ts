@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { createSupabaseAdminClientMock } = vi.hoisted(() => ({
-  createSupabaseAdminClientMock: vi.fn()
+const { createSupabaseAdminClientMock, purgeOrphanClaimAttachmentsMock } = vi.hoisted(() => ({
+  createSupabaseAdminClientMock: vi.fn(),
+  purgeOrphanClaimAttachmentsMock: vi.fn()
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@autiva/database/supabase-admin", () => ({ createSupabaseAdminClient: createSupabaseAdminClientMock }));
+vi.mock("@/lib/claim-attachments-cleanup", () => ({ purgeOrphanClaimAttachments: purgeOrphanClaimAttachmentsMock }));
 vi.mock("@/lib/logger", () => ({ logEvent: vi.fn() }));
 vi.mock("@/lib/mailer", () => ({ sendMail: vi.fn() }));
 vi.mock("@/lib/notification-email", () => ({ renderNotificationDigest: vi.fn() }));
@@ -58,6 +60,7 @@ function createQuery(result: QueryResult, agreementsFilters: Array<[string, unkn
 describe("GET /api/cron/notifications CRM agreements", () => {
   beforeEach(() => {
     vi.stubEnv("CRON_SECRET", "test-secret");
+    purgeOrphanClaimAttachmentsMock.mockResolvedValue(0);
     createSupabaseAdminClientMock.mockReturnValue({
       from: (table: string) => {
         if (table === "dealers") {
@@ -102,5 +105,6 @@ describe("GET /api/cron/notifications CRM agreements", () => {
     expect(response.status).toBe(200);
     expect(agreementFilters).toContainEqual(["status", "pending"]);
     expect(upsert).not.toHaveBeenCalled();
+    expect((await response.json()).claimAttachmentsPurged).toBe(0);
   });
 });

@@ -13,6 +13,7 @@ vi.mock("@autiva/database", () => ({
 import { GET } from "@/app/api/accounting/event-reconciliation/csv/route";
 import {
   RECONCILIATION_STATUS,
+  RECONCILIATION_STATUSES,
   filterEventReconciliationRows,
   toEventReconciliationCsv,
   type EventReconciliationRow
@@ -60,13 +61,19 @@ describe("event reconciliation", () => {
   });
 
   it("maps each reconciliation status to the requested badge label and color", () => {
-    expect(RECONCILIATION_STATUS).toEqual({
-      reconciled: { label: "Conciliado", className: "bg-emerald-100 text-emerald-800" },
-      pending: { label: "Pendiente", className: "bg-amber-100 text-amber-800" },
-      amount_mismatch: { label: "Diferencia", className: "bg-red-100 text-red-800" },
-      failed: { label: "Fallido", className: "bg-red-100 text-red-800" },
-      missing: { label: "Sin asiento", className: "bg-gray-100 text-gray-800" }
-    });
+    const expected = {
+      reconciled: ["Conciliado", "bg-emerald-100 text-emerald-800"],
+      pending: ["Pendiente", "bg-amber-100 text-amber-800"],
+      amount_mismatch: ["Diferencia", "bg-red-100 text-red-800"],
+      failed: ["Fallido", "bg-red-100 text-red-800"],
+      missing: ["Sin asiento", "bg-gray-100 text-gray-800"]
+    } as const;
+
+    for (const status of RECONCILIATION_STATUSES) {
+      expect(RECONCILIATION_STATUS[status]).toEqual({ label: expected[status][0], className: expected[status][1] });
+      expect(toEventReconciliationCsv([{ ...row, reconciliation_status: status }]).split("\r\n")[1])
+        .toContain(`"${expected[status][0]}"`);
+    }
   });
 
   it("filters rows only for a known status query value", () => {

@@ -15,6 +15,7 @@ import {
   type CrmReminder
 } from "@/lib/crm-reminders";
 import { certificateValidTo, type EcfReadinessInput } from "@/lib/ecf-readiness";
+import { purgeOrphanClaimAttachments } from "@/lib/claim-attachments-cleanup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -376,5 +377,12 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ date, period, dealers: dealers?.length ?? 0, alerts: created, emails, skipped });
+  let claimAttachmentsPurged = 0;
+  for (const dealer of (dealers ?? []) as DealerRow[]) {
+    claimAttachmentsPurged += await purgeOrphanClaimAttachments(dealer.id);
+  }
+
+  return NextResponse.json({
+    date, period, dealers: dealers?.length ?? 0, alerts: created, emails, skipped, claimAttachmentsPurged
+  });
 }
