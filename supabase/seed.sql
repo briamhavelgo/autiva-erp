@@ -60,11 +60,19 @@ select
   now()
 where not exists (select 1 from auth.users where email = 'crm@autiva.io');
 
-update public.profiles
-set dealer_id = 'd0000000-0000-0000-0000-000000000001',
-    role = 'sales',
-    is_active = true
-where id = (select id from auth.users where email = 'crm@autiva.io');
+-- `handle_new_user()` crea el perfil básico automáticamente. Reemplázalo con
+-- un INSERT completo, para no activar el guard de cambios de rol/dealer.
+delete from public.profiles p
+using auth.users u
+where p.id = u.id
+  and u.email = 'crm@autiva.io';
+
+insert into public.profiles (id, dealer_id, full_name, role, is_active)
+select u.id, 'd0000000-0000-0000-0000-000000000001',
+       'Usuario CRM Demo', 'sales', true
+from auth.users u
+where u.email = 'crm@autiva.io'
+  and not exists (select 1 from public.profiles p where p.id = u.id);
 
 insert into public.branches (dealer_id, name, address, is_main)
 values ('d0000000-0000-0000-0000-000000000001', 'Sede Principal', 'Av. Winston Churchill #123', true);
