@@ -6,6 +6,7 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { getSession, logAudit } from "@autiva/auth";
 import { canAccessCRM } from "@/lib/permissions";
 import { isLeadAssignee } from "@/lib/lead-validation";
+import { santoDomingoDate } from "@/lib/lead-vehicle-quotes";
 import { evidenceStoragePath, safeEvidenceFileName, validateEvidenceFile, validateEvidenceFileMetadata } from "@/lib/evidence-files";
 import {
   agreementFormSchema,
@@ -15,6 +16,7 @@ import {
   cancelSchema,
   findSimilarAgreement,
   fulfilSchema,
+  isPastCommittedDateChange,
   normalizeNewlines,
   reopenSchema,
   saleOrderIdSchema,
@@ -108,6 +110,9 @@ export async function createSaleAgreementAction(_prev: AgreementActionResult, fo
     idempotency_key: text(formData, "idempotency_key")
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+  if (isPastCommittedDateChange(parsed.data.committed_date, null, santoDomingoDate())) {
+    return { error: "La fecha comprometida no puede ser pasada" };
+  }
 
   const supabase = await createSupabaseServerClient();
   const assignee = await assigneeError(supabase, context.dealerId, parsed.data.assigned_to);
@@ -199,6 +204,9 @@ export async function updateSaleAgreementAction(agreementId: string, _prev: Agre
   if (existingError) return { error: existingError.message };
   if (!existing) return { error: "Acuerdo no encontrado" };
   if (existing.status !== "pending") return { error: "Un acuerdo cumplido o cancelado no se puede editar" };
+  if (isPastCommittedDateChange(parsed.data.committed_date, existing.committed_date, santoDomingoDate())) {
+    return { error: "La fecha comprometida no puede ser pasada" };
+  }
 
   if (parsed.data.assigned_to !== existing.assigned_to) {
     const assignee = await assigneeError(supabase, context.dealerId, parsed.data.assigned_to);

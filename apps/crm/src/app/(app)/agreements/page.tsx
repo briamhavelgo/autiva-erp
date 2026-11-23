@@ -158,7 +158,7 @@ export default async function AgreementsPage({
         </CardHeader>
         <CardContent>
           {orderOptions.length ? (
-            <SaleAgreementForm assignees={assignees} currentUserId={session.user.id} orders={orderOptions} defaultOrderId={defaultOrderId} />
+            <SaleAgreementForm assignees={assignees} currentUserId={session.user.id} orders={orderOptions} defaultOrderId={defaultOrderId} today={today} />
           ) : (
             <p className="text-sm text-muted-foreground">Aún no hay ventas activas a las que vincular un acuerdo.</p>
           )}
@@ -253,6 +253,7 @@ export default async function AgreementsPage({
                         <div className="mt-2">
                           <SaleAgreementForm
                             assignees={assignees}
+                            today={today}
                             agreement={{
                               id: agreement.id,
                               agreement_type: agreement.agreement_type as AgreementType,

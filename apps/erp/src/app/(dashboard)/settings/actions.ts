@@ -13,6 +13,7 @@ import { isProfessionalApprovalPdf } from "@/lib/sale-fee-policy-evidence";
 import { buildSaleFeePolicyDraftRules, type SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
 import { isSellableVehicleStatus } from "@/lib/vehicle-sale-status";
 import { withPermission } from "@/lib/server-action";
+import { SALE_DOCUMENT_LABELS, SALE_DOCUMENT_LITERAL_LISTS, type SaleDocumentModality } from "@/lib/sale-document-requirements";
 
 function isDateOnly(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -664,4 +665,137 @@ export const deleteFinancialEntityAction = withPermission("settings", async (for
   revalidatePath("/settings");
   revalidatePath("/sales/new");
   return { success: "Registro eliminado" };
+});
+
+const SALE_DOCUMENT_MODALITIES = ["financing", "bank", "bank_cash", "bank_additional"] as const satisfies readonly SaleDocumentModality[];
+const SALE_DOCUMENT_STAGES = ["before_confirm", "before_invoice", "before_delivery"] as const;
+const SALE_DOCUMENT_POLICY_MANAGERS = ["owner", "admin", "manager"] as const;
+
+async function canManageSaleDocumentPolicy(dealerId: string, userId: string): Promise<boolean> {
+  const supabase = await createSupabaseServerClient();
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("role, dealer_id, is_active")
+    .eq("id", userId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  return Boolean(
+    profile?.is_active
+    && profile.dealer_id === dealerId
+    && (SALE_DOCUMENT_POLICY_MANAGERS as readonly string[]).includes(profile.role)
+  );
+}
+
+export const createSaleDocumentPolicyDraftAction = withPermission("sales", async (formData: FormData, dealerId: string, userId: string) => {
+  if (!(await canManageSaleDocumentPolicy(dealerId, userId))) {
+    return { error: "Solo gerencia activa del concesionario puede gestionar políticas documentales." };
+  }
+  const parsedModality = z.enum(SALE_DOCUMENT_MODALITIES).safeParse(formData.get("modality"));
+  if (!parsedModality.success) return { error: "Modalidad documental inválida." };
+  const modality = parsedModality.data;
+  const approvedCodes = SALE_DOCUMENT_LITERAL_LISTS[modality].codes;
+  const requirements: Array<{ stage: typeof SALE_DOCUMENT_STAGES[number]; document_code: string }> = [];
+  const unique = new Set<string>();
+  for (const value of formData.getAll("requirement")) {
+    if (typeof value !== "string") return { error: "Requisitos documentales inválidos." };
+    const separator = value.indexOf(":");
+    const stage = value.slice(0, separator);
+    const documentCode = value.slice(separator + 1);
+    if (
+      separator < 1
+      || !(SALE_DOCUMENT_STAGES as readonly string[]).includes(stage)
+      || !(approvedCodes as readonly string[]).includes(documentCode)
+      || !(documentCode in SALE_DOCUMENT_LABELS)
+      || unique.has(value)
+    ) {
+      return { error: "Solo se pueden configurar requisitos de la lista aprobada para esta modalidad." };
+    }
+    unique.add(value);
+    requirements.push({ stage: stage as typeof SALE_DOCUMENT_STAGES[number], document_code: documentCode });
+  }
+  if (SALE_DOCUMENT_STAGES.some((stage) => !requirements.some((requirement) => requirement.stage === stage))) {
+    return { error: "Configura al menos un requisito aprobado para cada etapa antes de guardar el borrador." };
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { data: latest, error: latestError } = await admin
+    .from("sale_document_policies")
+    .select("version")
+    .eq("dealer_id", dealerId)
+    .eq("modality", modality)
+    .order("version", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (latestError) return { error: latestError.message };
+  const version = (latest?.version ?? 0) + 1;
+  const { data: policy, error: insertError } = await admin
+    .from("sale_document_policies")
+    .insert({ dealer_id: dealerId, modality, version, status: "draft" })
+    .select("id")
+    .single();
+  if (insertError || !policy) return { error: insertError?.message ?? "No se pudo crear el borrador." };
+
+  const { error: requirementsError } = await admin
+    .from("sale_document_policy_requirements")
+    .insert(requirements.map((requirement) => ({ dealer_id: dealerId, policy_id: policy.id, ...requirement })));
+  if (requirementsError) {
+    await admin.from("sale_document_policies").delete().eq("id", policy.id).eq("dealer_id", dealerId).eq("status", "draft");
+    return { error: requirementsError.message };
+  }
+
+  await logAudit({ action: "create", entity: "sale_document_policy", entityId: policy.id, meta: { modality, version, status: "draft" }, dealerId, actorId: userId });
+  revalidatePath("/settings");
+  revalidatePath("/sales");
+  return { success: `Borrador documental ${modality} v${version} guardado; no afecta las ventas.` };
+});
+
+export const activateSaleDocumentPolicyAction = withPermission("sales", async (formData: FormData, dealerId: string, userId: string) => {
+  if (!(await canManageSaleDocumentPolicy(dealerId, userId))) {
+    return { error: "Solo gerencia activa del concesionario puede gestionar políticas documentales." };
+  }
+  const parsed = z.object({
+    policy_id: z.string().uuid("Versión de política inválida."),
+    approver_function: z.string().trim().min(2, "Indica la función de gerencia.").max(120),
+    evidence_reference: z.string().trim().min(1, "Indica la referencia de aprobación.").max(500)
+  }).safeParse({
+    policy_id: formData.get("policy_id"),
+    approver_function: formData.get("approver_function"),
+    evidence_reference: formData.get("evidence_reference")
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos de activación inválidos." };
+
+  const admin = createSupabaseAdminClient();
+  const { data: policy, error: policyError } = await admin
+    .from("sale_document_policies")
+    .select("id, modality, version, status")
+    .eq("id", parsed.data.policy_id)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (policyError) return { error: policyError.message };
+  if (!policy || (policy.status !== "draft" && policy.status !== "verified")) {
+    return { error: "La política no pertenece a este concesionario o no está lista para activarse." };
+  }
+
+  if (policy.status === "draft") {
+    const { data: approvedId, error: approvalError } = await admin.rpc("approve_sale_document_policy", {
+      p_policy_id: policy.id,
+      p_approver_profile_id: userId,
+      p_approver_function: parsed.data.approver_function,
+      p_evidence_reference: parsed.data.evidence_reference
+    });
+    if (approvalError) return { error: approvalError.message };
+    if (approvedId !== policy.id) return { error: "La aprobación no confirmó esta política; no se activó." };
+  }
+
+  const { data: activatedId, error: activationError } = await admin.rpc("activate_sale_document_policy", {
+    p_policy_id: policy.id,
+    p_actor_profile_id: userId
+  });
+  if (activationError) return { error: activationError.message };
+  if (activatedId !== policy.id) return { error: "La respuesta no confirmó la activación de esta política." };
+
+  await logAudit({ action: "status_change", entity: "sale_document_policy", entityId: policy.id, meta: { modality: policy.modality, version: policy.version, status: "active" }, dealerId, actorId: userId });
+  revalidatePath("/settings");
+  revalidatePath("/sales");
+  return { success: `La política ${policy.modality} v${policy.version} quedó activa.` };
 });

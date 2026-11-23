@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   SALE_DOCUMENT_LABELS,
   SALE_DOCUMENT_LITERAL_LISTS,
+  SALE_DOCUMENT_TRADE_IN_CODES,
   requiredSaleDocumentCodes
 } from "@/lib/sale-document-requirements";
 
@@ -40,7 +41,7 @@ describe("requiredSaleDocumentCodes", () => {
     for (const modality of ["bank_cash", "bank"] as const) {
       const codes = requiredSaleDocumentCodes({ modality, hasTradeIn: true });
       const base = SALE_DOCUMENT_LITERAL_LISTS[modality].codes;
-      const tradeIn = SALE_DOCUMENT_LITERAL_LISTS.bank_trade_in.codes;
+      const tradeIn = SALE_DOCUMENT_TRADE_IN_CODES;
       expect(codes).toEqual([...new Set([...base, ...tradeIn.filter((code) => !base.includes(code))])]);
       expect(codes).toContain("conduce_vehiculo_recibido");
       expect(codes).toContain("conduce_vehiculo_en_proceso_venta");
@@ -51,7 +52,7 @@ describe("requiredSaleDocumentCodes", () => {
   it("acumula banco, permuta y adicional interno como unión de familias", () => {
     const codes = requiredSaleDocumentCodes({ modality: "bank", hasTradeIn: true, hasDealerAdditional: true });
     const base = SALE_DOCUMENT_LITERAL_LISTS.bank.codes;
-    const tradeIn = SALE_DOCUMENT_LITERAL_LISTS.bank_trade_in.codes;
+    const tradeIn = SALE_DOCUMENT_TRADE_IN_CODES;
     const additional = SALE_DOCUMENT_LITERAL_LISTS.bank_additional.codes;
     expect(codes).toEqual([...new Set([
       ...base,
@@ -65,7 +66,7 @@ describe("requiredSaleDocumentCodes", () => {
   });
 
   it("mantiene separados los dos conduces y el pagaré de la permuta en la lista literal", () => {
-    const codes = SALE_DOCUMENT_LITERAL_LISTS.bank_trade_in.codes;
+    const codes = SALE_DOCUMENT_TRADE_IN_CODES;
     expect(codes).toContain("conduce_vehiculo_recibido");
     expect(codes).toContain("conduce_vehiculo_en_proceso_venta");
     expect(codes).toContain("pagare_notarial_monto_vehiculo_recibido");
@@ -83,15 +84,15 @@ describe("requiredSaleDocumentCodes", () => {
 
   it("rechaza modalidades ambiguas o no aprobadas", () => {
     expect(() => requiredSaleDocumentCodes({ modality: "unknown" })).toThrow(/no aprobada/i);
+    expect(() => requiredSaleDocumentCodes({ modality: "bank_trade_in" })).toThrow(/no aprobada/i);
   });
 });
 
 describe("literal D2 catalog", () => {
-  it("conserva las cinco listas y usa contado bancario como base general", () => {
+  it("expone solo las cuatro modalidades aprobadas", () => {
     expect(Object.keys(SALE_DOCUMENT_LITERAL_LISTS)).toEqual([
       "financing",
       "bank",
-      "bank_trade_in",
       "bank_additional",
       "bank_cash"
     ]);

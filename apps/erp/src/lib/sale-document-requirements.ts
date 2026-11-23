@@ -1,6 +1,6 @@
 // Inventario literal de D2. La unión aprobada por Producto no aprueba modelos legales.
 
-export type SaleDocumentModality = "financing" | "bank" | "bank_trade_in" | "bank_additional" | "bank_cash";
+export type SaleDocumentModality = "financing" | "bank" | "bank_additional" | "bank_cash";
 export type SaleDocumentBaseModality = "financing" | "bank" | "bank_cash";
 
 export interface SaleDocumentRequirementInput {
@@ -88,25 +88,6 @@ export const SALE_DOCUMENT_LITERAL_LISTS: Record<SaleDocumentModality, LiteralDo
       "reconocimiento_operacion"
     ]
   },
-  bank_trade_in: {
-    label: "Financiamiento vía banco con permuta",
-    ambiguous: false,
-    codes: [
-      "conozca_cliente",
-      "autorizacion_venta_vehiculo_recibido",
-      "venta_firmada_vehiculo_recibido",
-      "conduce_vehiculo_recibido",
-      "pagare_notarial_monto_vehiculo_recibido",
-      "conduce_vehiculo_en_proceso_venta",
-      "cuadre_operacion",
-      "cierre_operacion",
-      "declaracion_depositos_cliente",
-      "declaracion_responsabilidad_recepcion",
-      "reconocimiento_garantia_vehiculo",
-      "contrato_venta_vehiculo",
-      "reconocimiento_operacion"
-    ]
-  },
   bank_additional: {
     label: "Banco con pago adicional",
     ambiguous: false,
@@ -147,11 +128,26 @@ export const SALE_DOCUMENT_LITERAL_LISTS: Record<SaleDocumentModality, LiteralDo
   }
 };
 
+export const SALE_DOCUMENT_TRADE_IN_CODES = [
+  "conozca_cliente",
+  "autorizacion_venta_vehiculo_recibido",
+  "venta_firmada_vehiculo_recibido",
+  "conduce_vehiculo_recibido",
+  "pagare_notarial_monto_vehiculo_recibido",
+  "conduce_vehiculo_en_proceso_venta",
+  "cuadre_operacion",
+  "cierre_operacion",
+  "declaracion_depositos_cliente",
+  "declaracion_responsabilidad_recepcion",
+  "reconocimiento_garantia_vehiculo",
+  "contrato_venta_vehiculo",
+  "reconocimiento_operacion"
+] as const;
+
 const SUPPORTED_MODALITIES = new Set<SaleDocumentModality>([
   "financing",
   "bank",
   "bank_cash",
-  "bank_trade_in",
   "bank_additional"
 ]);
 
@@ -160,13 +156,13 @@ export function requiredSaleDocumentCodes(input: SaleDocumentRequirementInput): 
     throw new Error(`Modalidad documental no aprobada: ${input.modality}`);
   }
   const modality = input.modality as SaleDocumentModality;
-  const baseModality: SaleDocumentBaseModality = modality === "bank_trade_in" || modality === "bank_additional"
+  const baseModality: SaleDocumentBaseModality = modality === "bank_additional"
     ? "bank"
     : modality;
   const codes = [...SALE_DOCUMENT_LITERAL_LISTS[baseModality].codes];
-  if (input.hasTradeIn || modality === "bank_trade_in") {
+  if (input.hasTradeIn) {
     if (baseModality === "financing") throw new Error("La permuta no está definida para esta modalidad documental.");
-    codes.push(...SALE_DOCUMENT_LITERAL_LISTS.bank_trade_in.codes);
+    codes.push(...SALE_DOCUMENT_TRADE_IN_CODES);
   }
   if (input.hasDealerAdditional || modality === "bank_additional") {
     codes.push(...SALE_DOCUMENT_LITERAL_LISTS.bank_additional.codes);
