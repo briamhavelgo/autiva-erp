@@ -89,4 +89,30 @@ describe("accounting reports", () => {
     expect(csv).toContain('"Balance de comprobación (USD)"');
     expect(csv).toContain(`"'=HYPERLINK(""https://bad.example"")"`);
   });
+
+  it("mantiene balanceados los estados en operación propia y consignación C-14 sin inflar ingresos", () => {
+    const extendedAccounts: AccountingAccountMeta[] = [
+      ...accounts,
+      { id: "inventory", code: "1400", name: "Inventario propio", type: "asset" },
+      { id: "commission", code: "4200", name: "Ingresos por comisión", type: "income" },
+      { id: "owner_payable", code: "2200", name: "Por pagar propietario consignación", type: "liability" }
+    ];
+    // Unidad propia (venta 1,200,000; costo 900,000) + consignación C-14 (cobro 1,000,000; comisión 50,000; propietario 950,000)
+    const lines = [
+      { accountId: "cash", debit: "2200000.00", credit: "0.00" },
+      { accountId: "income", debit: "0.00", credit: "1200000.00" },
+      { accountId: "expense", debit: "900000.00", credit: "0.00" },
+      { accountId: "inventory", debit: "0.00", credit: "900000.00" },
+      { accountId: "commission", debit: "0.00", credit: "50000.00" },
+      { accountId: "owner_payable", debit: "0.00", credit: "950000.00" }
+    ];
+    const income = buildIncomeStatement(extendedAccounts, lines);
+    const balance = buildBalanceSheet(extendedAccounts, lines);
+
+    expect(income.incomeTotal).toBe(1250000);
+    expect(income.expenseTotal).toBe(900000);
+    expect(income.netIncome).toBe(350000);
+    expect(balance.liabilities).toBe(950000);
+    expect(balance.balanced).toBe(true);
+  });
 });

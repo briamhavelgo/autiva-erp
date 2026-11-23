@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Car, ShoppingCart, BadgeDollarSign, Users, Wrench, Wallet, BookOpenCheck,
-  FileText, Building2, ShieldCheck, LayoutDashboard, Target, Settings,
+  FileText, Files, Building2, ShieldCheck, LayoutDashboard, Target, Settings,
   ClipboardList, ChevronsLeft, ChevronsRight, Landmark, BarChart3, type LucideIcon
 } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
@@ -55,6 +55,7 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { href: "/branches", label: "Oficinas y SOP", icon: Building2, module: "branches" },
       { href: "/users", label: "Usuarios y roles", icon: ShieldCheck, module: "users" },
       { href: "/audit", label: "Auditoría", icon: BookOpenCheck, module: "audit" },
+      { href: "/settings/documents", label: "Plantillas documentales", icon: Files, module: "settings" },
       { href: "/settings", label: "Configuración", icon: Settings, module: "settings" }
     ]
   }
@@ -110,7 +111,9 @@ function SidebarNav({ plan, role, collapsed, onMobileClose }: { plan?: string; r
             )}
             <div className="space-y-0.5">
               {visibleItems.map((item) => {
-                const active = pathname === item.href || pathname.startsWith(item.href + "/");
+                const active = item.href === "/settings"
+                  ? pathname === "/settings"
+                  : pathname === item.href || pathname.startsWith(item.href + "/");
                 return (
                   <Link
                     key={item.href}

@@ -204,7 +204,12 @@ export default async function NewOrderPage({
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Nueva orden de venta" description="Se crea en borrador; el vehículo queda reservado" />
+      <PageHeader
+        title="Nueva orden de venta"
+        description="Se crea en borrador; el vehículo queda reservado"
+        backHref="/sales"
+        backLabel="Volver a ventas"
+      />
       <OrderForm
         customers={customers ?? []}
          vehicles={(vehicles ?? []).map((v) => ({

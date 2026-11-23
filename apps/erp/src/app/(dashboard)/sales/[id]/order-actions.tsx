@@ -1,16 +1,15 @@
 "use client";
 
-import { Button } from "@autiva/ui/components";
+import { Button, Input, Label } from "@autiva/ui/components";
 import { useToastAction } from "@/lib/use-toast-action";
 import {
-  cancelSaleOrderAction, confirmSaleOrderAction, deliverSaleOrderAction, emitInvoiceAction
+  cancelSaleOrderAction, confirmSaleOrderAction, emitInvoiceAction
 } from "../actions";
 
 export function OrderActions({ orderId, status, ncfType, hasTradeIn = false }: { orderId: string; status: string; ncfType?: string | null; hasTradeIn?: boolean }) {
   const confirm = useToastAction(confirmSaleOrderAction);
   const cancel = useToastAction(cancelSaleOrderAction);
   const invoice = useToastAction(emitInvoiceAction);
-  const deliver = useToastAction(deliverSaleOrderAction);
 
   return (
     <div className="flex flex-wrap gap-2">
@@ -33,10 +32,7 @@ export function OrderActions({ orderId, status, ncfType, hasTradeIn = false }: {
       ) : null}
 
       {status === "invoiced" ? (
-        <form action={deliver.submit}>
-          <input type="hidden" name="order_id" value={orderId} />
-          <Button type="submit" disabled={deliver.pending}>Registrar entrega</Button>
-        </form>
+        <p className="self-center text-xs text-muted-foreground">Registra la entrega en el panel «Entrega del vehículo»; la autoriza el administrador.</p>
       ) : null}
 
       {status === "draft" || status === "confirmed" ? (
@@ -45,6 +41,10 @@ export function OrderActions({ orderId, status, ncfType, hasTradeIn = false }: {
         ) : (
           <form action={cancel.submit}>
             <input type="hidden" name="order_id" value={orderId} />
+            <div className="grid gap-2">
+              <Label htmlFor={`cancel-reason-${orderId}`}>Motivo de cancelación *</Label>
+              <Input id={`cancel-reason-${orderId}`} name="reason" maxLength={1000} required />
+            </div>
             <Button type="submit" variant="outline" disabled={cancel.pending}>Cancelar</Button>
           </form>
         )

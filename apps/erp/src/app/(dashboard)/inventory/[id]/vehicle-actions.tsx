@@ -51,10 +51,10 @@ export function VehicleActions({ vehicle }: { vehicle: { id: string; status: str
         <h3 className="mb-3 text-sm font-semibold">Registrar costo directo</h3>
         <form action={cost.submit} className="grid gap-3 md:grid-cols-4">
           <input type="hidden" name="vehicle_id" value={vehicle.id} />
-          <div className="grid gap-2">
+          <div className="grid min-w-0 gap-2">
              <HelpLabel htmlFor="cost-type" help="Categoría del costo directo que se agregará al vehículo, como flete, aduana, seguro, reparación o transporte.">Tipo</HelpLabel>
             <Select name="type" defaultValue="Flete Marítimo">
-              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full min-w-0"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="Flete Marítimo">Flete Marítimo / Exterior</SelectItem>
                 <SelectItem value="Gastos Aduanales">Gastos Aduanales / DGA</SelectItem>

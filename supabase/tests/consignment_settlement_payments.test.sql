@@ -60,11 +60,16 @@ select public.create_sale_order_with_initial_payment(
   '{"order_no":"OV-PAY-01","customer_id":"ca111111-1111-4111-8111-111111111201","vehicle_id":"ca111111-1111-4111-8111-111111111301","sale_price":1000000,"sale_currency":"DOP","subtotal":847457.63,"itbis":152542.37,"total":1000000,"down_payment":0,"financed_amount":1000000,"sale_type":"financed"}'::jsonb,
   null, null, null, null);
 reset role;
-insert into public.documents (dealer_id, sale_order_id, name, sale_document_code)
-select 'ca111111-1111-4111-8111-111111111111', o.id, 'Synthetic test document', code
-from public.sale_orders o
-cross join (values ('test_confirm'), ('test_invoice'), ('test_delivery')) as required(code)
-where o.order_no = 'OV-PAY-01';
+with inserted as (
+  insert into public.documents (dealer_id, sale_order_id, name, sale_document_code, review_status)
+  select 'ca111111-1111-4111-8111-111111111111', o.id, 'Synthetic test document', code, 'accepted'
+  from public.sale_orders o
+  cross join (values ('test_confirm'), ('test_invoice'), ('test_delivery')) as required(code)
+  where o.order_no = 'OV-PAY-01'
+  returning id, dealer_id, sale_order_id, sale_document_code
+)
+insert into public.sale_document_compliance (dealer_id, sale_order_id, document_code, status, review_status, signed_document_id)
+select dealer_id, sale_order_id, sale_document_code, 'accepted', 'accepted', id from inserted;
 update public.sale_orders set status = 'confirmed' where order_no = 'OV-PAY-01';
 update public.vehicles set status = 'sold' where id = 'ca111111-1111-4111-8111-111111111301';
 set local role service_role;

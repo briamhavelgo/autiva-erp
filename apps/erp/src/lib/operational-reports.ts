@@ -3,6 +3,7 @@ import type { createSupabaseAdminClient } from "@autiva/database/supabase-admin"
 import { readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 import { VEHICLE_SOURCE_LABELS } from "@/lib/format";
 import { VEHICLE_TRACKING_LABELS } from "@/lib/vehicle-tracking";
+import { toCsv } from "@/lib/csv";
 
 type SupabaseClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 type AdminSupabaseClient = ReturnType<typeof createSupabaseAdminClient>;
@@ -21,6 +22,19 @@ export const OPERATIONAL_REPORTS = {
 } as const;
 
 export type OperationalReport = keyof typeof OPERATIONAL_REPORTS;
+
+export const OPERATIONAL_REPORT_HEADERS: Record<OperationalReport, readonly string[]> = {
+  sales: ["Fecha", "NCF", "Factura", "Orden", "VIN", "Cliente", "Origen", "Modalidad", "Vendedor", "Moneda", "Neto", "Cargos", "ITBIS", "Total", "Estado"],
+  receivables: ["Cliente", "Factura", "Deudor", "Fecha", "Vencimiento", "Moneda", "Total", "Aplicado", "Saldo", "Días de mora"],
+  "receivables-aging": ["Cliente", "Moneda", "0-30 días", "31-60 días", "61-90 días", "Más de 90 días", "Total"],
+  "receivables-statement": ["Fecha", "Tipo", "Cliente", "Factura", "CxC", "Vencimiento", "Método", "Moneda", "Importe", "Débito", "Crédito", "Saldo", "Estado", "Aplicación"],
+  "receivables-receipts": ["Fecha", "Cliente", "Factura", "CxC", "Método", "Moneda", "Importe", "ITBIS retenido", "Estado", "Aplicación"],
+  "receivables-by-client": ["Cliente", "Moneda", "Total", "Aplicado", "Saldo", "Documentos"],
+  inventory: ["VIN", "Stock", "Marca", "Modelo", "Origen", "Fecha de ingreso", "Ubicación", "Estado", "Moneda", "Compra (referencia)", "Costo validado DOP", "Validación", "Sucursal"],
+  consignments: ["VIN", "Propietario", "Recepción", "Valor pactado", "Moneda pactada", "Precio", "Moneda precio", "Comisión", "Estado", "Saldo propietario"],
+  "cost-of-sales": ["VIN", "Factura", "Orden", "Fecha", "Tipo", "Costo DOP", "Estado del costo", "Versión de política", "Margen DOP"],
+  "vehicle-history": ["Fecha", "Tipo de evento", "Referencia", "Descripción", "Estado", "Actor", "Importe", "Moneda"]
+};
 
 const RECEIVABLE_STATUSES = ["cancelled", "active", "paid", "defaulted"] as const;
 const VEHICLE_STATUSES = ["in_transit", "in_stock", "available", "reserved", "sold", "in_repair", "consigned", "in_auction", "returned", "lost"] as const;
@@ -218,75 +232,65 @@ export interface VehicleHistoryEvent {
   currency: string | null;
 }
 
-function csvCell(value: string | number | null | undefined) {
-  const text = value == null ? "" : String(value);
-  const safe = typeof value === "string" && /^\s*[=+\-@]/.test(text) ? `'${text}` : text;
-  return `"${safe.replaceAll('"', '""')}"`;
-}
-
-function toCsv(header: string[], rows: Array<Array<string | number | null | undefined>>) {
-  return [header, ...rows].map((line) => line.map(csvCell).join(",")).join("\r\n");
-}
-
 export function toSalesCsv(rows: SalesReportRow[]): string {
   return toCsv(
-    ["Fecha", "NCF", "Factura", "Orden", "VIN", "Cliente", "Origen", "Modalidad", "Vendedor", "Moneda", "Neto", "Cargos", "ITBIS", "Total", "Estado"],
+    OPERATIONAL_REPORT_HEADERS.sales,
     rows.map((row) => [row.issue_date, row.ncf, row.invoice_no, row.order_no, row.vin, row.customer, row.origin, row.modality, row.seller, row.currency, row.net_amount, row.charges_amount, row.itbis_amount, row.total_amount, row.status])
   );
 }
 
 export function toReceivablesCsv(rows: ReceivablesReportRow[]): string {
   return toCsv(
-    ["Cliente", "Factura", "Deudor", "Fecha", "Vencimiento", "Moneda", "Total", "Aplicado", "Saldo", "Días de mora"],
+    OPERATIONAL_REPORT_HEADERS.receivables,
     rows.map((row) => [row.customer, row.invoice_no, row.debtor, row.start_date, row.due_date, row.currency, row.total_amount, row.applied_amount, row.balance_amount, row.days_overdue])
   );
 }
 
 export function toReceivablesAgingCsv(rows: ReceivablesAgingRow[]): string {
   return toCsv(
-    ["Cliente", "Moneda", "0-30 días", "31-60 días", "61-90 días", "Más de 90 días", "Total"],
+    OPERATIONAL_REPORT_HEADERS["receivables-aging"],
     rows.map((row) => [row.customer, row.currency, row.age_0_30, row.age_31_60, row.age_61_90, row.age_over_90, row.balance_amount])
   );
 }
 
 export function toReceivablesStatementCsv(rows: ReceivablesStatementRow[]): string {
   return toCsv(
-    ["Fecha", "Tipo", "Cliente", "Factura", "CxC", "Vencimiento", "Método", "Moneda", "Importe", "Débito", "Crédito", "Saldo", "Estado", "Aplicación"],
+    OPERATIONAL_REPORT_HEADERS["receivables-statement"],
     rows.map((row) => [row.date, row.type, row.customer, row.invoice_no, row.receivable_id, row.due_date, row.method, row.currency, row.amount, row.debit_amount, row.credit_amount, row.balance_amount, row.status, row.application])
   );
 }
 
 export function toReceivablesReceiptsCsv(rows: ReceivablesReceiptRow[]): string {
   return toCsv(
-    ["Fecha", "Cliente", "Factura", "CxC", "Método", "Moneda", "Importe", "ITBIS retenido", "Estado", "Aplicación"],
+    OPERATIONAL_REPORT_HEADERS["receivables-receipts"],
     rows.map((row) => [row.date, row.customer, row.invoice_no, row.receivable_id, row.method, row.currency, row.amount, row.itbis_retained, row.status, row.application])
   );
 }
 
 export function toReceivablesByClientCsv(rows: ReceivablesByClientRow[]): string {
   return toCsv(
-    ["Cliente", "Moneda", "Total", "Aplicado", "Saldo", "Documentos"],
+    OPERATIONAL_REPORT_HEADERS["receivables-by-client"],
     rows.map((row) => [row.customer, row.currency, row.total_amount, row.applied_amount, row.balance_amount, row.document_count])
   );
 }
 
 export function toOwnInventoryCsv(rows: OwnInventoryReportRow[]): string {
   return toCsv(
-    ["VIN", "Stock", "Marca", "Modelo", "Origen", "Fecha de ingreso", "Ubicación", "Estado", "Moneda", "Precio compra (referencia)", "Costo validado DOP", "Estado de validación", "Sucursal"],
+    OPERATIONAL_REPORT_HEADERS.inventory,
     rows.map((row) => [row.vin, row.stock_no, row.make, row.model, row.source, row.entered_at, row.location, row.status, row.currency, row.reference_purchase_price, row.validated_cost_amount, row.cost_status === "validated" ? "Validado" : "Pendiente", row.branch])
   );
 }
 
 export function toConsignmentCsv(rows: ConsignmentReportRow[]): string {
   return toCsv(
-    ["VIN", "Propietario", "Recepción", "Valor pactado", "Moneda pactada", "Precio", "Moneda precio", "Comisión", "Estado", "Saldo propietario"],
+    OPERATIONAL_REPORT_HEADERS.consignments,
     rows.map((row) => [row.vin, row.owner, row.received_at, row.agreed_amount, row.currency, row.price_amount, row.price_currency, row.commission_amount, row.status === "in" ? "En consignación" : row.status, row.owner_balance_amount])
   );
 }
 
 export function toCostOfSalesCsv(rows: CostOfSalesReportRow[]): string {
   return toCsv(
-    ["VIN", "Factura", "Orden", "Fecha", "Tipo", "Costo DOP", "Estado del costo", "Versión de política", "Margen DOP"],
+    OPERATIONAL_REPORT_HEADERS["cost-of-sales"],
     rows.map((row) => [
       row.vin,
       row.invoice_no,
@@ -303,7 +307,7 @@ export function toCostOfSalesCsv(rows: CostOfSalesReportRow[]): string {
 
 export function toVehicleHistoryCsv(rows: VehicleHistoryEvent[]): string {
   return toCsv(
-    ["Fecha", "Tipo de evento", "Referencia", "Descripción", "Estado", "Actor", "Importe", "Moneda"],
+    OPERATIONAL_REPORT_HEADERS["vehicle-history"],
     rows.map((row) => [row.occurred_at, row.type, row.reference, row.description, row.status, row.actor, row.amount, row.currency])
   );
 }
@@ -897,6 +901,7 @@ export async function fetchOwnInventoryReport(supabase: SupabaseClient, adminSup
     let query = adminSupabase.from("vehicles")
       .select("id, vin, stock_no, make, model, source, arrived_at, acquired_at, created_at, location, status, purchase_currency, purchase_price, branch_id")
       .eq("dealer_id", dealerId)
+      .neq("source", "consignment")
       .order("created_at", { ascending: false })
       .order("id", { ascending: true });
     query = status ? query.eq("status", status) : query.in("status", ACTIVE_VEHICLE_STATUSES);

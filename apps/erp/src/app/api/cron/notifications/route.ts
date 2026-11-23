@@ -6,7 +6,16 @@ import { logEvent } from "@/lib/logger";
 import { sendMail } from "@/lib/mailer";
 import { renderNotificationDigest } from "@/lib/notification-email";
 import { buildDailyAlerts, previousPeriod, santoDomingoDate, type DailyAlert } from "@/lib/time-alerts";
+import {
+  buildCrmAgreementDueAlerts,
+  buildCrmAgreementOverdueAlerts,
+  buildCrmDeliveryFollowupAlerts,
+  buildCrmPostSaleFollowupAlerts,
+  crmDeliveryQueryCutoff,
+  type CrmReminder
+} from "@/lib/crm-reminders";
 import { certificateValidTo, type EcfReadinessInput } from "@/lib/ecf-readiness";
+import { purgeOrphanClaimAttachments } from "@/lib/claim-attachments-cleanup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,7 +54,7 @@ async function collectDailyAlerts(
   dealer: DealerRow,
   date: string,
   period: string
-): Promise<DailyAlert[]> {
+): Promise<(DailyAlert | CrmReminder)[]> {
   const today = date;
   const { start, end } = periodBounds(period);
 
@@ -198,7 +207,62 @@ async function collectDailyAlerts(
       : null
   };
 
-  return buildDailyAlerts({
+  const [{ data: agreements }, { data: deliveries }, { data: postSaleFollowups }] = await Promise.all([
+    admin
+      .from("sale_agreements")
+      .select("id, dealer_id, status, committed_date, profiles!sale_agreements_assigned_to_fkey(full_name)")
+      .eq("dealer_id", dealer.id)
+      .eq("status", "pending")
+      .lte("committed_date", new Date(Date.parse(`${date}T00:00:00Z`) + 2 * 86_400_000).toISOString().slice(0, 10)),
+    admin
+      .from("lead_followups")
+      .select("id, dealer_id, lead_id, followup_type, status, scheduled_at, profiles!lead_followups_assigned_to_fkey(full_name)")
+      .eq("dealer_id", dealer.id)
+      .eq("followup_type", "delivery")
+      .eq("status", "pending")
+      .lt("scheduled_at", crmDeliveryQueryCutoff(date)),
+    admin
+      .from("post_sale_followups")
+      .select("id, dealer_id, status, due_date")
+      .eq("dealer_id", dealer.id)
+      .eq("status", "pending")
+      .lte("due_date", date)
+  ]);
+
+  const crmAlerts: CrmReminder[] = [
+    ...buildCrmAgreementDueAlerts((agreements ?? []).map((row) => ({
+      id: row.id,
+      dealer_id: row.dealer_id,
+      status: row.status,
+      committed_date: row.committed_date,
+      responsible: row.profiles?.full_name ?? null
+    })), dealer.id, date),
+    ...buildCrmAgreementOverdueAlerts((agreements ?? []).map((row) => ({
+      id: row.id,
+      dealer_id: row.dealer_id,
+      status: row.status,
+      committed_date: row.committed_date,
+      responsible: row.profiles?.full_name ?? null
+    })), dealer.id, date),
+    ...buildCrmDeliveryFollowupAlerts((deliveries ?? []).map((row) => ({
+      id: row.id,
+      dealer_id: row.dealer_id,
+      lead_id: row.lead_id,
+      followup_type: row.followup_type,
+      status: row.status,
+      scheduled_at: row.scheduled_at,
+      responsible: row.profiles?.full_name ?? null
+    })), dealer.id, date),
+    ...buildCrmPostSaleFollowupAlerts((postSaleFollowups ?? []).map((row) => ({
+      id: row.id,
+      dealer_id: row.dealer_id,
+      status: row.status,
+      due_date: row.due_date,
+      responsible: null
+    })), dealer.id, date)
+  ];
+
+  return [...buildDailyAlerts({
     date,
     period,
     overdue: [...overdueByCurrency.entries()].map(([currency, value]) => ({ currency, ...value })),
@@ -206,7 +270,7 @@ async function collectDailyAlerts(
     aged: { count: aged ?? 0, days: agedDays },
     missingFiscal: reports.filter((report) => !report.exists).map((report) => report.label),
     ecf
-  });
+  }), ...crmAlerts];
 }
 
 export async function GET(request: NextRequest) {
@@ -313,5 +377,12 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ date, period, dealers: dealers?.length ?? 0, alerts: created, emails, skipped });
+  let claimAttachmentsPurged = 0;
+  for (const dealer of (dealers ?? []) as DealerRow[]) {
+    claimAttachmentsPurged += await purgeOrphanClaimAttachments(dealer.id);
+  }
+
+  return NextResponse.json({
+    date, period, dealers: dealers?.length ?? 0, alerts: created, emails, skipped, claimAttachmentsPurged
+  });
 }

@@ -30,7 +30,7 @@ function session(role: string) {
   };
 }
 
-function documentResult(document: { id: string; file_path: string | null; sale_order_id: string | null } | null) {
+function documentResult(document: { id: string; file_path: string | null; sale_order_id: string | null; sale_document_code?: string | null; version?: number } | null) {
   const query = {
     select: () => query,
     eq: () => query,
@@ -57,6 +57,18 @@ describe("document download permissions", () => {
 
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe("http://storage.local/signed");
+  });
+
+  it("audita la descarga de una versión con orden, tipo y versión, sin nombre de archivo", async () => {
+    mocks.getSession.mockResolvedValue(session("sales"));
+    documentResult({ id: "document-1", file_path: `${dealerId}/orders/doc.pdf`, sale_order_id: "order-1", sale_document_code: "contrato", version: 2 });
+
+    await GET(request(), { params: Promise.resolve({ id: "document-1" }) });
+
+    expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({
+      entityId: "document-1",
+      meta: { event: "download", order_id: "order-1", sale_document_code: "contrato", version: 2 }
+    }));
   });
 
   it("niega a ventas un documento de oficina sin vínculo de venta", async () => {

@@ -572,7 +572,8 @@ export const activateSaleFeePolicyAction = withPermission("settings", async (for
 
 const financialEntitySchema = z.object({
   kind: z.enum(["financing", "bank"]),
-  name: z.string().trim().min(2, "Nombre requerido").max(80, "Máximo 80 caracteres")
+  name: z.string().trim().min(2, "Nombre requerido").max(80, "Máximo 80 caracteres"),
+  rnc: z.string().trim().max(30).optional()
 });
 
 function financialEntityError(message: string): string {
@@ -582,13 +583,22 @@ function financialEntityError(message: string): string {
 }
 
 export const createFinancialEntityAction = withPermission("settings", async (formData: FormData, dealerId: string) => {
-  const parsed = financialEntitySchema.safeParse({ kind: formData.get("kind"), name: formData.get("name") });
+  const parsed = financialEntitySchema.safeParse({
+    kind: formData.get("kind"),
+    name: formData.get("name"),
+    rnc: formData.get("rnc") || undefined
+  });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
 
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase
     .from("dealer_financial_entities")
-    .insert({ dealer_id: dealerId, kind: parsed.data.kind, name: parsed.data.name })
+    .insert({
+      dealer_id: dealerId,
+      kind: parsed.data.kind,
+      name: parsed.data.name,
+      rnc: parsed.data.rnc?.trim() || null
+    })
     .select("id")
     .single();
   if (error || !data) return { error: financialEntityError(error?.message ?? "No se pudo agregar") };
@@ -602,12 +612,13 @@ export const createFinancialEntityAction = withPermission("settings", async (for
 export const renameFinancialEntityAction = withPermission("settings", async (formData: FormData, dealerId: string) => {
   const id = String(formData.get("id") ?? "");
   const name = String(formData.get("name") ?? "").trim();
+  const rnc = String(formData.get("rnc") ?? "").trim() || null;
   if (!id || name.length < 2 || name.length > 80) return { error: "Nombre inválido" };
 
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase
     .from("dealer_financial_entities")
-    .update({ name })
+    .update({ name, ...(formData.has("rnc") ? { rnc } : {}) })
     .eq("id", id)
     .eq("dealer_id", dealerId);
   if (error) return { error: financialEntityError(error.message) };

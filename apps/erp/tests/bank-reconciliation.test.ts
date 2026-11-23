@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import { buildCashFlowStatement, parseBankStatementCsv, suggestBankMatches } from "@/lib/bank-reconciliation";
+
+describe("bank reconciliation and cash flow (#48)", () => {
+  it("parses valid CSV with comma or semicolon delimiters and computes deterministic SHA-256", () => {
+    const csv = [
+      "fecha;descripcion;referencia;debito;credito;saldo;moneda",
+      "2026-11-10;Deposito cliente;REF-001;0;150000.50;500000.50;DOP",
+      "2026-11-11;Pago suplidor;REF-002;25000.00;0;475000.50;DOP"
+    ].join("\n");
+
+    const parsed = parseBankStatementCsv({ content: csv, expectedCurrency: "DOP" });
+    expect(parsed.delimiter).toBe(";");
+    expect(parsed.lines).toHaveLength(2);
+    expect(parsed.totalCreditCents).toBe(15000050);
+    expect(parsed.totalDebitCents).toBe(2500000);
+    expect(parsed.fileSha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("rejects mismatched currency, invalid dates, and simultaneous debit/credit", () => {
+    expect(() =>
+      parseBankStatementCsv({
+        content: "date,description,debit,credit,currency\n2026-11-10,Pago,100,0,USD",
+        expectedCurrency: "DOP"
+      })
+    ).toThrow(/moneda/i);
+
+    expect(() =>
+      parseBankStatementCsv({
+        content: "date,description,debit,credit\n2026-02-30,Pago,100,0",
+        expectedCurrency: "DOP"
+      })
+    ).toThrow(/fecha/i);
+
+    expect(() =>
+      parseBankStatementCsv({
+        content: "date,description,debit,credit\n2026-11-10,Pago,100,50",
+        expectedCurrency: "DOP"
+      })
+    ).toThrow(/exactamente un monto/i);
+  });
+
+  it("flags ambiguous matches instead of auto-reconciling and isolates by dealer/bank", () => {
+    const suggestions = suggestBankMatches({
+      dealerId: "dealer-a",
+      bankAccountId: "bank-1",
+      lines: [
+        { id: "l1", postedOn: "2026-11-10", debitCents: 0, creditCents: 100000, currency: "DOP", status: "unmatched" },
+        { id: "l2", postedOn: "2026-11-12", debitCents: 50000, creditCents: 0, currency: "DOP", status: "unmatched" }
+      ],
+      transactions: [
+        { id: "tx-other-dealer", dealerId: "dealer-b", bankAccountId: "bank-1", type: "income", amountCents: 100000, currency: "DOP", date: "2026-11-10", note: null, counterparty: null },
+        { id: "tx-1", dealerId: "dealer-a", bankAccountId: "bank-1", type: "income", amountCents: 100000, currency: "DOP", date: "2026-11-11", note: "Cobro A", counterparty: null },
+        { id: "tx-2", dealerId: "dealer-a", bankAccountId: "bank-1", type: "expense", amountCents: 50000, currency: "DOP", date: "2026-11-12", note: "Pago 1", counterparty: null },
+        { id: "tx-3", dealerId: "dealer-a", bankAccountId: "bank-1", type: "expense", amountCents: 50000, currency: "DOP", date: "2026-11-13", note: "Pago 2", counterparty: null }
+      ]
+    });
+
+    expect(suggestions[0]).toMatchObject({ lineId: "l1", status: "unique" });
+    expect(suggestions[0]?.candidates.map((c) => c.id)).toEqual(["tx-1"]);
+    expect(suggestions[1]).toMatchObject({ lineId: "l2", status: "ambiguous" });
+    expect(suggestions[1]?.candidates).toHaveLength(2);
+  });
+
+  it("builds cash flow statement grouped by movement source", () => {
+    const statement = buildCashFlowStatement([
+      { sourceType: "payment_collection", debitCents: 500000, creditCents: 0 },
+      { sourceType: "supplier_tax_payment", debitCents: 0, creditCents: 120000 },
+      { sourceType: "transaction_transfer", debitCents: 100000, creditCents: 30000 }
+    ]);
+
+    expect(statement.totalInflows).toBe(6000);
+    expect(statement.totalOutflows).toBe(1500);
+    expect(statement.netCashFlow).toBe(4500);
+    expect(statement.rows).toHaveLength(3);
+  });
+});

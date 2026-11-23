@@ -406,57 +406,69 @@ export type Database = {
           attempts: number
           created_at: string
           currency: Database["public"]["Enums"]["currency"]
+          customer_id: string | null
           dealer_id: string
           description: string
           entry_date: string
           event_type: string
           exchange_rate: number | null
           id: string
+          invoice_id: string | null
           last_error: string | null
           metadata: Json
           processed_entry_id: string | null
+          sale_order_id: string | null
           source_id: string
           source_type: string
           status: string
           updated_at: string
+          vehicle_id: string | null
         }
         Insert: {
           amounts?: Json
           attempts?: number
           created_at?: string
           currency?: Database["public"]["Enums"]["currency"]
+          customer_id?: string | null
           dealer_id: string
           description: string
           entry_date: string
           event_type: string
           exchange_rate?: number | null
           id?: string
+          invoice_id?: string | null
           last_error?: string | null
           metadata?: Json
           processed_entry_id?: string | null
+          sale_order_id?: string | null
           source_id: string
           source_type: string
           status?: string
           updated_at?: string
+          vehicle_id?: string | null
         }
         Update: {
           amounts?: Json
           attempts?: number
           created_at?: string
           currency?: Database["public"]["Enums"]["currency"]
+          customer_id?: string | null
           dealer_id?: string
           description?: string
           entry_date?: string
           event_type?: string
           exchange_rate?: number | null
           id?: string
+          invoice_id?: string | null
           last_error?: string | null
           metadata?: Json
           processed_entry_id?: string | null
+          sale_order_id?: string | null
           source_id?: string
           source_type?: string
           status?: string
           updated_at?: string
+          vehicle_id?: string | null
         }
         Relationships: [
           {
@@ -750,6 +762,145 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "dealers"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      bank_statement_imports: {
+        Row: {
+          bank_account_id: string
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          file_name: string
+          file_sha256: string
+          id: string
+          imported_at: string
+          imported_by: string | null
+          reversal_reason: string | null
+          reversed_at: string | null
+          reversed_by: string | null
+          status: string
+          timezone: string
+          total_lines: number
+        }
+        Insert: {
+          bank_account_id: string
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          file_name: string
+          file_sha256: string
+          id?: string
+          imported_at?: string
+          imported_by?: string | null
+          reversal_reason?: string | null
+          reversed_at?: string | null
+          reversed_by?: string | null
+          status?: string
+          timezone?: string
+          total_lines?: number
+        }
+        Update: {
+          bank_account_id?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          file_name?: string
+          file_sha256?: string
+          id?: string
+          imported_at?: string
+          imported_by?: string | null
+          reversal_reason?: string | null
+          reversed_at?: string | null
+          reversed_by?: string | null
+          status?: string
+          timezone?: string
+          total_lines?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bank_statement_imports_bank_fkey"
+            columns: ["dealer_id", "bank_account_id"]
+            isOneToOne: false
+            referencedRelation: "bank_accounts"
+            referencedColumns: ["dealer_id", "id"]
+          },
+        ]
+      }
+      bank_statement_lines: {
+        Row: {
+          balance_cents: number | null
+          bank_account_id: string
+          credit_cents: number
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          debit_cents: number
+          description: string
+          id: string
+          import_id: string
+          line_fingerprint: string
+          line_no: number
+          matched_at: string | null
+          matched_by: string | null
+          matched_journal_entry_id: string | null
+          matched_transaction_id: string | null
+          posted_on: string
+          reference: string | null
+          review_note: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: string
+        }
+        Insert: {
+          balance_cents?: number | null
+          bank_account_id: string
+          credit_cents?: number
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          debit_cents?: number
+          description: string
+          id?: string
+          import_id: string
+          line_fingerprint: string
+          line_no: number
+          matched_at?: string | null
+          matched_by?: string | null
+          matched_journal_entry_id?: string | null
+          matched_transaction_id?: string | null
+          posted_on: string
+          reference?: string | null
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+        }
+        Update: {
+          balance_cents?: number | null
+          bank_account_id?: string
+          credit_cents?: number
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          debit_cents?: number
+          description?: string
+          id?: string
+          import_id?: string
+          line_fingerprint?: string
+          line_no?: number
+          matched_at?: string | null
+          matched_by?: string | null
+          matched_journal_entry_id?: string | null
+          matched_transaction_id?: string | null
+          posted_on?: string
+          reference?: string | null
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bank_statement_lines_import_fkey"
+            columns: ["dealer_id", "import_id"]
+            isOneToOne: false
+            referencedRelation: "bank_statement_imports"
+            referencedColumns: ["dealer_id", "id"]
           },
         ]
       }
@@ -1300,12 +1451,14 @@ export type Database = {
           cedula_enc: string | null
           cedula_hash: string | null
           cedula_verified: boolean
+          civil_status: string | null
           created_at: string
           dealer_id: string
           email: string | null
           full_name: string
           id: string
           is_company: boolean
+          nationality: string | null
           notes: string | null
           phone: string | null
           rnc_enc: string | null
@@ -1391,6 +1544,7 @@ export type Database = {
           is_active: boolean
           kind: string
           name: string
+          rnc: string | null
         }
         Insert: {
           created_at?: string
@@ -1399,6 +1553,7 @@ export type Database = {
           is_active?: boolean
           kind: string
           name: string
+          rnc?: string | null
         }
         Update: {
           created_at?: string
@@ -1407,6 +1562,7 @@ export type Database = {
           is_active?: boolean
           kind?: string
           name?: string
+          rnc?: string | null
         }
         Relationships: [
           {
@@ -1758,7 +1914,12 @@ export type Database = {
           id: string
           issuer_document: string | null
           issuer_document_type: string
+          default_warranty_coverage: string | null
+          default_warranty_days: number | null
+          default_warranty_mileage: number | null
+          default_warranty_months: number | null
           legal_name: string | null
+          legal_representative: string | null
           license_exempt: boolean
           limits: Json
           logo_url: string | null
@@ -1861,20 +2022,26 @@ export type Database = {
       }
       document_template_versions: {
         Row: {
+          annexes: Json
+          approval_evidence: string | null
           approved_at: string | null
           approved_by: string | null
           change_note: string | null
           created_at: string
           created_by: string | null
-          dealer_id: string
+          custodian: string | null
+          dealer_id: string | null
           effective_from: string | null
           file_name: string
           file_path: string
           id: string
           mime: string | null
+          modality: string | null
+          required_phase: string | null
           retired_at: string | null
           retired_by: string | null
           sha256: string
+          signers: Json
           size: number | null
           status: string
           template_id: string
@@ -1882,20 +2049,26 @@ export type Database = {
           version_no: number
         }
         Insert: {
+          annexes?: Json
+          approval_evidence?: string | null
           approved_at?: string | null
           approved_by?: string | null
           change_note?: string | null
           created_at?: string
           created_by?: string | null
-          dealer_id: string
+          custodian?: string | null
+          dealer_id?: string | null
           effective_from?: string | null
           file_name: string
           file_path: string
           id?: string
           mime?: string | null
+          modality?: string | null
+          required_phase?: string | null
           retired_at?: string | null
           retired_by?: string | null
           sha256: string
+          signers?: Json
           size?: number | null
           status?: string
           template_id: string
@@ -1903,20 +2076,26 @@ export type Database = {
           version_no: number
         }
         Update: {
+          annexes?: Json
+          approval_evidence?: string | null
           approved_at?: string | null
           approved_by?: string | null
           change_note?: string | null
           created_at?: string
           created_by?: string | null
-          dealer_id?: string
+          custodian?: string | null
+          dealer_id?: string | null
           effective_from?: string | null
           file_name?: string
           file_path?: string
           id?: string
           mime?: string | null
+          modality?: string | null
+          required_phase?: string | null
           retired_at?: string | null
           retired_by?: string | null
           sha256?: string
+          signers?: Json
           size?: number | null
           status?: string
           template_id?: string
@@ -1926,10 +2105,10 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "document_template_versions_template_fkey"
-            columns: ["dealer_id", "template_id"]
+            columns: ["template_id"]
             isOneToOne: false
             referencedRelation: "document_templates"
-            referencedColumns: ["dealer_id", "id"]
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -1938,31 +2117,52 @@ export type Database = {
           code: string
           created_at: string
           created_by: string | null
-          dealer_id: string
+          dealer_id: string | null
           document_type: string
+          family: string
+          fulfillment_mode: string
           id: string
           name: string
+          parent_code: string | null
+          process_code: string
+          rules: Json
+          scope: string
           status: string
+          variant_code: string | null
         }
         Insert: {
           code: string
           created_at?: string
           created_by?: string | null
-          dealer_id: string
+          dealer_id?: string | null
           document_type: string
+          family?: string
+          fulfillment_mode?: string
           id?: string
           name: string
+          parent_code?: string | null
+          process_code?: string
+          rules?: Json
+          scope?: string
           status?: string
+          variant_code?: string | null
         }
         Update: {
           code?: string
           created_at?: string
           created_by?: string | null
-          dealer_id?: string
+          dealer_id?: string | null
           document_type?: string
+          family?: string
+          fulfillment_mode?: string
           id?: string
           name?: string
+          parent_code?: string | null
+          process_code?: string
+          rules?: Json
+          scope?: string
           status?: string
+          variant_code?: string | null
         }
         Relationships: [
           {
@@ -1976,43 +2176,79 @@ export type Database = {
       }
       documents: {
         Row: {
+          artifact_id: string | null
           category: string | null
           created_at: string
           dealer_id: string
+          evidence_entity_id: string | null
+          evidence_entity_type: string | null
           file_path: string | null
           id: string
+          is_current: boolean
+          is_external_evidence: boolean
+          is_signed_copy: boolean
           mime: string | null
           name: string
+          review_notes: string | null
+          review_status: string
+          reviewed_at: string | null
+          reviewed_by: string | null
           sale_document_code: string | null
           sale_order_id: string | null
           size: number | null
+          supersedes_id: string | null
           uploaded_by: string | null
+          version: number
         }
         Insert: {
+          artifact_id?: string | null
           category?: string | null
           created_at?: string
           dealer_id: string
+          evidence_entity_id?: string | null
+          evidence_entity_type?: string | null
           file_path?: string | null
           id?: string
+          is_current?: boolean
+          is_external_evidence?: boolean
+          is_signed_copy?: boolean
           mime?: string | null
           name: string
+          review_notes?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           sale_document_code?: string | null
           sale_order_id?: string | null
           size?: number | null
+          supersedes_id?: string | null
           uploaded_by?: string | null
+          version?: number
         }
         Update: {
+          artifact_id?: string | null
           category?: string | null
           created_at?: string
           dealer_id?: string
+          evidence_entity_id?: string | null
+          evidence_entity_type?: string | null
           file_path?: string | null
           id?: string
+          is_current?: boolean
+          is_external_evidence?: boolean
+          is_signed_copy?: boolean
           mime?: string | null
           name?: string
+          review_notes?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
           sale_document_code?: string | null
           sale_order_id?: string | null
           size?: number | null
+          supersedes_id?: string | null
           uploaded_by?: string | null
+          version?: number
         }
         Relationships: [
           {
@@ -3068,49 +3304,68 @@ export type Database = {
         Row: {
           created_at: string
           created_by: string | null
+          customer_id: string | null
           dealer_id: string
           description: string
           entry_date: string
           entry_no: number
           id: string
+          invoice_id: string | null
           posted_at: string | null
           posted_by: string | null
           reversal_of: string | null
+          sale_order_id: string | null
           source_id: string | null
           source_type: string | null
           status: string
+          vehicle_id: string | null
         }
         Insert: {
           created_at?: string
           created_by?: string | null
+          customer_id?: string | null
           dealer_id: string
           description: string
           entry_date: string
           entry_no?: number
           id?: string
+          invoice_id?: string | null
           posted_at?: string | null
           posted_by?: string | null
           reversal_of?: string | null
+          sale_order_id?: string | null
           source_id?: string | null
           source_type?: string | null
           status?: string
+          vehicle_id?: string | null
         }
         Update: {
           created_at?: string
           created_by?: string | null
+          customer_id?: string | null
           dealer_id?: string
           description?: string
           entry_date?: string
           entry_no?: number
           id?: string
+          invoice_id?: string | null
           posted_at?: string | null
           posted_by?: string | null
           reversal_of?: string | null
+          sale_order_id?: string | null
           source_id?: string | null
           source_type?: string | null
           status?: string
+          vehicle_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "journal_entries_customer_fkey"
+            columns: ["dealer_id", "customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["dealer_id", "id"]
+          },
           {
             foreignKeyName: "journal_entries_dealer_id_fkey"
             columns: ["dealer_id"]
@@ -3119,10 +3374,31 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "journal_entries_invoice_fkey"
+            columns: ["invoice_id", "dealer_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id", "dealer_id"]
+          },
+          {
             foreignKeyName: "journal_entries_reversal_fkey"
             columns: ["dealer_id", "reversal_of"]
             isOneToOne: false
             referencedRelation: "journal_entries"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "journal_entries_sale_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "journal_entries_vehicle_fkey"
+            columns: ["dealer_id", "vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
             referencedColumns: ["dealer_id", "id"]
           },
         ]
@@ -3612,8 +3888,56 @@ export type Database = {
           },
         ]
       }
+      post_sale_claim_attachments: {
+        Row: {
+          claim_id: string
+          content_type: string
+          created_at: string
+          dealer_id: string
+          description: string | null
+          file_name: string
+          file_path: string
+          id: string
+          size_bytes: number
+          uploaded_by: string | null
+        }
+        Insert: {
+          claim_id: string
+          content_type: string
+          created_at?: string
+          dealer_id: string
+          description?: string | null
+          file_name: string
+          file_path: string
+          id?: string
+          size_bytes: number
+          uploaded_by?: string | null
+        }
+        Update: {
+          claim_id?: string
+          content_type?: string
+          created_at?: string
+          dealer_id?: string
+          description?: string | null
+          file_name?: string
+          file_path?: string
+          id?: string
+          size_bytes?: number
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_sale_claim_attachments_claim_fkey"
+            columns: ["dealer_id", "claim_id"]
+            isOneToOne: false
+            referencedRelation: "post_sale_claims"
+            referencedColumns: ["dealer_id", "id"]
+          }
+        ]
+      }
       post_sale_claims: {
         Row: {
+          assigned_to: string | null
           category: string
           claim_date: string
           closed_at: string | null
@@ -3622,14 +3946,19 @@ export type Database = {
           customer_id: string
           dealer_id: string
           description: string
+          due_at: string | null
+          first_response_at: string | null
           id: string
+          priority: string
           resolution: string | null
           sale_order_id: string | null
           status: string
           updated_at: string
+          urgent_reason: string | null
           vehicle_id: string | null
         }
         Insert: {
+          assigned_to?: string | null
           category: string
           claim_date?: string
           closed_at?: string | null
@@ -3638,14 +3967,19 @@ export type Database = {
           customer_id: string
           dealer_id: string
           description: string
+          due_at?: string | null
+          first_response_at?: string | null
           id?: string
+          priority?: string
           resolution?: string | null
           sale_order_id?: string | null
           status?: string
           updated_at?: string
+          urgent_reason?: string | null
           vehicle_id?: string | null
         }
         Update: {
+          assigned_to?: string | null
           category?: string
           claim_date?: string
           closed_at?: string | null
@@ -3654,14 +3988,25 @@ export type Database = {
           customer_id?: string
           dealer_id?: string
           description?: string
+          due_at?: string | null
+          first_response_at?: string | null
           id?: string
+          priority?: string
           resolution?: string | null
           sale_order_id?: string | null
           status?: string
           updated_at?: string
+          urgent_reason?: string | null
           vehicle_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "post_sale_claims_assigned_to_fkey"
+            columns: ["assigned_to"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "post_sale_claims_created_by_fkey"
             columns: ["created_by"]
@@ -3955,6 +4300,7 @@ export type Database = {
           customer_id: string | null
           dealer_id: string
           description: string | null
+          financing_leg_id: string | null
           id: string
           interest: number
           next_due_date: string | null
@@ -3971,6 +4317,7 @@ export type Database = {
           customer_id?: string | null
           dealer_id: string
           description?: string | null
+          financing_leg_id?: string | null
           id?: string
           interest?: number
           next_due_date?: string | null
@@ -3987,6 +4334,7 @@ export type Database = {
           customer_id?: string | null
           dealer_id?: string
           description?: string | null
+          financing_leg_id?: string | null
           id?: string
           interest?: number
           next_due_date?: string | null
@@ -4365,9 +4713,216 @@ export type Database = {
         }
         Relationships: []
       }
+      post_sale_followups: {
+        Row: {
+          attempts_count: number
+          completed_at: string | null
+          completed_by: string | null
+          created_at: string
+          customer_id: string | null
+          dealer_id: string
+          due_date: string
+          experience_comment: string | null
+          failure_details: string | null
+          failure_reported: boolean | null
+          had_mechanical_failure: boolean | null
+          id: string
+          order_no: string
+          response_time_ok: boolean | null
+          sale_order_id: string
+          status: string
+          suggestions: string | null
+          updated_at: string
+          vehicle_label: string | null
+        }
+        Insert: {
+          attempts_count?: number
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string
+          customer_id?: string | null
+          dealer_id: string
+          due_date: string
+          experience_comment?: string | null
+          failure_details?: string | null
+          failure_reported?: boolean | null
+          had_mechanical_failure?: boolean | null
+          id?: string
+          order_no: string
+          response_time_ok?: boolean | null
+          sale_order_id: string
+          status?: string
+          suggestions?: string | null
+          updated_at?: string
+          vehicle_label?: string | null
+        }
+        Update: {
+          attempts_count?: number
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string
+          customer_id?: string | null
+          dealer_id?: string
+          due_date?: string
+          experience_comment?: string | null
+          failure_details?: string | null
+          failure_reported?: boolean | null
+          had_mechanical_failure?: boolean | null
+          id?: string
+          order_no?: string
+          response_time_ok?: boolean | null
+          sale_order_id?: string
+          status?: string
+          suggestions?: string | null
+          updated_at?: string
+          vehicle_label?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_sale_followups_completed_by_fkey"
+            columns: ["completed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "post_sale_followups_same_dealer_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: true
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          }
+        ]
+      }
+      post_sale_followup_attempts: {
+        Row: {
+          attempt_no: number
+          attempted_at: string
+          attempted_by: string | null
+          dealer_id: string
+          followup_id: string
+          id: string
+          notes: string | null
+          outcome: string
+        }
+        Insert: {
+          attempt_no: number
+          attempted_at?: string
+          attempted_by?: string | null
+          dealer_id: string
+          followup_id: string
+          id?: string
+          notes?: string | null
+          outcome: string
+        }
+        Update: {
+          attempt_no?: number
+          attempted_at?: string
+          attempted_by?: string | null
+          dealer_id?: string
+          followup_id?: string
+          id?: string
+          notes?: string | null
+          outcome?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "post_sale_followup_attempts_attempted_by_fkey"
+            columns: ["attempted_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "post_sale_followup_attempts_followup_fkey"
+            columns: ["dealer_id", "followup_id"]
+            isOneToOne: false
+            referencedRelation: "post_sale_followups"
+            referencedColumns: ["dealer_id", "id"]
+          }
+        ]
+      }
+      sale_deliveries: {
+        Row: {
+          accessories: string | null
+          authorized_at: string | null
+          authorized_by: string | null
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          delivered_at: string
+          documents_delivered: string
+          id: string
+          keys_count: number
+          odometer_km: number
+          pending_commitments: string | null
+          received_by: string
+          sale_order_id: string
+          updated_at: string
+          updated_by: string | null
+          vehicle_condition: string
+        }
+        Insert: {
+          accessories?: string | null
+          authorized_at?: string | null
+          authorized_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          delivered_at: string
+          documents_delivered: string
+          id?: string
+          keys_count: number
+          odometer_km: number
+          pending_commitments?: string | null
+          received_by: string
+          sale_order_id: string
+          updated_at?: string
+          updated_by?: string | null
+          vehicle_condition: string
+        }
+        Update: {
+          accessories?: string | null
+          authorized_at?: string | null
+          authorized_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          delivered_at?: string
+          documents_delivered?: string
+          id?: string
+          keys_count?: number
+          odometer_km?: number
+          pending_commitments?: string | null
+          received_by?: string
+          sale_order_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          vehicle_condition?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_deliveries_authorized_by_fkey"
+            columns: ["authorized_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_deliveries_same_dealer_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: true
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          }
+        ]
+      }
       sale_agreements: {
         Row: {
           agreement_type: string
+          benefit_amount: number | null
+          benefit_km_limit: number | null
+          benefit_quantity: number | null
           assigned_to: string | null
           committed_date: string
           conditions: string | null
@@ -4388,10 +4943,14 @@ export type Database = {
           status_reason: string | null
           updated_at: string
           updated_by: string | null
+          valid_until: string | null
           vehicle_id: string | null
         }
         Insert: {
           agreement_type: string
+          benefit_amount?: number | null
+          benefit_km_limit?: number | null
+          benefit_quantity?: number | null
           assigned_to?: string | null
           committed_date: string
           conditions?: string | null
@@ -4412,10 +4971,14 @@ export type Database = {
           status_reason?: string | null
           updated_at?: string
           updated_by?: string | null
+          valid_until?: string | null
           vehicle_id?: string | null
         }
         Update: {
           agreement_type?: string
+          benefit_amount?: number | null
+          benefit_km_limit?: number | null
+          benefit_quantity?: number | null
           assigned_to?: string | null
           committed_date?: string
           conditions?: string | null
@@ -4436,6 +4999,7 @@ export type Database = {
           status_reason?: string | null
           updated_at?: string
           updated_by?: string | null
+          valid_until?: string | null
           vehicle_id?: string | null
         }
         Relationships: [
@@ -4468,6 +5032,57 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      sale_document_compliance: {
+        Row: {
+          dealer_id: string
+          document_code: string
+          id: string
+          is_stale: boolean
+          latest_artifact_id: string | null
+          review_notes: string | null
+          review_status: string
+          reviewed_at: string | null
+          reviewed_by: string | null
+          sale_order_id: string
+          signed_document_id: string | null
+          stale_reason: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          dealer_id: string
+          document_code: string
+          id?: string
+          is_stale?: boolean
+          latest_artifact_id?: string | null
+          review_notes?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          sale_order_id: string
+          signed_document_id?: string | null
+          stale_reason?: string | null
+          status: string
+          updated_at?: string
+        }
+        Update: {
+          dealer_id?: string
+          document_code?: string
+          id?: string
+          is_stale?: boolean
+          latest_artifact_id?: string | null
+          review_notes?: string | null
+          review_status?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          sale_order_id?: string
+          signed_document_id?: string | null
+          stale_reason?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
       sale_document_policies: {
         Row: {
@@ -4555,6 +5170,145 @@ export type Database = {
           },
         ]
       }
+      sale_order_financing_leg_charges: {
+        Row: {
+          amount_includes_tax: boolean
+          basis: string
+          basis_value: number
+          beneficiary_kind: string
+          beneficiary_name: string | null
+          concept: string
+          created_at: string
+          dealer_id: string
+          id: string
+          interest_on_charge: boolean
+          leg_id: string
+          mode: string
+          net_amount: number
+          position: number
+          sale_order_id: string
+          support_ref: string | null
+          tax_amount: number
+          tax_rate: number
+          tax_treatment: string
+          total_amount: number
+          waiver_authorized_by: string | null
+          waiver_cost_borne_by: string | null
+          waiver_reason: string | null
+        }
+        Insert: {
+          amount_includes_tax?: boolean
+          basis: string
+          basis_value: number
+          beneficiary_kind: string
+          beneficiary_name?: string | null
+          concept: string
+          created_at?: string
+          dealer_id: string
+          id?: string
+          interest_on_charge?: boolean
+          leg_id: string
+          mode: string
+          net_amount: number
+          position: number
+          sale_order_id: string
+          support_ref?: string | null
+          tax_amount: number
+          tax_rate?: number
+          tax_treatment?: string
+          total_amount: number
+          waiver_authorized_by?: string | null
+          waiver_cost_borne_by?: string | null
+          waiver_reason?: string | null
+        }
+        Update: {
+          amount_includes_tax?: boolean
+          basis?: string
+          basis_value?: number
+          beneficiary_kind?: string
+          beneficiary_name?: string | null
+          concept?: string
+          created_at?: string
+          dealer_id?: string
+          id?: string
+          interest_on_charge?: boolean
+          leg_id?: string
+          mode?: string
+          net_amount?: number
+          position?: number
+          sale_order_id?: string
+          support_ref?: string | null
+          tax_amount?: number
+          tax_rate?: number
+          tax_treatment?: string
+          total_amount?: number
+          waiver_authorized_by?: string | null
+          waiver_cost_borne_by?: string | null
+          waiver_reason?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_order_financing_leg_charges_leg_id_fkey"
+            columns: ["leg_id"]
+            isOneToOne: false
+            referencedRelation: "sale_order_financing_legs"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      sale_order_financing_legs: {
+        Row: {
+          annual_rate: number
+          contract_ref: string | null
+          created_at: string
+          creditor_kind: string
+          dealer_id: string
+          entity_name: string
+          financial_entity_id: string | null
+          id: string
+          position: number
+          principal: number
+          sale_order_id: string
+          term_months: number
+        }
+        Insert: {
+          annual_rate?: number
+          contract_ref?: string | null
+          created_at?: string
+          creditor_kind: string
+          dealer_id: string
+          entity_name: string
+          financial_entity_id?: string | null
+          id?: string
+          position: number
+          principal: number
+          sale_order_id: string
+          term_months?: number
+        }
+        Update: {
+          annual_rate?: number
+          contract_ref?: string | null
+          created_at?: string
+          creditor_kind?: string
+          dealer_id?: string
+          entity_name?: string
+          financial_entity_id?: string | null
+          id?: string
+          position?: number
+          principal?: number
+          sale_order_id?: string
+          term_months?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_order_financing_legs_financial_entity_id_fkey"
+            columns: ["financial_entity_id"]
+            isOneToOne: false
+            referencedRelation: "dealer_financial_entities"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       sale_orders: {
         Row: {
           bank_origin_destination: string | null
@@ -4581,6 +5335,7 @@ export type Database = {
           marbete_amount: number
           ncf_type: Database["public"]["Enums"]["ncf_type"] | null
           notes: string | null
+          operation_context: Json
           order_no: string
           origin_bank_id: string | null
           payment_method: string | null
@@ -4665,6 +5420,7 @@ export type Database = {
           marbete_amount?: number
           ncf_type?: Database["public"]["Enums"]["ncf_type"] | null
           notes?: string | null
+          operation_context?: Json
           order_no?: string
           origin_bank_id?: string | null
           payment_method?: string | null
@@ -4810,13 +5566,16 @@ export type Database = {
           currency: Database["public"]["Enums"]["currency"]
           dealer_id: string
           exchange_rate: number | null
+          has_pending_loan: boolean
           id: string
           notes: string | null
           owner_authorization_ref: string | null
           owner_id: string
+          pending_loan_amount: number
           purchase_order_id: string
           received_at: string
           sale_order_id: string
+          settlement_mode: string
           status: string
           vehicle_id: string
           void_reason: string | null
@@ -4984,17 +5743,17 @@ export type Database = {
           },
           {
             foreignKeyName: "sale_document_artifacts_template_fkey"
-            columns: ["dealer_id", "template_id"]
+            columns: ["template_id"]
             isOneToOne: false
             referencedRelation: "document_templates"
-            referencedColumns: ["dealer_id", "id"]
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "sale_document_artifacts_version_fkey"
-            columns: ["dealer_id", "template_version_id"]
+            columns: ["template_version_id"]
             isOneToOne: false
             referencedRelation: "document_template_versions"
-            referencedColumns: ["dealer_id", "id"]
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -6292,6 +7051,7 @@ export type Database = {
           photos: string[]
           placa_amount: number | null
           placa_currency: Database["public"]["Enums"]["currency"]
+          plate: string | null
           purchase_currency: Database["public"]["Enums"]["currency"]
           purchase_price: number | null
           source: string
@@ -6299,6 +7059,7 @@ export type Database = {
           stock_no: string
           supplier_id: string | null
           transmission: string | null
+          vehicle_type: string | null
           updated_at: string
           vin: string
           year: number | null
@@ -6425,6 +7186,51 @@ export type Database = {
     },
     Functions: {
       validate_sale_order_documents: { Args: { p_order_id: string; p_dealer_id: string; p_stage: string }; Returns: Json }
+      resolve_sale_operation_context: { Args: { p_order_id: string; p_dealer_id: string }; Returns: Json }
+      document_rule_applies: { Args: { p_process_code: string; p_rules: Json; p_ctx: Json }; Returns: boolean }
+      record_generated_document_compliance: {
+        Args: {
+          p_dealer_id: string
+          p_sale_order_id: string
+          p_document_code: string
+          p_artifact_id: string
+          p_requires_signature: boolean
+        }
+        Returns: undefined
+      }
+      register_sale_document_upload: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_sale_order_id: string
+          p_sale_document_code: string
+          p_name: string
+          p_category: string
+          p_file_path: string
+          p_mime: string
+          p_size: number
+          p_artifact_id: string | null
+          p_is_signed_copy: boolean
+          p_is_external_evidence: boolean
+          p_evidence_entity_type: string | null
+          p_evidence_entity_id: string | null
+          p_requires_artifact_link: boolean
+        }
+        Returns: string
+      }
+      review_sale_document: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_sale_order_id: string
+          p_document_id: string
+          p_expected_document_code: string | null
+          p_decision: string
+          p_review_notes: string | null
+          p_requires_artifact_link: boolean
+        }
+        Returns: string
+      }
       create_dealer_sale_fee_policy_draft: {
         Args: {
           p_actor_id: string
@@ -6470,7 +7276,30 @@ export type Database = {
       activate_sale_document_policy: { Args: { p_policy_id: string; p_actor_profile_id: string }; Returns: string }
       retire_sale_document_policy: { Args: { p_policy_id: string; p_actor_profile_id: string }; Returns: string }
       approve_document_template_version: { Args: { p_actor_id: string; p_dealer_id: string; p_effective_from: string; p_version_id: string }; Returns: string }
+      admin_approve_global_template_version: { Args: { p_actor_id: string; p_effective_from: string; p_version_id: string }; Returns: string }
+      admin_retire_global_template_version: { Args: { p_actor_id: string; p_version_id: string }; Returns: string }
       close_accounting_period: { Args: { p_period_id: string; p_reason: string }; Returns: undefined }
+      get_accounting_event_reconciliation: {
+        Args: { p_from?: string | null; p_to?: string | null }
+        Returns: {
+          currency: Database["public"]["Enums"]["currency"]
+          customer_id: string | null
+          document_no: string
+          entry_no: number | null
+          event_date: string
+          event_scope: string
+          expected_amount: number
+          invoice_id: string | null
+          journal_entry_id: string | null
+          last_error: string | null
+          outbox_status: string | null
+          posted_amount: number
+          reconciliation_status: string
+          source_id: string
+          source_type: string
+          vehicle_id: string | null
+        }[]
+      }
       reopen_accounting_period: { Args: { p_period_id: string; p_reason: string }; Returns: undefined }
       activate_dealer_accounting_profile: { Args: { p_actor_id: string; p_approver_function: string; p_approver_name: string; p_effective_from: string; p_evidence_reference: string; p_profile_id: string }; Returns: string }
       has_active_accounting_profile: { Args: { p_dealer_id: string }; Returns: boolean }
@@ -6587,6 +7416,20 @@ export type Database = {
         }
         Returns: undefined
       }
+      internal_set_sale_order_financing_legs: {
+        Args: {
+          p_dealer_id: string
+          p_legs: Json
+          p_order_id: string
+        }
+        Returns: undefined
+      }
+      sale_leg_financed_charges: {
+        Args: {
+          p_leg_id: string
+        }
+        Returns: number
+      }
       create_consignment_settlement: {
         Args: {
           p_actor_id: string
@@ -6644,6 +7487,14 @@ export type Database = {
           vehicle_vin: string | null
           vehicle_year: number | null
         }[]
+      }
+      record_followup_attempt: {
+        Args: { p_followup_id: string; p_notes?: string | null; p_outcome: string; p_survey?: Json | null }
+        Returns: string
+      }
+      authorize_sale_delivery: {
+        Args: { p_order_id: string }
+        Returns: undefined
       }
       get_service_claim_orders: {
         Args: { p_claim_order_ids?: string[] | null; p_customer_id?: string | null }
@@ -6853,6 +7704,10 @@ export type Database = {
       }
       cancel_sale_order_with_initial_payment: {
         Args: { p_actor_id: string; p_dealer_id: string; p_order_id: string }
+        Returns: undefined
+      }
+      cancel_sale_order_with_agreements: {
+        Args: { p_order_id: string; p_reason: string }
         Returns: undefined
       }
       record_supplier_payable_payment: {

@@ -28,7 +28,7 @@ export default async function UsersPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Usuarios y roles" description="Gestión del equipo del concesionario (RBAC)" />
+      <PageHeader title="Usuarios y roles" description="Gestión del equipo del concesionario y sus permisos" />
       <UsersClient
         users={(users ?? []) as never}
         invitations={(invitations ?? []) as never}

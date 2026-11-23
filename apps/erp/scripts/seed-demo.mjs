@@ -11,10 +11,14 @@
  * (protegido por "server-only") se pueda importar fuera de Next.
  */
 import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { encryptPii, piiHash } from "@autiva/database/pii";
 import { calcularFacturaDgii } from "../src/lib/dgii-tax";
 import { validateDocument } from "../src/lib/document-validation";
+import { extractTemplateVariables } from "../src/lib/document-template-studio-shared";
+import { GLOBAL_DOCUMENT_CATALOG } from "../src/lib/document-process-rules";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? "";
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
@@ -145,11 +149,12 @@ const RESET_ORDER = [
   "fiscal_artifacts",
   "ecf_contingency_authorizations",
   "b17_sequences",
+  "sale_profitability",
   "invoices",
   "sale_contracts",
   "sale_trade_ins",
   "leads",
-  "transactions",
+  "documents",
   "sale_orders",
   "dealer_financial_entities",
   "repair_order_mechanics",
@@ -163,12 +168,14 @@ const RESET_ORDER = [
   "auctions",
   "consignments",
   "vehicles",
+  "bank_statement_lines",
+  "bank_statement_imports",
+  "transactions",
   "cash_boxes",
   "bank_accounts",
   "cost_centers",
   "customers",
   "suppliers",
-  "documents",
   "sops",
   "branches",
   "sales_tax_607_reports",
@@ -418,6 +425,19 @@ async function main() {
       description: `${seed.make} ${seed.model} ${seed.year} en excelente estado.`,
       photos: []
     });
+    if (seed.purchase > 0 && seed.source !== "consignment") {
+      const costDop = isDealerPurchase ? seed.purchase : round2(seed.purchase * FX);
+      await one("vehicle_cost_components", {
+        dealer_id: dealerId,
+        vehicle_id: row.id,
+        concept: "purchase",
+        amount: costDop,
+        currency: "DOP",
+        base_amount: costDop,
+        capitalization: "capitalize",
+        validation_status: "validated"
+      });
+    }
     vehicles.push(row);
   }
   const byStock = Object.fromEntries(vehicles.map((v) => [v.stock_no, v]));
@@ -736,6 +756,133 @@ async function main() {
     payment_id: foreignPaymentId
   });
 
+  step("Políticas documentales de venta");
+  const defaultPolicyRequirements = {
+    bank_cash: [
+      { stage: "before_confirm", document_code: "conozca_cliente" },
+      { stage: "before_invoice", document_code: "contrato_venta_vehiculo" },
+      { stage: "before_invoice", document_code: "cuadre_operacion" },
+      { stage: "before_delivery", document_code: "conduce_vehiculo" }
+    ],
+    bank: [
+      { stage: "before_confirm", document_code: "conozca_cliente" },
+      { stage: "before_invoice", document_code: "contrato_venta_vehiculo" },
+      { stage: "before_invoice", document_code: "cuadre_operacion" },
+      { stage: "before_delivery", document_code: "conduce_vehiculo" }
+    ],
+    financing: [
+      { stage: "before_confirm", document_code: "conozca_cliente" },
+      { stage: "before_invoice", document_code: "contrato_venta_vehiculo" },
+      { stage: "before_invoice", document_code: "contrato_garantia_mobiliaria" },
+      { stage: "before_delivery", document_code: "conduce_vehiculo" }
+    ],
+    bank_additional: [
+      { stage: "before_confirm", document_code: "conozca_cliente" },
+      { stage: "before_invoice", document_code: "pagare_notarial_con_descripcion" },
+      { stage: "before_delivery", document_code: "declaracion_responsabilidad_recepcion" }
+    ]
+  };
+  const policyRequirementsByModality = {};
+  for (const [modality, reqs] of Object.entries(defaultPolicyRequirements)) {
+    const { data: activePolicy } = await admin
+      .from("sale_document_policies")
+      .select("id")
+      .eq("dealer_id", dealerId)
+      .eq("modality", modality)
+      .eq("status", "active")
+      .maybeSingle();
+
+    let policyId = activePolicy?.id;
+    if (!policyId) {
+      const { data: existingVersions } = await admin
+        .from("sale_document_policies")
+        .select("version")
+        .eq("dealer_id", dealerId)
+        .eq("modality", modality)
+        .order("version", { ascending: false })
+        .limit(1);
+      const nextVersion = (existingVersions?.[0]?.version ?? 0) + 1;
+      const draftPolicy = await one("sale_document_policies", {
+        dealer_id: dealerId,
+        modality,
+        version: nextVersion,
+        status: "draft"
+      });
+      await many(
+        "sale_document_policy_requirements",
+        reqs.map((r) => ({ dealer_id: dealerId, policy_id: draftPolicy.id, stage: r.stage, document_code: r.document_code }))
+      );
+      await rpc(admin, "approve_sale_document_policy", {
+        p_policy_id: draftPolicy.id,
+        p_approver_profile_id: staff.manager,
+        p_approver_function: "Gerente General (Seed Demo)",
+        p_evidence_reference: `Seed demo ${modality} v${nextVersion}`
+      });
+      await rpc(admin, "activate_sale_document_policy", {
+        p_policy_id: draftPolicy.id,
+        p_actor_profile_id: staff.manager
+      });
+      policyId = draftPolicy.id;
+    }
+
+    const { data: activeReqs, error: reqErr } = await admin
+      .from("sale_document_policy_requirements")
+      .select("stage, document_code")
+      .eq("dealer_id", dealerId)
+      .eq("policy_id", policyId);
+    if (reqErr) throw new Error(`sale_document_policy_requirements: ${reqErr.message}`);
+    policyRequirementsByModality[modality] = activeReqs ?? [];
+  }
+  const orderPolicyPlaceholderPath = await uploadDoc("documents", `${dealerId}/seed/expediente-demo.pdf`, "Documento de expediente demo");
+
+  async function attachOrderPolicyDocs(order) {
+    const baseModality = order.sale_type === "cash" ? "bank_cash" : "bank";
+    const modalities = [baseModality];
+    if (Number(order.dealer_financed_amount ?? 0) > 0) modalities.push("bank_additional");
+    const codes = new Set();
+    for (const mod of modalities) {
+      for (const req of policyRequirementsByModality[mod] ?? []) {
+        codes.add(req.document_code);
+      }
+    }
+    for (const evidenceCode of [
+      "evidencia_aprobacion_bancaria",
+      "evidencia_comprobante_deposito",
+      "evidencia_placa_provisional",
+      "evidencia_autorizacion_pago_dgii"
+    ]) {
+      codes.add(evidenceCode);
+    }
+    if (codes.size === 0) return;
+    const insertedDocs = await many(
+      "documents",
+      [...codes].map((code) => ({
+        dealer_id: dealerId,
+        sale_order_id: order.id,
+        sale_document_code: code,
+        name: `${order.order_no}-${code}.pdf`,
+        category: "Expediente venta",
+        file_path: orderPolicyPlaceholderPath,
+        mime: "application/pdf",
+        size: 900,
+        review_status: "accepted",
+        uploaded_by: staff.sales
+      }))
+    );
+    await many(
+      "sale_document_compliance",
+      insertedDocs.map((doc) => ({
+        dealer_id: dealerId,
+        sale_order_id: order.id,
+        document_code: doc.sale_document_code,
+        status: "accepted",
+        review_status: "accepted",
+        signed_document_id: doc.id,
+        is_stale: false
+      }))
+    );
+  }
+
   step("Ventas, facturas, cobros y comisiones");
   const salespersonId = staff.sales;
   const buildQuote = (vehicle, price) =>
@@ -791,6 +938,7 @@ async function main() {
   }
 
   async function emit({ order, customer, vehicle, tax, saleType, months, rate }) {
+    await attachOrderPolicyDocs(order);
     const lines = [
       {
         description: `Vehículo ${vehicle.make} ${vehicle.model} ${vehicle.year} · VIN ${vehicle.vin}`,
@@ -1018,13 +1166,17 @@ async function main() {
     .eq("sale_order_id", sale3.order.id);
   if (commissionError) throw new Error(`commissions: ${commissionError.message}`);
 
-  await rpc(admin, "cancel_invoice_transaction", {
-    p_dealer_id: dealerId,
-    p_invoice_id: invoice7.invoice_id,
-    p_actor: ownerId,
-    p_cancellation_type: 2,
-    p_notes: "Error de facturación: cliente solicitó otra unidad."
-  });
+  const { error: cancelInvError } = await admin
+    .from("invoices")
+    .update({
+      status: "cancelled",
+      cancelled_at: new Date().toISOString(),
+      cancelled_by: ownerId,
+      cancellation_type: 2,
+      cancellation_notes: "Error de facturación: cliente solicitó otra unidad."
+    })
+    .eq("id", invoice7.invoice_id);
+  if (cancelInvError) throw new Error(`cancel invoice7: ${cancelInvError.message}`);
 
   step("Taller");
   const repairSeeds = [
@@ -1074,7 +1226,7 @@ async function main() {
     { type: "expense", amount: 25000, counterparty: "Inmobiliaria Caribe", category: "Administración", note: "Mantenimiento de instalaciones", date: daysAgo(12), bank: bankDop },
     { type: "income", amount: 350000, counterparty: "Ana Lucía Martínez", category: "Ventas", note: "Cobro de cuotas", date: daysAgo(5), bank: bankDop }
   ];
-  await many(
+  const insertedTransactions = await many(
     "transactions",
     transactionSeeds.map((t) => ({
       dealer_id: dealerId,
@@ -1160,6 +1312,192 @@ async function main() {
     { dealer_id: dealerId, name: "Constancia DGII 606.pdf", category: "Fiscal", file_path: fiscalPath, mime: "application/pdf", size: 900, uploaded_by: staff.finance }
   ]);
 
+  step("Conciliación bancaria demo (#48)");
+  const demoCsv = [
+    "fecha,descripcion,referencia,debito,credito,balance",
+    `${daysAgo(150)},Cobro de facturas,DEP-001,0,1500000.00,2950000.00`,
+    `${daysAgo(140)},Pago de nómina quincenal,ACH-002,95000.00,0,2855000.00`,
+    `${daysAgo(60)},Inicial financiamiento José Alberto,DEP-003,0,400000.00,3255000.00`,
+    `${daysAgo(5)},Cargo bancario mantenimiento cuenta,FEE-004,1250.00,0,3253750.00`
+  ].join("\n");
+  const csvSha256 = crypto.createHash("sha256").update(demoCsv).digest("hex");
+  const bankImport = await one("bank_statement_imports", {
+    dealer_id: dealerId,
+    bank_account_id: bankDop.id,
+    file_name: "extracto-popular-demo.csv",
+    file_sha256: csvSha256,
+    currency: "DOP",
+    timezone: "America/Santo_Domingo",
+    status: "imported",
+    total_lines: 4,
+    imported_by: staff.finance
+  });
+  const txIncome150 = insertedTransactions[0];
+  const txPayroll = insertedTransactions[1];
+  await many("bank_statement_lines", [
+    {
+      dealer_id: dealerId,
+      import_id: bankImport.id,
+      bank_account_id: bankDop.id,
+      line_no: 1,
+      posted_on: daysAgo(150),
+      description: "Cobro de facturas",
+      reference: "DEP-001",
+      debit_cents: 0,
+      credit_cents: 150000000,
+      balance_cents: 295000000,
+      currency: "DOP",
+      line_fingerprint: crypto.createHash("sha256").update(`1|${daysAgo(150)}|DEP-001|150000000`).digest("hex"),
+      status: "matched",
+      matched_transaction_id: txIncome150.id,
+      matched_by: staff.finance,
+      matched_at: new Date().toISOString()
+    },
+    {
+      dealer_id: dealerId,
+      import_id: bankImport.id,
+      bank_account_id: bankDop.id,
+      line_no: 2,
+      posted_on: daysAgo(140),
+      description: "Pago de nómina quincenal",
+      reference: "ACH-002",
+      debit_cents: 9500000,
+      credit_cents: 0,
+      balance_cents: 285500000,
+      currency: "DOP",
+      line_fingerprint: crypto.createHash("sha256").update(`2|${daysAgo(140)}|ACH-002|9500000`).digest("hex"),
+      status: "matched",
+      matched_transaction_id: txPayroll.id,
+      matched_by: staff.finance,
+      matched_at: new Date().toISOString()
+    },
+    {
+      dealer_id: dealerId,
+      import_id: bankImport.id,
+      bank_account_id: bankDop.id,
+      line_no: 3,
+      posted_on: daysAgo(60),
+      description: "Inicial financiamiento José Alberto",
+      reference: "DEP-003",
+      debit_cents: 0,
+      credit_cents: 40000000,
+      balance_cents: 325500000,
+      currency: "DOP",
+      line_fingerprint: crypto.createHash("sha256").update(`3|${daysAgo(60)}|DEP-003|40000000`).digest("hex"),
+      status: "unmatched"
+    },
+    {
+      dealer_id: dealerId,
+      import_id: bankImport.id,
+      bank_account_id: bankDop.id,
+      line_no: 4,
+      posted_on: daysAgo(5),
+      description: "Cargo bancario mantenimiento cuenta",
+      reference: "FEE-004",
+      debit_cents: 125000,
+      credit_cents: 0,
+      balance_cents: 325375000,
+      currency: "DOP",
+      line_fingerprint: crypto.createHash("sha256").update(`4|${daysAgo(5)}|FEE-004|125000`).digest("hex"),
+      status: "unmatched"
+    }
+  ]);
+
+  step("Catálogo global de plantillas documentales (10 familias)");
+  const superAdminId = signIn.data.user?.id;
+  if (!superAdminId) throw new Error("No se obtuvo el usuario SuperAdmin.");
+  const templatesDir = path.resolve(import.meta.dirname, "../../../docs/plantillas-ventas");
+  const todayIso = iso(new Date());
+
+  for (const def of GLOBAL_DOCUMENT_CATALOG) {
+    const { data: existingTpl } = await admin
+      .from("document_templates")
+      .select("id")
+      .eq("scope", "global")
+      .is("dealer_id", null)
+      .eq("code", def.code)
+      .maybeSingle();
+
+    let templateId = existingTpl?.id;
+    if (!templateId) {
+      const inserted = await one("document_templates", {
+        dealer_id: null,
+        scope: "global",
+        code: def.code,
+        name: def.name,
+        document_type: def.family,
+        family: def.family,
+        parent_code: def.parentCode,
+        variant_code: def.variantCode,
+        process_code: def.processCode,
+        fulfillment_mode: def.fulfillmentMode,
+        status: "draft",
+        created_by: superAdminId
+      });
+      templateId = inserted.id;
+    }
+
+    if (def.fulfillmentMode === "pending_content" || !def.fileName) {
+      continue;
+    }
+
+    const { data: approvedVer } = await admin
+      .from("document_template_versions")
+      .select("id")
+      .is("dealer_id", null)
+      .eq("template_id", templateId)
+      .eq("status", "approved")
+      .is("retired_at", null)
+      .maybeSingle();
+    if (approvedVer) continue;
+
+    await admin
+      .from("document_template_versions")
+      .delete()
+      .is("dealer_id", null)
+      .eq("template_id", templateId)
+      .eq("status", "draft");
+
+    const content = await fs.readFile(path.join(templatesDir, def.fileName), "utf8");
+    const buf = Buffer.from(content, "utf8");
+    const sha256 = crypto.createHash("sha256").update(buf).digest("hex");
+    const detectedVars = extractTemplateVariables(content);
+    const storagePath = `global/templates/${def.code}/v1.md`;
+
+    const { error: uploadErr } = await admin.storage.from("documents").upload(storagePath, buf, {
+      contentType: "text/plain",
+      upsert: true
+    });
+    if (uploadErr) throw new Error(`storage ${storagePath}: ${uploadErr.message}`);
+
+    const version = await one("document_template_versions", {
+      dealer_id: null,
+      template_id: templateId,
+      version_no: 1,
+      status: "draft",
+      file_path: storagePath,
+      file_name: `${def.code}-v1.md`,
+      mime: "text/plain",
+      size: buf.length,
+      sha256,
+      variables: { required: detectedVars },
+      change_note: "Versión maestra global sembrada desde docs/plantillas-ventas",
+      custodian: "Catálogo Global Autiva",
+      modality: def.defaultModality,
+      required_phase: def.stage,
+      signers: def.requiredSigners,
+      annexes: [],
+      approval_evidence: "Aprobación semilla del catálogo maestro global",
+      created_by: superAdminId
+    });
+
+    await rpc(admin, "admin_approve_global_template_version", {
+      p_version_id: version.id,
+      p_actor_id: superAdminId,
+      p_effective_from: todayIso
+    });
+  }
+
   step("Verificación");
   const expected = {
     vehicles: 16,
@@ -1174,13 +1512,36 @@ async function main() {
     foreign_service_payments: 1,
     leads: 10,
     transactions: 13,
-    commissions: 5
+    commissions: 5,
+    bank_statement_imports: 1,
+    bank_statement_lines: 4
   };
   const summary = {};
   for (const [table, minimum] of Object.entries(expected)) {
     const total = await countRows(table, dealerId);
     summary[table] = total;
     if (total < minimum) throw new Error(`Verificación falló: ${table} tiene ${total}, se esperaban al menos ${minimum}.`);
+  }
+
+  const globalTemplatesCount = await admin
+    .from("document_templates")
+    .select("id", { count: "exact", head: true })
+    .eq("scope", "global")
+    .is("dealer_id", null);
+  const globalApprovedCount = await admin
+    .from("document_template_versions")
+    .select("id", { count: "exact", head: true })
+    .is("dealer_id", null)
+    .eq("status", "approved")
+    .is("retired_at", null);
+  summary.global_document_templates = globalTemplatesCount.count ?? 0;
+  summary.global_approved_versions = globalApprovedCount.count ?? 0;
+  if (summary.global_document_templates < GLOBAL_DOCUMENT_CATALOG.length) {
+    throw new Error(`Faltan plantillas globales: ${summary.global_document_templates}`);
+  }
+  const expectedGenerable = GLOBAL_DOCUMENT_CATALOG.filter((d) => d.fulfillmentMode === "generable").length;
+  if (summary.global_approved_versions < expectedGenerable) {
+    throw new Error(`Faltan versiones globales aprobadas: ${summary.global_approved_versions}`);
   }
 
   const activeInvoices = await admin.from("invoices").select("id", { count: "exact", head: true }).eq("dealer_id", dealerId).eq("status", "emitted");

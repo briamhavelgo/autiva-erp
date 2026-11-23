@@ -80,7 +80,7 @@ export function VehicleCostComponentsCard({
       <CardHeader><CardTitle>Costo histórico por VIN</CardTitle></CardHeader>
       <CardContent className="space-y-4">
         <p className="text-xs text-muted-foreground">
-          Composición provisional C-05. Un costo sin componentes validados queda como <b>pendiente de validar</b> y no produce margen definitivo.
+          Un costo sin componentes validados queda como <b>pendiente de validar</b> y no produce margen definitivo.
         </p>
         <p className="text-sm">Costo validado capitalizado: <b>{fmtMoney(validatedTotal, "DOP")}</b></p>
 

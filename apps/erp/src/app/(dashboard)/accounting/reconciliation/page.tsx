@@ -1,10 +1,12 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { fmtMoney } from "@/lib/format";
 import { ACCOUNTING_CONTROL_ROLES, reconcileAuxiliaryControls } from "@/lib/accounting-reconciliation";
+import { canViewModule } from "@/lib/permissions";
 
 const ROLE_LABELS: Record<(typeof ACCOUNTING_CONTROL_ROLES)[number], string> = {
   accounts_receivable: "Cuentas por cobrar",
@@ -21,6 +23,7 @@ export default async function AccountingReconciliationPage({
 }) {
   const filters = await searchParams;
   const session = await requireActiveDealer();
+  if (!canViewModule(session.profile.role, "finance")) notFound();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
   const [{ data: periods, error: periodsError }, { data: profile }] = await Promise.all([

@@ -1,9 +1,12 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { DownloadPdfButton, PrintButton } from "@/components/print-button";
 import { fmtMoney, fmtDate } from "@/lib/format";
+import { financingLegLabel } from "@/lib/financing-legs";
 import { canViewModule } from "@/lib/permissions";
 import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { createSupabaseArtifactStore } from "@/lib/sale-document-artifacts";
@@ -34,6 +37,7 @@ function contractHtml(input: {
   dealerFinanced: string;
   dealerTerm: number;
   dealerRate: number;
+  financingLegs?: Array<{ label: string; amount: string; term: number; rate: number }>;
   fees: {
     chargeable: Array<{ label: string; amount: string }>;
     nonChargeable: Array<{ label: string; amount: string; modeLabel: string }>;
@@ -74,8 +78,9 @@ function contractHtml(input: {
   <p style="margin: 10px 0;">La forma de pago es la siguiente:</p>
   <ul style="margin: 6px 0 12px; padding-left: 18px;">
     <li style="margin: 4px 0;">Cuota inicial: ${escapeHtml(input.downPayment)}</li>
-    ${input.term > 0 ? `<li style="margin: 4px 0;">Financiamiento bancario: ${escapeHtml(input.bankFinanced)}${input.financingInstitution ? ` · ${escapeHtml(input.financingInstitution)}` : ""}</li><li style="margin: 4px 0;">Plazo banco: ${input.term} meses · Tasa anual: ${input.rate}%</li>` : ""}
-    ${input.dealerTerm > 0 ? `<li style="margin: 4px 0;">Financiamiento directo del dealer: ${escapeHtml(input.dealerFinanced)}</li><li style="margin: 4px 0;">Plazo dealer: ${input.dealerTerm} meses · Tasa anual: ${input.dealerRate}%</li>` : ""}
+    ${(input.financingLegs ?? []).map((leg) => `<li style="margin: 4px 0;">${escapeHtml(leg.label)}: ${escapeHtml(leg.amount)}${leg.term > 0 ? ` · Plazo: ${leg.term} meses · Tasa anual: ${leg.rate}%` : ""}</li>`).join("")}
+    ${(input.financingLegs ?? []).length === 0 && input.term > 0 ? `<li style="margin: 4px 0;">Financiamiento bancario: ${escapeHtml(input.bankFinanced)}${input.financingInstitution ? ` · ${escapeHtml(input.financingInstitution)}` : ""}</li><li style="margin: 4px 0;">Plazo banco: ${input.term} meses · Tasa anual: ${input.rate}%</li>` : ""}
+    ${(input.financingLegs ?? []).length === 0 && input.dealerTerm > 0 ? `<li style="margin: 4px 0;">Financiamiento directo del dealer: ${escapeHtml(input.dealerFinanced)}</li><li style="margin: 4px 0;">Plazo dealer: ${input.dealerTerm} meses · Tasa anual: ${input.dealerRate}%</li>` : ""}
   </ul>
 
   <h3 style="font-size: 13px; margin: 15px 0 8px;">TERCERO — ENTREGA</h3>
@@ -111,18 +116,37 @@ export default async function ContractPage({ params }: { params: Promise<{ order
   if (!order) notFound();
 
   const dealerId = session.profile.dealer_id!;
-  const [{ data: dealer }, { data: feeRows }] = await Promise.all([
+  const [{ data: dealer }, { data: feeRows }, { data: legRows }] = await Promise.all([
     supabase.from("dealers").select("name, legal_name, rnc, address, logo_url").eq("id", dealerId).maybeSingle(),
-    supabase.from("sale_order_fees").select("concept, amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("sort_order")
+    supabase.from("sale_order_fees").select("concept, amount, base_amount, currency, mode").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("sort_order"),
+    supabase.from("sale_order_financing_legs").select("id, position, creditor_kind, entity_name, principal, annual_rate, term_months").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position")
   ]);
   if (!dealer) notFound();
   const approvedTemplate = await createSupabaseArtifactStore(createSupabaseAdminClient()).findApprovedTemplateVersion(dealerId, "contrato_venta_vehiculo");
   if (!approvedTemplate) {
+    const canConfigureDocs = canViewModule(session.profile.role, "settings");
     return (
       <main className="min-h-screen bg-muted/40 p-6" aria-label="Contrato no disponible">
         <div className="mx-auto max-w-2xl rounded-lg border bg-card p-6 text-sm">
           <h1 className="text-lg font-semibold">Contrato no disponible</h1>
           <p className="mt-2 text-muted-foreground">Falta un modelo de contrato aprobado y vigente. La generación legal permanece bloqueada hasta registrar la aprobación correspondiente.</p>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Link
+              href={`/sales/${orderId}`}
+              className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-accent"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Volver a la orden
+            </Link>
+            {canConfigureDocs ? (
+              <Link
+                href="/settings/documents"
+                className="inline-flex items-center rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:opacity-90"
+              >
+                Configurar plantillas
+              </Link>
+            ) : null}
+          </div>
         </div>
       </main>
     );
@@ -175,6 +199,7 @@ export default async function ContractPage({ params }: { params: Promise<{ order
     dealerFinanced: fmtMoney(order.dealer_financed_amount ?? 0, order.sale_currency),
     dealerTerm: order.dealer_term_months ?? 0,
     dealerRate: order.dealer_interest_rate ?? 0,
+    financingLegs: (legRows ?? []).map((leg) => ({ label: financingLegLabel(leg), amount: fmtMoney(leg.principal, order.sale_currency), term: leg.term_months, rate: Number(leg.annual_rate) })),
     fees: feeView,
     financingInstitution: order.financing_institution ?? null,
     salesperson: order.profiles?.full_name ?? null

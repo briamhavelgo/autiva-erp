@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
 import { requireActiveDealer } from "@autiva/auth";
+import { JournalLinkPanel } from "@/components/journal-link-panel";
+import { SaleDossierPanel } from "@/components/sale-dossier-panel";
 import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { Badge, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
@@ -89,6 +92,13 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
   return (
     <div className="space-y-6">
       <div>
+        <Link
+          href="/inventory"
+          className="mb-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Volver a inventario
+        </Link>
         <h1 className="text-2xl font-semibold">
           {vehicle.make} {vehicle.model} {vehicle.year}
         </h1>
@@ -342,6 +352,9 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
           </Card>
         </div>
       </div>
+
+      <SaleDossierPanel vehicleId={vehicle.id} />
+      <JournalLinkPanel vehicleId={vehicle.id} />
 
       <Card>
         <CardHeader>

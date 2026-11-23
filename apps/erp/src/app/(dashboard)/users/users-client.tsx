@@ -100,7 +100,6 @@ export function UsersClient({
           </Avatar>
           <div>
             <p className="font-medium text-foreground">{u.full_name || "Sin nombre"}</p>
-            <p className="text-xs text-muted-foreground">{u.id.slice(0, 8)}…</p>
           </div>
         </div>
       )
@@ -123,11 +122,13 @@ export function UsersClient({
       sortValue: (u) => u.created_at,
       cell: (u) => new Date(u.created_at).toLocaleDateString("es-DO", { dateStyle: "medium" })
     },
-    {
-      key: "actions",
-      header: "Acciones",
-      cell: (u) => <UserRowActions user={{ id: u.id, full_name: u.full_name }} role={u.role} isActive={u.is_active} canManage={canManage} currentUserId={currentUserId} />
-    }
+    ...(canManage
+      ? [{
+          key: "actions",
+          header: "Acciones",
+          cell: (u: UserRow) => <UserRowActions user={{ id: u.id, full_name: u.full_name }} role={u.role} isActive={u.is_active} canManage={canManage} currentUserId={currentUserId} />
+        }]
+      : [])
   ];
 
   const invitationColumns: Column<InvitationRow>[] = [

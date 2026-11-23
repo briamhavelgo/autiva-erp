@@ -24,7 +24,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const supabase = await createSupabaseServerClient();
   const { data: document, error } = await supabase
     .from("documents")
-    .select("id, file_path, sale_order_id")
+    .select("id, file_path, sale_order_id, sale_document_code, version")
     .eq("id", id)
     .eq("dealer_id", dealerId)
     .maybeSingle();
@@ -53,6 +53,16 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: "No se pudo abrir el documento." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
   }
 
-  await logAudit({ action: "custom", entity: "dealer_document", entityId: id, meta: { event: "download" }, dealerId });
+  // Solo identificadores y tipo: sin nombre del archivo ni datos del cliente.
+  await logAudit({
+    action: "custom",
+    entity: "dealer_document",
+    entityId: id,
+    meta: {
+      event: "download",
+      ...(document.sale_order_id ? { order_id: document.sale_order_id, sale_document_code: document.sale_document_code, version: document.version } : {})
+    },
+    dealerId
+  });
   return NextResponse.redirect(data.signedUrl, { headers: { "Cache-Control": "private, no-store" } });
 }

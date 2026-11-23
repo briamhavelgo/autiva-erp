@@ -36,7 +36,7 @@ export function ReportsNav({ categories }: { categories: VisibleReportCategory[]
                   "rounded-md border px-2.5 py-1 text-xs transition-colors",
                   active
                     ? "border-primary bg-primary font-medium text-primary-foreground"
-                    : "border-transparent text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                    : "border-transparent bg-muted/60 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                 )}
               >
                 {report.title}

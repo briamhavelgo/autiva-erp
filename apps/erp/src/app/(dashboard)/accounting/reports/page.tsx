@@ -1,19 +1,25 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { fetchAccountingReportData } from "@/lib/accounting-report-query";
+import { buildCashFlowStatement } from "@/lib/bank-reconciliation";
+import { canViewModule } from "@/lib/permissions";
 
 export default async function AccountingReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const filters = await searchParams;
   const session = await requireActiveDealer();
+  if (!canViewModule(session.profile.role, "finance")) notFound();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
-  const [{ data: profile }, report] = await Promise.all([
+  const [{ data: profile }, { data: cashBankRules }, report] = await Promise.all([
     supabase.from("dealer_accounting_profiles").select("base_currency")
       .eq("dealer_id", dealerId).eq("status", "active").maybeSingle(),
+    supabase.from("accounting_posting_rules").select("account_id")
+      .eq("dealer_id", dealerId).in("role", ["cash", "bank"]),
     fetchAccountingReportData(supabase, dealerId, {
       from: filters.from,
       to: filters.to,
@@ -25,6 +31,16 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
   const { accounts: accountList, entries, lines, trial, income, balance } = report;
   const accountsById = new Map(accountList.map((account) => [account.id, account]));
   const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
+  const cashAccountIds = new Set((cashBankRules ?? []).map((rule) => rule.account_id));
+  const cashFlow = buildCashFlowStatement(
+    lines
+      .filter((line) => cashAccountIds.has(line.account_id))
+      .map((line) => ({
+        sourceType: entriesById.get(line.entry_id)?.source_type ?? null,
+        debitCents: Math.round(line.debit * 100),
+        creditCents: Math.round(line.credit * 100)
+      }))
+  );
   const csvParams = new URLSearchParams();
   const pdfParams = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
@@ -59,7 +75,7 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
               <Label htmlFor="source_type">Origen</Label>
               <select id="source_type" name="source_type" defaultValue={filters.source_type ?? ""} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
                 <option value="">Todos</option>
-                {["invoice_revenue", "invoice_cost", "payment_collection", "supplier_tax_document", "supplier_tax_payment", "commission_accrued", "commission_paid", "transaction_transfer"].map((source) => <option key={source} value={source}>{source}</option>)}
+                {["invoice_revenue", "invoice_cost", "payment_collection", "supplier_tax_document", "supplier_tax_payment", "commission_accrued", "commission_paid", "transaction_transfer", "opening", "opening_import", "year_close"].map((source) => <option key={source} value={source}>{source}</option>)}
               </select>
             </div>
             <div className="space-y-1">
@@ -99,6 +115,44 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
       </div>
 
       <Card>
+        <CardHeader><CardTitle>Flujo de efectivo (caja y bancos)</CardTitle></CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          {cashFlow.rows.length === 0 ? (
+            <p className="text-muted-foreground">Sin movimientos efectivos en cuentas configuradas de caja o bancos para los filtros aplicados.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b text-left">
+                  <th className="p-2">Categoría</th>
+                  <th className="p-2 text-right">Entradas</th>
+                  <th className="p-2 text-right">Salidas</th>
+                  <th className="p-2 text-right">Flujo neto</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cashFlow.rows.map((row) => (
+                  <tr key={row.category} className="border-b">
+                    <td className="p-2">{row.category}</td>
+                    <td className="p-2 text-right">{fmtMoney(row.inflows, baseCurrency)}</td>
+                    <td className="p-2 text-right">{fmtMoney(row.outflows, baseCurrency)}</td>
+                    <td className="p-2 text-right">{fmtMoney(row.net, baseCurrency)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="font-semibold">
+                  <td className="p-2">Total flujo neto</td>
+                  <td className="p-2 text-right">{fmtMoney(cashFlow.totalInflows, baseCurrency)}</td>
+                  <td className="p-2 text-right">{fmtMoney(cashFlow.totalOutflows, baseCurrency)}</td>
+                  <td className="p-2 text-right">{fmtMoney(cashFlow.netCashFlow, baseCurrency)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
         <CardHeader><CardTitle>Balance de comprobación</CardTitle></CardHeader>
         <CardContent className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -115,7 +169,7 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>Mayor reciente</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Mayor reciente</CardTitle><p className="text-xs text-muted-foreground">Primeras 100 líneas. Para el saldo acumulado por cuenta usa el <Link className="underline underline-offset-4" href="/accounting/ledger">libro mayor</Link> y el <Link className="underline underline-offset-4" href="/accounting/journal">libro diario</Link>.</p></CardHeader>
         <CardContent className="space-y-3 text-sm">
           {(lines ?? []).slice(0, 100).map((line, index) => {
             const entry = entriesById.get(line.entry_id);

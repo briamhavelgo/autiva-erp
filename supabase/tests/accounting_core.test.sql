@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(30);
+select plan(36);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -25,11 +25,29 @@ insert into auth.users (
   'authenticated', 'authenticated', 'accounting-sales@example.test', '', now(),
   '', '', '', '', '', '', '',
   '{"provider":"email","providers":["email"]}', '{"full_name":"Accounting Sales"}', now(), now()
+), (
+  '00000000-0000-0000-0000-000000000000',
+  'e6111111-1111-4111-8111-000000000902',
+  'authenticated', 'authenticated', 'accounting-finance@example.test', '', now(),
+  '', '', '', '', '', '', '',
+  '{"provider":"email","providers":["email"]}', '{"full_name":"Accounting Finance"}', now(), now()
+), (
+  '00000000-0000-0000-0000-000000000000',
+  'e6111111-1111-4111-8111-000000000903',
+  'authenticated', 'authenticated', 'accounting-viewer@example.test', '', now(),
+  '', '', '', '', '', '', '',
+  '{"provider":"email","providers":["email"]}', '{"full_name":"Accounting Viewer"}', now(), now()
 );
 select set_config('autiva.bypass_profile_trigger', 'true', true);
 update public.profiles
 set dealer_id = 'e6111111-1111-4111-8111-000000000001', role = 'sales'
 where id = 'e6111111-1111-4111-8111-000000000901';
+update public.profiles
+set dealer_id = 'e6111111-1111-4111-8111-000000000001', role = 'finance'
+where id = 'e6111111-1111-4111-8111-000000000902';
+update public.profiles
+set dealer_id = 'e6111111-1111-4111-8111-000000000001', role = 'viewer'
+where id = 'e6111111-1111-4111-8111-000000000903';
 select set_config('autiva.bypass_profile_trigger', 'false', true);
 
 insert into public.accounting_accounts (id, dealer_id, code, name, type)
@@ -249,6 +267,42 @@ select throws_ok(
   $$select public.post_journal_entry('e6111111-1111-4111-8111-000000000306')$$,
   '42501', null,
   'a non-finance role cannot post entries'
+);
+select is(
+  (select count(*)::int from public.journal_entries),
+  0,
+  'sales cannot read journal entries'
+);
+select is(
+  (select count(*)::int from public.journal_lines),
+  0,
+  'sales cannot read journal lines'
+);
+
+reset role;
+select set_config('request.jwt.claims', '{"sub":"e6111111-1111-4111-8111-000000000902","role":"authenticated"}', true);
+select set_config('request.jwt.claim.sub', 'e6111111-1111-4111-8111-000000000902', true);
+set local role authenticated;
+select ok(
+  (select count(*) > 0 from public.journal_entries),
+  'finance can read journal entries'
+);
+select ok(
+  (select count(*) > 0 from public.journal_lines),
+  'finance can read journal lines'
+);
+
+reset role;
+select set_config('request.jwt.claims', '{"sub":"e6111111-1111-4111-8111-000000000903","role":"authenticated"}', true);
+select set_config('request.jwt.claim.sub', 'e6111111-1111-4111-8111-000000000903', true);
+set local role authenticated;
+select ok(
+  (select count(*) > 0 from public.journal_entries),
+  'read-only viewers can read journal entries'
+);
+select ok(
+  (select count(*) > 0 from public.journal_lines),
+  'read-only viewers can read journal lines'
 );
 
 select * from finish();

@@ -1,32 +1,53 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
+import { canViewModule } from "@/lib/permissions";
 import { AccountingClient } from "./accounting-client";
 
 export default async function AccountingPage() {
   const session = await requireActiveDealer();
+  if (!canViewModule(session.profile.role, "finance")) notFound();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: accounts }, { data: periods }, { data: entries }, { data: postingRules }, { data: accountingEvents }, { data: activeProfile }] = await Promise.all([
+  const [{ data: accounts }, { data: periods }, { data: entries }, { data: postingRules }, { data: accountingEvents }, { data: activeProfile }, { data: reconciliationRows }] = await Promise.all([
     supabase.from("accounting_accounts").select("id, code, name, type, is_active, is_postable").eq("dealer_id", dealerId).order("code"),
     supabase.from("accounting_periods").select("id, name, starts_on, ends_on, status").eq("dealer_id", dealerId).order("starts_on", { ascending: false }),
-    supabase.from("journal_entries").select("id, entry_no, entry_date, description, status, reversal_of").eq("dealer_id", dealerId).order("entry_no", { ascending: false }).limit(100),
+    supabase
+      .from("journal_entries")
+      .select("id, entry_no, entry_date, description, status, reversal_of, vehicle_id, invoice_id, customer_id, sale_order_id, invoices!journal_entries_invoice_fkey(invoice_no, ncf), customers!journal_entries_customer_fkey(full_name)")
+      .eq("dealer_id", dealerId)
+      .order("entry_no", { ascending: false })
+      .limit(100),
     supabase.from("accounting_posting_rules").select("id, event_type, role, side, account_id").eq("dealer_id", dealerId).order("event_type").order("role"),
     supabase.from("accounting_event_outbox").select("id, event_type, source_type, source_id, status, attempts, last_error, created_at").eq("dealer_id", dealerId).order("created_at", { ascending: false }).limit(50),
-    supabase.from("dealer_accounting_profiles").select("version, framework_name, effective_from").eq("dealer_id", dealerId).eq("status", "active").maybeSingle()
+    supabase.from("dealer_accounting_profiles").select("version, framework_name, effective_from").eq("dealer_id", dealerId).eq("status", "active").maybeSingle(),
+    supabase.rpc("get_accounting_event_reconciliation", {})
   ]);
 
   const entryIds = (entries ?? []).map((entry) => entry.id);
-  const { data: lines } = entryIds.length
-    ? await supabase
-      .from("journal_lines")
-      .select("entry_id, debit, credit, currency, accounting_accounts!journal_lines_account_fkey(code, name)")
-      .eq("dealer_id", dealerId)
-      .in("entry_id", entryIds)
-    : { data: [] };
+  const vehicleIds = [...new Set((entries ?? []).map((entry) => entry.vehicle_id).filter((id): id is string => Boolean(id)))];
+  const [{ data: lines }, { data: vehicles }] = await Promise.all([
+    entryIds.length
+      ? supabase
+        .from("journal_lines")
+        .select("entry_id, debit, credit, currency, accounting_accounts!journal_lines_account_fkey(code, name)")
+        .eq("dealer_id", dealerId)
+        .in("entry_id", entryIds)
+      : Promise.resolve({ data: [] }),
+    vehicleIds.length
+      ? createSupabaseAdminClient()
+        .from("vehicles")
+        .select("id, vin, make, model, year")
+        .eq("dealer_id", dealerId)
+        .in("id", vehicleIds)
+      : Promise.resolve({ data: [] })
+  ]);
+  const vehicleById = new Map((vehicles ?? []).map((v) => [v.id, v]));
 
   const linesByEntry = new Map<string, { debit: number; credit: number; currency: string; code: string; name: string }[]>();
   for (const line of lines ?? []) {
@@ -58,8 +79,11 @@ export default async function AccountingPage() {
         <Button asChild variant="outline" size="sm"><Link href="/accounting/settings">Configuración contable</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/catalog">Importar catálogo contable</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/imports">Importar apertura y auxiliares</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/journal">Libro diario</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/ledger">Libro mayor</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/reports">Estados financieros</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/reconciliation">Conciliación</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/bank-reconciliation">Conciliación bancaria</Link></Button>
       </div>
       <AccountingClient
         accounts={(accounts ?? []).map((account) => ({
@@ -73,15 +97,24 @@ export default async function AccountingPage() {
         periods={periods ?? []}
         postingRules={postingRules ?? []}
         accountingEvents={accountingEvents ?? []}
-        entries={(entries ?? []).map((entry) => ({
-          id: entry.id,
-          entry_no: entry.entry_no,
-          entry_date: entry.entry_date,
-          description: entry.description,
-          status: entry.status,
-          reversal_of: entry.reversal_of,
-          lines: linesByEntry.get(entry.id) ?? []
-        }))}
+        reconciliationRows={(reconciliationRows ?? []).slice(0, 50)}
+        entries={(entries ?? []).map((entry) => {
+          const vehicle = entry.vehicle_id ? vehicleById.get(entry.vehicle_id) ?? null : null;
+          const invoice = Array.isArray(entry.invoices) ? entry.invoices[0] : entry.invoices;
+          const customer = Array.isArray(entry.customers) ? entry.customers[0] : entry.customers;
+          return {
+            id: entry.id,
+            entry_no: entry.entry_no,
+            entry_date: entry.entry_date,
+            description: entry.description,
+            status: entry.status,
+            reversal_of: entry.reversal_of,
+            vehicle_label: vehicle ? `${vehicle.make} ${vehicle.model} ${vehicle.year} (${vehicle.vin})` : null,
+            invoice_label: invoice ? `${invoice.invoice_no}${invoice.ncf ? ` · ${invoice.ncf}` : ""}` : null,
+            customer_label: customer ? customer.full_name : null,
+            lines: linesByEntry.get(entry.id) ?? []
+          };
+        })}
       />
     </div>
   );

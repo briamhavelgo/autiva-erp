@@ -1,10 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import { Menu } from "lucide-react";
+import Link from "next/link";
+import { Menu, Plus } from "lucide-react";
 import { Button } from "@autiva/ui/components";
 import { NotificationBell } from "@/components/notification-bell";
 import { UserMenu } from "@/components/user-menu";
+import { canEditModule, ROLE_LABELS } from "@/lib/permissions";
 
 interface HeaderProps {
   dealerName?: string;
@@ -46,10 +48,18 @@ export function Header({
         ) : null}
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">{dealerName ?? "Sin concesionario"}</p>
-          <p className="text-xs text-muted-foreground capitalize">{role}</p>
+          <p className="text-xs text-muted-foreground">{ROLE_LABELS[role] ?? role}</p>
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-3">
+      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+        {canEditModule(role, "sales") ? (
+          <Button asChild size="sm" variant="outline" className="hidden sm:inline-flex">
+            <Link href="/sales/new">
+              <Plus className="h-3.5 w-3.5" />
+              Nueva venta
+            </Link>
+          </Button>
+        ) : null}
         {role === "owner" ? <NotificationBell /> : null}
         <UserMenu
           userName={userName}

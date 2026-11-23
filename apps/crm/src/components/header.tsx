@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { CalendarDays, CalendarRange, Car, ClipboardList, Gauge, LayoutDashboard, Settings2, Target } from "lucide-react";
 import { Button } from "@autiva/ui/components";
+import { NotificationBell } from "@/components/notification-bell";
 import { UserMenu } from "@/components/user-menu";
 
 interface HeaderProps {
@@ -49,6 +50,7 @@ export function Header({ dealerName, userName, userEmail, role, avatarUrl }: Hea
             <Link href={process.env.NEXT_PUBLIC_ERP_URL ?? "/"} aria-label="Abrir ERP"><Gauge className="h-4 w-4" /><span className="hidden sm:inline">ERP</span></Link>
           </Button>
         </nav>
+        <NotificationBell />
         <UserMenu
           userName={userName}
           userEmail={userEmail}

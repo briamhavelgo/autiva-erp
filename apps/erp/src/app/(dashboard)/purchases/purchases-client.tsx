@@ -2,7 +2,7 @@
 
 import { useActionState, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button, Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger, Textarea } from "@autiva/ui/components";
+import { Badge, Button, Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger, Textarea } from "@autiva/ui/components";
 import { Pencil, Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
@@ -230,11 +230,10 @@ function ConsignmentStatusFields({ consignment }: { consignment: ConsignmentRow 
   return (
     <div className="grid gap-2">
       <HelpLabel htmlFor={`consignment-${consignment.id}-status`} help="Estado operativo del vehículo recibido en consignación.">Estado</HelpLabel>
-      <Select name="status" defaultValue={consignment.status}>
+      <Select name="status" defaultValue={consignment.status === "sold" ? "in" : consignment.status}>
         <SelectTrigger id={`consignment-${consignment.id}-status`} aria-label="Estado de la consignación"><SelectValue /></SelectTrigger>
         <SelectContent>
           <SelectItem value="in">En consignación</SelectItem>
-          <SelectItem value="sold">Vendida</SelectItem>
           <SelectItem value="returned">Devuelta</SelectItem>
         </SelectContent>
       </Select>
@@ -346,7 +345,15 @@ const orderColumns = (role: string, suppliers: SupplierRow[]): Column<OrderRow>[
   { key: "subtotal", header: "Subtotal", className: "text-right", sortValue: (o) => o.subtotal, hideOnMobile: true, cell: (o) => fmtMoney(o.subtotal, o.currency) },
   { key: "itbis", header: "ITBIS", className: "text-right", sortValue: (o) => o.itbis, hideOnMobile: true, cell: (o) => fmtMoney(o.itbis, o.currency) },
   { key: "total", header: "Total", className: "text-right", sortValue: (o) => o.total, cell: (o) => <span className="font-semibold">{fmtMoney(o.total, o.currency)}</span> },
-  { key: "status", header: "Estado", sortValue: (o) => o.status, cell: (o) => <span>{PURCHASE_STATUS_LABELS[o.status] ?? o.status}</span> },
+  {
+    key: "status",
+    header: "Estado",
+    sortValue: (o) => o.status,
+    cell: (o) => {
+      const variant = o.status === "received" ? "success" : o.status === "cancelled" ? "destructive" : "secondary";
+      return <Badge variant={variant}>{PURCHASE_STATUS_LABELS[o.status] ?? o.status}</Badge>;
+    }
+  },
   {
     key: "actions",
     header: "",
@@ -652,15 +659,17 @@ const consignmentColumns = (role: string, cashBoxes: MoneySource[], bankAccounts
             <ConsignmentTermsFields consignment={c} idPrefix={`con-${c.id}`} />
           </FormDialog>
         )}
-        <FormDialog
-          title="Gestionar estado de consignación"
-          action={updateConsignmentStatusAction}
-          submitLabel="Guardar estado"
-          hiddenInputs={[{ name: "consignment_id", value: c.id }]}
-          trigger={<Button size="sm" variant="outline">Gestionar</Button>}
-        >
-          <ConsignmentStatusFields consignment={c} />
-        </FormDialog>
+        {c.status !== "sold" && (
+          <FormDialog
+            title="Gestionar estado de consignación"
+            action={updateConsignmentStatusAction}
+            submitLabel="Guardar estado"
+            hiddenInputs={[{ name: "consignment_id", value: c.id }]}
+            trigger={<Button size="sm" variant="outline">Gestionar</Button>}
+          >
+            <ConsignmentStatusFields consignment={c} />
+          </FormDialog>
+        )}
       </RoleGate>
       </>
     )

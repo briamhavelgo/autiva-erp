@@ -42,14 +42,14 @@ values ('a8111111-1111-4111-8111-111111111111', 'B02', 'B02', 0);
 
 insert into public.dealer_financial_entities (id, dealer_id, kind, name)
 values
-  ('a8111111-1111-4111-8111-111111111118', 'a8111111-1111-4111-8111-111111111111', 'financing', 'Alfa Global'),
+  ('a8111111-1111-4111-8111-111111111118', 'a8111111-1111-4111-8111-111111111111', 'financing', 'Financiera Personalizada'),
   ('a8111111-1111-4111-8111-111111111119', 'a8111111-1111-4111-8111-111111111111', 'financing', 'Banco Ejemplo');
 
 insert into public.sale_orders (
   id, dealer_id, order_no, status, sale_type, financing_institution, financing_institution_id, financed_amount, dealer_financed_amount
 ) values
-  ('a8111111-1111-4111-8111-111111111120', 'a8111111-1111-4111-8111-111111111111', 'SDV-ALFA', 'draft', 'financed', 'Alfa Global', 'a8111111-1111-4111-8111-111111111118', 1000, 0),
-  ('a8111111-1111-4111-8111-111111111121', 'a8111111-1111-4111-8111-111111111111', 'SDV-BANK', 'draft', 'financed', 'Banco Ejemplo', 'a8111111-1111-4111-8111-111111111119', 1000, 0),
+  ('a8111111-1111-4111-8111-111111111120', 'a8111111-1111-4111-8111-111111111111', 'SDV-FIN', 'draft', 'financed', 'Financiamiento propio del concesionario', null, 1000, 1000),
+  ('a8111111-1111-4111-8111-111111111121', 'a8111111-1111-4111-8111-111111111111', 'SDV-BANK', 'draft', 'financed', 'Financiera Personalizada', 'a8111111-1111-4111-8111-111111111118', 1000, 0),
   ('a8111111-1111-4111-8111-111111111122', 'a8111111-1111-4111-8111-111111111111', 'SDV-ADDITIONAL', 'draft', 'financed', 'Banco Ejemplo', 'a8111111-1111-4111-8111-111111111119', 1000, 250);
 
 select has_column('public', 'documents', 'sale_document_code', 'documents can identify their exact sale-document code');
@@ -282,7 +282,7 @@ select throws_ok(
         ))
       )
     )$$,
-  '23514', 'Faltan documentos requeridos para etapa before_confirm.',
+  '23514', 'Faltan documentos obligatorios para avanzar la etapa (before_confirm): conozca_cliente.',
   'invoice emission rolls back when the active policy has a missing document'
 );
 select is(
@@ -331,8 +331,10 @@ select is(
   '["conozca_cliente"]'::jsonb,
   'document code matching is exact and case-sensitive'
 );
-insert into public.documents (id, dealer_id, sale_order_id, name, file_path, sale_document_code)
-values ('a8111111-1111-4111-8111-111111111126', 'a8111111-1111-4111-8111-111111111111', 'a8111111-1111-4111-8111-111111111112', 'Correct code', 'dealer-a/correct.pdf', 'conozca_cliente');
+insert into public.documents (id, dealer_id, sale_order_id, name, file_path, sale_document_code, review_status)
+values ('a8111111-1111-4111-8111-111111111126', 'a8111111-1111-4111-8111-111111111111', 'a8111111-1111-4111-8111-111111111112', 'Correct code', 'dealer-a/correct.pdf', 'conozca_cliente', 'accepted');
+insert into public.sale_document_compliance (dealer_id, sale_order_id, document_code, status, review_status, signed_document_id)
+values ('a8111111-1111-4111-8111-111111111111', 'a8111111-1111-4111-8111-111111111112', 'conozca_cliente', 'accepted', 'accepted', 'a8111111-1111-4111-8111-111111111126');
 select is(
   public.validate_sale_order_documents(
     'a8111111-1111-4111-8111-111111111112', 'a8111111-1111-4111-8111-111111111111', 'before_confirm'
@@ -357,17 +359,21 @@ select is(
   'before_invoice has its own document configuration, separate from before_confirm'
 );
 
+-- Los documentos de venta ya no se pueden recodificar (#18). Esta prueba necesita simular que un
+-- documento deja de cumplir el código exigido, así que apaga la guarda solo dentro de su transacción.
+alter table public.documents disable trigger documents_sale_evidence_no_update;
+
 insert into public.invoices (
   id, dealer_id, invoice_no, order_id, ncf_type, ncf, customer_id, customer_name, total, currency
 ) values (
   'a8111111-1111-4111-8111-111111111127', 'a8111111-1111-4111-8111-111111111111', 'INV-SDV-001',
   'a8111111-1111-4111-8111-111111111112', 'B02', 'B0200081111', 'a8111111-1111-4111-8111-111111111116', 'Cliente de prueba', 1000, 'DOP'
 );
-update public.documents set sale_document_code = 'codigo_cambiado'
-where id = 'a8111111-1111-4111-8111-111111111126';
+update public.sale_document_compliance set status = 'rejected', review_status = 'rejected'
+where sale_order_id = 'a8111111-1111-4111-8111-111111111112' and document_code = 'conozca_cliente';
 select throws_ok(
   $$update public.sale_orders set status = 'invoiced' where id = 'a8111111-1111-4111-8111-111111111112'$$,
-  '23514', 'Faltan documentos requeridos para etapa before_confirm.',
+  '23514', 'Faltan documentos obligatorios para avanzar la etapa (before_confirm): conozca_cliente.',
   'invoicing revalidates the earlier confirmation stage in the same transaction'
 );
 select is(
@@ -375,11 +381,11 @@ select is(
   'confirmed',
   'a failed cumulative invoice validation rolls back the order status'
 );
-update public.documents set sale_document_code = 'conozca_cliente'
-where id = 'a8111111-1111-4111-8111-111111111126';
+update public.sale_document_compliance set status = 'accepted', review_status = 'accepted'
+where sale_order_id = 'a8111111-1111-4111-8111-111111111112' and document_code = 'conozca_cliente';
 select throws_ok(
   $$update public.sale_orders set status = 'invoiced' where id = 'a8111111-1111-4111-8111-111111111112'$$,
-  '23514', 'Faltan documentos requeridos para etapa before_invoice.',
+  '23514', 'Faltan documentos obligatorios para avanzar la etapa (before_invoice): contrato_venta_vehiculo.',
   'invoicing is blocked until its distinct before_invoice documents are attached'
 );
 select is(
@@ -387,8 +393,22 @@ select is(
   'confirmed',
   'a missing invoice-stage document leaves the status confirmed'
 );
-insert into public.documents (id, dealer_id, sale_order_id, name, file_path, sale_document_code)
-values ('a8111111-1111-4111-8111-111111111128', 'a8111111-1111-4111-8111-111111111111', 'a8111111-1111-4111-8111-111111111112', 'Invoice-stage document', 'dealer-a/invoice.pdf', 'contrato_venta_vehiculo');
+insert into public.document_templates (id, dealer_id, scope, code, name, document_type, family, process_code, fulfillment_mode, status, rules)
+values
+  ('a8111111-1111-4111-8111-111111111201', 'a8111111-1111-4111-8111-111111111111', 'dealer', 'contrato_venta_vehiculo', 'Contrato Venta', 'sale_contract', 'contratos', 'formalizacion_venta', 'generable', 'active', '{"stage":"before_invoice","requires_signature":true}'::jsonb),
+  ('a8111111-1111-4111-8111-111111111202', 'a8111111-1111-4111-8111-111111111111', 'dealer', 'conduce_vehiculo', 'Conduce', 'delivery_receipt', 'recepcion_entrega', 'entrega_comprador', 'generable', 'active', '{"stage":"before_delivery","requires_signature":true}'::jsonb);
+insert into public.document_template_versions (id, template_id, dealer_id, version_no, status, effective_from, file_path, file_name, size, sha256, approved_by, approved_at)
+values
+  ('a8111111-1111-4111-8111-111111111211', 'a8111111-1111-4111-8111-111111111201', 'a8111111-1111-4111-8111-111111111111', 1, 'approved', '2026-01-01', 'dealer-a/contrato.md', 'contrato.md', 100, repeat('c', 64), 'a8111111-1111-4111-8111-111111111114', now()),
+  ('a8111111-1111-4111-8111-111111111212', 'a8111111-1111-4111-8111-111111111202', 'a8111111-1111-4111-8111-111111111111', 1, 'approved', '2026-01-01', 'dealer-a/conduce.md', 'conduce.md', 100, repeat('d', 64), 'a8111111-1111-4111-8111-111111111114', now());
+insert into public.sale_document_artifacts (id, dealer_id, sale_order_id, document_code, template_id, template_version_id, version_no, request_id, file_path, file_name, size, sha256)
+values
+  ('a8111111-1111-4111-8111-111111111221', 'a8111111-1111-4111-8111-111111111111', 'a8111111-1111-4111-8111-111111111112', 'contrato_venta_vehiculo', 'a8111111-1111-4111-8111-111111111201', 'a8111111-1111-4111-8111-111111111211', 1, 'a8111111-1111-4111-8111-111111111231', 'dealer-a/contrato.pdf', 'contrato.pdf', 100, repeat('c', 64)),
+  ('a8111111-1111-4111-8111-111111111222', 'a8111111-1111-4111-8111-111111111111', 'a8111111-1111-4111-8111-111111111112', 'conduce_vehiculo', 'a8111111-1111-4111-8111-111111111202', 'a8111111-1111-4111-8111-111111111212', 1, 'a8111111-1111-4111-8111-111111111232', 'dealer-a/conduce.pdf', 'conduce.pdf', 100, repeat('d', 64));
+insert into public.documents (id, dealer_id, sale_order_id, name, file_path, sale_document_code, artifact_id, is_signed_copy, review_status)
+values ('a8111111-1111-4111-8111-111111111128', 'a8111111-1111-4111-8111-111111111111', 'a8111111-1111-4111-8111-111111111112', 'Invoice-stage document', 'dealer-a/invoice.pdf', 'contrato_venta_vehiculo', 'a8111111-1111-4111-8111-111111111221', true, 'accepted');
+insert into public.sale_document_compliance (dealer_id, sale_order_id, document_code, status, review_status, latest_artifact_id, signed_document_id)
+values ('a8111111-1111-4111-8111-111111111111', 'a8111111-1111-4111-8111-111111111112', 'contrato_venta_vehiculo', 'accepted', 'accepted', 'a8111111-1111-4111-8111-111111111221', 'a8111111-1111-4111-8111-111111111128');
 select lives_ok(
   $$update public.sale_orders set status = 'invoiced' where id = 'a8111111-1111-4111-8111-111111111112'$$,
   'the invoiced transition succeeds when confirmation and invoice stages both validate'
@@ -398,11 +418,11 @@ select is(
   'invoiced',
   'the invoiced status is persisted'
 );
-update public.documents set sale_document_code = 'codigo_cambiado'
-where id = 'a8111111-1111-4111-8111-111111111128';
+update public.sale_document_compliance set status = 'rejected', review_status = 'rejected'
+where sale_order_id = 'a8111111-1111-4111-8111-111111111112' and document_code = 'contrato_venta_vehiculo';
 select throws_ok(
   $$update public.sale_orders set status = 'delivered' where id = 'a8111111-1111-4111-8111-111111111112'$$,
-  '23514', 'Faltan documentos requeridos para etapa before_invoice.',
+  '23514', 'Faltan documentos obligatorios para avanzar la etapa (before_invoice): contrato_venta_vehiculo.',
   'delivery revalidates confirmation and invoice requirements before its own stage'
 );
 select is(
@@ -410,11 +430,11 @@ select is(
   'invoiced',
   'a failed cumulative delivery validation rolls back the order status'
 );
-update public.documents set sale_document_code = 'contrato_venta_vehiculo'
-where id = 'a8111111-1111-4111-8111-111111111128';
+update public.sale_document_compliance set status = 'accepted', review_status = 'accepted'
+where sale_order_id = 'a8111111-1111-4111-8111-111111111112' and document_code = 'contrato_venta_vehiculo';
 select throws_ok(
   $$update public.sale_orders set status = 'delivered' where id = 'a8111111-1111-4111-8111-111111111112'$$,
-  '23514', 'Faltan documentos requeridos para etapa before_delivery.',
+  '23514', 'Faltan documentos obligatorios para avanzar la etapa (before_delivery): conduce_vehiculo.',
   'delivery is blocked until before_delivery requirements are met'
 );
 select is(
@@ -422,8 +442,10 @@ select is(
   'invoiced',
   'a failed delivery validation rolls back the order status'
 );
-insert into public.documents (id, dealer_id, sale_order_id, name, file_path, sale_document_code)
-values ('a8111111-1111-4111-8111-111111111129', 'a8111111-1111-4111-8111-111111111111', 'a8111111-1111-4111-8111-111111111112', 'Delivery-stage document', 'dealer-a/delivery.pdf', 'conduce_vehiculo');
+insert into public.documents (id, dealer_id, sale_order_id, name, file_path, sale_document_code, artifact_id, is_signed_copy, review_status)
+values ('a8111111-1111-4111-8111-111111111129', 'a8111111-1111-4111-8111-111111111111', 'a8111111-1111-4111-8111-111111111112', 'Delivery-stage document', 'dealer-a/delivery.pdf', 'conduce_vehiculo', 'a8111111-1111-4111-8111-111111111222', true, 'accepted');
+insert into public.sale_document_compliance (dealer_id, sale_order_id, document_code, status, review_status, latest_artifact_id, signed_document_id)
+values ('a8111111-1111-4111-8111-111111111111', 'a8111111-1111-4111-8111-111111111112', 'conduce_vehiculo', 'accepted', 'accepted', 'a8111111-1111-4111-8111-111111111222', 'a8111111-1111-4111-8111-111111111129');
 select lives_ok(
   $$update public.sale_orders set status = 'delivered' where id = 'a8111111-1111-4111-8111-111111111112'$$,
   'delivery succeeds after all three ordered stages validate'
@@ -438,8 +460,8 @@ select is(
   public.validate_sale_order_documents(
     'a8111111-1111-4111-8111-111111111120', 'a8111111-1111-4111-8111-111111111111', 'before_confirm'
   )->>'message',
-  'No existe una política documental activa para modalidad alfa_global en etapa before_confirm; crea y aprueba la configuración antes de continuar.',
-  'Alfa Global is inferred from the persisted same-dealer financing relation'
+  'No existe una política documental activa para modalidad financing en etapa before_confirm; crea y aprueba la configuración antes de continuar.',
+  'internal financing is inferred from persisted dealer-financed amount'
 );
 create function pg_temp.create_active_sale_document_policy(
   p_policy_id uuid,
@@ -474,7 +496,7 @@ select is(
     'a8111111-1111-4111-8111-111111111121', 'a8111111-1111-4111-8111-111111111111', 'before_confirm'
   )->'missing_codes',
   '["bank_conozca_cliente"]'::jsonb,
-  'a non-Alfa financier is inferred as bank from its persisted relation'
+  'custom dealer financing institution with zero dealer-financed amount is inferred as bank'
 );
 select is(
   public.validate_sale_order_documents(

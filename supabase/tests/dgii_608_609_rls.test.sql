@@ -67,11 +67,18 @@ values ('ffffffff-ffff-4fff-8fff-000000000010', 'ffffffff-ffff-4fff-8fff-fffffff
 select pg_temp.create_active_sale_document_policy(
   'ffffffff-ffff-4fff-8fff-000000000013', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'bank', 'ffffffff-ffff-4fff-8fff-fffffffffff2'
 );
-insert into public.documents (dealer_id, sale_order_id, name, sale_document_code)
-values
-  ('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000010', 'Synthetic test document', 'test_confirm'),
-  ('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000010', 'Synthetic test document', 'test_invoice'),
-  ('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000010', 'Synthetic test document', 'test_delivery');
+with inserted as (
+  insert into public.documents (dealer_id, sale_order_id, name, sale_document_code, review_status, is_external_evidence)
+  values
+    ('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000010', 'Synthetic test document', 'test_confirm', 'accepted', false),
+    ('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000010', 'Synthetic test document', 'test_invoice', 'accepted', false),
+    ('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000010', 'Synthetic test document', 'test_delivery', 'accepted', false),
+    ('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000010', 'Synthetic bank approval', 'evidencia_aprobacion_bancaria', 'accepted', true),
+    ('ffffffff-ffff-4fff-8fff-fffffffffff1', 'ffffffff-ffff-4fff-8fff-000000000010', 'Synthetic deposit receipt', 'evidencia_comprobante_deposito', 'accepted', true)
+  returning id, dealer_id, sale_order_id, sale_document_code
+)
+insert into public.sale_document_compliance (dealer_id, sale_order_id, document_code, status, review_status, signed_document_id)
+select dealer_id, sale_order_id, sale_document_code, 'accepted', 'accepted', id from inserted;
 insert into public.invoices (id, dealer_id, invoice_no, ncf_type, ncf, customer_name, order_id)
 values ('ffffffff-ffff-4fff-8fff-000000000003', 'ffffffff-ffff-4fff-8fff-fffffffffff1', 'INV-608-3', 'B02', 'B0200000010', 'Cliente C', 'ffffffff-ffff-4fff-8fff-000000000010');
 update public.sale_orders set status = 'invoiced' where id = 'ffffffff-ffff-4fff-8fff-000000000010';

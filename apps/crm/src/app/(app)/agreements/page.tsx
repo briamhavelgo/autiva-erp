@@ -12,6 +12,8 @@ import { paginateRows, readPaginatedRows } from "@/lib/agreement-pagination";
 import {
   AGREEMENT_STATUS_LABELS,
   AGREEMENT_TYPE_LABELS,
+  canCancelAgreement,
+  canManageAgreement,
   canReopenAgreement,
   isAgreementOverdue,
   type AgreementType
@@ -32,10 +34,20 @@ export const metadata: Metadata = { title: "Acuerdos de venta | Autiva CRM" };
 const STATUS_FILTERS = ["pending", "fulfilled", "cancelled"] as const;
 const AGREEMENTS_PER_PAGE = 50;
 const AGREEMENT_SELECT =
-  "id, sale_order_id, agreement_type, description, conditions, assigned_to, committed_date, original_committed_date, status, fulfilled_on, status_reason, customers(full_name), vehicles(make, model, year), sale_orders!sale_agreements_same_dealer_order_fkey(order_no)";
+  "id, sale_order_id, agreement_type, description, conditions, assigned_to, created_by, committed_date, original_committed_date, benefit_amount, benefit_quantity, benefit_km_limit, valid_until, status, fulfilled_on, status_reason, customers(full_name), vehicles(make, model, year), sale_orders!sale_agreements_same_dealer_order_fkey(order_no)";
 
 function dateLabel(value: string): string {
   return new Intl.DateTimeFormat("es-DO", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
+}
+
+function benefitSummary(agreement: { benefit_amount: number | null; benefit_quantity: number | null; benefit_km_limit: number | null; valid_until: string | null }): string {
+  const parts = [
+    agreement.benefit_quantity !== null ? `Cantidad: ${agreement.benefit_quantity}` : null,
+    agreement.benefit_amount !== null ? `Monto: RD$ ${agreement.benefit_amount.toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : null,
+    agreement.benefit_km_limit !== null ? `Hasta ${agreement.benefit_km_limit.toLocaleString("es-DO")} km` : null,
+    agreement.valid_until ? `Vigente hasta ${dateLabel(agreement.valid_until)}` : null
+  ];
+  return parts.filter(Boolean).join(" · ");
 }
 
 function vehicleLabel(vehicle: { make: string; model: string; year: number | null } | null): string {
@@ -123,7 +135,7 @@ export default async function AgreementsPage({
     ? await Promise.all([
         supabase.from("sale_agreement_steps").select("id, agreement_id, title, status, assigned_to").eq("dealer_id", dealerId).in("agreement_id", agreementIds).order("position"),
         supabase.from("sale_agreement_evidence").select("id, agreement_id, step_id, file_name, description, size_bytes").eq("dealer_id", dealerId).in("agreement_id", agreementIds).order("created_at"),
-        supabase.from("sale_agreement_events").select("id, agreement_id, event_type, reason, created_at, actor_id").eq("dealer_id", dealerId).in("agreement_id", agreementIds).order("created_at")
+        supabase.from("sale_agreement_events").select("id, agreement_id, event_type, reason, meta, created_at, actor_id").eq("dealer_id", dealerId).in("agreement_id", agreementIds).order("created_at")
       ])
     : [emptyResult, emptyResult, emptyResult];
   if (stepsResult.error) throw stepsResult.error;
@@ -133,6 +145,7 @@ export default async function AgreementsPage({
   const evidenceByAgreement = groupByAgreement(evidenceResult.data ?? []);
   const eventsByAgreement = groupByAgreement(eventsResult.data ?? []);
   const canReopen = canReopenAgreement(session.profile.role);
+  const canCancel = canCancelAgreement(session.profile.role);
 
   return (
     <main className="mx-auto w-full max-w-5xl space-y-4">
@@ -181,6 +194,8 @@ export default async function AgreementsPage({
             <ul className="divide-y rounded-md border">
               {agreements.map((agreement) => {
                 const overdue = isAgreementOverdue(agreement.status, agreement.committed_date, today);
+                const canManage = canManageAgreement(session.profile.role, session.user.id, agreement);
+                const benefits = benefitSummary(agreement);
                 return (
                   <li key={agreement.id} className="space-y-2 p-3">
                     <div className="flex flex-wrap items-start justify-between gap-2">
@@ -205,29 +220,34 @@ export default async function AgreementsPage({
                         </p>
                       </div>
                     </div>
-                    <p className="whitespace-pre-line text-sm">{agreement.description}</p>
-                    {agreement.conditions ? <p className="whitespace-pre-line text-sm text-muted-foreground">Condiciones: {agreement.conditions}</p> : null}
+                    <p className="whitespace-pre-line text-sm [overflow-wrap:anywhere]">{agreement.description}</p>
+                    {benefits ? <p className="text-sm text-muted-foreground">{benefits}</p> : null}
+                    {agreement.conditions ? <p className="whitespace-pre-line text-sm text-muted-foreground [overflow-wrap:anywhere]">Condiciones: {agreement.conditions}</p> : null}
                     <details className="text-sm" open={focusId === agreement.id}>
                       <summary className="cursor-pointer text-primary">
                         Seguimiento · {(stepsByAgreement.get(agreement.id) ?? []).filter(({ status: s }) => s === "done").length} de {(stepsByAgreement.get(agreement.id) ?? []).length} pasos · {(evidenceByAgreement.get(agreement.id) ?? []).length} archivo(s)
                       </summary>
                       <SaleAgreementFollowthrough
-                        agreement={{ id: agreement.id, status: agreement.status, fulfilled_on: agreement.fulfilled_on, status_reason: agreement.status_reason }}
+                        agreement={{ id: agreement.id, status: agreement.status, agreement_type: agreement.agreement_type, fulfilled_on: agreement.fulfilled_on, status_reason: agreement.status_reason }}
                         steps={stepsByAgreement.get(agreement.id) ?? []}
                         evidence={evidenceByAgreement.get(agreement.id) ?? []}
                         events={(eventsByAgreement.get(agreement.id) ?? []).map((event) => ({
                           id: event.id,
                           event_type: event.event_type,
                           reason: event.reason,
+                          meta: event.meta,
                           created_at: event.created_at,
                           actor_name: event.actor_id ? names.get(event.actor_id) ?? "Usuario" : "Sistema"
                         }))}
                         assignees={assignees.map(({ id: personId, full_name }) => ({ id: personId, full_name }))}
                         today={today}
                         canReopen={canReopen}
+                        canCancel={canCancel}
+                        canManage={canManage}
+                        currentUserId={session.user.id}
                       />
                     </details>
-                    {agreement.status === "pending" ? (
+                    {agreement.status === "pending" && canManage ? (
                       <details className="text-sm">
                         <summary className="cursor-pointer text-primary">Editar</summary>
                         <div className="mt-2">
@@ -239,7 +259,11 @@ export default async function AgreementsPage({
                               description: agreement.description,
                               conditions: agreement.conditions,
                               assigned_to: agreement.assigned_to,
-                              committed_date: agreement.committed_date
+                              committed_date: agreement.committed_date,
+                              benefit_amount: agreement.benefit_amount,
+                              benefit_quantity: agreement.benefit_quantity,
+                              benefit_km_limit: agreement.benefit_km_limit,
+                              valid_until: agreement.valid_until
                             }}
                           />
                         </div>

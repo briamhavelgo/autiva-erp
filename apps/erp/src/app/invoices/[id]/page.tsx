@@ -72,6 +72,28 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const descriptorCode = isEcf ? invoice.ncf.slice(0, 3) : descriptor.code;
   const issuer = resolveIssuer(invoice.issuer_snapshot, dealer ?? {});
 
+  const { data: tradeIn } = order
+    ? await supabase
+      .from("sale_trade_ins")
+      .select("vehicle_id, agreed_value, currency, applied_amount")
+      .eq("dealer_id", dealerId)
+      .eq("sale_order_id", order.id)
+      .eq("status", "active")
+      .maybeSingle()
+    : { data: null };
+  const { data: tradeInVehicle } = tradeIn?.vehicle_id
+    ? await supabase
+      .from("vehicles")
+      .select("make, model, year, stock_no, vin")
+      .eq("id", tradeIn.vehicle_id)
+      .eq("dealer_id", dealerId)
+      .maybeSingle()
+    : { data: null };
+  const tradeInAmount = Number(tradeIn?.applied_amount ?? order?.trade_in_amount ?? 0);
+  const tradeInVehicleLabel = tradeInVehicle
+    ? `${tradeInVehicle.make} ${tradeInVehicle.model} ${tradeInVehicle.year}${tradeInVehicle.stock_no ? ` · Stock ${tradeInVehicle.stock_no}` : ""}${tradeInVehicle.vin ? ` · VIN ${tradeInVehicle.vin}` : ""}`
+    : null;
+
   const { data: transmission } = await supabase
     .from("ecf_transmissions")
     .select("id, encf, track_id, status, error, security_code, qr_url, signed_xml, attempts, sent_at, dgii_response, response_received_at, response_sha256")
@@ -274,6 +296,12 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                   <p className="flex justify-between"><span>MÉTODO</span><b>{invoice.payment_method ?? "-"}</b></p>
                   {invoice.bank_origin_destination ?? order.bank_origin_destination ? <p className="flex justify-between"><span>BANCO</span><b>{invoice.bank_origin_destination ?? order.bank_origin_destination}</b></p> : null}
                   {invoice.payment_condition === "credit" ? <><p className="flex justify-between"><span>INICIAL</span><b>{fmt(order.down_payment, currency)}</b></p><p className="flex justify-between"><span>MONTO A FINANCIAR</span><b>{fmt(order.financed_amount, currency)}</b></p><p className="flex justify-between"><span>INSTITUCIÓN</span><b>{order.financing_institution ?? "-"}</b></p></> : null}
+                  {tradeInAmount > 0 ? (
+                    <>
+                      <p className="flex justify-between"><span>PERMUTA</span><b>{fmt(tradeInAmount, currency)}</b></p>
+                      {tradeInVehicleLabel ? <p className="flex justify-between gap-3 text-xs text-slate-600"><span>UNIDAD RECIBIDA</span><span className="text-right">{tradeInVehicleLabel}</span></p> : null}
+                    </>
+                  ) : null}
                   <p className="flex justify-between"><span>VENCIMIENTO</span><b>{fmtDate(invoice.due_date)}</b></p>
                 </>
               ) : null}
