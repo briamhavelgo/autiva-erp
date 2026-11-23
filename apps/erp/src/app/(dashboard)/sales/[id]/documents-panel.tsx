@@ -30,6 +30,7 @@ import {
 import { SALE_DOCUMENT_LABELS } from "@/lib/sale-document-requirements";
 import type { ModalityChecklist } from "@/lib/sale-document-checklist";
 import { groupDossier } from "@/lib/sale-document-dossier";
+import { grantSaleDocumentExceptionAction } from "../actions";
 import { reviewSaleDocumentAction, updateSaleOperationContextAction, uploadSaleDocumentAction } from "./documents-actions";
 
 interface SaleDocument {
@@ -361,7 +362,9 @@ export function SaleDocumentsPanel({
   templateRequiredVars,
   checklists,
   pendingStages,
-  canReadDocuments
+  canReadDocuments,
+  canManageExceptions,
+  exceptionReadError
 }: {
   orderId: string;
   orderStatus: string;
@@ -377,10 +380,13 @@ export function SaleDocumentsPanel({
   checklists: ModalityChecklist[];
   pendingStages: Partial<Record<DocumentStage, string[]>>;
   canReadDocuments: boolean;
+  canManageExceptions: boolean;
+  exceptionReadError: boolean;
 }) {
   const catalogDocs = mergeCatalogRulesWithDatabase(dbTemplates);
   const [state, action, pending] = useActionState(uploadSaleDocumentAction, {});
   const [ctxState, ctxAction, ctxPending] = useActionState(updateSaleOperationContextAction, {});
+  const [exceptionState, exceptionAction, exceptionPending] = useActionState(grantSaleDocumentExceptionAction, {});
   const [ctx, setCtx] = useState<SaleOperationContext>(initialContext);
   const [selectedCode, setSelectedCode] = useState("");
   const [selectedArtifactId, setSelectedArtifactId] = useState("");
@@ -458,6 +464,13 @@ export function SaleDocumentsPanel({
     <div className="space-y-5">
       <div className="space-y-3">
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Checklist documental</p>
+        {exceptionReadError ? (
+          <div role="status" className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
+            No se pudieron consultar las excepciones vigentes; vuelve a cargar la ficha para verificar su alcance.
+          </div>
+        ) : null}
+        {exceptionState.error ? <p role="alert" className="text-sm text-destructive">{exceptionState.error}</p> : null}
+        {exceptionState.success ? <p role="status" className="text-sm text-emerald-700">{exceptionState.success}</p> : null}
         {!canReadDocuments ? (
           <div role="status" className="rounded-lg border p-3 text-xs">
             No tienes permiso para comprobar desde aquí cuáles documentos ya se recibieron.
@@ -484,17 +497,55 @@ export function SaleDocumentsPanel({
             </div>
             <ul className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
               {checklist.items.map((item) => (
-                <li key={item.code} className="flex items-start justify-between gap-2">
-                  <span className={canReadDocuments && !item.received ? "text-muted-foreground" : ""}>
-                    {canReadDocuments ? (item.received ? "✓" : "◌") : "◌"} {item.label}
+                <li key={item.code} className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                  <span className={canReadDocuments && item.reviewStatus !== "accepted" ? "text-muted-foreground" : ""}>
+                    {canReadDocuments ? (item.reviewStatus === "accepted" ? "✓" : "◌") : "◌"} {item.label}
                   </span>
                   <span className="shrink-0 text-muted-foreground">
                     {canReadDocuments && item.received
-                      ? `Recibido${item.currentVersion ? ` · v${item.currentVersion}` : ""}`
+                      ? `${item.statusLabel}${item.currentVersion ? ` · v${item.currentVersion}` : ""}`
+                      : canReadDocuments
+                        ? item.statusLabel
                       : item.stages.length > 0
                          ? `Requerido · ${item.stages.map((stage) => STAGE_LABELS[stage].toLowerCase()).join(", ")}`
                         : "Requerido"}
                   </span>
+                  </div>
+                  {canManageExceptions ? item.exceptions.map((exception) => (
+                    <p key={exception.id} className="rounded bg-muted p-2 text-xs">
+                      Excepción vigente para {STAGE_LABELS[exception.stage]}: {exception.reason}
+                      {" · Autorizada por perfil "}{exception.actorProfileId}
+                      {" · "}<time dateTime={exception.createdAt}>{fmtDate(exception.createdAt)}</time>
+                    </p>
+                  )) : null}
+                  {canManageExceptions && item.reviewStatus !== "accepted" && item.stages
+                    .filter((stage) => !item.exceptions.some((exception) => exception.stage === stage))
+                    .map((stage) => {
+                      const reasonId = `exception-${orderId}-${checklist.modality}-${item.code}-${stage}`;
+                      return (
+                        <form key={stage} action={exceptionAction} className="space-y-2 rounded border p-2">
+                          <input type="hidden" name="order_id" value={orderId} />
+                          <input type="hidden" name="stage" value={stage} />
+                          <input type="hidden" name="document_code" value={item.code} />
+                          <label htmlFor={reasonId} className="block font-medium">
+                            Motivo de excepción para {STAGE_LABELS[stage].toLowerCase()} (obligatorio)
+                          </label>
+                          <textarea
+                            id={reasonId}
+                            name="reason"
+                            required
+                            minLength={3}
+                            maxLength={1000}
+                            rows={2}
+                            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                          />
+                          <Button type="submit" size="sm" disabled={exceptionPending}>
+                            {exceptionPending ? "Guardando…" : "Autorizar excepción"}
+                          </Button>
+                        </form>
+                      );
+                    })}
                 </li>
               ))}
             </ul>

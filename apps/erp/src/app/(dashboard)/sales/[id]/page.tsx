@@ -26,7 +26,7 @@ import { SaleTradeInPanel, type TradeInRecordView } from "./trade-in-panel";
 import { SaleAgreementsPanel } from "@/components/sale-agreements-panel";
 import { JournalLinkPanel } from "@/components/journal-link-panel";
 import { SaleIssuedDocumentsPanel } from "@/components/sale-issued-documents-panel";
-import { buildOrderChecklists, pendingByStage, resolveOrderModalities } from "@/lib/sale-document-checklist";
+import { buildOrderChecklists, pendingByStage } from "@/lib/sale-document-checklist";
 
 const FLOW = ["draft", "confirmed", "invoiced", "delivered"] as const;
 const FEE_LABELS: Record<string, string> = { placa: "Primera Placa", marbete: "Marbete", co2: "Emisiones CO2" };
@@ -76,9 +76,27 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     .from("sale_orders")
     .select("*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(id, make, model, year, vin, stock_no, color, mileage, plate, vehicle_type, source), leads(name), profiles!sale_orders_salesperson_id_fkey(full_name), commissions(rate, amount, status)")
     .eq("id", id)
+    .eq("dealer_id", dealerId)
     .maybeSingle();
   if (!order) notFound();
   const admin = createSupabaseAdminClient();
+  const { data: modalityResolution, error: modalityResolutionError } = await admin.rpc("resolve_sale_document_modalities", {
+    p_order_id: order.id,
+    p_dealer_id: dealerId
+  });
+  const modalityPayload = modalityResolution && typeof modalityResolution === "object" && !Array.isArray(modalityResolution)
+    ? modalityResolution as { modalities?: unknown }
+    : null;
+  const modalities = Array.isArray(modalityPayload?.modalities)
+    && modalityPayload.modalities.length > 0
+    && modalityPayload.modalities.every((modality): modality is string =>
+      ["financing", "bank", "bank_cash", "bank_additional"].includes(String(modality))
+    )
+    ? modalityPayload.modalities
+    : null;
+  if (modalityResolutionError || !modalities) {
+    throw new Error("No se pudo resolver la modalidad documental de la venta.");
+  }
 
   const [{ data: invoice }, { data: initialPayment }, { data: movements }, { data: saleDocuments }, { data: feeLines }, { data: tradeInRows }, { data: dealerRow }, { data: artifactRows }, { data: activeTemplates }, { data: complianceRows }, { data: creditorRow }, { data: activePayments }, { data: financingLegs }, { data: closingChargeRows }] = await Promise.all([
     supabase.from("invoices").select("id, ncf, invoice_no, total, status").eq("order_id", id).maybeSingle(),
@@ -102,18 +120,12 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     supabase.from("sale_order_financing_legs").select("id, position, creditor_kind, entity_name, principal, annual_rate, term_months").eq("dealer_id", dealerId).eq("sale_order_id", id).order("position"),
     supabase.from("sale_order_financing_leg_charges").select("leg_id, concept, mode, interest_on_charge, total_amount, tax_amount, beneficiary_kind, beneficiary_name, waiver_cost_borne_by").eq("dealer_id", dealerId).eq("sale_order_id", id).order("position")
   ]);
-  const orderModalities = resolveOrderModalities({
-    saleType: order.sale_type,
-    financingInstitutionName: order.financing_institution ?? null,
-    dealerFinancedAmount: Number(order.dealer_financed_amount ?? 0),
-    legs: (financingLegs ?? []).map((leg) => ({ position: leg.position, creditor_kind: leg.creditor_kind, entity_name: leg.entity_name }))
-  });
   const { data: activePolicies } = await supabase
     .from("sale_document_policies")
     .select("id, modality, version")
     .eq("dealer_id", dealerId)
     .eq("status", "active")
-    .in("modality", orderModalities.modalities);
+    .in("modality", modalities);
   const { data: policyRequirements } = (activePolicies ?? []).length > 0
     ? await supabase
         .from("sale_document_policy_requirements")
@@ -121,17 +133,35 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         .eq("dealer_id", dealerId)
         .in("policy_id", (activePolicies ?? []).map((policy) => policy.id))
     : { data: [] as Array<{ policy_id: string; stage: string; document_code: string }> };
+  const policyIds = (activePolicies ?? []).map((policy) => policy.id);
+  const { data: policyExceptions, error: policyExceptionsError } = policyIds.length > 0
+    ? await admin
+        .from("sale_document_exceptions")
+        .select("id, policy_id, modality, stage, document_code, reason, actor_profile_id, created_at")
+        .eq("dealer_id", dealerId)
+        .eq("sale_order_id", order.id)
+        .in("policy_id", policyIds)
+    : { data: [], error: null };
+  const canManageExceptions = ["owner", "admin", "manager"].includes(session.profile.role);
   const documentChecklists = buildOrderChecklists({
-    modalities: orderModalities.modalities,
+    modalities,
     policies: (activePolicies ?? []).map((policy) => ({
+      id: policy.id,
       modality: policy.modality,
       version: policy.version,
       requirements: (policyRequirements ?? []).filter((row) => row.policy_id === policy.id)
     })),
     documents: saleDocuments ?? [],
+    exceptions: policyExceptions ?? [],
     hasTradeIn: (tradeInRows ?? []).length > 0
   });
   const documentPendingStages = pendingByStage(documentChecklists);
+  const visibleDocumentChecklists = canManageExceptions
+    ? documentChecklists
+    : documentChecklists.map((checklist) => ({
+        ...checklist,
+        items: checklist.items.map((item) => ({ ...item, exceptions: [] }))
+      }));
 
   const templateIds = (activeTemplates ?? []).map((t) => t.id);
   const { data: approvedVersions } = templateIds.length > 0
@@ -624,9 +654,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             knownVariables={knownVariables}
             fingerprintData={fingerprintData}
               templateRequiredVars={templateRequiredVars}
-              checklists={documentChecklists}
+              checklists={visibleDocumentChecklists}
               pendingStages={documentPendingStages}
-              canReadDocuments={canReadDocuments(session.profile.role)}
+              canManageExceptions={canManageExceptions}
+              exceptionReadError={Boolean(policyExceptionsError)}
+               canReadDocuments={canReadDocuments(session.profile.role)}
             />
         </CardContent>
       </Card>

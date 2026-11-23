@@ -10,6 +10,7 @@ import { EcfPolicyForm } from "./ecf-policy-form";
 import { AlertSettingsForm } from "./alert-settings-form";
 import { SalesCatalogsCard, type FinancialEntity } from "./sales-catalogs-card";
 import { SaleFeePolicyDraftCard } from "./sale-fee-policy-draft-card";
+import { SaleDocumentPolicyManager } from "./sale-document-policy-manager";
 import { isSellableVehicleStatus } from "@/lib/vehicle-sale-status";
 
 function todayInSantoDomingo(): string {
@@ -58,6 +59,7 @@ export default async function SettingsPage() {
       .order("name")
   ]);
   const canManageEcfPolicy = session.profile.role === "owner" || session.profile.role === "admin";
+  const canManageSaleDocumentPolicies = ["owner", "admin", "manager"].includes(session.profile.role);
   const saleFeePolicyData = canManageEcfPolicy
     ? await Promise.all([
         supabase
@@ -78,6 +80,22 @@ export default async function SettingsPage() {
       ])).values()].sort((a, b) => a.source.localeCompare(b.source))
     : [];
   const saleFeePolicyDrafts = saleFeePolicyData?.[1].data ?? [];
+  const saleDocumentPolicies = canManageSaleDocumentPolicies
+    ? (await supabase
+        .from("sale_document_policies")
+        .select("id, modality, version, status")
+        .eq("dealer_id", dealerId)
+        .order("modality")
+        .order("version", { ascending: false })).data ?? []
+    : [];
+  const saleDocumentPolicyIds = saleDocumentPolicies.map(({ id }) => id);
+  const saleDocumentRequirements = saleDocumentPolicyIds.length
+    ? (await supabase
+        .from("sale_document_policy_requirements")
+        .select("policy_id, stage, document_code")
+        .eq("dealer_id", dealerId)
+        .in("policy_id", saleDocumentPolicyIds)).data ?? []
+    : [];
 
   return (
     <div className="space-y-6">
@@ -98,6 +116,12 @@ export default async function SettingsPage() {
       {dealer ? <AlertSettingsForm settings={dealer.settings} /> : null}
       <SalesCatalogsCard entities={(financialEntities ?? []) as FinancialEntity[]} />
       {canManageEcfPolicy ? <SaleFeePolicyDraftCard drafts={saleFeePolicyDrafts} sources={saleFeePolicySources} today={todayInSantoDomingo()} /> : null}
+      {canManageSaleDocumentPolicies ? (
+        <SaleDocumentPolicyManager
+          policies={saleDocumentPolicies}
+          requirements={saleDocumentRequirements}
+        />
+      ) : null}
       {dealer ? (
         <EcfForm
           enabled={dealer.ecf_enabled}

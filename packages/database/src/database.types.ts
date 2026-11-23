@@ -5170,6 +5170,74 @@ export type Database = {
           },
         ]
       }
+      sale_document_exceptions: {
+        Row: {
+          actor_profile_id: string
+          created_at: string
+          dealer_id: string
+          document_code: string
+          id: string
+          modality: string
+          policy_id: string
+          reason: string
+          sale_order_id: string
+          stage: string
+        }
+        Insert: {
+          actor_profile_id: string
+          created_at?: string
+          dealer_id: string
+          document_code: string
+          id?: string
+          modality: string
+          policy_id: string
+          reason: string
+          sale_order_id: string
+          stage: string
+        }
+        Update: {
+          actor_profile_id?: string
+          created_at?: string
+          dealer_id?: string
+          document_code?: string
+          id?: string
+          modality?: string
+          policy_id?: string
+          reason?: string
+          sale_order_id?: string
+          stage?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sale_document_exceptions_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_document_exceptions_policy_fkey"
+            columns: ["dealer_id", "policy_id"]
+            isOneToOne: false
+            referencedRelation: "sale_document_policies"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "sale_document_exceptions_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "sale_document_exceptions_actor_profile_id_fkey"
+            columns: ["actor_profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       sale_order_financing_leg_charges: {
         Row: {
           amount_includes_tax: boolean
@@ -7186,6 +7254,21 @@ export type Database = {
     },
     Functions: {
       validate_sale_order_documents: { Args: { p_order_id: string; p_dealer_id: string; p_stage: string }; Returns: Json }
+      grant_sale_document_exception: {
+        Args: {
+          p_dealer_id: string
+          p_actor_profile_id: string
+          p_sale_order_id: string
+          p_stage: string
+          p_document_code: string
+          p_reason: string
+        }
+        Returns: string
+      }
+      resolve_sale_document_modalities: {
+        Args: { p_order_id: string; p_dealer_id: string }
+        Returns: Json
+      }
       resolve_sale_operation_context: { Args: { p_order_id: string; p_dealer_id: string }; Returns: Json }
       document_rule_applies: { Args: { p_process_code: string; p_rules: Json; p_ctx: Json }; Returns: boolean }
       record_generated_document_compliance: {

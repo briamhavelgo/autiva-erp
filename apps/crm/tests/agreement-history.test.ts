@@ -1,5 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { agreementRescheduleChange, formatCalendarDate } from "../src/lib/sale-agreements";
+import { agreementEditChanges, agreementRescheduleChange, formatCalendarDate } from "../src/lib/sale-agreements";
+
+describe("agreementEditChanges", () => {
+  it("lee cambios auditados en orden estable y mantiene valores nulos", () => {
+    expect(agreementEditChanges({
+      changed_fields: ["assigned_to", "description", "conditions", "agreement_type"],
+      changes: {
+        agreement_type: { from: "review", to: "gift" },
+        description: { from: "Antes", to: "Después" },
+        conditions: { from: null, to: "Nueva condición" },
+        assigned_to: { from: "old-id", to: "new-id" }
+      }
+    })).toEqual([
+      { field: "agreement_type", from: "review", to: "gift" },
+      { field: "description", from: "Antes", to: "Después" },
+      { field: "conditions", from: null, to: "Nueva condición" },
+      { field: "assigned_to", from: "old-id", to: "new-id" }
+    ]);
+  });
+
+  it("ignora metadatos parciales, desconocidos y vacíos", () => {
+    expect(agreementEditChanges(null)).toEqual([]);
+    expect(agreementEditChanges({ changed_fields: ["unknown"], changes: {} })).toEqual([]);
+    expect(agreementEditChanges({ changed_fields: ["description"], changes: { description: { from: 2, to: "x" } } })).toEqual([]);
+  });
+});
 
 describe("agreementRescheduleChange", () => {
   it("devuelve la fecha anterior y la nueva guardadas en el historial", () => {

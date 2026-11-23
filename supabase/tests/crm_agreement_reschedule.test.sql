@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(12);
+select plan(26);
 
 insert into public.dealers (id, name, slug, status, plan) values
   ('f7111111-1111-4111-8111-111111111111', 'Reschedule A', 'reschedule-a', 'active', 'pro'),
@@ -14,11 +14,13 @@ insert into auth.users (
   raw_app_meta_data, raw_user_meta_data, created_at, updated_at
 ) values
   ('00000000-0000-0000-0000-000000000000', 'f7111111-1111-4111-8111-111111111110', 'authenticated', 'authenticated', 'rs-a-sales@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"RS A Sales"}', now(), now()),
-  ('00000000-0000-0000-0000-000000000000', 'f7222222-2222-4222-8222-222222222210', 'authenticated', 'authenticated', 'rs-b-sales@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"RS B Sales"}', now(), now());
+  ('00000000-0000-0000-0000-000000000000', 'f7222222-2222-4222-8222-222222222210', 'authenticated', 'authenticated', 'rs-b-sales@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"RS B Sales"}', now(), now()),
+  ('00000000-0000-0000-0000-000000000000', 'f7111111-1111-4111-8111-111111111120', 'authenticated', 'authenticated', 'rs-a-manager@example.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"RS A Manager"}', now(), now());
 
 select set_config('autiva.bypass_profile_trigger', 'true', true);
 update public.profiles set dealer_id = 'f7111111-1111-4111-8111-111111111111', role = 'sales' where id = 'f7111111-1111-4111-8111-111111111110';
 update public.profiles set dealer_id = 'f7222222-2222-4222-8222-222222222222', role = 'sales' where id = 'f7222222-2222-4222-8222-222222222210';
+update public.profiles set dealer_id = 'f7111111-1111-4111-8111-111111111111', role = 'sales' where id = 'f7111111-1111-4111-8111-111111111120';
 select set_config('autiva.bypass_profile_trigger', 'false', true);
 
 insert into public.customers (id, dealer_id, full_name, cedula_enc, cedula_hash) values
@@ -94,6 +96,96 @@ select set_config('request.jwt.claim.sub', 'f7111111-1111-4111-8111-111111111110
 select throws_ok(
   $$update public.sale_agreements set committed_date = '2026-12-30', reschedule_reason = 'Intento' where id = 'f7111111-1111-4111-8111-111111111502'$$,
   '42501', null, 'un acuerdo cerrado no se reprograma'
+);
+
+-- La autoridad de base de datos rechaza altas/reprogramaciones retroactivas, sin invalidar históricos.
+select throws_ok(
+  $$insert into public.sale_agreements (dealer_id, sale_order_id, agreement_type, description, assigned_to, committed_date, idempotency_key)
+    values ('f7111111-1111-4111-8111-111111111111', 'f7111111-1111-4111-8111-111111111401', 'other', 'Alta pasada', 'f7111111-1111-4111-8111-111111111110', (now() at time zone 'America/Santo_Domingo')::date - 1, 'f7111111-1111-4111-8111-111111111803')$$,
+  '23514', 'La fecha comprometida no puede ser pasada', 'la base rechaza nuevas fechas de compromiso pasadas'
+);
+reset role;
+insert into public.sale_agreements (id, dealer_id, sale_order_id, agreement_type, description, assigned_to, committed_date, idempotency_key)
+values (
+  'f7111111-1111-4111-8111-111111111503', 'f7111111-1111-4111-8111-111111111111',
+  'f7111111-1111-4111-8111-111111111401',
+  'other', 'Acuerdo histórico', 'f7111111-1111-4111-8111-111111111110',
+  (now() at time zone 'America/Santo_Domingo')::date, 'f7111111-1111-4111-8111-111111111803'
+);
+alter table public.sale_agreements disable trigger sale_agreements_committed_date_not_past;
+update public.sale_agreements
+set committed_date = (now() at time zone 'America/Santo_Domingo')::date - 30,
+    reschedule_reason = 'Migración de acuerdo histórico'
+where id = 'f7111111-1111-4111-8111-111111111503';
+alter table public.sale_agreements enable trigger sale_agreements_committed_date_not_past;
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'f7111111-1111-4111-8111-111111111110', true);
+select lives_ok(
+  $$update public.sale_agreements set description = 'Histórico actualizado' where id = 'f7111111-1111-4111-8111-111111111503'$$,
+  'un acuerdo histórico permite editar otros campos sin cambiar su fecha'
+);
+select is(
+  (select committed_date from public.sale_agreements where id = 'f7111111-1111-4111-8111-111111111503'),
+  (now() at time zone 'America/Santo_Domingo')::date - 30,
+  'la edición conserva la fecha histórica'
+);
+select throws_ok(
+  $$update public.sale_agreements set committed_date = (now() at time zone 'America/Santo_Domingo')::date - 1, reschedule_reason = 'Cambio retroactivo' where id = 'f7111111-1111-4111-8111-111111111501'$$,
+  '23514', 'La fecha comprometida no puede ser pasada', 'la base rechaza reprogramar a una fecha pasada'
+);
+
+-- Se registra una sola edición de campos de negocio; una escritura no-op no añade eventos.
+select lives_ok(
+  $$update public.sale_agreements
+    set agreement_type = 'gift', description = 'Descripción editada', conditions = 'Condiciones editadas',
+        assigned_to = 'f7111111-1111-4111-8111-111111111120'
+    where id = 'f7111111-1111-4111-8111-111111111501'$$,
+  'tipo, descripción, condiciones y responsable pueden editarse juntos'
+);
+select is(
+  (select count(*) from public.sale_agreement_events where agreement_id = 'f7111111-1111-4111-8111-111111111501' and event_type = 'edited' and meta->'changed_fields' @> '["agreement_type"]'::jsonb),
+  1::bigint, 'la edición combinada produce un único evento'
+);
+select is(
+  (select meta->'changed_fields' from public.sale_agreement_events where agreement_id = 'f7111111-1111-4111-8111-111111111501' and event_type = 'edited' and meta->'changed_fields' @> '["agreement_type"]'::jsonb),
+  '["agreement_type", "description", "conditions", "assigned_to"]'::jsonb,
+  'la auditoría enumera los campos que realmente cambiaron'
+);
+select is(
+  (select (actor_id = 'f7111111-1111-4111-8111-111111111110' and created_at is not null) from public.sale_agreement_events where agreement_id = 'f7111111-1111-4111-8111-111111111501' and event_type = 'edited' and meta->'changed_fields' @> '["agreement_type"]'::jsonb),
+  true, 'la edición conserva actor e instante'
+);
+-- Tras reasignar el acuerdo, el nuevo responsable es quien puede seguir editándolo.
+select set_config('request.jwt.claim.sub', 'f7111111-1111-4111-8111-111111111120', true);
+select lives_ok(
+  $$update public.sale_agreements
+    set agreement_type = 'gift', description = 'Descripción editada', conditions = 'Condiciones editadas',
+        assigned_to = 'f7111111-1111-4111-8111-111111111120'
+    where id = 'f7111111-1111-4111-8111-111111111501'$$,
+  'repetir los mismos valores no es una edición de negocio'
+);
+select is(
+  (select count(*) from public.sale_agreement_events where agreement_id = 'f7111111-1111-4111-8111-111111111501' and event_type = 'edited'),
+  2::bigint, 'un no-op no duplica el evento de edición'
+);
+select lives_ok(
+  $$update public.sale_agreements
+    set committed_date = '2026-12-25', reschedule_reason = 'Cambio acordado',
+        description = 'Reprogramado y editado'
+    where id = 'f7111111-1111-4111-8111-111111111501'$$,
+  'una reprogramación combinada conserva su flujo de motivo e historial'
+);
+select is(
+  (select count(*) from public.sale_agreement_events where agreement_id = 'f7111111-1111-4111-8111-111111111501' and event_type = 'rescheduled'),
+  2::bigint, 'la reprogramación combinada conserva el único evento de reprogramación'
+);
+select is(
+  (select meta->'changed_fields' from public.sale_agreement_events where agreement_id = 'f7111111-1111-4111-8111-111111111501' and event_type = 'rescheduled' order by created_at desc limit 1),
+  '["description"]'::jsonb, 'el evento de reprogramación incluye los demás campos editados en esa misma escritura'
+);
+select is(
+  (select count(*) from public.sale_agreement_events where agreement_id = 'f7111111-1111-4111-8111-111111111501' and event_type = 'edited'),
+  2::bigint, 'la reprogramación combinada no añade un segundo evento de edición'
 );
 
 select * from finish();

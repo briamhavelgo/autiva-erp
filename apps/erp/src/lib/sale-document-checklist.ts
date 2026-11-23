@@ -8,7 +8,7 @@
  * se muestra la lista literal de D2 como vista previa (sin bloqueo).
  */
 
-import { SALE_DOCUMENT_LABELS, SALE_DOCUMENT_LITERAL_LISTS } from "./sale-document-requirements";
+import { SALE_DOCUMENT_LABELS, SALE_DOCUMENT_LITERAL_LISTS, SALE_DOCUMENT_TRADE_IN_CODES } from "./sale-document-requirements";
 
 export type DocumentStage = "before_confirm" | "before_invoice" | "before_delivery";
 
@@ -19,43 +19,54 @@ export const DOCUMENT_STAGE_LABELS: Record<DocumentStage, string> = {
 };
 
 const STAGE_ORDER: DocumentStage[] = ["before_confirm", "before_invoice", "before_delivery"];
+const REVIEW_STATUS_LABELS = {
+  not_received: "No recibido",
+  pending_review: "Recibido, pendiente de revisión",
+  accepted: "Aprobado",
+  rejected: "Rechazado"
+} as const;
 
-export interface OrderModalityInput {
-  saleType: string;
-  /** Nombre de la financiera principal (columna de la orden); solo se usa sin tramos. */
-  financingInstitutionName: string | null;
-  dealerFinancedAmount: number;
-  legs: Array<{ position: number; creditor_kind: string; entity_name: string }>;
-}
+const SUPPORTED_MODALITIES = ["financing", "bank", "bank_cash", "bank_additional"] as const;
 
-export interface OrderModalities {
-  base: "bank_cash" | "bank" | "alfa_global";
-  additional: boolean;
-  modalities: string[];
-}
-
-const isAlfa = (name: string | null | undefined) => (name ?? "").trim().toLowerCase() === "alfa global";
-
-export function resolveOrderModalities(input: OrderModalityInput): OrderModalities {
-  let base: OrderModalities["base"];
-  let additional: boolean;
-  const legs = [...input.legs].sort((a, b) => a.position - b.position);
-
-  if (legs.length > 0) {
-    const first = legs[0]!;
-    base = first.creditor_kind === "external" && isAlfa(first.entity_name) ? "alfa_global" : "bank";
-    additional = legs.some((leg) => leg.creditor_kind === "dealer" || leg.position > 1);
-  } else {
-    base = input.saleType === "cash" ? "bank_cash" : isAlfa(input.financingInstitutionName) ? "alfa_global" : "bank";
-    additional = input.dealerFinancedAmount > 0;
-  }
-  return { base, additional, modalities: additional ? [base, "bank_additional"] : [base] };
+export function parseResolvedOrderModalities(value: unknown): string[] | null {
+  if (!value || typeof value !== "object") return null;
+  const result = value as { base?: unknown; additional?: unknown; modalities?: unknown };
+  if (
+    !SUPPORTED_MODALITIES.includes(result.base as (typeof SUPPORTED_MODALITIES)[number])
+    || typeof result.additional !== "boolean"
+    || !Array.isArray(result.modalities)
+    || result.modalities.length !== (result.additional ? 2 : 1)
+    || result.modalities[0] !== result.base
+    || (result.additional && result.modalities[1] !== "bank_additional")
+    || result.modalities.some((modality) => typeof modality !== "string" || !SUPPORTED_MODALITIES.includes(modality as (typeof SUPPORTED_MODALITIES)[number]))
+  ) return null;
+  return result.modalities as string[];
 }
 
 export interface ChecklistPolicy {
+  id?: string;
   modality: string;
   version: number;
   requirements: Array<{ stage: string; document_code: string }>;
+}
+
+export interface ChecklistException {
+  id: string;
+  policy_id: string;
+  modality: string;
+  stage: string;
+  document_code: string;
+  reason: string;
+  actor_profile_id: string;
+  created_at: string;
+}
+
+export interface AppliedChecklistException {
+  id: string;
+  stage: DocumentStage;
+  reason: string;
+  actorProfileId: string;
+  createdAt: string;
 }
 
 export interface ChecklistDocument {
@@ -64,12 +75,18 @@ export interface ChecklistDocument {
   created_at: string;
   /** Versión dentro de la orden y el tipo; ausente se cuenta como 1. */
   version?: number;
+  is_current?: boolean;
+  review_status?: string | null;
 }
+
+export type ChecklistReviewStatus = "not_received" | "pending_review" | "accepted" | "rejected";
 
 export interface ChecklistItem {
   code: string;
   label: string;
   received: boolean;
+  reviewStatus: ChecklistReviewStatus;
+  statusLabel: string;
   /** Cantidad de versiones recibidas de este tipo. */
   documentCount: number;
   /** Versión más reciente recibida; null mientras está pendiente. */
@@ -77,6 +94,7 @@ export interface ChecklistItem {
   lastReceivedAt: string | null;
   /** Etapas que se bloquean sin este documento; vacío en la vista previa. */
   stages: DocumentStage[];
+  exceptions: AppliedChecklistException[];
 }
 
 export interface ModalityChecklist {
@@ -97,10 +115,22 @@ function modalityLabel(modality: string): string {
 
 function toItems(
   codes: Array<{ code: string; stages: DocumentStage[] }>,
-  documents: ChecklistDocument[]
+  documents: ChecklistDocument[],
+  exceptions: AppliedChecklistException[] = []
 ): ChecklistItem[] {
   return codes.map(({ code, stages }) => {
-    const matches = documents.filter((document) => document.sale_document_code === code);
+    const matches = documents
+      .filter((document) => document.sale_document_code === code && document.review_status !== "superseded")
+      .sort((a, b) => (b.version ?? 1) - (a.version ?? 1) || b.created_at.localeCompare(a.created_at));
+    const currentDocuments = matches.some((document) => document.is_current)
+      ? matches.filter((document) => document.is_current)
+      : matches;
+    const latest = currentDocuments[0];
+    const reviewStatus: ChecklistReviewStatus = !latest
+      ? "not_received"
+      : latest.review_status === "accepted" || latest.review_status === "rejected"
+        ? latest.review_status
+        : "pending_review";
     const lastReceivedAt = matches.reduce<string | null>(
       (latest, document) => (latest === null || document.created_at > latest ? document.created_at : latest),
       null
@@ -110,10 +140,13 @@ function toItems(
       code,
       label: SALE_DOCUMENT_LABELS[code] ?? code,
       received: matches.length > 0,
+      reviewStatus,
+      statusLabel: REVIEW_STATUS_LABELS[reviewStatus],
       documentCount: matches.length,
       currentVersion,
       lastReceivedAt,
-      stages
+      stages,
+      exceptions: exceptions.filter((exception) => exception.stage in DOCUMENT_STAGE_LABELS)
     };
   });
 }
@@ -127,6 +160,7 @@ export function buildOrderChecklists(input: {
   modalities: string[];
   policies: ChecklistPolicy[];
   documents: ChecklistDocument[];
+  exceptions?: ChecklistException[];
   hasTradeIn: boolean;
 }): ModalityChecklist[] {
   const result: ModalityChecklist[] = [];
@@ -145,18 +179,42 @@ export function buildOrderChecklists(input: {
         code,
         stages: STAGE_ORDER.filter((stage) => stages.has(stage))
       }));
-      result.push(summarize(modality, "policy", policy.version, toItems(codes, input.documents)));
+      if (modality === "bank" && input.hasTradeIn) {
+        for (const code of SALE_DOCUMENT_TRADE_IN_CODES) {
+          if (!stagesByCode.has(code)) codes.push({ code, stages: [] });
+        }
+      }
+      const exceptions = (input.exceptions ?? [])
+        .filter((exception) => exception.policy_id === policy.id && exception.modality === modality)
+        .flatMap((exception) => {
+          const isCurrentRequirement = policy.requirements.some((requirement) =>
+            requirement.stage === exception.stage && requirement.document_code === exception.document_code
+          );
+          if (!isCurrentRequirement || !STAGE_ORDER.includes(exception.stage as DocumentStage)) return [];
+          return [{
+            id: exception.id,
+            stage: exception.stage as DocumentStage,
+            code: exception.document_code,
+            reason: exception.reason,
+            actorProfileId: exception.actor_profile_id,
+            createdAt: exception.created_at
+          }];
+        });
+      result.push(summarize(modality, "policy", policy.version, toItems(
+        codes,
+        input.documents,
+        exceptions
+          .filter((exception) => codes.some((item) => item.code === exception.code && item.stages.includes(exception.stage)))
+          .map(({ id, stage, reason, actorProfileId, createdAt }) => ({ id, stage, reason, actorProfileId, createdAt }))
+      )));
     } else {
       const literal = (SALE_DOCUMENT_LITERAL_LISTS as Record<string, { codes: string[] } | undefined>)[modality];
-      const codes = (literal?.codes ?? []).map((code) => ({ code, stages: [] as DocumentStage[] }));
+      const codes = [
+        ...(literal?.codes ?? []),
+        ...(modality === "bank" && input.hasTradeIn ? SALE_DOCUMENT_TRADE_IN_CODES : [])
+      ].map((code) => ({ code, stages: [] as DocumentStage[] }));
       result.push(summarize(modality, "preview", null, toItems(codes, input.documents)));
     }
-  }
-
-  // La permuta se pide en D2 pero la base de datos todavía no la bloquea.
-  if (input.hasTradeIn && !input.modalities.includes("alfa_global")) {
-    const codes = SALE_DOCUMENT_LITERAL_LISTS.bank_trade_in.codes.map((code) => ({ code, stages: [] as DocumentStage[] }));
-    result.push(summarize("bank_trade_in", "preview", null, toItems(codes, input.documents)));
   }
 
   return result;
@@ -168,8 +226,9 @@ export function pendingByStage(checklists: ModalityChecklist[]): Record<Document
   for (const checklist of checklists) {
     if (checklist.source !== "policy") continue;
     for (const item of checklist.items) {
-      if (item.received) continue;
+      if (item.reviewStatus === "accepted") continue;
       for (const stage of item.stages) {
+        if (item.exceptions.some((exception) => exception.stage === stage)) continue;
         if (!result[stage].includes(item.label)) result[stage].push(item.label);
       }
     }
