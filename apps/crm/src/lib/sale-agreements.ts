@@ -27,6 +27,10 @@ export function isValidCalendarDate(value: string): boolean {
   return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
 }
 
+export function isPastCommittedDateChange(date: string, originalDate: string | null, today: string): boolean {
+  return date < today && date !== originalDate;
+}
+
 // Solo los beneficios y los regalos llevan monto, cantidad, kilometraje límite y vigencia (respuesta del negocio, A2).
 export const BENEFIT_DETAIL_TYPES = ["benefit", "gift"] as const;
 export function hasBenefitDetails(type: string): boolean {
@@ -183,7 +187,8 @@ export const EVENT_LABELS: Record<string, string> = {
   fulfilled: "Acuerdo cumplido",
   cancelled: "Acuerdo cancelado",
   reopened: "Acuerdo reabierto",
-  rescheduled: "Acuerdo reprogramado"
+  rescheduled: "Acuerdo reprogramado",
+  edited: "Acuerdo editado"
 };
 
 /** Fecha de calendario (sin hora) en formato legible, sin desfase de zona horaria. */
@@ -199,6 +204,23 @@ export function agreementRescheduleChange(meta: unknown): { from: string; to: st
   if (typeof from !== "string" || typeof to !== "string") return null;
   if (!isValidCalendarDate(from) || !isValidCalendarDate(to)) return null;
   return { from, to };
+}
+
+export function agreementEditChanges(meta: unknown): { field: "agreement_type" | "description" | "conditions" | "assigned_to"; from: string | null; to: string | null }[] {
+  if (!meta || typeof meta !== "object") return [];
+  const value = meta as { changed_fields?: unknown; changes?: unknown };
+  const changedFields = value.changed_fields;
+  if (!Array.isArray(changedFields) || !value.changes || typeof value.changes !== "object") return [];
+  const changes = value.changes as Record<string, unknown>;
+  const fields = ["agreement_type", "description", "conditions", "assigned_to"] as const;
+  return fields.flatMap((field) => {
+    if (!changedFields.includes(field)) return [];
+    const change = changes[field];
+    if (!change || typeof change !== "object") return [];
+    const { from, to } = change as { from?: unknown; to?: unknown };
+    if ((from !== null && typeof from !== "string") || (to !== null && typeof to !== "string")) return [];
+    return [{ field, from, to }];
+  });
 }
 
 export const stepTitleSchema = z.string().trim().min(1, "Describe el paso").max(300, "El paso no puede superar 300 caracteres");

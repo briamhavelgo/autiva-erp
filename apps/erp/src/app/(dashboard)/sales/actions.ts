@@ -614,6 +614,39 @@ export const confirmSaleOrderAction = withPermission("sales", async (formData: F
   return { success: "Orden confirmada" };
 });
 
+export const grantSaleDocumentExceptionAction = withPermission("sales", async (
+  formData: FormData,
+  dealerId: string,
+  userId: string
+): Promise<ActionResult> => {
+  const parsed = z.object({
+    order_id: z.uuid("Orden no encontrada"),
+    stage: z.enum(["before_confirm", "before_invoice", "before_delivery"]),
+    document_code: z.string().trim().min(1).max(100),
+    reason: z.string().trim().min(3, "Indica un motivo de al menos 3 caracteres.").max(1000)
+  }).safeParse({
+    order_id: String(formData.get("order_id") ?? ""),
+    stage: String(formData.get("stage") ?? ""),
+    document_code: String(formData.get("document_code") ?? ""),
+    reason: String(formData.get("reason") ?? "")
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos de excepción inválidos." };
+
+  const { order_id: orderId, stage, document_code: documentCode, reason } = parsed.data;
+  const { error } = await createSupabaseAdminClient().rpc("grant_sale_document_exception", {
+    p_dealer_id: dealerId,
+    p_actor_profile_id: userId,
+    p_sale_order_id: orderId,
+    p_stage: stage,
+    p_document_code: documentCode,
+    p_reason: reason
+  });
+  if (error) return { error: error.message };
+
+  revalidatePath(`/sales/${orderId}`);
+  return { success: "Excepción documental autorizada." };
+});
+
 export const cancelSaleOrderAction = withPermission("sales", async (formData: FormData, dealerId: string, userId: string) => {
   const orderId = String(formData.get("order_id") ?? "");
   const reason = String(formData.get("reason") ?? "");

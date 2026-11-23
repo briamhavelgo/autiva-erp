@@ -11,7 +11,7 @@ import {
   type AgreementActionResult
 } from "@/app/(app)/agreements/actions";
 import { createSupabaseBrowserClient } from "@autiva/database/supabase-browser";
-import { agreementRescheduleChange, EVENT_LABELS, formatCalendarDate, hasBenefitDetails, stepProgress } from "@/lib/sale-agreements";
+import { agreementEditChanges, agreementRescheduleChange, AGREEMENT_TYPE_LABELS, EVENT_LABELS, formatCalendarDate, hasBenefitDetails, stepProgress } from "@/lib/sale-agreements";
 
 type Step = { id: string; title: string; status: string; assigned_to: string | null };
 type Evidence = { id: string; file_name: string; description: string | null; step_id: string | null; size_bytes: number };
@@ -318,12 +318,22 @@ export function SaleAgreementFollowthrough({
         <ol className="space-y-1 border-l pl-3">
           {events.map((event) => {
             const change = event.event_type === "rescheduled" ? agreementRescheduleChange(event.meta) : null;
+            const edits = agreementEditChanges(event.meta);
             return (
               <li key={event.id}>
                 <span className="font-medium">{EVENT_LABELS[event.event_type] ?? event.event_type}</span>
                 {change ? <span> · de {formatCalendarDate(change.from)} a {formatCalendarDate(change.to)}</span> : null}
                 <span className="text-muted-foreground"> · {formatDateTime(event.created_at)} · {event.actor_name}</span>
                 {event.reason ? <span className={`block text-muted-foreground ${WRAP}`}>Motivo: {event.reason}</span> : null}
+                {edits.map(({ field, from, to }) => {
+                  const label = field === "agreement_type" ? "Tipo" : field === "description" ? "Descripción" : field === "conditions" ? "Condiciones" : "Responsable";
+                  const value = (item: string | null) => field === "agreement_type"
+                    ? AGREEMENT_TYPE_LABELS[item as keyof typeof AGREEMENT_TYPE_LABELS] ?? item ?? "Sin valor"
+                    : field === "assigned_to"
+                      ? item ? names.get(item) ?? "Usuario" : "Sin responsable"
+                      : item ?? "Sin valor";
+                  return <span key={field} className={`block text-muted-foreground ${WRAP}`}>{label}: {value(from)} → {value(to)}</span>;
+                })}
               </li>
             );
           })}

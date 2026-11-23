@@ -10,6 +10,7 @@ import {
   findSimilarAgreement,
   fulfilSchema,
   isAgreementOverdue,
+  isPastCommittedDateChange,
   isValidCalendarDate,
   normalizeAgreementText,
   normalizeNewlines,
@@ -60,6 +61,15 @@ describe("isValidCalendarDate", () => {
     expect(isValidCalendarDate("2028-02-29")).toBe(true);
     expect(isValidCalendarDate("2026-02-29")).toBe(false);
     expect(isValidCalendarDate("2026-13-01")).toBe(false);
+  });
+});
+
+describe("fecha comprometida", () => {
+  it("rechaza fechas pasadas en altas o cambios, pero conserva fechas históricas sin cambio", () => {
+    expect(isPastCommittedDateChange("2026-11-10", null, "2026-11-12")).toBe(true);
+    expect(isPastCommittedDateChange("2026-11-10", "2026-11-09", "2026-11-12")).toBe(true);
+    expect(isPastCommittedDateChange("2026-11-10", "2026-11-10", "2026-11-12")).toBe(false);
+    expect(isPastCommittedDateChange("2026-11-12", null, "2026-11-12")).toBe(false);
   });
 });
 
