@@ -38,6 +38,7 @@ export async function acceptInviteAction(_prev: AcceptInviteState, formData: For
 
   const supabase = await createSupabaseServerClient();
 
+  const { data: { user } } = await supabase.auth.getUser();
   const { data: res, error: rpcError } = await supabase.rpc("accept_dealer_invitation", {
     p_token: parsed.data.token,
     p_full_name: parsed.data.fullName,
@@ -46,6 +47,9 @@ export async function acceptInviteAction(_prev: AcceptInviteState, formData: For
   });
 
   if (rpcError) {
+    if (rpcError.message.includes("Se requiere una sesión verificada del correo invitado")) {
+      return { error: "Esta cuenta ya fue creada por la invitación. Solicita al administrador que reenvíe el enlace de verificación antes de completar el registro." };
+    }
     return { error: rpcError.message };
   }
 
@@ -54,15 +58,12 @@ export async function acceptInviteAction(_prev: AcceptInviteState, formData: For
     return { error: "No se pudo procesar la invitación" };
   }
 
-  // Iniciar sesión automáticamente
-  const { error: loginError } = await supabase.auth.signInWithPassword({
-    email: result.email,
-    password: parsed.data.password
-  });
-
-  if (loginError) {
-    return { error: `Cuenta configurada, pero hubo un error al iniciar sesión: ${loginError.message}. Por favor ingresa manualmente desde el login.` };
+  if (user?.email?.trim().toLowerCase() === result.email.trim().toLowerCase()) {
+    const { error: passwordError } = await supabase.auth.updateUser({ password: parsed.data.password });
+    if (passwordError) {
+      return { error: `Invitación vinculada, pero no se pudo guardar la contraseña. Usa recuperación de contraseña desde el login del ERP. (${passwordError.message})` };
+    }
   }
 
-  redirect(ERP_URL);
+  redirect(`${ERP_URL.replace(/\/$/, "")}/login`);
 }

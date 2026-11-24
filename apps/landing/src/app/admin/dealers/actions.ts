@@ -63,7 +63,7 @@ export async function resendDealerInviteAction(_prev: AdminActionResult, formDat
   const invite = data as { token?: string; email?: string } | null;
   if (!invite?.token || !invite.email) return { error: "No se pudo renovar la invitación" };
 
-  const inviteUrl = `${LANDING_URL}/accept-invite?token=${invite.token}`;
+  const inviteUrl = `${LANDING_URL}/auth/callback?next=${encodeURIComponent(`/accept-invite?token=${invite.token}`)}`;
   const mail = await sendInvitationEmail({ email: invite.email, inviteUrl });
 
   revalidatePath("/admin/dealers");

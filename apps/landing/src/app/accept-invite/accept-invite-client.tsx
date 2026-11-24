@@ -305,7 +305,7 @@ export function AcceptInviteClient({
               ) : (
                 <>
                   <ShieldCheck className="h-4 w-4" />
-                  Completar Registro e Ingresar
+                  Completar Registro
                   <ArrowRight className="h-4 w-4" />
                 </>
               )}
