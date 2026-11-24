@@ -43,7 +43,7 @@ export async function provisionAction(_prev: ProvisionState, formData: FormData)
   const invite = data as { token?: string; email?: string; dealer_name?: string } | null;
   if (!invite?.token || !invite.email) return { error: "No se pudo crear la invitación del owner" };
 
-  const inviteUrl = `${LANDING_URL}/accept-invite?token=${invite.token}`;
+  const inviteUrl = `${LANDING_URL}/auth/callback?next=${encodeURIComponent(`/accept-invite?token=${invite.token}`)}`;
   const mail = await sendInvitationEmail({ email: invite.email, inviteUrl });
 
   revalidatePath("/admin");
