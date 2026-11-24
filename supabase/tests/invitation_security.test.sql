@@ -166,10 +166,18 @@ select throws_ok(
   'admin_provision_dealer rejects existing owner accounts'
 );
 
--- Invitación legacy/forzada para un correo existente: la aceptación debe fallar.
+-- Invitación legacy/forzada para un correo existente: falla incluso con la
+-- sesión verificada de esa misma cuenta.
 reset role;
 insert into public.dealer_invitations (dealer_id, email, role, token, status, expires_at)
 values ('dddddddd-dddd-4ddd-8ddd-0000000000a1', 'inv-existing@example.test', 'viewer', 'invite-token-existing', 'pending', now() + interval '7 days');
+
+select set_config(
+  'request.jwt.claims',
+  json_build_object('sub', 'dddddddd-dddd-4ddd-8ddd-000000000105', 'role', 'authenticated', 'app_metadata', json_build_object())::text,
+  true
+);
+select set_config('request.jwt.claim.sub', 'dddddddd-dddd-4ddd-8ddd-000000000105', true);
 
 select throws_ok(
   $$select public.accept_dealer_invitation('invite-token-existing', 'Existing User', 'Password123!', null)$$,
