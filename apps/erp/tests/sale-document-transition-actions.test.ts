@@ -23,7 +23,7 @@ vi.mock("@/lib/server-action", () => ({
     (_previous: unknown, formData: FormData) => action(formData, "dealer-1", "user-1")
 }));
 
-import { authorizeSaleDeliveryAction, confirmSaleOrderAction, emitInvoiceAction } from "@/app/(dashboard)/sales/actions";
+import { authorizeSaleDeliveryAction, confirmSaleOrderAction, emitInvoiceAction, grantSaleDocumentExceptionAction } from "@/app/(dashboard)/sales/actions";
 
 function form() {
   const data = new FormData();
@@ -55,5 +55,44 @@ describe("sale order document transition validation", () => {
     });
     expect(mocks.serverFrom).not.toHaveBeenCalled();
     expect(mocks.logAudit).not.toHaveBeenCalled();
+  });
+});
+
+describe("sale document exception action", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.adminRpc.mockResolvedValue({ data: "exception-1", error: null });
+  });
+
+  it("requires a reason before calling the trusted RPC", async () => {
+    const data = form();
+    data.set("stage", "before_confirm");
+    data.set("document_code", "conozca_cliente");
+    data.set("reason", "  ");
+
+    const result = await grantSaleDocumentExceptionAction({}, data);
+
+    expect(result).toMatchObject({ error: expect.stringMatching(/motivo/i) });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("uses the authenticated actor and persists the scoped exception through the RPC", async () => {
+    const data = form();
+    data.set("stage", "before_confirm");
+    data.set("document_code", "conozca_cliente");
+    data.set("reason", "Aprobado por gerencia");
+
+    const result = await grantSaleDocumentExceptionAction({}, data);
+
+    expect(result).toMatchObject({ success: expect.stringMatching(/excepci/i) });
+    expect(mocks.adminRpc).toHaveBeenCalledWith("grant_sale_document_exception", {
+      p_dealer_id: "dealer-1",
+      p_actor_profile_id: "user-1",
+      p_sale_order_id: "11111111-1111-4111-8111-111111111111",
+      p_stage: "before_confirm",
+      p_document_code: "conozca_cliente",
+      p_reason: "Aprobado por gerencia"
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/sales/11111111-1111-4111-8111-111111111111");
   });
 });

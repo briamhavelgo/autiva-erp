@@ -44,13 +44,15 @@ export function SaleAgreementForm({
   currentUserId,
   orders,
   defaultOrderId,
-  agreement
+  agreement,
+  today
 }: {
   assignees: Assignee[];
   currentUserId?: string;
   orders?: OrderOption[];
   defaultOrderId?: string;
   agreement?: Agreement;
+  today: string;
 }) {
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [state, action, pending] = useActionState(
@@ -172,7 +174,7 @@ export function SaleAgreementForm({
       </div>
       <div className="grid gap-2">
         <Label htmlFor={`committed_date-${idSuffix}`}>Fecha comprometida</Label>
-        <Input id={`committed_date-${idSuffix}`} name="committed_date" type="date" required value={values.committed_date} onChange={(event) => setValue("committed_date", event.target.value)} />
+        <Input id={`committed_date-${idSuffix}`} name="committed_date" type="date" min={agreement && values.committed_date === agreement.committed_date ? undefined : today} required value={values.committed_date} onChange={(event) => setValue("committed_date", event.target.value)} />
       </div>
       {showBenefitDetails ? (
         <fieldset className="grid gap-3 rounded-md border p-3 sm:col-span-2 sm:grid-cols-2">

@@ -44,7 +44,9 @@ export async function inviteUserAction(_prev: ActionResult, formData: FormData):
 
   const inviteData = res as { id?: string; token?: string } | null;
   const landingUrl = process.env.NEXT_PUBLIC_LANDING_URL ?? "http://localhost:3000";
-  const inviteLink = inviteData?.token ? `${landingUrl}/accept-invite?token=${inviteData.token}` : undefined;
+  const inviteLink = inviteData?.token
+    ? `${landingUrl}/auth/callback?next=${encodeURIComponent(`/accept-invite?token=${inviteData.token}`)}`
+    : undefined;
 
   // Enviar la invitación con el correo de Supabase Auth (invite o magic link).
   const mail = inviteLink
@@ -90,7 +92,9 @@ export async function resendInvitationAction(_prev: ActionResult, formData: Form
 
   const inviteData = res as { token?: string; email?: string } | null;
   const landingUrl = process.env.NEXT_PUBLIC_LANDING_URL ?? "http://localhost:3000";
-  const inviteLink = inviteData?.token ? `${landingUrl}/accept-invite?token=${inviteData.token}` : undefined;
+  const inviteLink = inviteData?.token
+    ? `${landingUrl}/auth/callback?next=${encodeURIComponent(`/accept-invite?token=${inviteData.token}`)}`
+    : undefined;
 
   const mail = inviteData?.email && inviteLink
     ? await sendInvitationEmail({ email: inviteData.email, inviteUrl: inviteLink })
