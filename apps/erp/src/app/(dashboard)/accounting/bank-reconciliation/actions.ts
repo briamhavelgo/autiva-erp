@@ -1,0 +1,211 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
+import { logAudit } from "@autiva/auth";
+import { withPermission } from "@/lib/server-action";
+import { parseBankStatementCsv, type SupportedCurrency } from "@/lib/bank-reconciliation";
+
+export const importBankStatementAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const bankAccountId = String(formData.get("bank_account_id") ?? "").trim();
+  const timezone = String(formData.get("timezone") ?? "America/Santo_Domingo").trim() || "America/Santo_Domingo";
+  const file = formData.get("file") as File | null;
+  if (!bankAccountId) return { error: "Cuenta bancaria requerida" };
+  if (!file || file.size === 0) return { error: "Debe seleccionar un archivo CSV" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: account } = await supabase
+    .from("bank_accounts")
+    .select("id, currency")
+    .eq("id", bankAccountId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (!account) return { error: "Cuenta bancaria no encontrada" };
+
+  const content = await file.text();
+  let parsed;
+  try {
+    parsed = parseBankStatementCsv({
+      content,
+      expectedCurrency: account.currency as SupportedCurrency,
+      byteLength: file.size
+    });
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Extracto CSV inválido" };
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { data: existing } = await admin
+    .from("bank_statement_imports")
+    .select("id")
+    .eq("dealer_id", dealerId)
+    .eq("bank_account_id", bankAccountId)
+    .eq("file_sha256", parsed.fileSha256)
+    .neq("status", "reversed")
+    .maybeSingle();
+  if (existing) {
+    return { error: "Este extracto ya fue importado previamente para la cuenta seleccionada (SHA-256 duplicado)." };
+  }
+
+  const { data: createdImport, error: importError } = await admin
+    .from("bank_statement_imports")
+    .insert({
+      dealer_id: dealerId,
+      bank_account_id: bankAccountId,
+      file_name: file.name,
+      file_sha256: parsed.fileSha256,
+      currency: account.currency,
+      timezone,
+      total_lines: parsed.lines.length,
+      imported_by: userId
+    })
+    .select("id")
+    .single();
+  if (importError || !createdImport) {
+    return { error: importError?.message ?? "No se pudo registrar la importación" };
+  }
+
+  const { error: linesError } = await admin.from("bank_statement_lines").insert(
+    parsed.lines.map((line) => ({
+      dealer_id: dealerId,
+      import_id: createdImport.id,
+      bank_account_id: bankAccountId,
+      line_no: line.lineNo,
+      posted_on: line.postedOn,
+      description: line.description,
+      reference: line.reference,
+      debit_cents: line.debitCents,
+      credit_cents: line.creditCents,
+      balance_cents: line.balanceCents,
+      currency: line.currency,
+      line_fingerprint: line.lineFingerprint
+    }))
+  );
+
+  if (linesError) {
+    await admin.from("bank_statement_imports").delete().eq("id", createdImport.id).eq("dealer_id", dealerId);
+    return { error: linesError.message };
+  }
+
+  await logAudit({
+    action: "create",
+    entity: "bank_statement_import",
+    entityId: createdImport.id,
+    meta: { bank_account_id: bankAccountId, total_lines: parsed.lines.length, file_sha256: parsed.fileSha256 },
+    dealerId
+  });
+  revalidatePath("/accounting/bank-reconciliation");
+  return { success: `Extracto importado (${parsed.lines.length} líneas)` };
+});
+
+export const matchBankLineAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const lineId = String(formData.get("line_id") ?? "").trim();
+  const transactionId = String(formData.get("transaction_id") ?? "").trim();
+  const note = String(formData.get("review_note") ?? "").trim() || "Conciliación confirmada";
+  if (!lineId || !transactionId) return { error: "Línea y transacción requeridas" };
+
+  const admin = createSupabaseAdminClient();
+  const [{ data: line }, { data: tx }] = await Promise.all([
+    admin.from("bank_statement_lines").select("id, bank_account_id, status").eq("id", lineId).eq("dealer_id", dealerId).maybeSingle(),
+    admin.from("transactions").select("id, bank_account_id").eq("id", transactionId).eq("dealer_id", dealerId).maybeSingle()
+  ]);
+  if (!line || line.status !== "unmatched") return { error: "La línea no está pendiente de conciliar" };
+  if (!tx || tx.bank_account_id !== line.bank_account_id) return { error: "La transacción no pertenece a la misma cuenta bancaria" };
+
+  const now = new Date().toISOString();
+  const { error } = await admin
+    .from("bank_statement_lines")
+    .update({
+      status: "matched",
+      matched_transaction_id: transactionId,
+      matched_by: userId,
+      matched_at: now,
+      reviewed_by: userId,
+      reviewed_at: now,
+      review_note: note
+    })
+    .eq("id", lineId)
+    .eq("dealer_id", dealerId);
+  if (error) return { error: error.message };
+
+  await logAudit({
+    action: "update",
+    entity: "bank_statement_line",
+    entityId: lineId,
+    meta: { status: "matched", transaction_id: transactionId, note },
+    dealerId
+  });
+  revalidatePath("/accounting/bank-reconciliation");
+  return { success: "Línea conciliada" };
+});
+
+export const discardBankLineAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const lineId = String(formData.get("line_id") ?? "").trim();
+  const note = String(formData.get("review_note") ?? "").trim();
+  if (!lineId) return { error: "Línea no encontrada" };
+  if (!note) return { error: "Debe indicar el motivo del descarte" };
+
+  const admin = createSupabaseAdminClient();
+  const now = new Date().toISOString();
+  const { error } = await admin
+    .from("bank_statement_lines")
+    .update({
+      status: "discarded",
+      reviewed_by: userId,
+      reviewed_at: now,
+      review_note: note
+    })
+    .eq("id", lineId)
+    .eq("dealer_id", dealerId)
+    .eq("status", "unmatched");
+  if (error) return { error: error.message };
+
+  await logAudit({
+    action: "update",
+    entity: "bank_statement_line",
+    entityId: lineId,
+    meta: { status: "discarded", note },
+    dealerId
+  });
+  revalidatePath("/accounting/bank-reconciliation");
+  return { success: "Línea descartada con motivo registrado" };
+});
+
+export const reverseBankImportAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const importId = String(formData.get("import_id") ?? "").trim();
+  const reason = String(formData.get("reversal_reason") ?? "").trim();
+  if (!importId) return { error: "Importación no encontrada" };
+  if (!reason) return { error: "Debe indicar el motivo del reverso" };
+
+  const admin = createSupabaseAdminClient();
+  const now = new Date().toISOString();
+  const { error: importError } = await admin
+    .from("bank_statement_imports")
+    .update({
+      status: "reversed",
+      reversed_by: userId,
+      reversed_at: now,
+      reversal_reason: reason
+    })
+    .eq("id", importId)
+    .eq("dealer_id", dealerId)
+    .neq("status", "reversed");
+  if (importError) return { error: importError.message };
+
+  await admin
+    .from("bank_statement_lines")
+    .update({ status: "reversed", reviewed_by: userId, reviewed_at: now, review_note: `Reverso: ${reason}` })
+    .eq("import_id", importId)
+    .eq("dealer_id", dealerId);
+
+  await logAudit({
+    action: "update",
+    entity: "bank_statement_import",
+    entityId: importId,
+    meta: { status: "reversed", reason },
+    dealerId
+  });
+  revalidatePath("/accounting/bank-reconciliation");
+  return { success: "Importación revertida" };
+});

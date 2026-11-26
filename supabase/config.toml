@@ -30,6 +30,8 @@ smtp_port = 54325
 [auth]
 enabled = true
 site_url = "http://localhost:3000"
+# Invite and existing-account magic-link templates pass TokenHash/RedirectTo directly to Landing's SSR callback.
+# Keep the same templates hosted and allowlist the deployed Landing /auth/callback URL in hosted Auth settings.
 additional_redirect_urls = [
   "http://localhost:3000/**",
   "http://localhost:3001/**",

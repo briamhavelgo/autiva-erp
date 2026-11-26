@@ -3,10 +3,10 @@ create extension if not exists pgtap with schema extensions;
 begin;
 select plan(17);
 
-insert into public.dealers (id, name, slug, status)
+insert into public.dealers (id, name, slug, status, plan)
 values
-  ('ffffffff-ffff-4fff-8fff-000000000001', 'Notif test A', 'notif-test-a', 'active'),
-  ('ffffffff-ffff-4fff-8fff-000000000003', 'Notif test B', 'notif-test-b', 'active');
+  ('ffffffff-ffff-4fff-8fff-000000000001', 'Notif test A', 'notif-test-a', 'active', 'pro'),
+  ('ffffffff-ffff-4fff-8fff-000000000003', 'Notif test B', 'notif-test-b', 'active', 'pro');
 
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,

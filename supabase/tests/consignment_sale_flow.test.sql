@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(24);
+select plan(25);
 
 insert into public.dealers (id, name, slug, status) values
   ('c5111111-1111-4111-8111-111111111111', 'Consignment Sale Dealer A', 'consignment-sale-dealer-a', 'active'),
@@ -25,6 +25,16 @@ update public.profiles
 set dealer_id = 'c5111111-1111-4111-8111-111111111111', role = 'sales'
 where id = 'c5111111-1111-4111-8111-111111111110';
 select set_config('autiva.bypass_profile_trigger', 'false', true);
+
+insert into public.sale_document_policies (id, dealer_id, modality, version)
+values ('c5111111-1111-4111-8111-111111111405', 'c5111111-1111-4111-8111-111111111111', 'bank', 1);
+insert into public.sale_document_policy_requirements (dealer_id, policy_id, stage, document_code)
+values
+  ('c5111111-1111-4111-8111-111111111111', 'c5111111-1111-4111-8111-111111111405', 'before_confirm', 'test_confirm'),
+  ('c5111111-1111-4111-8111-111111111111', 'c5111111-1111-4111-8111-111111111405', 'before_invoice', 'test_invoice'),
+  ('c5111111-1111-4111-8111-111111111111', 'c5111111-1111-4111-8111-111111111405', 'before_delivery', 'test_delivery');
+select public.approve_sale_document_policy('c5111111-1111-4111-8111-111111111405', 'c5111111-1111-4111-8111-111111111110', 'Aprobador sintético', 'test://consignment-sale');
+select public.activate_sale_document_policy('c5111111-1111-4111-8111-111111111405', 'c5111111-1111-4111-8111-111111111110');
 
 insert into public.customers (id, dealer_id, full_name)
 values ('c5111111-1111-4111-8111-111111111201', 'c5111111-1111-4111-8111-111111111111', 'Comprador de prueba');
@@ -136,6 +146,28 @@ select lives_ok(
 );
 reset role;
 
+with inserted as (
+  insert into public.documents (dealer_id, sale_order_id, name, sale_document_code, review_status, is_external_evidence)
+  values
+    ('c5111111-1111-4111-8111-111111111111', (select id from public.sale_orders where dealer_id = 'c5111111-1111-4111-8111-111111111111' and order_no = 'OV-CONS-03'), 'Synthetic test document', 'test_confirm', 'accepted', false),
+    ('c5111111-1111-4111-8111-111111111111', (select id from public.sale_orders where dealer_id = 'c5111111-1111-4111-8111-111111111111' and order_no = 'OV-CONS-03'), 'Synthetic test document', 'test_invoice', 'accepted', false),
+    ('c5111111-1111-4111-8111-111111111111', (select id from public.sale_orders where dealer_id = 'c5111111-1111-4111-8111-111111111111' and order_no = 'OV-CONS-03'), 'Synthetic test document', 'test_delivery', 'accepted', false),
+    ('c5111111-1111-4111-8111-111111111111', (select id from public.sale_orders where dealer_id = 'c5111111-1111-4111-8111-111111111111' and order_no = 'OV-CONS-03'), 'Synthetic bank approval', 'evidencia_aprobacion_bancaria', 'accepted', true),
+    ('c5111111-1111-4111-8111-111111111111', (select id from public.sale_orders where dealer_id = 'c5111111-1111-4111-8111-111111111111' and order_no = 'OV-CONS-03'), 'Synthetic deposit receipt', 'evidencia_comprobante_deposito', 'accepted', true)
+  returning id, dealer_id, sale_order_id, sale_document_code
+)
+insert into public.sale_document_compliance (dealer_id, sale_order_id, document_code, status, review_status, signed_document_id)
+select dealer_id, sale_order_id, sale_document_code, 'accepted', 'accepted', id from inserted;
+insert into public.invoices (id, dealer_id, invoice_no, ncf_type, ncf, customer_name, order_id)
+values (
+  'c5111111-1111-4111-8111-111111111406',
+  'c5111111-1111-4111-8111-111111111111',
+  'INV-CONS-03',
+  'B02',
+  'B0200000001',
+  'Comprador de prueba',
+  (select id from public.sale_orders where dealer_id = 'c5111111-1111-4111-8111-111111111111' and order_no = 'OV-CONS-03')
+);
 update public.sale_orders set status = 'invoiced' where order_no = 'OV-CONS-03' and dealer_id = 'c5111111-1111-4111-8111-111111111111';
 update public.vehicles set status = 'sold' where id = 'c5111111-1111-4111-8111-111111111301';
 select is(
@@ -158,18 +190,21 @@ select throws_ok(
 );
 reset role;
 
--- Reversión de la venta: unidad y consignación vuelven juntas.
-update public.sale_orders set status = 'cancelled' where order_no = 'OV-CONS-03' and dealer_id = 'c5111111-1111-4111-8111-111111111111';
-update public.vehicles set status = 'available' where id = 'c5111111-1111-4111-8111-111111111301';
+-- Una venta facturada no se revierte cambiando directamente el estado de la orden.
+select throws_ok(
+  $$update public.sale_orders set status = 'cancelled' where order_no = 'OV-CONS-03' and dealer_id = 'c5111111-1111-4111-8111-111111111111'$$,
+  '23514', 'Una venta con factura emitida no se puede cancelar cambiando su estado.',
+  'una venta facturada requiere una reversión autorizada'
+);
 select is(
   (select status::text from public.vehicles where id = 'c5111111-1111-4111-8111-111111111301'),
-  'consigned',
-  'al revertir la venta, la unidad vuelve a consignada'
+  'sold',
+  'una venta facturada conserva la unidad como vendida'
 );
 select is(
   (select status::text from public.consignments where id = 'c5111111-1111-4111-8111-111111111401'),
-  'in',
-  'al revertir la venta, la consignación vuelve a vigente'
+  'sold',
+  'la consignación sigue vendida mientras la factura no se revierta'
 );
 
 -- Consignado sin consignación registrada.

@@ -11,7 +11,12 @@ export default async function NewVehiclePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Nuevo vehículo" description="Registra la ficha técnica, VIN y costos iniciales" />
+      <PageHeader
+        title="Nuevo vehículo"
+        description="Registra la ficha técnica, VIN y costos iniciales"
+        backHref="/inventory"
+        backLabel="Volver a inventario"
+      />
       <VehicleForm dealerSuppliers={suppliers ?? []} branches={branches ?? []} />
     </div>
   );

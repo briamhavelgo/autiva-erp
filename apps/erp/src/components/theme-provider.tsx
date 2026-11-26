@@ -45,11 +45,12 @@ function hexToOklch(hex: string): string {
   return linearToOklch(r, g, b);
 }
 
-function adjustLightness(oklch: string, delta: number): string {
+function mutedOklch(oklch: string, isDark: boolean): string {
   const match = oklch.match(/oklch\(([\d.]+)\s+([\d.]+)\s+([\d.]+)\)/);
   if (!match) return oklch;
-  const L = Math.min(1, Math.max(0, parseFloat(match[1]!) + delta));
-  return `oklch(${L.toFixed(3)} ${match[2]} ${match[3]})`;
+  const C = parseFloat(match[2]!) * (isDark ? 0.45 : 0.35);
+  const L = isDark ? 0.25 : 0.94;
+  return `oklch(${L.toFixed(3)} ${C.toFixed(3)} ${match[3]})`;
 }
 
 function applyCustomColor(hex: string) {
@@ -63,7 +64,7 @@ function applyCustomColor(hex: string) {
   root.style.setProperty("--chart-1", brand);
   root.style.setProperty("--info", brand);
   root.style.setProperty("--brand-foreground", isDark ? "oklch(0.145 0 0)" : "oklch(0.985 0 0)");
-  root.style.setProperty("--brand-muted", isDark ? adjustLightness(brand, -0.35) : adjustLightness(brand, 0.3));
+  root.style.setProperty("--brand-muted", mutedOklch(brand, isDark));
 }
 
 interface ThemeContextValue {

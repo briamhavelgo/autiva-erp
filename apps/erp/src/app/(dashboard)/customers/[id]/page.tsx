@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
@@ -10,6 +11,8 @@ import { StatusBadge } from "@/components/status-badge";
 import { VerifyDocumentsForm } from "./verify-documents-form";
 import { CustomerActions } from "./customer-actions";
 import { PostSaleForm } from "./post-sale-form";
+import { SaleAgreementsPanel } from "@/components/sale-agreements-panel";
+import { SaleDossierPanel } from "@/components/sale-dossier-panel";
 
 interface InvoiceRecord {
   id: string;
@@ -119,6 +122,13 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
   return (
     <div className="space-y-6">
       <div>
+        <Link
+          href="/customers"
+          className="mb-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Volver a clientes
+        </Link>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold">{customer.full_name}</h1>
           <CustomerActions customerId={customer.id} />
@@ -275,6 +285,9 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
       </Card>
 
       {/* Formulario de Calificación y Encuesta de Satisfacción Post-Venta */}
+      <SaleAgreementsPanel customerId={customer.id} />
+      <SaleDossierPanel customerId={customer.id} />
+
       <PostSaleForm
         customerId={customer.id}
         initial={{

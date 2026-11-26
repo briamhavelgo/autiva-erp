@@ -33,7 +33,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
 
   const { data: invoice } = await supabase
     .from("invoices")
-    .select("*, invoice_lines(*), sale_orders!invoices_order_id_fkey(*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(*))")
+    .select(`*, invoice_lines(*), sale_orders!invoices_order_id_fkey(*, customers!sale_orders_same_dealer_customer_fkey(*), vehicles!sale_orders_same_dealer_vehicle_fkey(id, dealer_id, branch_id, stock_no, vin, make, model, year, color, mileage, engine, transmission, status, source, lot_number, co2_g_km, list_price, list_currency, acquired_at, arrived_at, location, description, created_at, updated_at, photos))`)
     .eq("id", id)
     .maybeSingle();
   if (!invoice) notFound();
@@ -42,6 +42,9 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const { data: dealer } = await supabase.from("dealers").select("name, legal_name, rnc, issuer_document_type, issuer_document, address, phone, email, logo_url").eq("id", dealerId).maybeSingle();
 
   const order = invoice.sale_orders;
+  const feeBreakdown = Array.isArray(invoice.fee_breakdown)
+    ? invoice.fee_breakdown as Array<{ concept: string; amount: number | string; currency: string; mode: string }>
+    : [];
   const customer = order?.customers ?? null;
   const customerSnapshot = resolveCustomer(invoice.customer_snapshot, customer);
 
@@ -68,6 +71,28 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const descriptorTitle = isEcf ? `${descriptor.title} ELECTRÓNICA` : descriptor.title;
   const descriptorCode = isEcf ? invoice.ncf.slice(0, 3) : descriptor.code;
   const issuer = resolveIssuer(invoice.issuer_snapshot, dealer ?? {});
+
+  const { data: tradeIn } = order
+    ? await supabase
+      .from("sale_trade_ins")
+      .select("vehicle_id, agreed_value, currency, applied_amount")
+      .eq("dealer_id", dealerId)
+      .eq("sale_order_id", order.id)
+      .eq("status", "active")
+      .maybeSingle()
+    : { data: null };
+  const { data: tradeInVehicle } = tradeIn?.vehicle_id
+    ? await supabase
+      .from("vehicles")
+      .select("make, model, year, stock_no, vin")
+      .eq("id", tradeIn.vehicle_id)
+      .eq("dealer_id", dealerId)
+      .maybeSingle()
+    : { data: null };
+  const tradeInAmount = Number(tradeIn?.applied_amount ?? order?.trade_in_amount ?? 0);
+  const tradeInVehicleLabel = tradeInVehicle
+    ? `${tradeInVehicle.make} ${tradeInVehicle.model} ${tradeInVehicle.year}${tradeInVehicle.stock_no ? ` · Stock ${tradeInVehicle.stock_no}` : ""}${tradeInVehicle.vin ? ` · VIN ${tradeInVehicle.vin}` : ""}`
+    : null;
 
   const { data: transmission } = await supabase
     .from("ecf_transmissions")
@@ -271,6 +296,12 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                   <p className="flex justify-between"><span>MÉTODO</span><b>{invoice.payment_method ?? "-"}</b></p>
                   {invoice.bank_origin_destination ?? order.bank_origin_destination ? <p className="flex justify-between"><span>BANCO</span><b>{invoice.bank_origin_destination ?? order.bank_origin_destination}</b></p> : null}
                   {invoice.payment_condition === "credit" ? <><p className="flex justify-between"><span>INICIAL</span><b>{fmt(order.down_payment, currency)}</b></p><p className="flex justify-between"><span>MONTO A FINANCIAR</span><b>{fmt(order.financed_amount, currency)}</b></p><p className="flex justify-between"><span>INSTITUCIÓN</span><b>{order.financing_institution ?? "-"}</b></p></> : null}
+                  {tradeInAmount > 0 ? (
+                    <>
+                      <p className="flex justify-between"><span>PERMUTA</span><b>{fmt(tradeInAmount, currency)}</b></p>
+                      {tradeInVehicleLabel ? <p className="flex justify-between gap-3 text-xs text-slate-600"><span>UNIDAD RECIBIDA</span><span className="text-right">{tradeInVehicleLabel}</span></p> : null}
+                    </>
+                  ) : null}
                   <p className="flex justify-between"><span>VENCIMIENTO</span><b>{fmtDate(invoice.due_date)}</b></p>
                 </>
               ) : null}
@@ -285,6 +316,24 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
            </div>
           </div>
           {invoice.notes ? <p className="mt-5 border-t pt-3 text-sm"><span className="font-medium">Notas:</span> {invoice.notes}</p> : null}
+
+          {feeBreakdown.some((fee) => fee.mode !== "additional") ? (
+            <div className="mt-4 rounded border border-slate-200 p-3 text-xs">
+              <p className="font-medium">Conceptos no cobrables</p>
+              <p className="text-slate-600">No suman al total: “Incluido” ya forma parte del precio e “Informativo” solo referencia el cálculo.</p>
+              <ul className="mt-1 space-y-0.5">
+                {feeBreakdown.filter((fee) => fee.mode !== "additional").map((fee) => (
+                  <li key={`${fee.concept}-${fee.mode}`} className="flex justify-between gap-3">
+                    <span>
+                      {{ placa: "Primera Placa", marbete: "Marbete", co2: "Emisiones CO2" }[fee.concept] ?? fee.concept}
+                      {" · "}{fee.mode === "informational" ? "Informativo" : fee.mode === "legacy" ? "Legacy pendiente" : "Incluido"}
+                    </span>
+                    <span>{fmt(Number(fee.amount), fee.currency)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           {transmission?.qr_url && qrDataUrl ? (
             <div className="mt-5 flex items-start gap-4 border-t pt-4">

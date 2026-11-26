@@ -34,7 +34,7 @@ function optionalAmount(raw: string, label: string): { value: number | null } | 
   if (!raw) return { value: null };
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 0) return { error: `${label} debe ser un número igual o mayor que cero` };
-  return { value: Math.round(n * 100) / 100 };
+  return { value: Math.round((n + Number.EPSILON * n) * 100) / 100 };
 }
 
 /** Valida y normaliza las condiciones de una consignación a partir del formulario. */

@@ -4,7 +4,7 @@ import { Card, CardContent } from "@autiva/ui/components";
 import { Car, Users, BadgeDollarSign, Wallet, TrendingUp, Wrench } from "lucide-react";
 import { fmtMoney } from "@/lib/format";
 import { saleTotalDop } from "@/lib/sale-amounts";
-import { inventoryValueByCurrency } from "@/lib/inventory-value";
+import { ownInventoryValueByCurrency } from "@/lib/inventory-value";
 import { SalesChart, RevenueChart, InventoryPie, WorkshopChart } from "@/components/dashboard-charts";
 import { VEHICLE_STATUS_LABELS } from "@/lib/format";
 import { canAccessCRMForPlan, canViewModule } from "@/lib/permissions";
@@ -107,7 +107,7 @@ export default async function DashboardPage() {
     .filter((r) => r.ordenes > 0);
 
   const consignedIds = new Set((consignedUnits ?? []).map((c) => c.vehicle_id));
-  const stockByCurrency = inventoryValueByCurrency((inventoryValue ?? []).filter((v) => !("id" in v) || !consignedIds.has(v.id)));
+  const stockByCurrency = ownInventoryValueByCurrency(inventoryValue ?? [], consignedIds);
   const stockValueLabel = stockByCurrency.USD > 0
     ? `${fmtMoney(stockByCurrency.DOP, "DOP")} + ${fmtMoney(stockByCurrency.USD, "USD")}`
     : fmtMoney(stockByCurrency.DOP, "DOP");

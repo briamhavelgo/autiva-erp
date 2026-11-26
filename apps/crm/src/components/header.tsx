@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { CalendarDays, Car, Gauge, LayoutDashboard, Settings2, Target } from "lucide-react";
+import { CalendarDays, CalendarRange, Car, ClipboardList, Gauge, LayoutDashboard, Settings2, Target } from "lucide-react";
 import { Button } from "@autiva/ui/components";
+import { NotificationBell } from "@/components/notification-bell";
 import { UserMenu } from "@/components/user-menu";
 
 interface HeaderProps {
@@ -32,6 +33,12 @@ export function Header({ dealerName, userName, userEmail, role, avatarUrl }: Hea
             <Link href="/agenda" aria-label="Agenda"><CalendarDays className="h-4 w-4" /><span className="hidden sm:inline">Agenda</span></Link>
           </Button>
           <Button asChild variant="ghost" size="sm" className="min-h-11 min-w-11 shrink-0 px-2 sm:min-h-9 sm:min-w-0">
+            <Link href="/calendar" aria-label="Calendario de entregas y acuerdos"><CalendarRange className="h-4 w-4" /><span className="hidden sm:inline">Calendario</span></Link>
+          </Button>
+          <Button asChild variant="ghost" size="sm" className="min-h-11 min-w-11 shrink-0 px-2 sm:min-h-9 sm:min-w-0">
+            <Link href="/agreements" aria-label="Acuerdos de venta"><ClipboardList className="h-4 w-4" /><span className="hidden sm:inline">Acuerdos</span></Link>
+          </Button>
+          <Button asChild variant="ghost" size="sm" className="min-h-11 min-w-11 shrink-0 px-2 sm:min-h-9 sm:min-w-0">
             <Link href="/inventory" aria-label="Inventario comercial"><Car className="h-4 w-4" /><span className="hidden sm:inline">Inventario</span></Link>
           </Button>
           {["owner", "admin", "manager"].includes(role) ? (
@@ -43,6 +50,7 @@ export function Header({ dealerName, userName, userEmail, role, avatarUrl }: Hea
             <Link href={process.env.NEXT_PUBLIC_ERP_URL ?? "/"} aria-label="Abrir ERP"><Gauge className="h-4 w-4" /><span className="hidden sm:inline">ERP</span></Link>
           </Button>
         </nav>
+        <NotificationBell />
         <UserMenu
           userName={userName}
           userEmail={userEmail}

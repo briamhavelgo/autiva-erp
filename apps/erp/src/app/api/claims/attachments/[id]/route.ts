@@ -1,0 +1,42 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { getSession, logAudit } from "@autiva/auth";
+import { createSupabaseServerClient } from "@autiva/database";
+import { canViewModule } from "@/lib/permissions";
+
+const NO_STORE = { "Cache-Control": "private, no-store" };
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Descarga autorizada de un adjunto de reclamación: valida sesión, dealer y módulo, y entrega un enlace firmado de 60 s.
+export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const session = await getSession();
+  if (!session) return NextResponse.redirect(new URL("/login", request.url), { headers: NO_STORE });
+  if (!session.dealer || session.dealer.status === "suspended" || !session.profile.is_active) {
+    return NextResponse.json({ error: "Sin permisos para este concesionario" }, { status: 403, headers: NO_STORE });
+  }
+  if (!canViewModule(session.profile.role, "claims")) {
+    return NextResponse.json({ error: "No tienes permiso para ver las reclamaciones." }, { status: 403, headers: NO_STORE });
+  }
+  if (!UUID_RE.test(id)) return NextResponse.json({ error: "No se encontró el archivo." }, { status: 404, headers: NO_STORE });
+
+  const dealerId = session.dealer.id;
+  const supabase = await createSupabaseServerClient();
+  const { data: attachment, error } = await supabase
+    .from("post_sale_claim_attachments")
+    .select("id, claim_id, file_path")
+    .eq("id", id)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (error || !attachment) {
+    await logAudit({ action: "custom", entity: "post_sale_claim_attachment", entityId: id, dealerId, meta: { event: "download_denied" } });
+    return NextResponse.json({ error: "No se encontró el archivo." }, { status: 404, headers: NO_STORE });
+  }
+
+  const { data, error: signedError } = await supabase.storage.from("claim-attachments").createSignedUrl(attachment.file_path, 60);
+  if (signedError || !data?.signedUrl) {
+    return NextResponse.json({ error: "No se pudo abrir el archivo." }, { status: 500, headers: NO_STORE });
+  }
+
+  await logAudit({ action: "custom", entity: "post_sale_claim_attachment", entityId: id, dealerId, meta: { event: "download", claim_id: attachment.claim_id } });
+  return NextResponse.redirect(data.signedUrl, { headers: NO_STORE });
+}

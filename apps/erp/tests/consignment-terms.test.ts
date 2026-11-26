@@ -36,6 +36,14 @@ describe("parseConsignmentTerms", () => {
     });
   });
 
+  it("redondea los montos en centavos cuando el decimal cae en medio", () => {
+    const r = parseConsignmentTerms(toForm({ owner_name: "Ana", agreed_amount: "1.005", list_price: "1.005" }), TODAY);
+    expect(r).toMatchObject({ ok: true });
+    if (!r.ok) return;
+    expect(r.terms.agreed_amount).toBe(1.01);
+    expect(r.terms.list_price).toBe(1.01);
+  });
+
   it("usa la fecha de hoy, DOP y comisión 10 cuando se omiten", () => {
     const r = parseConsignmentTerms(toForm({ owner_name: "Ana" }), TODAY);
     expect(r.ok).toBe(true);

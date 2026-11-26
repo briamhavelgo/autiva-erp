@@ -1,0 +1,121 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireActiveDealer } from "@autiva/auth";
+import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
+import { Button } from "@autiva/ui/components";
+import { PageHeader } from "@/components/page-header";
+import { canViewModule } from "@/lib/permissions";
+import { AccountingClient } from "./accounting-client";
+
+export default async function AccountingPage() {
+  const session = await requireActiveDealer();
+  if (!canViewModule(session.profile.role, "finance")) notFound();
+  const dealerId = session.profile.dealer_id!;
+  const supabase = await createSupabaseServerClient();
+
+  const [{ data: accounts }, { data: periods }, { data: entries }, { data: postingRules }, { data: accountingEvents }, { data: activeProfile }, { data: reconciliationRows }] = await Promise.all([
+    supabase.from("accounting_accounts").select("id, code, name, type, is_active, is_postable").eq("dealer_id", dealerId).order("code"),
+    supabase.from("accounting_periods").select("id, name, starts_on, ends_on, status").eq("dealer_id", dealerId).order("starts_on", { ascending: false }),
+    supabase
+      .from("journal_entries")
+      .select("id, entry_no, entry_date, description, status, reversal_of, vehicle_id, invoice_id, customer_id, sale_order_id, invoices!journal_entries_invoice_fkey(invoice_no, ncf), customers!journal_entries_customer_fkey(full_name)")
+      .eq("dealer_id", dealerId)
+      .order("entry_no", { ascending: false })
+      .limit(100),
+    supabase.from("accounting_posting_rules").select("id, event_type, role, side, account_id").eq("dealer_id", dealerId).order("event_type").order("role"),
+    supabase.from("accounting_event_outbox").select("id, event_type, source_type, source_id, status, attempts, last_error, created_at").eq("dealer_id", dealerId).order("created_at", { ascending: false }).limit(50),
+    supabase.from("dealer_accounting_profiles").select("version, framework_name, effective_from").eq("dealer_id", dealerId).eq("status", "active").maybeSingle(),
+    supabase.rpc("get_accounting_event_reconciliation", {})
+  ]);
+
+  const entryIds = (entries ?? []).map((entry) => entry.id);
+  const vehicleIds = [...new Set((entries ?? []).map((entry) => entry.vehicle_id).filter((id): id is string => Boolean(id)))];
+  const [{ data: lines }, { data: vehicles }] = await Promise.all([
+    entryIds.length
+      ? supabase
+        .from("journal_lines")
+        .select("entry_id, debit, credit, currency, accounting_accounts!journal_lines_account_fkey(code, name)")
+        .eq("dealer_id", dealerId)
+        .in("entry_id", entryIds)
+      : Promise.resolve({ data: [] }),
+    vehicleIds.length
+      ? createSupabaseAdminClient()
+        .from("vehicles")
+        .select("id, vin, make, model, year")
+        .eq("dealer_id", dealerId)
+        .in("id", vehicleIds)
+      : Promise.resolve({ data: [] })
+  ]);
+  const vehicleById = new Map((vehicles ?? []).map((v) => [v.id, v]));
+
+  const linesByEntry = new Map<string, { debit: number; credit: number; currency: string; code: string; name: string }[]>();
+  for (const line of lines ?? []) {
+    const account = Array.isArray(line.accounting_accounts) ? line.accounting_accounts[0] : line.accounting_accounts;
+    const list = linesByEntry.get(line.entry_id) ?? [];
+    list.push({
+      debit: Number(line.debit),
+      credit: Number(line.credit),
+      currency: line.currency,
+      code: account?.code ?? "",
+      name: account?.name ?? ""
+    });
+    linesByEntry.set(line.entry_id, list);
+  }
+
+  return (
+    <div>
+      <PageHeader title="Contabilidad" description="Catálogo de cuentas, períodos y asientos de doble partida" />
+      {!activeProfile ? (
+        <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+          <p className="font-medium">Contabilidad bloqueada</p>
+          <p className="text-muted-foreground">Configura y activa el perfil contable del dealer antes de contabilizar o cerrar períodos.</p>
+          <Button asChild size="sm" variant="outline" className="mt-2"><Link href="/accounting/settings">Configurar contabilidad</Link></Button>
+        </div>
+      ) : (
+        <p className="mb-4 text-xs text-muted-foreground">Perfil activo: v{activeProfile.version} · {activeProfile.framework_name} · vigente desde {activeProfile.effective_from ?? "—"}</p>
+      )}
+      <div className="mb-4 flex flex-wrap gap-2">
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/settings">Configuración contable</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/catalog">Importar catálogo contable</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/imports">Importar apertura y auxiliares</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/journal">Libro diario</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/ledger">Libro mayor</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/reports">Estados financieros</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/reconciliation">Conciliación</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/bank-reconciliation">Conciliación bancaria</Link></Button>
+      </div>
+      <AccountingClient
+        accounts={(accounts ?? []).map((account) => ({
+          id: account.id,
+          code: account.code,
+          name: account.name,
+          type: account.type,
+          is_active: account.is_active,
+          is_postable: account.is_postable
+        }))}
+        periods={periods ?? []}
+        postingRules={postingRules ?? []}
+        accountingEvents={accountingEvents ?? []}
+        reconciliationRows={(reconciliationRows ?? []).slice(0, 50)}
+        entries={(entries ?? []).map((entry) => {
+          const vehicle = entry.vehicle_id ? vehicleById.get(entry.vehicle_id) ?? null : null;
+          const invoice = Array.isArray(entry.invoices) ? entry.invoices[0] : entry.invoices;
+          const customer = Array.isArray(entry.customers) ? entry.customers[0] : entry.customers;
+          return {
+            id: entry.id,
+            entry_no: entry.entry_no,
+            entry_date: entry.entry_date,
+            description: entry.description,
+            status: entry.status,
+            reversal_of: entry.reversal_of,
+            vehicle_label: vehicle ? `${vehicle.make} ${vehicle.model} ${vehicle.year} (${vehicle.vin})` : null,
+            invoice_label: invoice ? `${invoice.invoice_no}${invoice.ncf ? ` · ${invoice.ncf}` : ""}` : null,
+            customer_label: customer ? customer.full_name : null,
+            lines: linesByEntry.get(entry.id) ?? []
+          };
+        })}
+      />
+    </div>
+  );
+}

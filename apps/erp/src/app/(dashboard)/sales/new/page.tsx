@@ -6,6 +6,7 @@ import { canViewModule } from "@/lib/permissions";
 import { buildEcfReadinessWarnings, certificateValidTo } from "@/lib/ecf-readiness";
 import { quoteListPrice } from "@/lib/consignment-sale-price";
 import { validateLeadQuoteHandoff } from "@/lib/lead-quote-handoff";
+import type { SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
 import { santoDomingoDate } from "@/lib/time-alerts";
 import { SELLABLE_VEHICLE_STATUSES, saleVehicleLabel } from "@/lib/vehicle-sale-status";
 import { z } from "zod";
@@ -30,7 +31,11 @@ export default async function NewOrderPage({
     { data: ecfSequences },
     { data: b17Sequence },
     { data: cashBoxes },
-    { data: bankAccounts }
+    { data: bankAccounts },
+    { data: tradeInCandidates },
+    { data: activeTradeIns },
+    { data: openOrders },
+    { data: activeSaleFeePolicy, error: saleFeePolicyError }
   ] = await Promise.all([
     supabase.from("customers").select("id, full_name").order("full_name"),
     admin
@@ -44,8 +49,58 @@ export default async function NewOrderPage({
     supabase.from("ecf_sequences").select("ecf_type, range_end, current, expires_at").eq("enabled", true),
     supabase.from("b17_sequences").select("range_end, current, valid_until").eq("enabled", true).maybeSingle(),
     admin.from("cash_boxes").select("id, name, currency, open_at, closed_at, is_active").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true),
-    admin.from("bank_accounts").select("id, name, currency").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true)
+    admin.from("bank_accounts").select("id, name, currency").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true),
+    admin
+      .from("vehicles")
+      .select("id, stock_no, vin, make, model, year, purchase_price, purchase_currency, dealer_invoice_no")
+      .eq("dealer_id", session.profile.dealer_id!)
+      .eq("source", "trade_in")
+      .in("status", ["in_stock", "available"])
+      .order("created_at", { ascending: false }),
+    admin
+      .from("sale_trade_ins")
+      .select("vehicle_id")
+      .eq("dealer_id", session.profile.dealer_id!)
+      .eq("status", "active"),
+    admin
+      .from("sale_orders")
+      .select("vehicle_id")
+      .eq("dealer_id", session.profile.dealer_id!)
+      .neq("status", "cancelled")
+      .not("vehicle_id", "is", null),
+    admin.from("dealer_sale_fee_policy_versions").select("rules").eq("dealer_id", session.profile.dealer_id!).eq("status", "active").maybeSingle()
   ]);
+  const saleFeePolicyRules = activeSaleFeePolicy?.rules as {
+    schema_version?: unknown;
+    origin_rules?: unknown;
+    rules?: { additional?: { currently_blocked?: unknown } };
+  } | null;
+  const saleFeePolicyInvalid = Boolean(activeSaleFeePolicy && (
+    saleFeePolicyRules?.schema_version !== 2
+    || saleFeePolicyRules.rules?.additional?.currently_blocked !== true
+    || !saleFeePolicyRules.origin_rules
+    || typeof saleFeePolicyRules.origin_rules !== "object"
+    || Array.isArray(saleFeePolicyRules.origin_rules)
+  ));
+  const saleFeeOriginRules: Record<string, SaleFeeOriginClass | null> | null = activeSaleFeePolicy
+    ? saleFeePolicyInvalid
+      ? {}
+      : saleFeePolicyRules!.origin_rules as Record<string, SaleFeeOriginClass | null>
+    : null;
+
+  const blockedTradeInIds = new Set([
+    ...(activeTradeIns ?? []).map((row) => row.vehicle_id),
+    ...(openOrders ?? []).map((row) => row.vehicle_id).filter((id): id is string => Boolean(id))
+  ]);
+  const tradeInVehicles = (tradeInCandidates ?? [])
+    .filter((v) => !blockedTradeInIds.has(v.id))
+    .map((v) => ({
+      id: v.id,
+      label: `${v.stock_no} · ${v.make} ${v.model} ${v.year ?? ""} (${v.vin})`,
+      purchase_price: v.purchase_price,
+      purchase_currency: v.purchase_currency,
+      dealer_invoice_no: v.dealer_invoice_no
+    }));
 
   let leadHandoff: {
     leadId: string;
@@ -149,7 +204,12 @@ export default async function NewOrderPage({
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Nueva orden de venta" description="Se crea en borrador; el vehículo queda reservado" />
+      <PageHeader
+        title="Nueva orden de venta"
+        description="Se crea en borrador; el vehículo queda reservado"
+        backHref="/sales"
+        backLabel="Volver a ventas"
+      />
       <OrderForm
         customers={customers ?? []}
          vehicles={(vehicles ?? []).map((v) => ({
@@ -173,7 +233,10 @@ export default async function NewOrderPage({
         banks={banks}
         cashBoxes={openCashBoxes}
         bankAccounts={bankAccounts ?? []}
+        tradeInVehicles={tradeInVehicles}
         ecfWarnings={ecfWarnings}
+        saleFeeOriginRules={saleFeeOriginRules}
+        saleFeePolicyReadError={Boolean(saleFeePolicyError || saleFeePolicyInvalid)}
         showSettingsLink={canViewModule(session.profile.role, "settings")}
         showNcfLink={canViewModule(session.profile.role, "ncf")}
         leadHandoff={leadHandoff}

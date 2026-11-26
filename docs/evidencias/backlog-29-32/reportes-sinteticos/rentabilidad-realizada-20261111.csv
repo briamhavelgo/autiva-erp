@@ -1,0 +1,2 @@
+"Fecha","Factura","Orden","VIN","Vehículo","Vendedor","Origen","Tipo","Moneda","Precio venta","Ingreso propio DOP","Costo DOP","Margen original DOP","Ajustes DOP","Margen ajustado DOP","Monto propietario DOP","Comisión DOP","Estado costo","Versión política","Asiento"
+"2026-11-11","QA-RENT-INV-20261111","QA-RENT-20261111","QA1RENT0000000001","Toyota Corolla QA","Violeta Ventas","trade_in","Propia","DOP","1000000","1000000","820000","180000","10000","170000","0","0","Validado","c05-draft-v1","920"

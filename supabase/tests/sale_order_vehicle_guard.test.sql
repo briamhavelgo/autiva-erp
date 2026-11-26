@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(10);
+select plan(14);
 
 insert into public.dealers (id, name, slug, status, legal_name, issuer_document_type, issuer_document, address, phone, email) values
   ('f1111111-1111-4111-8111-111111111111', 'Guard Dealer A', 'guard-dealer-a', 'active', 'Guard A SRL', 'rnc', '132000005', 'Av. Guard 1', '8095550000', 'guard@example.test');
@@ -16,11 +16,18 @@ insert into auth.users (
   'authenticated', 'authenticated', 'guard-sales@example.test', '', now(),
   '', '', '', '', '', '', '',
   '{"provider":"email","providers":["email"]}', '{"full_name":"Guard Seller"}', now(), now()
+), (
+  '00000000-0000-0000-0000-000000000000', 'f1111111-1111-4111-8111-111111111120',
+  'authenticated', 'authenticated', 'guard-manager@example.test', '', now(),
+  '', '', '', '', '', '', '',
+  '{"provider":"email","providers":["email"]}', '{"full_name":"Guard Manager"}', now(), now()
 );
 
 select set_config('autiva.bypass_profile_trigger', 'true', true);
 update public.profiles set dealer_id = 'f1111111-1111-4111-8111-111111111111', role = 'sales'
 where id = 'f1111111-1111-4111-8111-111111111110';
+update public.profiles set dealer_id = 'f1111111-1111-4111-8111-111111111111', role = 'manager'
+where id = 'f1111111-1111-4111-8111-111111111120';
 select set_config('autiva.bypass_profile_trigger', 'false', true);
 
 insert into public.customers (id, dealer_id, full_name, cedula_enc, cedula_hash)
@@ -35,17 +42,50 @@ insert into public.vehicles (id, dealer_id, stock_no, vin, make, model, status) 
 insert into public.ncf_sequences (dealer_id, ncf_type, prefix, current)
 values ('f1111111-1111-4111-8111-111111111111', 'B02', 'B02', 0);
 
+insert into public.sale_document_policies (id, dealer_id, modality, version)
+values ('f1111111-1111-4111-8111-111111111401', 'f1111111-1111-4111-8111-111111111111', 'bank_cash', 1);
+insert into public.sale_document_policy_requirements (dealer_id, policy_id, stage, document_code)
+values
+  ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111401', 'before_confirm', 'test_confirm'),
+  ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111401', 'before_invoice', 'test_invoice'),
+  ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111401', 'before_delivery', 'test_delivery');
+select public.approve_sale_document_policy('f1111111-1111-4111-8111-111111111401', 'f1111111-1111-4111-8111-111111111110', 'Aprobador sintético', 'test://sale-order-guard');
+select public.activate_sale_document_policy('f1111111-1111-4111-8111-111111111401', 'f1111111-1111-4111-8111-111111111110');
+
 -- Orden abierta válida (como postgres, igual que las pruebas existentes).
 select lives_ok(
   $$insert into public.sale_orders (id, dealer_id, order_no, customer_id, vehicle_id, status, sale_price, sale_currency, subtotal, itbis, total, sale_type, sale_date, due_date)
     values ('f1111111-1111-4111-8111-111111111501', 'f1111111-1111-4111-8111-111111111111', 'OV-G-1', 'f1111111-1111-4111-8111-111111111201', 'f1111111-1111-4111-8111-111111111301', 'draft', 100, 'DOP', 100, 0, 100, 'cash', '2026-11-12', '2026-11-12')$$,
   'una orden abierta sobre una unidad disponible se acepta'
 );
+with inserted as (
+  insert into public.documents (dealer_id, sale_order_id, name, sale_document_code, review_status)
+  values
+    ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111501', 'Synthetic test document', 'test_confirm', 'accepted'),
+    ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111501', 'Synthetic test document', 'test_invoice', 'accepted'),
+    ('f1111111-1111-4111-8111-111111111111', 'f1111111-1111-4111-8111-111111111501', 'Synthetic test document', 'test_delivery', 'accepted')
+  returning id, dealer_id, sale_order_id, sale_document_code
+)
+insert into public.sale_document_compliance (dealer_id, sale_order_id, document_code, status, review_status, signed_document_id)
+select dealer_id, sale_order_id, sale_document_code, 'accepted', 'accepted', id from inserted;
 
 -- Ahora, como el usuario de ventas por la vía directa (RLS).
 select set_config('request.jwt.claims', '{"role":"authenticated","sub":"f1111111-1111-4111-8111-111111111110"}', true);
 select set_config('request.jwt.claim.sub', 'f1111111-1111-4111-8111-111111111110', true);
 set local role authenticated;
+
+select throws_ok(
+  $$insert into public.sale_orders (dealer_id, order_no, status)
+    values ('f1111111-1111-4111-8111-111111111111', 'OV-G-D1', 'invoiced')$$,
+  '23514', 'Las órdenes nuevas deben iniciar en borrador o confirmada',
+  'ventas no puede insertar una orden directamente facturada'
+);
+select throws_ok(
+  $$insert into public.sale_orders (dealer_id, order_no, status)
+    values ('f1111111-1111-4111-8111-111111111111', 'OV-G-D2', 'delivered')$$,
+  '23514', 'Las órdenes nuevas deben iniciar en borrador o confirmada',
+  'ventas no puede insertar una orden directamente entregada'
+);
 
 select throws_ok(
   $$insert into public.sale_orders (dealer_id, order_no, customer_id, vehicle_id, status, sale_price, sale_currency, subtotal, itbis, total)
@@ -72,8 +112,18 @@ select lives_ok(
 );
 
 -- Una orden cancelada libera la unidad para una nueva orden.
+select set_config('autiva.agreement_cascade', 'on', true);
+select throws_ok(
+  $$update public.sale_orders set status = 'cancelled' where id = 'f1111111-1111-4111-8111-111111111502'$$,
+  '42501', null, 'ventas no cancela directamente aunque intente activar el GUC'
+);
+select set_config('request.jwt.claims', '{"role":"authenticated","sub":"f1111111-1111-4111-8111-111111111120"}', true);
+select set_config('request.jwt.claim.sub', 'f1111111-1111-4111-8111-111111111120', true);
+select lives_ok(
+  $$select public.cancel_sale_order_with_agreements('f1111111-1111-4111-8111-111111111502', 'Prueba de liberación de unidad')$$,
+  'gerencia cancela la orden mediante el RPC autorizado'
+);
 reset role;
-update public.sale_orders set status = 'cancelled' where id = 'f1111111-1111-4111-8111-111111111502';
 select lives_ok(
   $$insert into public.sale_orders (dealer_id, order_no, customer_id, vehicle_id, status, sale_price, sale_currency, subtotal, itbis, total)
     values ('f1111111-1111-4111-8111-111111111111', 'OV-G-6', 'f1111111-1111-4111-8111-111111111201', 'f1111111-1111-4111-8111-111111111304', 'draft', 1, 'DOP', 1, 0, 1)$$,

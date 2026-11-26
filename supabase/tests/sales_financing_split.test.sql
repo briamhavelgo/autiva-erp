@@ -10,6 +10,52 @@ insert into public.dealers (
   'Split Test SRL', 'rnc', '132000005', 'Av. Test #1', '8095550000', 'split@example.test'
 );
 
+insert into auth.users (
+  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+  confirmation_token, recovery_token, email_change_token_new, email_change,
+  phone_change_token, email_change_token_current, reauthentication_token,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+) values (
+  '00000000-0000-0000-0000-000000000000', 'cccccccc-cccc-4ccc-8ccc-000000000030', 'authenticated', 'authenticated', 'split-approver@example.test', '', now(), '', '', '', '', '', '', '',
+  '{"provider":"email","providers":["email"]}', '{"full_name":"Synthetic Test Approver"}', now(), now()
+);
+select set_config('autiva.bypass_profile_trigger', 'true', true);
+update public.profiles set dealer_id = 'cccccccc-cccc-4ccc-8ccc-000000000001', role = 'admin'
+where id = 'cccccccc-cccc-4ccc-8ccc-000000000030';
+select set_config('autiva.bypass_profile_trigger', 'false', true);
+
+create function pg_temp.create_active_sale_document_policy(
+  p_policy_id uuid, p_dealer_id uuid, p_modality text, p_actor_profile_id uuid
+) returns void language plpgsql as $function$
+begin
+  insert into public.sale_document_policies (id, dealer_id, modality, version)
+  values (p_policy_id, p_dealer_id, p_modality, 1);
+  insert into public.sale_document_policy_requirements (dealer_id, policy_id, stage, document_code)
+  values
+    (p_dealer_id, p_policy_id, 'before_confirm', 'test_confirm'),
+    (p_dealer_id, p_policy_id, 'before_invoice', 'test_invoice'),
+    (p_dealer_id, p_policy_id, 'before_delivery', 'test_delivery');
+  perform public.approve_sale_document_policy(p_policy_id, p_actor_profile_id, 'Aprobador sintético de prueba', 'test://sales-financing-split');
+  perform public.activate_sale_document_policy(p_policy_id, p_actor_profile_id);
+end;
+$function$;
+
+create function pg_temp.attach_test_sale_documents(p_dealer_id uuid, p_order_id uuid)
+returns void language sql as $function$
+  with inserted as (
+    insert into public.documents (dealer_id, sale_order_id, name, sale_document_code, review_status, is_external_evidence)
+    values
+      (p_dealer_id, p_order_id, 'Synthetic test document', 'test_confirm', 'accepted', false),
+      (p_dealer_id, p_order_id, 'Synthetic test document', 'test_invoice', 'accepted', false),
+      (p_dealer_id, p_order_id, 'Synthetic test document', 'test_delivery', 'accepted', false),
+      (p_dealer_id, p_order_id, 'Synthetic bank approval', 'evidencia_aprobacion_bancaria', 'accepted', true),
+      (p_dealer_id, p_order_id, 'Synthetic deposit receipt', 'evidencia_comprobante_deposito', 'accepted', true)
+    returning id, dealer_id, sale_order_id, sale_document_code
+  )
+  insert into public.sale_document_compliance (dealer_id, sale_order_id, document_code, status, review_status, signed_document_id)
+  select dealer_id, sale_order_id, sale_document_code, 'accepted', 'accepted', id from inserted;
+$function$;
+
 insert into public.customers (id, dealer_id, full_name, cedula_enc, cedula_hash)
 values ('cccccccc-cccc-4ccc-8ccc-000000000002', 'cccccccc-cccc-4ccc-8ccc-000000000001', 'Cliente Split', 'enc-doc', 'hash-doc');
 
@@ -40,6 +86,16 @@ insert into public.sale_orders (
    'cccccccc-cccc-4ccc-8ccc-000000000002', 'cccccccc-cccc-4ccc-8ccc-000000000021', 'confirmed',
    100000, 'DOP', 50000, 50000, 0, 12, 12, 0, 0, '2026-10-01', '2026-11-01', 'financed', 'B02',
    'financiamiento', 100000, 0, 100000);
+
+select pg_temp.create_active_sale_document_policy(
+  'cccccccc-cccc-4ccc-8ccc-000000000031', 'cccccccc-cccc-4ccc-8ccc-000000000001', 'bank', 'cccccccc-cccc-4ccc-8ccc-000000000030'
+);
+select pg_temp.create_active_sale_document_policy(
+  'cccccccc-cccc-4ccc-8ccc-000000000032', 'cccccccc-cccc-4ccc-8ccc-000000000001', 'bank_additional', 'cccccccc-cccc-4ccc-8ccc-000000000030'
+);
+select pg_temp.attach_test_sale_documents('cccccccc-cccc-4ccc-8ccc-000000000001', 'cccccccc-cccc-4ccc-8ccc-000000000004');
+select pg_temp.attach_test_sale_documents('cccccccc-cccc-4ccc-8ccc-000000000001', 'cccccccc-cccc-4ccc-8ccc-000000000012');
+select pg_temp.attach_test_sale_documents('cccccccc-cccc-4ccc-8ccc-000000000001', 'cccccccc-cccc-4ccc-8ccc-000000000022');
 
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
