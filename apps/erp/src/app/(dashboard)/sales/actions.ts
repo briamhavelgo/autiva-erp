@@ -10,7 +10,7 @@ import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { calcularFacturaDgii } from "@/lib/dgii-tax";
 import { splitSaleFinancing, buildFinancingPortion, buildAmortizationSchedule, financingInstitutionForPortion } from "@/lib/sale-financing";
-import { attachClosingCharges, buildFinancingLegs, buildLegReceivablePayload, parseExtraFinancingLegs } from "@/lib/financing-legs";
+import { addMonthsKeepingDay, attachClosingCharges, buildFinancingLegs, buildLegReceivablePayload, parseExtraFinancingLegs } from "@/lib/financing-legs";
 import { parseClosingCharges } from "@/lib/closing-charges";
 import { parseSaleTradeInForm, tradeInErrorMessage } from "@/lib/sale-trade-in";
 import { transmitEcfInvoice } from "@/lib/ecf-transmission";
@@ -878,6 +878,9 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
       .filter((leg): leg is NonNullable<typeof leg> => leg !== null);
   }
 
+  // Las cuotas vencen el mismo día de cada mes que la fecha de emisión.
+  const todayIso = new Date().toISOString().slice(0, 10);
+
   // Financiamiento (solo si sale_type = financed): porción banco + porción dealer.
   if (order.sale_type === "financed" && dealerFinanced > 0 && Number(order.dealer_term_months) <= 0) {
     return { error: "El financiamiento directo del dealer requiere un plazo." };
@@ -893,13 +896,13 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
       interest: portion.interest,
       total: portion.total,
       months: portion.months,
-      start_date: new Date().toISOString().slice(0, 10),
-      next_due_date: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
+      start_date: todayIso,
+      next_due_date: addMonthsKeepingDay(todayIso, 1)
     };
 
     payload.amortizations = buildAmortizationSchedule(portion).map((amount, i) => {
       return {
-        due_date: new Date(Date.now() + (i + 1) * 30 * 86400000).toISOString().slice(0, 10),
+        due_date: addMonthsKeepingDay(todayIso, i + 1),
         amount
       };
     });
@@ -915,13 +918,13 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
       interest: portion.interest,
       total: portion.total,
       months: portion.months,
-      start_date: new Date().toISOString().slice(0, 10),
-      next_due_date: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
+      start_date: todayIso,
+      next_due_date: addMonthsKeepingDay(todayIso, 1)
     };
 
     payload.dealer_amortizations = buildAmortizationSchedule(portion).map((amount, i) => {
       return {
-        due_date: new Date(Date.now() + (i + 1) * 30 * 86400000).toISOString().slice(0, 10),
+        due_date: addMonthsKeepingDay(todayIso, i + 1),
         amount
       };
     });
