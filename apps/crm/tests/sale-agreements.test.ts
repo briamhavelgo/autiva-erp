@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  AGREEMENT_TIME_REQUIRED_TYPES,
+  agreementEditChanges,
   agreementFormSchema,
   agreementsByOrder,
   agreementUpdateSchema,
@@ -10,9 +12,11 @@ import {
   findSimilarAgreement,
   fulfilSchema,
   isAgreementOverdue,
+  isAgreementTimeRequired,
   isPastCommittedDateChange,
   isValidCalendarDate,
   normalizeAgreementText,
+  normalizeCommittedTime,
   normalizeNewlines,
   reopenSchema,
   stepProgress,
@@ -53,6 +57,48 @@ describe("agreementFormSchema", () => {
   it("la edición no exige la llave de idempotencia", () => {
     const { idempotency_key: _key, ...edit } = valid;
     expect(agreementUpdateSchema.safeParse(edit).success).toBe(true);
+  });
+});
+
+describe("hora comprometida (respuesta 9: fecha obligatoria, hora opcional)", () => {
+  it("sin hora el acuerdo es válido y queda en null", () => {
+    expect(agreementFormSchema.parse(valid).committed_time).toBeNull();
+    expect(agreementFormSchema.parse({ ...valid, committed_time: "  " }).committed_time).toBeNull();
+    const { idempotency_key: _key, ...edit } = valid;
+    expect(agreementUpdateSchema.parse(edit).committed_time).toBeNull();
+  });
+
+  it("acepta HH:MM y HH:MM:SS y la normaliza a HH:MM", () => {
+    expect(agreementFormSchema.parse({ ...valid, committed_time: "09:30" }).committed_time).toBe("09:30");
+    expect(agreementFormSchema.parse({ ...valid, committed_time: "23:59:30" }).committed_time).toBe("23:59");
+    expect(agreementFormSchema.parse({ ...valid, committed_time: " 00:00 " }).committed_time).toBe("00:00");
+  });
+
+  it.each(["24:00", "9:30", "12:60", "abc", "10:30pm"])("rechaza la hora %j", (committed_time) => {
+    const result = agreementFormSchema.safeParse({ ...valid, committed_time });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.issues[0]?.message).toContain("Hora");
+  });
+
+  it("ningún tipo exige hora hasta que el negocio confirme cuáles", () => {
+    expect(AGREEMENT_TIME_REQUIRED_TYPES).toEqual([]);
+    expect(isAgreementTimeRequired("review")).toBe(false);
+  });
+
+  it("normalizeCommittedTime recorta la hora de la base a HH:MM", () => {
+    expect(normalizeCommittedTime("10:30:00")).toBe("10:30");
+    expect(normalizeCommittedTime("10:30")).toBe("10:30");
+    expect(normalizeCommittedTime(null)).toBeNull();
+    expect(normalizeCommittedTime("")).toBeNull();
+    expect(normalizeCommittedTime(undefined)).toBeNull();
+  });
+
+  it("el historial de ediciones reconoce el cambio de hora", () => {
+    const changes = agreementEditChanges({
+      changed_fields: ["committed_time"],
+      changes: { committed_time: { from: "10:30:00", to: null } }
+    });
+    expect(changes).toEqual([{ field: "committed_time", from: "10:30:00", to: null }]);
   });
 });
 

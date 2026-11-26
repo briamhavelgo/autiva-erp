@@ -23,7 +23,7 @@ export async function SaleAgreementsPanel({ orderId, customerId }: { orderId?: s
 
   let query = supabase
     .from("sale_agreements")
-    .select("id, agreement_type, description, conditions, committed_date, original_committed_date, status, status_reason, fulfilled_on, benefit_amount, benefit_quantity, benefit_km_limit, valid_until, assigned_to, profiles!sale_agreements_assigned_to_fkey(full_name), sale_orders!sale_agreements_same_dealer_order_fkey(order_no)")
+    .select("id, agreement_type, description, conditions, committed_date, committed_time, original_committed_date, status, status_reason, fulfilled_on, benefit_amount, benefit_quantity, benefit_km_limit, valid_until, assigned_to, profiles!sale_agreements_assigned_to_fkey(full_name), sale_orders!sale_agreements_same_dealer_order_fkey(order_no)")
     .order("committed_date", { ascending: true })
     .limit(50);
   if (orderId) query = query.eq("sale_order_id", orderId);
@@ -74,7 +74,7 @@ export async function SaleAgreementsPanel({ orderId, customerId }: { orderId?: s
                   <p className={overdue ? "text-destructive" : "text-muted-foreground"}>
                     {agreement.status === "fulfilled" && agreement.fulfilled_on
                       ? `Cumplido el ${fmtDate(agreement.fulfilled_on)}`
-                      : `Compromiso: ${fmtDate(agreement.committed_date)}${overdue ? " · vencido" : ""}`}
+                      : `Compromiso: ${fmtDate(agreement.committed_date)}${agreement.committed_time ? ` · ${agreement.committed_time.slice(0, 5)}` : ""}${overdue ? " · vencido" : ""}`}
                   </p>
                   {rescheduled ? (
                     <p className={`text-muted-foreground ${WRAP}`}>
