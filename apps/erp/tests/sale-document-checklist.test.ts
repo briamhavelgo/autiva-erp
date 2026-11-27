@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildOrderChecklists, pendingByStage, parseResolvedOrderModalities } from "../src/lib/sale-document-checklist";
+import { resolveApplicableTradeInRequirements } from "../src/lib/sale-document-compliance";
+import { resolveOperationContextFromPersistedOrder } from "../src/lib/document-process-rules";
 
 describe("modalidades resueltas por la base de datos", () => {
   it("acepta solo modalidades conocidas del resolver autoritativo", () => {
@@ -61,6 +63,170 @@ describe("checklist", () => {
     expect(withTradeIn[0]?.items.some((item) => item.code === "conduce_vehiculo_recibido")).toBe(true);
     expect(withTradeIn[0]?.items.find((item) => item.code === "conduce_vehiculo_recibido")?.stages).toEqual([]);
     expect(buildOrderChecklists({ modalities: ["financing"], policies: [], documents: [], hasTradeIn: true }).map((checklist) => checklist.modality)).toEqual(["financing"]);
+  });
+
+  it("solo bloquea las cuatro permutas activas/aplicables del catálogo efectivo para banco", () => {
+    const checklists = buildOrderChecklists({
+      modalities: ["bank", "bank_additional"],
+      policies: [
+        {
+          modality: "bank",
+          version: 1,
+          requirements: [
+            { stage: "before_confirm", document_code: "autorizacion_venta_vehiculo_recibido" },
+            { stage: "before_invoice", document_code: "venta_firmada_vehiculo_recibido" },
+            { stage: "before_confirm", document_code: "conduce_vehiculo_recibido" },
+            { stage: "before_confirm", document_code: "pagare_notarial_monto_vehiculo_recibido" }
+          ]
+        },
+        { modality: "bank_additional", version: 1, requirements: [] }
+      ],
+      activeTradeInRequirements: [
+        { code: "autorizacion_venta_vehiculo_recibido", stage: "before_confirm" },
+        { code: "pagare_notarial_monto_vehiculo_recibido", stage: "before_invoice" }
+      ],
+      documents: [],
+      hasTradeIn: true
+    });
+
+    const bank = checklists[0]!;
+    expect(bank.items.filter((item) => item.stages.length > 0).map((item) => [item.code, item.stages])).toEqual([
+      ["autorizacion_venta_vehiculo_recibido", ["before_confirm"]],
+      ["pagare_notarial_monto_vehiculo_recibido", ["before_invoice"]]
+    ]);
+    expect(bank.items.map((item) => item.code)).not.toContain("conduce_vehiculo_en_proceso_venta");
+    expect(checklists[1]?.items.some((item) => item.code === "autorizacion_venta_vehiculo_recibido")).toBe(false);
+    const withStatus = buildOrderChecklists({
+      modalities: ["bank"],
+      policies: [{ modality: "bank", version: 1, requirements: [] }],
+      activeTradeInRequirements: [
+        { code: "autorizacion_venta_vehiculo_recibido", stage: "before_confirm" },
+        { code: "pagare_notarial_monto_vehiculo_recibido", stage: "before_confirm" }
+      ],
+      documents: [
+        { id: "accepted", sale_document_code: "autorizacion_venta_vehiculo_recibido", created_at: "2026-11-10", review_status: "accepted" },
+        { id: "pending", sale_document_code: "pagare_notarial_monto_vehiculo_recibido", created_at: "2026-11-10", review_status: "pending_review" }
+      ],
+      hasTradeIn: true
+    });
+    expect(pendingByStage(withStatus).before_confirm).toEqual(["Pagaré notarial por el monto del vehículo recibido"]);
+    const withoutPolicy = buildOrderChecklists({
+      modalities: ["bank"],
+      policies: [],
+      activeTradeInRequirements: [{ code: "autorizacion_venta_vehiculo_recibido", stage: "before_confirm" }],
+      documents: [],
+      hasTradeIn: true
+    })[0]!;
+    expect(withoutPolicy.source).toBe("catalog");
+    expect(withoutPolicy.items.find((item) => item.code === "autorizacion_venta_vehiculo_recibido")?.stages)
+      .toEqual(["before_confirm"]);
+    expect(withoutPolicy.items.find((item) => item.code === "venta_firmada_vehiculo_recibido")?.stages).toEqual([]);
+    expect(pendingByStage([withoutPolicy]).before_confirm)
+      .toEqual(["Autorización de venta del vehículo recibido"]);
+    expect(pendingByStage(checklists)).toEqual({
+      before_confirm: ["Autorización de venta del vehículo recibido"],
+      before_invoice: ["Pagaré notarial por el monto del vehículo recibido"],
+      before_delivery: []
+    });
+  });
+
+  it("resuelve la plantilla efectiva activa y aplicable de permuta, respetando el override dealer deshabilitado", () => {
+    const context = resolveOperationContextFromPersistedOrder({
+      saleType: "financed",
+      financedAmount: 300_000,
+      dealerFinancedAmount: 0,
+      financingInstitution: "Banco",
+      hasTradeIn: true,
+      hasActiveDeposits: false,
+      persistedContext: {}
+    });
+    const globalTemplate = {
+      code: "autorizacion_venta_vehiculo_recibido",
+      name: "Autorización",
+      scope: "global",
+      status: "active",
+      process_code: "recepcion_vehiculo_pago",
+      fulfillment_mode: "generable",
+      rules: { stage: "before_confirm", payment_modes: ["bank"], requires_trade_in: true }
+    };
+    const dealerOverride = {
+      ...globalTemplate,
+      scope: "dealer",
+      status: "inactive",
+      rules: { disabled: true, stage: "before_confirm" }
+    };
+    expect(resolveApplicableTradeInRequirements([globalTemplate], context))
+      .toEqual([{ code: globalTemplate.code, stage: "before_confirm" }]);
+    expect(resolveApplicableTradeInRequirements([globalTemplate, dealerOverride], context))
+      .toEqual([]);
+  });
+
+  it("incluye reconocimiento de descuento solo desde el booleano persistido y sin alterar etapas de política", () => {
+    const build = (input: {
+      modalities: string[];
+      hasTradeIn: boolean;
+      hasDiscount: boolean;
+      policies?: Array<{ modality: string; version: number; requirements: Array<{ stage: string; document_code: string }> }>;
+    }) => buildOrderChecklists({
+      ...input,
+      policies: input.policies ?? [],
+      documents: []
+    } as Parameters<typeof buildOrderChecklists>[0] & { hasDiscount: boolean });
+
+    expect(build({ modalities: ["bank"], hasTradeIn: false, hasDiscount: false })[0]?.items)
+      .not.toEqual(expect.arrayContaining([expect.objectContaining({ code: "reconocimiento_descuento" })]));
+    expect(build({ modalities: ["bank"], hasTradeIn: true, hasDiscount: false })[0]?.items)
+      .not.toEqual(expect.arrayContaining([expect.objectContaining({ code: "reconocimiento_descuento" })]));
+    expect(build({ modalities: ["financing", "bank_additional"], hasTradeIn: false, hasDiscount: true })[1]?.items)
+      .not.toEqual(expect.arrayContaining([expect.objectContaining({ code: "reconocimiento_descuento" })]));
+
+    for (const modality of ["bank", "bank_cash", "bank_additional"]) {
+      const [preview] = build({ modalities: [modality], hasTradeIn: false, hasDiscount: true });
+      expect(preview?.items.find((item) => item.code === "reconocimiento_descuento")?.stages).toEqual([]);
+    }
+
+    const [policy] = build({
+      modalities: ["bank"],
+      hasTradeIn: false,
+      hasDiscount: true,
+      policies: [{ modality: "bank", version: 3, requirements: [{ stage: "before_invoice", document_code: "reconocimiento_descuento" }] }]
+    });
+    expect(policy?.items.find((item) => item.code === "reconocimiento_descuento")?.stages).toEqual(["before_invoice"]);
+  });
+
+  it("ignora reconocimiento de descuento en políticas cuando no aplica o la modalidad base es financing", () => {
+    const discountPolicy = {
+      modality: "bank",
+      version: 1,
+      requirements: [{ stage: "before_confirm", document_code: "reconocimiento_descuento" }]
+    };
+    const [withoutDiscount] = buildOrderChecklists({
+      modalities: ["bank"],
+      policies: [discountPolicy],
+      documents: [],
+      hasTradeIn: false,
+      hasDiscount: false
+    });
+    expect(withoutDiscount?.items.map((item) => item.code)).not.toContain("reconocimiento_descuento");
+
+    const financingPolicy = { ...discountPolicy, modality: "financing" };
+    const [financing] = buildOrderChecklists({
+      modalities: ["financing"],
+      policies: [financingPolicy],
+      documents: [],
+      hasTradeIn: false,
+      hasDiscount: true
+    });
+    expect(financing?.items.map((item) => item.code)).not.toContain("reconocimiento_descuento");
+
+    const [, financingBankOverlay] = buildOrderChecklists({
+      modalities: ["financing", "bank_additional"],
+      policies: [{ ...discountPolicy, modality: "bank_additional" }],
+      documents: [],
+      hasTradeIn: false,
+      hasDiscount: true
+    });
+    expect(financingBankOverlay?.items.map((item) => item.code)).not.toContain("reconocimiento_descuento");
   });
 
   it("lo pendiente por etapa solo cuenta con política activa", () => {

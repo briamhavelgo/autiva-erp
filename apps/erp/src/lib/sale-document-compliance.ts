@@ -4,10 +4,13 @@ import {
   EXTERNAL_EVIDENCES_CATALOG,
   computeDocumentFingerprint,
   mergeCatalogRulesWithDatabase,
+  type DocumentStage,
   type DocumentFingerprintData,
   type GlobalDocumentDefinition,
-  type PersistedDbTemplateRule
+  type PersistedDbTemplateRule,
+  type SaleOperationContext
 } from "./document-process-rules";
+import { SALE_DOCUMENT_TRADE_IN_GATE_CODES } from "./sale-document-requirements";
 import {
   buildFingerprintDataFromVariables,
   buildSaleDocumentVariables,
@@ -20,6 +23,46 @@ import { groupSaleOrderFees } from "./sale-fee-presentation";
 type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
 
 export { extractSavedManualFields, isArtifactSnapshotStaleWithManualFields };
+
+export function resolveApplicableTradeInRequirements(
+  templates: PersistedDbTemplateRule[],
+  context: SaleOperationContext
+): Array<{ code: string; stage: Exclude<DocumentStage, "post_delivery"> }> {
+  if (context.paymentMode !== "bank" || context.process !== "sale" || context.tradeInMode === "none") return [];
+
+  const templatesByCode = new Map<string, { dealer?: PersistedDbTemplateRule; global?: PersistedDbTemplateRule }>();
+  for (const template of templates) {
+    const pair = templatesByCode.get(template.code) ?? {};
+    if (template.scope === "dealer") pair.dealer = template;
+    else if (template.scope === "global") pair.global = template;
+    templatesByCode.set(template.code, pair);
+  }
+
+  const effective = new Map<string, PersistedDbTemplateRule>();
+  for (const [code, { dealer, global }] of templatesByCode) {
+    const dealerDisabled = (dealer?.rules as Record<string, unknown> | undefined)?.disabled === true;
+    const selected = dealer && (dealer.status === "active" || dealerDisabled)
+      ? dealer
+      : global?.status === "active"
+        ? global
+        : dealer ?? global;
+    if (selected) effective.set(code, selected);
+  }
+
+  const definitions = new Map(mergeCatalogRulesWithDatabase(templates).map((definition) => [definition.code, definition]));
+  return SALE_DOCUMENT_TRADE_IN_GATE_CODES.flatMap((code) => {
+    const template = effective.get(code);
+    const stage = template?.rules?.stage;
+    const definition = definitions.get(code);
+    if (
+      template?.status !== "active"
+      || (template.rules as Record<string, unknown> | null)?.disabled === true
+      || !["before_confirm", "before_invoice", "before_delivery"].includes(String(stage))
+      || !definition?.applies(context)
+    ) return [];
+    return [{ code, stage: stage as Exclude<DocumentStage, "post_delivery"> }];
+  });
+}
 
 export async function resolveEffectiveDocumentCatalog(
   admin: AdminClient,
