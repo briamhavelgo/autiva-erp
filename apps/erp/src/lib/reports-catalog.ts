@@ -25,7 +25,7 @@ export const REPORT_CATEGORIES: readonly ReportCategoryMeta[] = [
   {
     id: "sales",
     label: "Ventas",
-    description: "Facturación emitida, modalidades y desempeño comercial."
+    description: "Facturación emitida, reservas para dealers, referidos y desempeño comercial."
   },
   {
     id: "receivables",
@@ -50,6 +50,22 @@ export const REPORTS_CATALOG: readonly ReportCatalogItem[] = [
     href: "/reports/sales",
     title: "Reporte de ventas",
     description: "Facturas emitidas y sus datos comerciales.",
+    category: "sales",
+    module: "sales"
+  },
+  {
+    id: "dealer-reservations",
+    href: "/reports/dealer-reservations",
+    title: "Reservas para dealers",
+    description: "Reservas activas, vencidas, canceladas y las que terminaron en venta.",
+    category: "sales",
+    module: "sales"
+  },
+  {
+    id: "referrals",
+    href: "/reports/referrals",
+    title: "Referidos y conversiones",
+    description: "Referidos registrados y los que generaron una reserva o una venta.",
     category: "sales",
     module: "sales"
   },

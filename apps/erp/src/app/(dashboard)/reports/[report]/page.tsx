@@ -7,7 +7,15 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { canViewModule } from "@/lib/permissions";
-import { CONSIGNMENT_STATUS_LABELS, fmtDate, fmtDateTime, fmtMoney, VEHICLE_STATUS_LABELS } from "@/lib/format";
+import { CONSIGNMENT_STATUS_LABELS, fmtDate, fmtDateTime, fmtMoney, ORDER_STATUS_LABELS, VEHICLE_STATUS_LABELS } from "@/lib/format";
+import {
+  dealerReservationSummaryItems, fetchAllianceFilterOptions, fetchDealerReservationsReport, fetchReferralsReport,
+  referralSummaryItems, summarizeDealerReservations, summarizeReferralConversions, type ReportSummaryItem
+} from "@/lib/alliance-reports";
+import {
+  REFERRAL_CONVERSION_LABELS, REFERRAL_STATUSES, REFERRAL_STATUS_LABELS, REFERRED_KIND_LABELS, REFERRER_KIND_LABELS
+} from "@/lib/referrals";
+import { RESERVATION_STATUSES, RESERVATION_STATUS_LABELS } from "@/lib/vehicle-reservations";
 import {
   buildReportExportHref,
   fetchConsignmentsReport,
@@ -40,7 +48,9 @@ const STATUS_OPTIONS: Record<OperationalReport, StatusOption[]> = {
   inventory: Object.entries(VEHICLE_STATUS_LABELS),
   consignments: Object.entries(CONSIGNMENT_STATUS_LABELS),
   "cost-of-sales": [["validated", "Validado"], ["pending", "Pendiente"]],
-  "vehicle-history": []
+  "vehicle-history": [],
+  "dealer-reservations": RESERVATION_STATUSES.map((status) => [status.value, status.label]),
+  referrals: REFERRAL_STATUSES.map((status) => [status.value, status.label])
 };
 
 const TEXT_FILTERS: Partial<Record<OperationalReport, Array<{ key: "ncf" | "customer" | "vin" | "owner"; label: string }>>> = {
@@ -58,6 +68,8 @@ const CUSTOMER_FILTER_REPORTS = new Set<OperationalReport>([
 const CURRENCY_FILTER_REPORTS = new Set<OperationalReport>([
   "receivables", "receivables-aging", "receivables-statement", "receivables-receipts", "receivables-by-client"
 ]);
+/** Reportes con filtro por dealer aliado y por responsable. */
+const ALLIANCE_REPORTS = new Set<OperationalReport>(["dealer-reservations", "referrals"]);
 
 function money(amount: number | null, currency: string | null) {
   if (amount == null) return "—";
@@ -84,6 +96,8 @@ export default async function OperationalReportPage({
   const noVinHistory = report === "vehicle-history" && !filters.vin;
   const showDateRange = report !== "receivables-aging" && report !== "receivables-statement";
   let customerOptions: Array<{ id: string; full_name: string }> = [];
+  let allianceOptions: Awaited<ReturnType<typeof fetchAllianceFilterOptions>> = { alliedDealers: [], responsibles: [] };
+  let summary: ReportSummaryItem[] = [];
   let headers: string[] = noVinHistory ? [...OPERATIONAL_REPORT_HEADERS["vehicle-history"]] : [];
   let rows: DisplayRow[] = [];
 
@@ -91,6 +105,9 @@ export default async function OperationalReportPage({
     const supabase = await createSupabaseServerClient();
     if (CUSTOMER_FILTER_REPORTS.has(report)) {
       customerOptions = await fetchReceivablesCustomerOptions(supabase, session.profile.dealer_id!);
+    }
+    if (ALLIANCE_REPORTS.has(report)) {
+      allianceOptions = await fetchAllianceFilterOptions(supabase, session.profile.dealer_id!);
     }
     switch (report) {
     case "sales": {
@@ -197,6 +214,36 @@ export default async function OperationalReportPage({
       ] }));
       break;
     }
+    case "dealer-reservations": {
+      const data = await fetchDealerReservationsReport(supabase, session.profile.dealer_id!, filters);
+      headers = [...OPERATIONAL_REPORT_HEADERS["dealer-reservations"]];
+      summary = dealerReservationSummaryItems(summarizeDealerReservations(data));
+      rows = data.map((row) => ({ id: row.id, cells: [
+        fmtDate(row.reserved_on), fmtDate(row.expires_on),
+        <Link className="underline underline-offset-2" href={`/inventory/${row.vehicle_id}`} key="vehicle">{row.vehicle}</Link>,
+        row.vin, row.allied_dealer, row.responsible || "—", RESERVATION_STATUS_LABELS[row.status] ?? row.status,
+        row.sale_order_id && row.order_no
+          ? <Link className="underline underline-offset-2" href={`/sales/${row.sale_order_id}`} key="order">{row.order_no}</Link>
+          : "—",
+        row.closed_at ? fmtDate(row.closed_at) : "—", row.status_reason || "—"
+      ] }));
+      break;
+    }
+    case "referrals": {
+      const data = await fetchReferralsReport(supabase, session.profile.dealer_id!, filters);
+      headers = [...OPERATIONAL_REPORT_HEADERS.referrals];
+      summary = referralSummaryItems(summarizeReferralConversions(data));
+      rows = data.map((row) => ({ id: row.id, cells: [
+        fmtDate(row.referral_date), row.referrer, REFERRER_KIND_LABELS[row.referrer_kind] ?? row.referrer_kind, row.referred,
+        REFERRED_KIND_LABELS[row.referred_kind] ?? row.referred_kind, row.responsible || "—",
+        REFERRAL_STATUS_LABELS[row.status] ?? row.status, REFERRAL_CONVERSION_LABELS[row.conversion], row.reservation || "—",
+        row.sale_order_id && row.order_no
+          ? <Link className="underline underline-offset-2" href={`/sales/${row.sale_order_id}`} key="order">{row.order_no}</Link>
+          : "—",
+        row.order_status ? ORDER_STATUS_LABELS[row.order_status] ?? row.order_status : "—"
+      ] }));
+      break;
+    }
     }
   }
 
@@ -253,6 +300,28 @@ export default async function OperationalReportPage({
                 </Select>
               </div>
             ) : null}
+            {ALLIANCE_REPORTS.has(report) ? <>
+              <div className="space-y-1">
+                <Label htmlFor="alliedDealerId">Dealer aliado</Label>
+                <Select name="alliedDealerId" defaultValue={filters.alliedDealerId ?? "all"}>
+                  <SelectTrigger id="alliedDealerId"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos los dealers</SelectItem>
+                    {allianceOptions.alliedDealers.map((dealer) => <SelectItem key={dealer.id} value={dealer.id}>{dealer.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="responsibleId">Responsable</Label>
+                <Select name="responsibleId" defaultValue={filters.responsibleId ?? "all"}>
+                  <SelectTrigger id="responsibleId"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Todos los responsables</SelectItem>
+                    {allianceOptions.responsibles.map((person) => <SelectItem key={person.id} value={person.id}>{person.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            </> : null}
             {statusOptions.length ? (
               <div className="space-y-1">
                 <Label htmlFor="status">Estado</Label>
@@ -283,6 +352,17 @@ export default async function OperationalReportPage({
         </CardContent>
       </Card>
 
+      {summary.length ? (
+        <dl className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5" aria-label="Resumen del reporte">
+          {summary.map((item) => (
+            <div key={item.label} className="rounded-lg border bg-card p-4">
+              <dt className="text-xs text-muted-foreground">{item.label}</dt>
+              <dd className="mt-1 text-xl font-semibold tabular-nums">{item.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+
       <Card>
         <CardHeader><CardTitle>Resultados ({rows.length})</CardTitle></CardHeader>
         <CardContent>
@@ -308,6 +388,8 @@ export default async function OperationalReportPage({
           {report === "receivables-statement" ? <p className="mt-3 text-xs text-muted-foreground">Los vencimientos son informativos; el saldo cambia por CxC y recibos activos con vínculo a receivable_id. Los anticipos no aplicados no reducen el saldo.</p> : null}
           {report === "receivables-receipts" ? <p className="mt-3 text-xs text-muted-foreground">Los anticipos se identifican como pagos ligados a una orden con CxC, pero sin receivable_id.</p> : null}
            {report === "receivables-by-client" ? <p className="mt-3 text-xs text-muted-foreground">Se presenta una fila por cliente y moneda para no sumar importes de monedas distintas.</p> : null}
+          {report === "dealer-reservations" ? <p className="mt-3 text-xs text-muted-foreground">Las fechas filtran por el día en que se reservó. Una reserva cuenta como vencida cuando pasó su plazo sin venta en curso, y como vendida cuando la venta al dealer quedó facturada.</p> : null}
+          {report === "referrals" ? <p className="mt-3 text-xs text-muted-foreground">Cada referido cuenta una sola vez: si generó reserva y venta, cuenta como venta. Una reserva o una venta pertenece a un solo referido, y una venta cancelada deja de contar. El filtro de dealer aliado incluye al dealer que refiere, al dealer referido y al dealer de la reserva relacionada.</p> : null}
           {report === "vehicle-history" ? <p className="mt-3 text-xs text-muted-foreground">Cada importe pertenece a su evento y no es un total; una compra o costo puede tener registros operativos, fiscales y contables separados. Los ajustes sin moneda persistida se muestran sin símbolo de moneda.</p> : null}
         </CardContent>
       </Card>

@@ -3,6 +3,7 @@ import { getSession } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { canViewModule } from "@/lib/permissions";
+import { fetchDealerReservationsReport, fetchReferralsReport, toDealerReservationsCsv, toReferralsCsv } from "@/lib/alliance-reports";
 import {
   fetchConsignmentsReport,
   fetchCostOfSalesReport,
@@ -65,6 +66,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       case "consignments": csv = toConsignmentCsv(await fetchConsignmentsReport(supabase, session.dealer.id, filters)); break;
       case "cost-of-sales": csv = toCostOfSalesCsv(await fetchCostOfSalesReport(supabase, session.dealer.id, filters)); break;
       case "vehicle-history": csv = toVehicleHistoryCsv(await fetchVehicleHistoryReport(supabase, createSupabaseAdminClient(), session.dealer.id, filters)); break;
+      case "dealer-reservations": csv = toDealerReservationsCsv(await fetchDealerReservationsReport(supabase, session.dealer.id, filters)); break;
+      case "referrals": csv = toReferralsCsv(await fetchReferralsReport(supabase, session.dealer.id, filters)); break;
     }
   }
 
