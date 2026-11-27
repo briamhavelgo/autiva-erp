@@ -17,6 +17,7 @@ import {
   findSimilarAgreement,
   fulfilSchema,
   isPastCommittedDateChange,
+  normalizeCommittedTime,
   normalizeNewlines,
   reopenSchema,
   saleOrderIdSchema,
@@ -103,6 +104,7 @@ export async function createSaleAgreementAction(_prev: AgreementActionResult, fo
     conditions: text(formData, "conditions"),
     assigned_to: text(formData, "assigned_to"),
     committed_date: text(formData, "committed_date"),
+    committed_time: text(formData, "committed_time"),
     benefit_amount: text(formData, "benefit_amount"),
     benefit_quantity: text(formData, "benefit_quantity"),
     benefit_km_limit: text(formData, "benefit_km_limit"),
@@ -154,6 +156,7 @@ export async function createSaleAgreementAction(_prev: AgreementActionResult, fo
       conditions: parsed.data.conditions || null,
       assigned_to: parsed.data.assigned_to,
       committed_date: parsed.data.committed_date,
+      committed_time: parsed.data.committed_time,
       benefit_amount: parsed.data.benefit_amount,
       benefit_quantity: parsed.data.benefit_quantity,
       benefit_km_limit: parsed.data.benefit_km_limit,
@@ -186,6 +189,7 @@ export async function updateSaleAgreementAction(agreementId: string, _prev: Agre
     conditions: text(formData, "conditions"),
     assigned_to: text(formData, "assigned_to"),
     committed_date: text(formData, "committed_date"),
+    committed_time: text(formData, "committed_time"),
     benefit_amount: text(formData, "benefit_amount"),
     benefit_quantity: text(formData, "benefit_quantity"),
     benefit_km_limit: text(formData, "benefit_km_limit"),
@@ -195,14 +199,16 @@ export async function updateSaleAgreementAction(agreementId: string, _prev: Agre
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
 
   const supabase = await createSupabaseServerClient();
-  const { data: existing, error: existingError } = await supabase
+  const { data: stored, error: existingError } = await supabase
     .from("sale_agreements")
-    .select("id, status, agreement_type, description, conditions, assigned_to, committed_date, sale_order_id, benefit_amount, benefit_quantity, benefit_km_limit, valid_until")
+    .select("id, status, agreement_type, description, conditions, assigned_to, committed_date, committed_time, sale_order_id, benefit_amount, benefit_quantity, benefit_km_limit, valid_until")
     .eq("id", id.data)
     .eq("dealer_id", context.dealerId)
     .maybeSingle();
   if (existingError) return { error: existingError.message };
-  if (!existing) return { error: "Acuerdo no encontrado" };
+  if (!stored) return { error: "Acuerdo no encontrado" };
+  // La base devuelve la hora como HH:MM:SS; el formulario la envía como HH:MM.
+  const existing = { ...stored, committed_time: normalizeCommittedTime(stored.committed_time) };
   if (existing.status !== "pending") return { error: "Un acuerdo cumplido o cancelado no se puede editar" };
   if (isPastCommittedDateChange(parsed.data.committed_date, existing.committed_date, santoDomingoDate())) {
     return { error: "La fecha comprometida no puede ser pasada" };
@@ -219,6 +225,7 @@ export async function updateSaleAgreementAction(agreementId: string, _prev: Agre
     conditions: parsed.data.conditions || null,
     assigned_to: parsed.data.assigned_to,
     committed_date: parsed.data.committed_date,
+    committed_time: parsed.data.committed_time,
     benefit_amount: parsed.data.benefit_amount,
     benefit_quantity: parsed.data.benefit_quantity,
     benefit_km_limit: parsed.data.benefit_km_limit,

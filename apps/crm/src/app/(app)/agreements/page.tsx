@@ -16,6 +16,7 @@ import {
   canManageAgreement,
   canReopenAgreement,
   isAgreementOverdue,
+  normalizeCommittedTime,
   type AgreementType
 } from "@/lib/sale-agreements";
 
@@ -34,7 +35,7 @@ export const metadata: Metadata = { title: "Acuerdos de venta | Autiva CRM" };
 const STATUS_FILTERS = ["pending", "fulfilled", "cancelled"] as const;
 const AGREEMENTS_PER_PAGE = 50;
 const AGREEMENT_SELECT =
-  "id, sale_order_id, agreement_type, description, conditions, assigned_to, created_by, committed_date, original_committed_date, benefit_amount, benefit_quantity, benefit_km_limit, valid_until, status, fulfilled_on, status_reason, customers(full_name), vehicles(make, model, year), sale_orders!sale_agreements_same_dealer_order_fkey(order_no)";
+  "id, sale_order_id, agreement_type, description, conditions, assigned_to, created_by, committed_date, committed_time, original_committed_date, benefit_amount, benefit_quantity, benefit_km_limit, valid_until, status, fulfilled_on, status_reason, customers(full_name), vehicles(make, model, year), sale_orders!sale_agreements_same_dealer_order_fkey(order_no)";
 
 function dateLabel(value: string): string {
   return new Intl.DateTimeFormat("es-DO", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
@@ -210,7 +211,7 @@ export default async function AgreementsPage({
                       </div>
                       <div className="text-right text-sm">
                         <p className={overdue ? "font-medium text-destructive" : ""}>
-                          {dateLabel(agreement.committed_date)}{overdue ? " · vencido" : ""}
+                          {dateLabel(agreement.committed_date)}{agreement.committed_time ? ` · ${normalizeCommittedTime(agreement.committed_time)}` : ""}{overdue ? " · vencido" : ""}
                         </p>
                         {agreement.original_committed_date !== agreement.committed_date ? (
                           <p className="text-xs text-muted-foreground">Reprogramado · antes {dateLabel(agreement.original_committed_date)}</p>
@@ -261,6 +262,7 @@ export default async function AgreementsPage({
                               conditions: agreement.conditions,
                               assigned_to: agreement.assigned_to,
                               committed_date: agreement.committed_date,
+                              committed_time: agreement.committed_time,
                               benefit_amount: agreement.benefit_amount,
                               benefit_quantity: agreement.benefit_quantity,
                               benefit_km_limit: agreement.benefit_km_limit,

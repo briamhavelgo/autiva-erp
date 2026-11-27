@@ -30,7 +30,7 @@ export const metadata: Metadata = { title: "Calendario de entregas | Autiva CRM"
 
 const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const AGREEMENT_SELECT =
-  "id, sale_order_id, agreement_type, description, assigned_to, committed_date, original_committed_date, status, fulfilled_on, customer_id, customers(full_name), vehicles(make, model, year), sale_orders!sale_agreements_same_dealer_order_fkey(order_no)";
+  "id, sale_order_id, agreement_type, description, assigned_to, committed_date, committed_time, original_committed_date, status, fulfilled_on, customer_id, customers(full_name), vehicles(make, model, year), sale_orders!sale_agreements_same_dealer_order_fkey(order_no)";
 const DELIVERY_SELECT = "id, lead_id, assigned_to, scheduled_at, completed_at, status, note, leads(name)";
 
 function statusLabel(item: CalendarItem): string {
