@@ -6,6 +6,7 @@ const MODULE_PATHS: Record<Module, string> = {
   sales: "/sales",
   customers: "/customers",
   workshop: "/workshop",
+  warehouse: "/warehouse",
   claims: "/claims",
   finance: "/finance",
   ncf: "/ncf",
