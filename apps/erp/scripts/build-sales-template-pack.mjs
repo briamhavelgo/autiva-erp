@@ -5,30 +5,87 @@ import { fileURLToPath } from 'node:url';
 // Offline: no modifica plantillas existentes, datos de tenants ni estados de aprobación.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const output = path.join(root, 'docs/plantillas-ventas');
-const seed = await fs.readFile(path.join(root, 'apps/erp/scripts/seed-demo.mjs'), 'utf8');
-const block = seed.split('const cleanTemplates = [')[1]?.split('\n  ];')[0];
-if (!block) throw new Error('No se encontró el catálogo de modelos limpios.');
-const models = [...block.matchAll(/\{ rel: "([^"]+)", code: "([^"]+)", name: "([^"]+)", document_type: "([^"]+)", required_phase: "([^"]+)", modality: "([^"]+)"/g)];
-if (models.length !== 22) throw new Error('Cambió el catálogo base: revisar selección antes de generar.');
+const previousCatalog = JSON.parse(await fs.readFile(path.join(output, 'catalogo.json'), 'utf8'));
+const generatedCodes = ['cierre_operacion', 'venta_firmada_vehiculo_recibido', 'conduce_vehiculo_recibido', 'carta_aprobacion_prestamo'];
+const updatedDraftCodes = new Set(['contrato_venta_vehiculo', 'declaracion_responsabilidad_recepcion', 'cuadre_operacion']);
+const models = previousCatalog.templates.filter(model =>
+  model.source?.startsWith('docs/plantillas-limpias/') && !generatedCodes.includes(model.code));
+if (models.length === 0) throw new Error('El catálogo no contiene modelos fuente de plantillas limpias.');
+const retainedTemplates = previousCatalog.templates.filter(model =>
+  !model.source?.startsWith('docs/plantillas-limpias/') && !generatedCodes.includes(model.code));
 await fs.mkdir(output, { recursive: true });
 const catalog = [];
+const pendingVariablesByCode = {
+  contrato_venta_vehiculo: [
+    'seller_nationality', 'seller_civil_status', 'vehicle_registration_no', 'vehicle_registration_date', 'registration_recipient_name',
+    'registration_recipient_document', 'city', 'attorney_name', 'notary_name',
+    'notary_jurisdiction', 'notary_license'
+  ],
+  declaracion_responsabilidad_recepcion: ['city', 'notary_name', 'notary_jurisdiction', 'notary_license'],
+  venta_firmada_vehiculo_recibido: [
+    'city', 'attorney_name', 'notary_name', 'notary_jurisdiction', 'notary_license',
+    'registration_recipient_name', 'registration_recipient_document',
+    'trade_in_vehicle_registration_no', 'trade_in_vehicle_registration_date'
+  ]
+};
 function variables(content) {
   return [...new Set([...content.matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/g)].map(m => m[1]))].sort();
 }
-async function save(code, name, content, metadata) {
+async function save(code, name, content, metadata, writeFile = true) {
   const file = `${code}.md`;
-  await fs.writeFile(path.join(output, file), content.trim() + '\n', 'utf8');
-  catalog.push({ code, name, file, status: 'draft', ...metadata, variables: variables(content) });
+  if (writeFile) await fs.writeFile(path.join(output, file), content.trim() + '\n', 'utf8');
+  const existing = previousCatalog.templates.find(model => model.code === code);
+  const pendingVariables = pendingVariablesByCode[code];
+  if (pendingVariables) metadata = { ...metadata, pending_variables: [...pendingVariables].sort() };
+  catalog.push(existing
+    ? { ...existing, ...metadata, code, name, file, status: 'draft', variables: variables(content) }
+    : { code, name, file, status: 'draft', ...metadata, variables: variables(content) });
 }
-for (const [, rel, code, name, document_type, required_phase, modality] of models) {
-  const source = `docs/plantillas-limpias/${rel}`;
-  const raw = await fs.readFile(path.join(root, source), 'utf8');
-  // El editor recibe el cuerpo, sin mostrar metadatos YAML en el documento firmado.
-  const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
-  await save(code, name, body, { source, document_type, required_phase, modality,
+for (const model of models) {
+  const { code, name, source, ...metadata } = model;
+  delete metadata.file;
+  delete metadata.status;
+  delete metadata.variables;
+  let body;
+  if (updatedDraftCodes.has(code)) {
+    const raw = await fs.readFile(path.join(root, source), 'utf8');
+    // El editor recibe el cuerpo, sin mostrar metadatos YAML en el documento firmado.
+    body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
+  } else {
+    body = await fs.readFile(path.join(output, `${code}.md`), 'utf8');
+  }
+  if (code === 'contrato_venta_vehiculo') {
+    body = body.replace('**{{total_amount_words}} ({{sale_currency}} {{total_amount}})**', '**{{sale_currency}} {{total_amount}}**')
+      .replace('- Monto financiado: {{sale_currency}} {{financed_amount}}',
+        `- Monto financiado: {{sale_currency}} {{financed_amount}}
+
+Para ventas de contado, el monto financiado debe ser cero. Si la operación contempla financiamiento externo, registrar las condiciones configuradas por el dealer: financiera **{{external_financier_name}}**, tasa **{{external_financing_rate}}**, moneda **{{external_financing_currency}}**, monto **{{external_financing_amount}}** y base de GPS/seguro **{{external_financing_gps_insurance_basis}}**. Completar o marcar como no aplicable según el expediente antes de emitir.`);
+  } else if (code === 'declaracion_responsabilidad_recepcion') {
+    body = body.replace('- **PLACA:** {{vehicle_plate}}',
+      '- **PLACA:** {{vehicle_plate}}\n- **KILOMETRAJE:** {{vehicle_mileage}}');
+  } else if (code === 'cuadre_operacion') {
+    body = body.replace('| Financiamiento banco ({{lender_name}}) | {{sale_currency}} | {{bank_financed_amount}} |',
+      '| Financiamiento ({{lender_name}}) | {{sale_currency}} | {{financed_amount}} |')
+      .replace('| Valor vehículo recibido en permuta | {{sale_currency}} | {{trade_in_amount}} |',
+        '| Tasa y plazo registrados | — | {{interest_rate}} / {{term_months}} meses |')
+      .replace('**Notas de cargos incluidos / informativos (no se suman dos veces):** {{non_chargeable_fees_note}}',
+        `**Resumen del cuadre:** {{settlement_summary}}
+
+**Pagos verificados:** {{verified_payments_summary}}
+
+**Desembolsos pendientes:** {{pending_disbursements_summary}}
+
+**Vehículo recibido en parte de pago:** {{trade_in_settlement_summary}}`)
+      .replace('- Revisado por: _______________________ ({{reviewed_by}})',
+        '- Revisado por: _______________________')
+      .replace('- Autorizado por: _______________________ ({{authorized_by}})',
+        '- Autorizado por: _______________________');
+  }
+  await save(code, name, body, { ...metadata, source,
     condition: code === 'reconocimiento_descuento' ? 'hasDiscount' :
       code === 'compromiso_anular_pagare' ? 'pendingOriginalRegistrationAndPromissoryNote' : 'accordingToSaleRequirements',
-    provenance: 'Modelo parametrizado existente; conservar revisión de su contenido antes de aprobación.' });
+    provenance: 'Modelo parametrizado existente; conservar revisión de su contenido antes de aprobación.' },
+    updatedDraftCodes.has(code));
 }
 await save('cierre_operacion', 'Cierre de operación', `# CIERRE DE OPERACIÓN
 
@@ -44,12 +101,11 @@ Resumen del cuadre validado: {{settlement_summary}}
 Pagos y depósitos verificados: {{verified_payments_summary}}
 Desembolsos pendientes: {{pending_disbursements_summary}}
 Vehículo recibido y aplicación acordada: {{trade_in_settlement_summary}}
-Documentación pendiente y responsables: {{pending_documents_summary}}
 Condiciones del cierre: {{closing_conditions}}
 
 Preparado por: {{prepared_by}}
-Revisado por: {{reviewed_by}}
-Autorizado por: {{authorized_by}}
+Revisado por: ____________________
+Autorizado por: ____________________
 `, { source: 'NUEVO CIERRE.xlsx (familia documental)', document_type: 'cuadre_cierre', required_phase: 'before_delivery', modality: 'all', condition: 'closing', provenance: 'Nuevo resumen operativo; no reproduce las fórmulas del Excel. Importes provenientes del cuadre validado.' });
 const originalContract = await fs.readFile(path.join(output, 'contrato_venta_vehiculo.md'), 'utf8');
 const tradeContract = originalContract.replace(/\{\{vehicle_([a-z0-9_]+)\}\}/g, '{{trade_in_vehicle_$1}}')
@@ -62,7 +118,7 @@ const tradeContract = originalContract.replace(/\{\{vehicle_([a-z0-9_]+)\}\}/g, 
   .replace(/\{\{(?:sale_price|total_amount)\}\}/g, '{{trade_in_agreed_value}}')
   .replace(/\{\{total_amount_words\}\}/g, '{{trade_in_agreed_value_words}}');
 await save('venta_firmada_vehiculo_recibido', 'Contrato del vehículo recibido', tradeContract,
-  { source: 'docs/plantillas-limpias/contrato_venta_vehiculo.md', document_type: 'contrato', required_phase: 'before_confirm', modality: 'bank_trade_in', condition: 'hasTradeIn', provenance: 'Variante del contrato existente. Vendedor = propietario del vehículo recibido; comprador = adquiriente real. Completar forma de pago y cargos propios de esta operación.' });
+  { source: 'docs/plantillas-limpias/contrato_venta_vehiculo.md', document_type: 'contrato', required_phase: 'before_confirm', modality: 'bank_trade_in', condition: 'hasTradeIn', provenance: 'Variante del contrato existente. Vendedor = propietario del vehículo recibido; comprador = adquiriente real. Completar forma de pago y cargos propios de esta operación.' }, false);
 await save('conduce_vehiculo_recibido', 'Conduce de recepción del vehículo recibido', `# CONDUCE DE RECEPCIÓN DE VEHÍCULO
 
 **{{dealer_legal_name}}** — RNC: {{dealer_rnc}}
@@ -80,7 +136,7 @@ Observaciones: {{receipt_observations}}
 
 Entrega: {{trade_in_owner_name}}
 Recibe por el dealer: {{received_by}}
-`, { source: 'CONDUCE (5)(3).docx (familia documental)', document_type: 'recepcion_entrega', required_phase: 'before_confirm', modality: 'bank_trade_in', condition: 'hasTradeIn', provenance: 'Formato operativo de recepción; distingue los datos del vehículo recibido de los del vendido.' });
+`, { source: 'CONDUCE (5)(3).docx (familia documental)', document_type: 'recepcion_entrega', required_phase: 'before_confirm', modality: 'bank_trade_in', condition: 'hasTradeIn', provenance: 'Formato operativo de recepción; distingue los datos del vehículo recibido de los del vendido.' }, false);
 await save('carta_aprobacion_prestamo', 'Carta de aprobación de préstamo', `# CARTA DE APROBACIÓN DE PRÉSTAMO
 
 {{city}}, {{issue_date}}
@@ -95,8 +151,9 @@ Plazo acordado para entrega de matrícula original: {{registration_delivery_dead
 Atentamente,
 {{creditor_authorized_signer}}
 {{creditor_signer_position}}
-`, { source: 'CARTA APROVACION PRESTAMO.docx', document_type: 'autorizacion', required_phase: 'before_delivery', modality: 'financing', condition: 'issuedByAuthorizedCreditor', provenance: 'Borrador para emisión por el acreedor. La aprobación recibida de un tercero se adjunta como evidencia.' });
-await fs.writeFile(path.join(output, 'catalogo.json'), JSON.stringify({ version: 1, templates: catalog,
+`, { source: 'CARTA APROVACION PRESTAMO.docx', document_type: 'autorizacion', required_phase: 'before_delivery', modality: 'financing', condition: 'issuedByAuthorizedCreditor', provenance: 'Borrador para emisión por el acreedor. La aprobación recibida de un tercero se adjunta como evidencia.' }, false);
+catalog.push(...retainedTemplates);
+await fs.writeFile(path.join(output, 'catalogo.json'), JSON.stringify({ version: 2, templates: catalog,
   missingSourceDocuments: ['conozca_cliente', 'solicitud_credito'],
   attachmentsOnly: ['placa_provisional', 'autorizacion_pago_dgii', 'comprobante_pago', 'aprobacion_bancaria_recibida'],
   deferred: ['autorizacion_incautar_vehiculo', 'autorizacion_venta_por_entrega_voluntaria'],
