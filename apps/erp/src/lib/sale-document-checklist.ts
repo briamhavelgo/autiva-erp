@@ -8,7 +8,7 @@
  * se muestra la lista literal de D2 como vista previa (sin bloqueo).
  */
 
-import { SALE_DOCUMENT_LABELS, SALE_DOCUMENT_LITERAL_LISTS, SALE_DOCUMENT_TRADE_IN_CODES } from "./sale-document-requirements";
+import { SALE_DOCUMENT_LABELS, SALE_DOCUMENT_LITERAL_LISTS, SALE_DOCUMENT_TRADE_IN_GATE_CODES } from "./sale-document-requirements";
 
 export type DocumentStage = "before_confirm" | "before_invoice" | "before_delivery";
 
@@ -100,8 +100,8 @@ export interface ChecklistItem {
 export interface ModalityChecklist {
   modality: string;
   label: string;
-  /** policy: requisitos de la política activa; preview: lista de D2 sin bloqueo. */
-  source: "policy" | "preview";
+  /** policy: requisitos de la política activa; catalog: gates activos; preview: lista D2 sin bloqueo. */
+  source: "policy" | "catalog" | "preview";
   policyVersion: number | null;
   items: ChecklistItem[];
   received: number;
@@ -162,28 +162,39 @@ export function buildOrderChecklists(input: {
   documents: ChecklistDocument[];
   exceptions?: ChecklistException[];
   hasTradeIn: boolean;
+  hasDiscount?: boolean;
+  activeTradeInRequirements?: Array<{ code: string; stage: DocumentStage }>;
 }): ModalityChecklist[] {
   const result: ModalityChecklist[] = [];
 
   for (const modality of input.modalities) {
+    const showDiscountRecognition = input.hasDiscount === true
+      && input.modalities[0] !== "financing"
+      && ["bank", "bank_cash", "bank_additional"].includes(modality);
     const policy = input.policies.find((candidate) => candidate.modality === modality);
     if (policy) {
       const stagesByCode = new Map<string, Set<DocumentStage>>();
       for (const requirement of policy.requirements) {
+        if (requirement.document_code === "reconocimiento_descuento" && !showDiscountRecognition) continue;
+        if (SALE_DOCUMENT_TRADE_IN_GATE_CODES.includes(requirement.document_code as (typeof SALE_DOCUMENT_TRADE_IN_GATE_CODES)[number])) continue;
         if (!STAGE_ORDER.includes(requirement.stage as DocumentStage)) continue;
         const stages = stagesByCode.get(requirement.document_code) ?? new Set<DocumentStage>();
         stages.add(requirement.stage as DocumentStage);
         stagesByCode.set(requirement.document_code, stages);
       }
+      if (showDiscountRecognition && !stagesByCode.has("reconocimiento_descuento")) {
+        stagesByCode.set("reconocimiento_descuento", new Set());
+      }
+      if (modality === "bank" && input.hasTradeIn) {
+        for (const code of SALE_DOCUMENT_TRADE_IN_GATE_CODES) {
+          const activeRequirement = input.activeTradeInRequirements?.find((requirement) => requirement.code === code);
+          stagesByCode.set(code, activeRequirement ? new Set([activeRequirement.stage]) : new Set());
+        }
+      }
       const codes = [...stagesByCode.entries()].map(([code, stages]) => ({
         code,
         stages: STAGE_ORDER.filter((stage) => stages.has(stage))
       }));
-      if (modality === "bank" && input.hasTradeIn) {
-        for (const code of SALE_DOCUMENT_TRADE_IN_CODES) {
-          if (!stagesByCode.has(code)) codes.push({ code, stages: [] });
-        }
-      }
       const exceptions = (input.exceptions ?? [])
         .filter((exception) => exception.policy_id === policy.id && exception.modality === modality)
         .flatMap((exception) => {
@@ -209,22 +220,30 @@ export function buildOrderChecklists(input: {
       )));
     } else {
       const literal = (SALE_DOCUMENT_LITERAL_LISTS as Record<string, { codes: string[] } | undefined>)[modality];
-      const codes = [
+      const activeRequirements = modality === "bank" && input.hasTradeIn
+        ? input.activeTradeInRequirements ?? []
+        : [];
+      const activeByCode = new Map(activeRequirements.map(({ code, stage }) => [code, stage]));
+      const codes = [...new Set([
         ...(literal?.codes ?? []),
-        ...(modality === "bank" && input.hasTradeIn ? SALE_DOCUMENT_TRADE_IN_CODES : [])
-      ].map((code) => ({ code, stages: [] as DocumentStage[] }));
-      result.push(summarize(modality, "preview", null, toItems(codes, input.documents)));
+        ...(showDiscountRecognition ? ["reconocimiento_descuento"] : []),
+        ...(modality === "bank" && input.hasTradeIn ? SALE_DOCUMENT_TRADE_IN_GATE_CODES : [])
+      ])].map((code) => ({
+        code,
+        stages: activeByCode.has(code) ? [activeByCode.get(code)!] : []
+      }));
+      result.push(summarize(modality, activeRequirements.length > 0 ? "catalog" : "preview", null, toItems(codes, input.documents)));
     }
   }
 
   return result;
 }
 
-/** Documentos que bloquean una etapa y siguen pendientes (solo con política activa). */
+/** Documentos aplicables que bloquean una etapa y siguen pendientes. */
 export function pendingByStage(checklists: ModalityChecklist[]): Record<DocumentStage, string[]> {
   const result: Record<DocumentStage, string[]> = { before_confirm: [], before_invoice: [], before_delivery: [] };
   for (const checklist of checklists) {
-    if (checklist.source !== "policy") continue;
+    if (checklist.source === "preview") continue;
     for (const item of checklist.items) {
       if (item.reviewStatus === "accepted") continue;
       for (const stage of item.stages) {

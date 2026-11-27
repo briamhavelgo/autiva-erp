@@ -27,7 +27,7 @@ import {
   findMissingTemplateVariables,
   isArtifactSnapshotStaleWithManualFields
 } from "@/lib/sale-document-data";
-import { SALE_DOCUMENT_LABELS } from "@/lib/sale-document-requirements";
+import { SALE_DOCUMENT_LABELS, SALE_DOCUMENT_TRADE_IN_GATE_CODES } from "@/lib/sale-document-requirements";
 import type { ModalityChecklist } from "@/lib/sale-document-checklist";
 import { groupDossier } from "@/lib/sale-document-dossier";
 import { grantSaleDocumentExceptionAction } from "../actions";
@@ -491,7 +491,11 @@ export function SaleDocumentsPanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-medium">{checklist.label}</p>
               <p className="text-xs text-muted-foreground">
-                {checklist.source === "policy" ? `Política activa v${checklist.policyVersion}` : "Vista previa; no bloquea"}
+                {checklist.source === "policy"
+                  ? `Política activa v${checklist.policyVersion}`
+                  : checklist.source === "catalog"
+                    ? "Vista D2 y gates activos del catálogo"
+                    : "Vista previa; no bloquea"}
                 {" · "}{canReadDocuments ? `${checklist.received} de ${checklist.items.length} recibidos` : `${checklist.items.length} requeridos`}
               </p>
             </div>
@@ -503,7 +507,11 @@ export function SaleDocumentsPanel({
                     {canReadDocuments ? (item.reviewStatus === "accepted" ? "✓" : "◌") : "◌"} {item.label}
                   </span>
                   <span className="shrink-0 text-muted-foreground">
-                    {canReadDocuments && item.received
+                    {checklist.source === "policy"
+                      && item.stages.length === 0
+                      && SALE_DOCUMENT_TRADE_IN_GATE_CODES.includes(item.code as (typeof SALE_DOCUMENT_TRADE_IN_GATE_CODES)[number])
+                      ? "Vista previa; no bloquea"
+                      : canReadDocuments && item.received
                       ? `${item.statusLabel}${item.currentVersion ? ` · v${item.currentVersion}` : ""}`
                       : canReadDocuments
                         ? item.statusLabel

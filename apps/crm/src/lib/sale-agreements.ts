@@ -37,6 +37,22 @@ export function hasBenefitDetails(type: string): boolean {
   return (BENEFIT_DETAIL_TYPES as readonly string[]).includes(type);
 }
 
+/**
+ * Tipos de acuerdo cuya hora es obligatoria. Hoy ninguno: la respuesta del negocio (26 nov) es «fecha obligatoria y
+ * hora opcional; la hora puede ser obligatoria en la entrega y en la revisión programada», sin confirmar. Para
+ * exigirla en un tipo basta agregarlo aquí (p. ej. ["review"]).
+ */
+export const AGREEMENT_TIME_REQUIRED_TYPES: readonly AgreementType[] = [];
+
+export function isAgreementTimeRequired(type: string): boolean {
+  return (AGREEMENT_TIME_REQUIRED_TYPES as readonly string[]).includes(type);
+}
+
+/** La base devuelve la hora como HH:MM:SS; en pantalla y en el formulario es HH:MM. */
+export function normalizeCommittedTime(value: string | null | undefined): string | null {
+  return value ? value.slice(0, 5) : null;
+}
+
 // Los navegadores envían los saltos de línea como CRLF; se guardan como LF para que exportaciones y plantillas no los arrastren.
 export function normalizeNewlines(value: string): string {
   return value.replace(/\r\n?/g, "\n");
@@ -84,24 +100,39 @@ const optionalDateField = z.string().default("").transform((raw, ctx) => {
   return value;
 });
 
+const optionalTimeField = z.string().default("").transform((raw, ctx) => {
+  const value = raw.trim();
+  if (!value) return null;
+  if (!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(value)) {
+    ctx.addIssue({ code: "custom", message: "Hora comprometida inválida" });
+    return z.NEVER;
+  }
+  return value.slice(0, 5);
+});
+
 const agreementFields = {
   agreement_type: z.enum(AGREEMENT_TYPES, { message: "Tipo de acuerdo inválido" }),
   description: z.string().transform(normalizeNewlines).pipe(z.string().trim().min(1, "Describe el acuerdo").max(2000, "La descripción no puede superar 2,000 caracteres")),
   conditions: z.string().transform(normalizeNewlines).pipe(z.string().trim().max(2000, "Las condiciones no pueden superar 2,000 caracteres")),
   assigned_to: z.string().uuid("Selecciona un responsable"),
   committed_date: z.string().refine(isValidCalendarDate, "Fecha comprometida inválida"),
+  committed_time: optionalTimeField,
   benefit_amount: optionalNumberField("El monto debe ser un número de 0 en adelante", { min: 0, max: 999_999_999 }),
   benefit_quantity: optionalNumberField("La cantidad debe ser un entero de 1 a 10,000", { min: 1, max: 10_000, integer: true }),
   benefit_km_limit: optionalNumberField("El kilometraje límite debe ser un entero de 1 en adelante", { min: 1, max: 10_000_000, integer: true }),
   valid_until: optionalDateField
 };
 
-function withBenefitRules<T extends z.ZodType<{ agreement_type: string; committed_date: string; benefit_amount: number | null; benefit_quantity: number | null; benefit_km_limit: number | null; valid_until: string | null }>>(schema: T) {
+function withBenefitRules<T extends z.ZodType<{ agreement_type: string; committed_date: string; committed_time: string | null; benefit_amount: number | null; benefit_quantity: number | null; benefit_km_limit: number | null; valid_until: string | null }>>(schema: T) {
   return schema
     .refine(
       (value) => hasBenefitDetails(value.agreement_type) || (value.benefit_amount === null && value.benefit_quantity === null && value.benefit_km_limit === null && value.valid_until === null),
       { message: "El monto, la cantidad, el kilometraje y la vigencia solo aplican a beneficios y regalos", path: ["benefit_amount"] }
     )
+    .refine((value) => value.committed_time !== null || !isAgreementTimeRequired(value.agreement_type), {
+      message: "Indica la hora del compromiso para este tipo de acuerdo",
+      path: ["committed_time"]
+    })
     .refine((value) => !value.valid_until || value.valid_until >= value.committed_date, {
       message: "La vigencia no puede ser anterior a la fecha comprometida",
       path: ["valid_until"]
@@ -206,13 +237,13 @@ export function agreementRescheduleChange(meta: unknown): { from: string; to: st
   return { from, to };
 }
 
-export function agreementEditChanges(meta: unknown): { field: "agreement_type" | "description" | "conditions" | "assigned_to"; from: string | null; to: string | null }[] {
+export function agreementEditChanges(meta: unknown): { field: "agreement_type" | "description" | "conditions" | "assigned_to" | "committed_time"; from: string | null; to: string | null }[] {
   if (!meta || typeof meta !== "object") return [];
   const value = meta as { changed_fields?: unknown; changes?: unknown };
   const changedFields = value.changed_fields;
   if (!Array.isArray(changedFields) || !value.changes || typeof value.changes !== "object") return [];
   const changes = value.changes as Record<string, unknown>;
-  const fields = ["agreement_type", "description", "conditions", "assigned_to"] as const;
+  const fields = ["agreement_type", "description", "conditions", "assigned_to", "committed_time"] as const;
   return fields.flatMap((field) => {
     if (!changedFields.includes(field)) return [];
     const change = changes[field];

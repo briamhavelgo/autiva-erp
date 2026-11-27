@@ -1,4 +1,4 @@
-import { AGREEMENT_TYPE_LABELS, type AgreementType, isValidCalendarDate } from "@/lib/sale-agreements";
+import { AGREEMENT_TYPE_LABELS, type AgreementType, isValidCalendarDate, normalizeCommittedTime } from "@/lib/sale-agreements";
 
 // Calendario de entregas y acuerdos (tarjeta #33). Las fechas de los acuerdos son solo fecha; la entrega del
 // vehículo viene de la agenda del prospecto y trae hora en zona de Santo Domingo. Confirmar con negocio si cada
@@ -141,6 +141,8 @@ type AgreementInput = {
   description: string;
   assigned_to: string | null;
   committed_date: string;
+  /** Hora comprometida (HH:MM:SS en la base); opcional. */
+  committed_time?: string | null;
   original_committed_date: string;
   status: string;
   fulfilled_on: string | null;
@@ -177,7 +179,7 @@ export function agreementToItem(agreement: AgreementInput): CalendarItem {
     key: `agreement:${agreement.id}`,
     kind,
     date: agreement.committed_date,
-    time: null,
+    time: normalizeCommittedTime(agreement.committed_time),
     status: normalizeStatus(agreement.status),
     realDate: agreement.fulfilled_on,
     title: agreement.description,

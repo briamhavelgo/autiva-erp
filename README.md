@@ -105,3 +105,4 @@ docs/                # Documento funcional-técnico, estado real, auditoría, e-
 - **Contabilidad general:** el ERP aún no genera libro mayor ni estados financieros. El alcance propuesto y los puntos que debe aprobar el contador están en `docs/diseno-contabilidad-general.md`.
 - Las sesiones son por aplicación en `*.vercel.app`. Configura `COOKIE_DOMAIN` solo si las tres apps usan subdominios del mismo dominio propio; déjalo sin definir en `*.vercel.app`.
 - `Caddyfile` + `docker-compose.yml` son opcionales (proxy a `erp/crm/landing.localhost`); los apps corren directo en puertos del host.
+<!-- revalidate: preview deployments 2026-11-27 -->

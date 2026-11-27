@@ -100,7 +100,9 @@ describe("buildPaymentCalendars (calendario de pagos adicionales)", () => {
     const [alfa] = calendars;
     expect(alfa?.financierLabel).toBe("Alfa Global");
     expect(alfa?.rows).toHaveLength(6);
-    expect(alfa?.rows[0]).toEqual({ number: 1, dueDate: "2026-04-10", amount: 3666.67 });
+    expect(alfa?.rows[0]).toEqual({ number: 1, dueDate: "2026-04-11", amount: 3666.67 });
+    // Como en el cuadre real: el mismo día de cada mes (11 de abril, 11 de mayo, 11 de junio...), no cada 30 días.
+    expect(alfa?.rows.map((row) => row.dueDate)).toEqual(["2026-04-11", "2026-05-11", "2026-06-11", "2026-07-11", "2026-08-11", "2026-09-11"]);
     expect(alfa?.total).toBe(22000);
   });
 

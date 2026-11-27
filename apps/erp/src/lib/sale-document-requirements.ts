@@ -144,6 +144,13 @@ export const SALE_DOCUMENT_TRADE_IN_CODES = [
   "reconocimiento_operacion"
 ] as const;
 
+export const SALE_DOCUMENT_TRADE_IN_GATE_CODES = [
+  "autorizacion_venta_vehiculo_recibido",
+  "venta_firmada_vehiculo_recibido",
+  "conduce_vehiculo_recibido",
+  "pagare_notarial_monto_vehiculo_recibido"
+] as const;
+
 const SUPPORTED_MODALITIES = new Set<SaleDocumentModality>([
   "financing",
   "bank",

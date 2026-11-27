@@ -4925,6 +4925,7 @@ export type Database = {
           benefit_quantity: number | null
           assigned_to: string | null
           committed_date: string
+          committed_time: string | null
           conditions: string | null
           created_at: string
           created_by: string | null
@@ -4953,6 +4954,7 @@ export type Database = {
           benefit_quantity?: number | null
           assigned_to?: string | null
           committed_date: string
+          committed_time: string | null
           conditions?: string | null
           created_at?: string
           created_by?: string | null
@@ -4981,6 +4983,7 @@ export type Database = {
           benefit_quantity?: number | null
           assigned_to?: string | null
           committed_date?: string
+          committed_time?: string | null
           conditions?: string | null
           created_at?: string
           created_by?: string | null

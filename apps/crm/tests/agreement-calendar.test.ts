@@ -139,6 +139,17 @@ describe("conversión de fuentes", () => {
     expect(converted).toMatchObject({ kind: "gift", date: "2026-12-20", rescheduledFrom: "2026-12-01", orderNo: "OV-1", vehicleLabel: "Toyota Corolla 2023" });
   });
 
+  it("un acuerdo con hora la lleva al calendario en HH:MM y sin hora queda sin hora", () => {
+    const base = {
+      id: "ag3", sale_order_id: "o1", agreement_type: "review", description: "Revisión", assigned_to: "u1",
+      committed_date: "2026-12-05", original_committed_date: "2026-12-05", status: "pending", fulfilled_on: null,
+      customer_id: "c1", customers: { full_name: "Ana" }, vehicles: null, sale_orders: null
+    };
+    expect(agreementToItem({ ...base, committed_time: "10:30:00" }).time).toBe("10:30");
+    expect(agreementToItem({ ...base, committed_time: null }).time).toBeNull();
+    expect(agreementToItem(base).time).toBeNull();
+  });
+
   it("un acuerdo sin cambio de fecha no marca reprogramación y un tipo desconocido cae en otro", () => {
     const converted = agreementToItem({
       id: "ag2", sale_order_id: "o1", agreement_type: "raro", description: "x", assigned_to: null,

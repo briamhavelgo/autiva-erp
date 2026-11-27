@@ -7,7 +7,7 @@ import {
   updateSaleAgreementAction,
   type AgreementActionResult
 } from "@/app/(app)/agreements/actions";
-import { AGREEMENT_TYPES, AGREEMENT_TYPE_LABELS, hasBenefitDetails, type AgreementType } from "@/lib/sale-agreements";
+import { AGREEMENT_TYPES, AGREEMENT_TYPE_LABELS, hasBenefitDetails, isAgreementTimeRequired, normalizeCommittedTime, type AgreementType } from "@/lib/sale-agreements";
 
 type Assignee = { id: string; full_name: string };
 type OrderOption = { id: string; label: string };
@@ -18,6 +18,7 @@ type Agreement = {
   conditions: string | null;
   assigned_to: string | null;
   committed_date: string;
+  committed_time?: string | null;
   benefit_amount: number | null;
   benefit_quantity: number | null;
   benefit_km_limit: number | null;
@@ -31,6 +32,7 @@ type FormValues = {
   description: string;
   conditions: string;
   committed_date: string;
+  committed_time: string;
   benefit_amount: string;
   benefit_quantity: string;
   benefit_km_limit: string;
@@ -68,6 +70,7 @@ export function SaleAgreementForm({
     description: agreement?.description ?? "",
     conditions: agreement?.conditions ?? "",
     committed_date: agreement?.committed_date ?? "",
+    committed_time: normalizeCommittedTime(agreement?.committed_time) ?? "",
     benefit_amount: numberText(agreement?.benefit_amount),
     benefit_quantity: numberText(agreement?.benefit_quantity),
     benefit_km_limit: numberText(agreement?.benefit_km_limit),
@@ -88,6 +91,7 @@ export function SaleAgreementForm({
       ...(name === "agreement_type" && !hasBenefitDetails(value) ? { benefit_amount: "", benefit_quantity: "", benefit_km_limit: "", valid_until: "" } : {})
     }));
   const showBenefitDetails = hasBenefitDetails(values.agreement_type);
+  const timeRequired = isAgreementTimeRequired(values.agreement_type);
   const rescheduling = Boolean(agreement) && values.committed_date !== agreement?.committed_date;
 
   // Tras registrar un acuerdo nuevo se limpia el formulario y se genera otra llave para el siguiente.
@@ -109,13 +113,14 @@ export function SaleAgreementForm({
       description: agreement.description,
       conditions: agreement.conditions ?? "",
       committed_date: agreement.committed_date,
+      committed_time: normalizeCommittedTime(agreement.committed_time) ?? "",
       benefit_amount: numberText(agreement.benefit_amount),
       benefit_quantity: numberText(agreement.benefit_quantity),
       benefit_km_limit: numberText(agreement.benefit_km_limit),
       valid_until: agreement.valid_until ?? ""
     }));
   }, [
-    agreement?.agreement_type, agreement?.assigned_to, agreement?.description, agreement?.conditions, agreement?.committed_date,
+    agreement?.agreement_type, agreement?.assigned_to, agreement?.description, agreement?.conditions, agreement?.committed_date, agreement?.committed_time,
     agreement?.benefit_amount, agreement?.benefit_quantity, agreement?.benefit_km_limit, agreement?.valid_until
   ]);
 
@@ -175,6 +180,10 @@ export function SaleAgreementForm({
       <div className="grid gap-2">
         <Label htmlFor={`committed_date-${idSuffix}`}>Fecha comprometida</Label>
         <Input id={`committed_date-${idSuffix}`} name="committed_date" type="date" min={agreement && values.committed_date === agreement.committed_date ? undefined : today} required value={values.committed_date} onChange={(event) => setValue("committed_date", event.target.value)} />
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor={`committed_time-${idSuffix}`}>{timeRequired ? "Hora comprometida" : "Hora comprometida (opcional)"}</Label>
+        <Input id={`committed_time-${idSuffix}`} name="committed_time" type="time" required={timeRequired} value={values.committed_time} onChange={(event) => setValue("committed_time", event.target.value)} />
       </div>
       {showBenefitDetails ? (
         <fieldset className="grid gap-3 rounded-md border p-3 sm:col-span-2 sm:grid-cols-2">
