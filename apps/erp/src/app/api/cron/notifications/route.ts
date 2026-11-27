@@ -382,7 +382,21 @@ export async function GET(request: NextRequest) {
     claimAttachmentsPurged += await purgeOrphanClaimAttachments(dealer.id);
   }
 
+  // Reservas para dealers aliados: cierra las que vencieron y libera sus unidades. La base aplica la misma regla
+  // al vender o reservar, así que un fallo aquí no deja unidades bloqueadas.
+  let reservationsExpired = 0;
+  try {
+    const { data, error: reservationsError } = await admin.rpc("expire_vehicle_reservations");
+    if (reservationsError) throw new Error(reservationsError.message);
+    reservationsExpired = data ?? 0;
+  } catch (reservationsError) {
+    logEvent("error", "notification_cron_failed", {
+      stage: "vehicle_reservations",
+      message: reservationsError instanceof Error ? reservationsError.message : "unknown"
+    });
+  }
+
   return NextResponse.json({
-    date, period, dealers: dealers?.length ?? 0, alerts: created, emails, skipped, claimAttachmentsPurged
+    date, period, dealers: dealers?.length ?? 0, alerts: created, emails, skipped, claimAttachmentsPurged, reservationsExpired
   });
 }

@@ -1,5 +1,7 @@
+import Link from "next/link";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
+import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { SalesTable } from "./sales-table";
 
@@ -40,7 +42,17 @@ export default async function SalesPage(props: { searchParams: Promise<Record<st
 
   return (
     <div>
-      <PageHeader title="Ventas" description="Órdenes de venta, contratos y facturación NCF" />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <PageHeader title="Ventas" description="Órdenes de venta, contratos y facturación NCF" />
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link href="/sales/reservations">Reservas para dealers</Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/sales/referrals">Referidos</Link>
+          </Button>
+        </div>
+      </div>
       <SalesTable data={rows} role={session.profile.role} totalCount={count ?? 0} />
     </div>
   );
