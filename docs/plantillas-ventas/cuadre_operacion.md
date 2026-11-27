@@ -14,15 +14,21 @@
 | Cargos adicionales autorizados (`additional`) | {{sale_currency}} | {{authorized_additional_fees_total}} |
 | **Total operación (`precio + cargos adicionales autorizados`)** | **{{sale_currency}}** | **{{total_amount}}** |
 | Inicial / Avance recibido | {{sale_currency}} | {{initial_payment}} |
-| Financiamiento banco ({{lender_name}}) | {{sale_currency}} | {{bank_financed_amount}} |
+| Financiamiento ({{lender_name}}) | {{sale_currency}} | {{financed_amount}} |
 | Financiamiento dealer | {{sale_currency}} | {{dealer_financed_amount}} |
-| Valor vehículo recibido en permuta | {{sale_currency}} | {{trade_in_amount}} |
+| Tasa y plazo registrados | — | {{interest_rate}} / {{term_months}} meses |
 
-**Notas de cargos incluidos / informativos (no se suman dos veces):** {{non_chargeable_fees_note}}
+**Resumen del cuadre:** {{settlement_summary}}
+
+**Pagos verificados:** {{verified_payments_summary}}
+
+**Desembolsos pendientes:** {{pending_disbursements_summary}}
+
+**Vehículo recibido en parte de pago:** {{trade_in_settlement_summary}}
 
 ---
 
 **Firmas de control:**
 - Preparado por: _______________________ ({{prepared_by}})
-- Revisado por: _______________________ ({{reviewed_by}})
-- Autorizado por: _______________________ ({{authorized_by}})
+- Revisado por: _______________________
+- Autorizado por: _______________________

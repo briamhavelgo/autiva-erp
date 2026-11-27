@@ -12,9 +12,8 @@ Resumen del cuadre validado: {{settlement_summary}}
 Pagos y depósitos verificados: {{verified_payments_summary}}
 Desembolsos pendientes: {{pending_disbursements_summary}}
 Vehículo recibido y aplicación acordada: {{trade_in_settlement_summary}}
-Documentación pendiente y responsables: {{pending_documents_summary}}
 Condiciones del cierre: {{closing_conditions}}
 
 Preparado por: {{prepared_by}}
-Revisado por: {{reviewed_by}}
-Autorizado por: {{authorized_by}}
+Revisado por: ____________________
+Autorizado por: ____________________
