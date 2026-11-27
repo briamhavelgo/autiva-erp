@@ -10,7 +10,7 @@ import {
   resolveOperationContextFromPersistedOrder,
   type PersistedDbTemplateRule
 } from "@/lib/document-process-rules";
-import { loadSaleDocumentOrderData } from "@/lib/sale-document-compliance";
+import { loadSaleDocumentOrderData, resolveApplicableTradeInRequirements } from "@/lib/sale-document-compliance";
 import { COMMISSION_STATUS_LABELS, fmtMoney, fmtMoneyDecimal, fmtDate, ORDER_STATUS_LABELS, ORDER_STATUS_VARIANTS } from "@/lib/format";
 import { financingLegLabel } from "@/lib/financing-legs";
 import { chargeModeLabel } from "@/lib/closing-charges";
@@ -141,8 +141,37 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         .eq("dealer_id", dealerId)
         .eq("sale_order_id", order.id)
         .in("policy_id", policyIds)
-    : { data: [], error: null };
+      : { data: [], error: null };
+  const loadedOrderData = await loadSaleDocumentOrderData(admin, dealerId, id);
   const canManageExceptions = ["owner", "admin", "manager"].includes(session.profile.role);
+  const dbTemplates: PersistedDbTemplateRule[] = (activeTemplates ?? []).map((t) => ({
+    code: t.code,
+    name: t.name,
+    scope: t.scope,
+    status: t.status,
+    family: t.family,
+    process_code: t.process_code,
+    fulfillment_mode: t.fulfillment_mode,
+    rules: (t.rules ?? {}) as Record<string, unknown>
+  }));
+  const initialOperationContext = resolveOperationContextFromPersistedOrder({
+    saleType: order.sale_type,
+    financedAmount: Number(order.financed_amount),
+    dealerFinancedAmount: Number(order.dealer_financed_amount ?? 0),
+    financingInstitution: order.financing_institution,
+    vehicleSource: order.vehicles?.source,
+    hasTradeIn: (tradeInRows ?? []).some((row) => row.status === "active"),
+    tradeInSettlementMode: (tradeInRows ?? []).find((row) => row.status === "active")?.settlement_mode,
+    tradeInHasPendingLoan: Boolean((tradeInRows ?? []).find((row) => row.status === "active")?.has_pending_loan),
+    hasActiveDeposits:
+      Number(order.down_payment ?? 0) > 0 ||
+      (loadedOrderData?.activePaymentsCount ?? (activePayments ?? []).length) > 0,
+    persistedContext: (order.operation_context ?? {}) as Record<string, unknown>
+  });
+  const activeTradeInRequirements = resolveApplicableTradeInRequirements(dbTemplates, {
+    ...initialOperationContext,
+    paymentMode: modalities.includes("bank") ? "bank" : initialOperationContext.paymentMode
+  });
   const documentChecklists = buildOrderChecklists({
     modalities,
     policies: (activePolicies ?? []).map((policy) => ({
@@ -153,7 +182,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     })),
     documents: saleDocuments ?? [],
     exceptions: policyExceptions ?? [],
-    hasTradeIn: (tradeInRows ?? []).length > 0
+    hasTradeIn: (tradeInRows ?? []).some((row) => row.status === "active"),
+    activeTradeInRequirements,
+    hasDiscount: Boolean((order.operation_context as Record<string, unknown> | null)?.has_discount)
   });
   const documentPendingStages = pendingByStage(documentChecklists);
   const visibleDocumentChecklists = canManageExceptions
@@ -315,8 +346,6 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       ? `Cuenta: ${initialMovement.bank_accounts.name}`
       : null;
 
-  const loadedOrderData = await loadSaleDocumentOrderData(admin, dealerId, id);
-
   let customerDocument = "";
   try {
     if (order.customers?.cedula_enc) customerDocument = `Cédula No. ${decryptPii(order.customers.cedula_enc)}`;
@@ -392,32 +421,6 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       },
       vehicle: order.vehicles
     });
-  const dbTemplates: PersistedDbTemplateRule[] = (activeTemplates ?? []).map((t) => ({
-    code: t.code,
-    name: t.name,
-    scope: t.scope,
-    status: t.status,
-    family: t.family,
-    process_code: t.process_code,
-    fulfillment_mode: t.fulfillment_mode,
-    rules: (t.rules ?? {}) as Record<string, unknown>
-  }));
-
-  const initialOperationContext = resolveOperationContextFromPersistedOrder({
-    saleType: order.sale_type,
-    financedAmount: Number(order.financed_amount),
-    dealerFinancedAmount: Number(order.dealer_financed_amount ?? 0),
-    financingInstitution: order.financing_institution,
-    vehicleSource: order.vehicles?.source,
-    hasTradeIn: Boolean(tradeInRecord),
-    tradeInSettlementMode: tradeInRecord?.settlement_mode,
-    tradeInHasPendingLoan: Boolean(tradeInRecord?.has_pending_loan),
-    hasActiveDeposits:
-      Number(order.down_payment ?? 0) > 0 ||
-      (loadedOrderData?.activePaymentsCount ?? (activePayments ?? []).length) > 0,
-    persistedContext: (order.operation_context ?? {}) as Record<string, unknown>
-  });
-
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between">
