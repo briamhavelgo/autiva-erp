@@ -172,7 +172,20 @@ export function financingLegLabel(leg: { creditor_kind: string; entity_name: str
   return leg.creditor_kind === "dealer" ? "Financiamiento directo del dealer" : `Financiamiento ${leg.entity_name}`;
 }
 
-const DAY_MS = 86_400_000;
+/**
+ * Fecha de la cuota que vence `months` meses después de `isoDate` (AAAA-MM-DD): el mismo día del mes. Si el mes
+ * no tiene ese día (31 de enero + 1 mes), cae el último día del mes. Se cuenta siempre desde la fecha original, de
+ * modo que un error de un mes corto no se arrastra a los siguientes (31 ene → 28 feb → 31 mar).
+ */
+export function addMonthsKeepingDay(isoDate: string, months: number): string {
+  const [year = 0, month = 1, day = 1] = isoDate.split("-").map(Number);
+  const index = month - 1 + months;
+  const targetYear = year + Math.floor(index / 12);
+  const targetMonth = ((index % 12) + 12) % 12;
+  const lastDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const target = new Date(Date.UTC(targetYear, targetMonth, Math.min(day, lastDay)));
+  return target.toISOString().slice(0, 10);
+}
 
 /** Calendario de un tramo para emitir la factura; null si el tramo no tiene plazo. */
 export function buildLegReceivablePayload(
@@ -186,7 +199,7 @@ export function buildLegReceivablePayload(
     { principal: Number(leg.principal), annualRatePct: Number(leg.annual_rate), months: leg.term_months },
     charges.map((charge) => ({ mode: charge.mode as "paid" | "financed" | "waived", interest_on_charge: charge.interest_on_charge, total_amount: Number(charge.total_amount) }))
   );
-  const iso = (offsetDays: number) => new Date(now.getTime() + offsetDays * DAY_MS).toISOString().slice(0, 10);
+  const startDate = now.toISOString().slice(0, 10);
   const label = leg.creditor_kind === "dealer" ? "Financiamiento directo del dealer" : `Financiamiento ${leg.entity_name}`;
   return {
     leg_id: leg.id,
@@ -195,8 +208,8 @@ export function buildLegReceivablePayload(
     interest: portion.interest,
     total: portion.total,
     months: portion.months,
-    start_date: iso(0),
-    next_due_date: iso(30),
-    amortizations: schedule.map((amount, index) => ({ due_date: iso((index + 1) * 30), amount }))
+    start_date: startDate,
+    next_due_date: addMonthsKeepingDay(startDate, 1),
+    amortizations: schedule.map((amount, index) => ({ due_date: addMonthsKeepingDay(startDate, index + 1), amount }))
   };
 }

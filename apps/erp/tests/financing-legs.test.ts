@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attachClosingCharges, buildFinancingLegs, buildLegReceivablePayload, parseExtraFinancingLegs } from "../src/lib/financing-legs";
+import { addMonthsKeepingDay, attachClosingCharges, buildFinancingLegs, buildLegReceivablePayload, parseExtraFinancingLegs } from "../src/lib/financing-legs";
 
 const BANK = "11111111-1111-4111-8111-111111111111";
 const ALFA = "22222222-2222-4222-8222-222222222222";
@@ -92,6 +92,30 @@ describe("financieras adicionales (entrada del formulario)", () => {
   });
 });
 
+describe("addMonthsKeepingDay", () => {
+  it("conserva el día del mes", () => {
+    expect(addMonthsKeepingDay("2026-04-11", 1)).toBe("2026-05-11");
+    expect(addMonthsKeepingDay("2026-04-11", 12)).toBe("2027-04-11");
+  });
+
+  it("cruza el fin de año", () => {
+    expect(addMonthsKeepingDay("2026-11-17", 1)).toBe("2026-12-17");
+    expect(addMonthsKeepingDay("2026-11-17", 2)).toBe("2027-01-17");
+    expect(addMonthsKeepingDay("2026-12-31", 14)).toBe("2028-02-29");
+  });
+
+  it("usa el último día del mes cuando el día no existe, incluido el año bisiesto", () => {
+    expect(addMonthsKeepingDay("2026-01-31", 1)).toBe("2026-02-28");
+    expect(addMonthsKeepingDay("2028-01-31", 1)).toBe("2028-02-29");
+    expect(addMonthsKeepingDay("2026-05-31", 1)).toBe("2026-06-30");
+    expect(addMonthsKeepingDay("2026-01-30", 1)).toBe("2026-02-28");
+  });
+
+  it("siempre cuenta desde la fecha original", () => {
+    expect(addMonthsKeepingDay("2026-01-31", 2)).toBe("2026-03-31");
+  });
+});
+
 describe("calendario de un tramo", () => {
   const now = new Date("2026-11-17T12:00:00.000Z");
   const leg = { id: "leg-1", position: 2, creditor_kind: "external" as const, entity_name: "Alfa Global", principal: "30000", annual_rate: "0", term_months: 6 };
@@ -116,6 +140,17 @@ describe("calendario de un tramo", () => {
 
   it("el tramo del dealer se nombra como financiamiento directo", () => {
     expect(buildLegReceivablePayload({ ...leg, creditor_kind: "dealer", entity_name: "Dealer" }, "OV-1", now)?.description).toBe("Financiamiento directo del dealer OV-1");
+  });
+
+  it("las cuotas vencen el mismo día de cada mes, no cada 30 días", () => {
+    const payload = buildLegReceivablePayload(leg, "OV-1", new Date("2026-03-11T12:00:00.000Z"));
+    expect(payload?.amortizations.map((item) => item.due_date)).toEqual(["2026-04-11", "2026-05-11", "2026-06-11", "2026-07-11", "2026-08-11", "2026-09-11"]);
+  });
+
+  it("si el mes no tiene ese día, la cuota cae el último día y no se arrastra a los meses siguientes", () => {
+    const payload = buildLegReceivablePayload({ ...leg, term_months: 4 }, "OV-1", new Date("2026-01-31T12:00:00.000Z"));
+    expect(payload?.next_due_date).toBe("2026-02-28");
+    expect(payload?.amortizations.map((item) => item.due_date)).toEqual(["2026-02-28", "2026-03-31", "2026-04-30", "2026-05-31"]);
   });
 
   it("sin plazo no genera calendario", () => {

@@ -98,7 +98,7 @@ export interface PaymentCalendar {
 
 /**
  * Calendario de pagos de los financiamientos adicionales (todo tramo salvo el principal), con las mismas cuotas y la
- * misma regla de fechas (cada 30 días) que usa la emisión de la factura, pero contadas desde la fecha de la venta.
+ * misma regla de fechas (el mismo día de cada mes) que usa la emisión de la factura, pero contadas desde la fecha de la venta.
  */
 export function buildPaymentCalendars(input: {
   legs: CuadreLegInput[];

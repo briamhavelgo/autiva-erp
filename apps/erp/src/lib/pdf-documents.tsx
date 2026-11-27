@@ -338,7 +338,7 @@ export function CuadrePdf({ dealer, orderNo, date, customer, vehicle, currency, 
             </View>
           </View>
         ))}
-        {paymentCalendars.length > 0 ? <Text style={styles.small}>Fechas previstas: cada 30 días desde la fecha de la venta. Las fechas definitivas de cobro corren desde la emisión de la factura.</Text> : null}
+        {paymentCalendars.length > 0 ? <Text style={styles.small}>Fechas previstas: el mismo día de cada mes desde la fecha de la venta. Las fechas definitivas de cobro corren desde la emisión de la factura.</Text> : null}
         <Text style={styles.small}>{taxNote} Los conceptos informativos o incluidos no se suman de nuevo.</Text>
         {notes ? <Text style={styles.paragraph}>Observaciones: {notes}</Text> : null}
         <View style={styles.signatures}><View style={styles.signature}><Text>PREPARADO POR</Text></View><View style={styles.signature}><Text>AUTORIZADO POR</Text></View></View>
