@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(10);
+select plan(11);
 
 insert into public.dealers (id, name, slug, status, plan) values
   ('f8111111-1111-4111-8111-111111111111', 'Hora A', 'hora-a', 'active', 'pro');
@@ -78,6 +78,12 @@ select throws_ok(
 
 -- Un acuerdo cerrado no cambia su hora.
 select set_config('request.jwt.claim.sub', 'f8111111-1111-4111-8111-111111111120', true);
+select throws_ok(
+  $$update public.sale_agreements
+    set status = 'cancelled', status_reason = 'Renunció', committed_time = '16:00'
+    where id = (select id from public.sale_agreements where idempotency_key = 'f8111111-1111-4111-8111-111111111802')$$,
+  '42501', 'Un acuerdo cumplido o cancelado no se puede editar', 'no se cambia la hora al cerrar el acuerdo en la misma sentencia'
+);
 select lives_ok(
   $$update public.sale_agreements set status = 'fulfilled', fulfilled_on = (now() at time zone 'America/Santo_Domingo')::date
     where id = (select id from public.sale_agreements where idempotency_key = 'f8111111-1111-4111-8111-111111111801')$$,

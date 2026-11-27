@@ -18,7 +18,7 @@ security definer
 set search_path = ''
 as $$
 begin
-  if new.committed_time is distinct from old.committed_time and old.status <> 'pending' then
+  if new.committed_time is distinct from old.committed_time and (old.status <> 'pending' or new.status <> 'pending') then
     raise exception 'Un acuerdo cumplido o cancelado no se puede editar' using errcode = '42501';
   end if;
   return new;
