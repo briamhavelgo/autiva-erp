@@ -35,6 +35,8 @@ export default async function ReferralsPage() {
       .from("vehicle_reservations")
       .select(RESERVATION_SELECT)
       .eq("dealer_id", dealerId)
+      // Una reserva cancelada o vencida no se puede relacionar (`enforce_referral`): no se ofrece.
+      .in("status", ["active", "sold"])
       .order("created_at", { ascending: false })
       .limit(300),
     supabase

@@ -232,7 +232,7 @@ select throws_ok(
   '23505', null, 'una venta cuenta para un solo referido'
 );
 
--- La venta facturada se anula: el referido deja de contar como venta y conserva la reserva.
+-- La venta facturada se anula: la reserva queda cancelada y el referido deja de contar venta y reserva.
 reset role;
 set local session_replication_role = replica;
 update public.invoices set status = 'cancelled', cancelled_at = now(), cancellation_type = 1 where id = 'e6011111-1111-4111-8111-111111111601';
@@ -243,16 +243,17 @@ update public.sale_orders set status = 'cancelled' where id = 'e6011111-1111-411
 select set_config('request.jwt.claim.sub', 'e6011111-1111-4111-8111-111111111110', true);
 select is(
   (select row(status, sale_order_id, reservation_id is not null)::text from public.referrals where id = 'e6011111-1111-4111-8111-111111111701'),
-  row('reserved', null::uuid, true)::text,
-  'si la venta se anula, el referido vuelve a Con reserva y conserva la reserva'
+  row('contacted', null::uuid, false)::text,
+  'si la venta se anula, la reserva queda cancelada y el referido vuelve a seguimiento sin operación vinculada'
 );
-select lives_ok(
-  $$update public.referrals set reservation_id = null where id = 'e6011111-1111-4111-8111-111111111701'$$,
-  'se quita la reserva del referido'
+select throws_ok(
+  $$update public.referrals set reservation_id = (select id from public.vehicle_reservations where vehicle_id = 'e6011111-1111-4111-8111-111111111301')
+    where id = 'e6011111-1111-4111-8111-111111111701'$$,
+  '23514', 'No se puede vincular una reserva cancelada o vencida', 'no se vincula una reserva cancelada'
 );
 select is(
   (select status from public.referrals where id = 'e6011111-1111-4111-8111-111111111701'), 'contacted',
-  'sin operación vinculada el referido vuelve a seguimiento'
+  'tras el rechazo el referido sigue en seguimiento'
 );
 
 -- ---------------------------------------------------------------- vínculo directo con la venta
