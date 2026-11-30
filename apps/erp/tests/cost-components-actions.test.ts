@@ -66,7 +66,7 @@ describe("vehicle cost component actions", () => {
     ));
   });
 
-  it("exige tasa cuando el componente está en USD", async () => {
+  it("exige tasa cuando el costo está en USD", async () => {
     const result = await addVehicleCostComponentAction({}, form({
       vehicle_id: vehicleId, concept: "purchase", amount: "100", currency: "USD",
       capitalization: "capitalize"
@@ -75,24 +75,36 @@ describe("vehicle cost component actions", () => {
     expect(mocks.adminFrom).not.toHaveBeenCalled();
   });
 
-  it("registra el componente pendiente con importe base convertido", async () => {
+  it("registra el costo pendiente con importe base convertido", async () => {
     const result = await addVehicleCostComponentAction({}, form({
       vehicle_id: vehicleId, concept: "freight", amount: "100", currency: "USD",
       exchange_rate: "60.5", capitalization: "capitalize", document_ref: "BL-1"
     }));
-    expect(result).toEqual({ success: "Componente de costo registrado" });
+    expect(result).toEqual({ success: "Costo registrado; queda pendiente de validar" });
     expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({
       entity: "vehicle_cost_component",
       meta: expect.objectContaining({ base_amount: 6050, validation_status: "pending" })
     }));
   });
 
-  it("valida un componente pendiente", async () => {
+  it("valida un costo pendiente", async () => {
     const result = await validateVehicleCostComponentAction({}, form({
       vehicle_id: vehicleId, component_id: "component-1"
     }));
     expect(result).toEqual({ success: "Costo validado" });
     expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({ meta: { to: "validated" } }));
+  });
+
+  it("avisa cuando el costo a validar no existe o ya está validado", async () => {
+    const missingIds = await validateVehicleCostComponentAction({}, form({ vehicle_id: vehicleId }));
+    expect(missingIds).toEqual({ error: "Costo no encontrado" });
+
+    mocks.adminFrom.mockImplementation(() => tableMock(() => ({ data: null, error: null })));
+    const alreadyValidated = await validateVehicleCostComponentAction({}, form({
+      vehicle_id: vehicleId, component_id: "component-1"
+    }));
+    expect(alreadyValidated).toEqual({ error: "Costo no encontrado o ya validado" });
+    expect(mocks.logAudit).not.toHaveBeenCalled();
   });
 
   it("exige motivo para el ajuste de margen", async () => {

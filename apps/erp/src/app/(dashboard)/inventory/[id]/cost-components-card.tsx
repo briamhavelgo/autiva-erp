@@ -77,10 +77,13 @@ export function VehicleCostComponentsCard({
 
   return (
     <Card>
-      <CardHeader><CardTitle>Costo histórico por VIN</CardTitle></CardHeader>
+      <CardHeader>
+        <CardTitle>Registrar y validar costos</CardTitle>
+        <p className="text-xs text-muted-foreground">Costo histórico por VIN</p>
+      </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-xs text-muted-foreground">
-          Un costo sin componentes validados queda como <b>pendiente de validar</b> y no produce margen definitivo.
+          Un costo sin validar queda como <b>pendiente de validar</b> y no produce margen definitivo.
         </p>
         <p className="text-sm">Costo validado capitalizado: <b>{fmtMoney(validatedTotal, "DOP")}</b></p>
 
@@ -127,7 +130,7 @@ export function VehicleCostComponentsCard({
             <Input id={`cost-document-${vehicleId}`} name="document_ref" placeholder="Factura, BL, comprobante" />
           </div>
           <div className="sm:col-span-2">
-            <Button type="submit" size="sm" disabled={add.pending}>Agregar componente</Button>
+            <Button type="submit" size="sm" disabled={add.pending}>Agregar costo</Button>
           </div>
         </form>
 
@@ -137,7 +140,7 @@ export function VehicleCostComponentsCard({
               <ComponentRow key={component.id} vehicleId={vehicleId} component={component} canValidate={canValidate} />
             ))}
           </ul>
-        ) : <p className="text-sm text-muted-foreground">Sin componentes de costo registrados.</p>}
+        ) : <p className="text-sm text-muted-foreground">Sin costos registrados.</p>}
       </CardContent>
     </Card>
   );

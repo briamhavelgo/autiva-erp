@@ -71,13 +71,13 @@ export const addVehicleCostComponentAction = withPermission("inventory", async (
   });
   revalidatePath(`/inventory/${vehicleId}`);
   revalidatePath("/reports/profitability");
-  return { success: "Componente de costo registrado" };
+  return { success: "Costo registrado; queda pendiente de validar" };
 });
 
 export const validateVehicleCostComponentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
   const componentId = String(formData.get("component_id") ?? "");
   const vehicleId = String(formData.get("vehicle_id") ?? "");
-  if (!componentId || !vehicleId) return { error: "Componente no encontrado" };
+  if (!componentId || !vehicleId) return { error: "Costo no encontrado" };
 
   const { data, error } = await createSupabaseAdminClient()
     .from("vehicle_cost_components")
@@ -92,7 +92,7 @@ export const validateVehicleCostComponentAction = withPermission("finance", asyn
     .eq("validation_status", "pending")
     .select("id")
     .maybeSingle();
-  if (error || !data) return { error: error?.message ?? "Componente no encontrado o ya validado" };
+  if (error || !data) return { error: error?.message ?? "Costo no encontrado o ya validado" };
 
   await logAudit({ action: "update", entity: "vehicle_cost_component", entityId: componentId, meta: { to: "validated" }, dealerId });
   revalidatePath(`/inventory/${vehicleId}`);
