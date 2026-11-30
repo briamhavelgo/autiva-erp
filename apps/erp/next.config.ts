@@ -20,12 +20,12 @@ const nextConfig: NextConfig = {
   },
   outputFileTracingIncludes: {
     "/api/sales/[orderId]/documents/[code]/pdf": [
-      "./node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/standard-fonts/**",
-      "./node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/data/**"
+      "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/standard-fonts/**",
+      "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/data/**"
     ],
     "/api/accounting/reports/export": [
-      "./node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/standard-fonts/**",
-      "./node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/data/**"
+      "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/standard-fonts/**",
+      "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/data/**"
     ]
   },
   transpilePackages: ["@autiva/ui", "@autiva/database", "@autiva/auth"],
