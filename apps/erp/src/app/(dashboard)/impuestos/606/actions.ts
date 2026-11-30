@@ -218,7 +218,7 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
   }
 
   await logAudit({ action: "create", entity: "supplier_tax_document", entityId: id, dealerId });
-  revalidatePath("/ncf/606");
+  revalidatePath("/impuestos/606");
   return { success: "Factura de proveedor registrada" };
 });
 
@@ -246,7 +246,7 @@ export const voidSupplierTaxDocumentAction = withPermission("ncf", async (formDa
   if (error) return { error: error.message };
   if (!voided) return { error: "La factura cambió mientras se procesaba la anulación; recarga la lista." };
   await logAudit({ action: "status_change", entity: "supplier_tax_document", entityId: id, meta: { record_status: "voided", reason }, dealerId });
-  revalidatePath("/ncf/606");
+  revalidatePath("/impuestos/606");
   return { success: "Registro fiscal anulado; se conserva para auditoría" };
 });
 
@@ -281,7 +281,7 @@ export const voidSupplierTaxPaymentAction = withPermission("ncf", async (formDat
   }
 
   await logAudit({ action: "status_change", entity: "supplier_tax_document_payment", entityId: id, meta: { record_status: "voided", reason }, dealerId });
-  revalidatePath("/ncf/606");
+  revalidatePath("/impuestos/606");
   revalidatePath("/finance");
   return { success: "Pago anulado; se conserva para auditoría" };
 });
@@ -362,6 +362,6 @@ export const recordSupplierTax606ReportAction = withPermission("ncf", async (for
   if (uploadedReceiptPath && report.receipt_file_path) await adminSupabase.storage.from("tax-documents").remove([report.receipt_file_path]);
 
   await logAudit({ action: "update", entity: "dgii_606_report", entityId: reportId, meta: { prevalidation_status: parsed.data.prevalidation_status, submission_status: parsed.data.submission_status, receipt_attached: Boolean(uploadedReceiptPath) }, dealerId });
-  revalidatePath("/ncf/606");
+  revalidatePath("/impuestos/606");
   return { success: "Expediente 606 actualizado" };
 });

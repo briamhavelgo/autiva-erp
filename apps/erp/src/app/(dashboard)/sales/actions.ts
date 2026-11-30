@@ -955,7 +955,8 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
   revalidatePath(`/sales/${orderId}`);
   revalidatePath("/sales");
   revalidatePath("/inventory");
-  revalidatePath("/ncf");
+  revalidatePath("/facturacion");
+  revalidatePath("/impuestos");
   revalidatePath("/accounts");
 
   if (rpcData.ecf) {

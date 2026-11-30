@@ -273,7 +273,7 @@ export const updatePurchaseOrderAction = withPermission("purchases", async (form
   if (error || !data) return { error: error?.message ?? "No se pudo actualizar la orden de compra" };
   await logAudit({ action: "update", entity: "purchase_order", entityId: purchaseOrderId, dealerId, meta: { status } });
   revalidatePath("/purchases");
-  revalidatePath("/ncf/606");
+  revalidatePath("/impuestos/606");
   return { success: "Orden de compra actualizada" };
 });
 

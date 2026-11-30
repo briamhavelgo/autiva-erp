@@ -50,6 +50,15 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
+  },
+  // "NCF / Facturación" se separó en Facturación (/facturacion) e Impuestos (/impuestos). Las direcciones anteriores
+  // siguen funcionando para enlaces guardados y avisos ya generados. Las rutas /api/ncf/** no cambian.
+  async redirects() {
+    return [
+      { source: "/ncf", destination: "/facturacion", permanent: false },
+      { source: "/ncf/declaraciones", destination: "/impuestos/declaraciones", permanent: false },
+      { source: "/ncf/:report(606|607|608|609)/:path*", destination: "/impuestos/:report/:path*", permanent: false }
+    ];
   }
 };
 

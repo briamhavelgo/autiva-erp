@@ -80,7 +80,7 @@ export function DeclaracionesClient({ summary }: { summary: DeclaracionesSummary
               type="month"
               defaultValue={`${year}-${month}`}
               onChange={(event) => {
-                if (event.target.value) router.push(`/ncf/declaraciones?period=${event.target.value.replace("-", "")}`);
+                if (event.target.value) router.push(`/impuestos/declaraciones?period=${event.target.value.replace("-", "")}`);
               }}
             />
           </div>

@@ -114,7 +114,7 @@ export function buildDailyAlerts(data: DailyAlertData): DailyAlert[] {
       type: "fiscal_pending",
       title: `Reportes DGII pendientes (${periodLabel(data.period)})`,
       body: `Sin generar: ${data.missingFiscal.join(", ")}.`,
-      link: "/ncf",
+      link: "/impuestos",
       app: "erp",
       dedupe_key: `fiscal:${data.date}`
     });

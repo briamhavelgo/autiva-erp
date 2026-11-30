@@ -49,7 +49,7 @@ export function SupplierTaxDocumentForm({
   const { state, submit, pending } = useToastAction(createSupplierTaxDocumentAction);
 
   useEffect(() => {
-    if (state.success) router.replace("/ncf/606");
+    if (state.success) router.replace("/impuestos/606");
   }, [router, state.success]);
 
   return (
@@ -63,7 +63,7 @@ export function SupplierTaxDocumentForm({
           <div className="mt-3 flex flex-wrap gap-2">
             {pendingPurchases.map((purchase) => (
               <Button key={purchase.id} asChild size="sm" variant="outline">
-                <Link href={`/ncf/606/new?purchase_order=${purchase.id}`}>
+                <Link href={`/impuestos/606/new?purchase_order=${purchase.id}`}>
                   {purchase.po_no} · {purchase.vehicleLabel} · {fmtMoney(purchase.total, purchase.currency)}
                 </Link>
               </Button>

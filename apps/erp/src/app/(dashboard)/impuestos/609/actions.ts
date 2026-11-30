@@ -142,7 +142,7 @@ export const createForeignServicePaymentAction = withPermission("ncf", async (fo
   }
 
   await logAudit({ action: "create", entity: "foreign_service_payment", entityId: data.id, meta: { country_code: parsed.data.country_code, service_type: parsed.data.service_type, amount: parsed.data.amount, payment_id: financePaymentId }, dealerId });
-  revalidatePath("/ncf/609");
+  revalidatePath("/impuestos/609");
   return { success: "Pago al exterior registrado" };
 });
 
@@ -182,7 +182,7 @@ export const updateForeignServicePaymentAction = withPermission("ncf", async (fo
   if (error || !data) return { error: error?.message ?? "No se pudo actualizar el pago al exterior" };
 
   await logAudit({ action: "update", entity: "foreign_service_payment", entityId: paymentId, meta: { actor: userId }, dealerId });
-  revalidatePath("/ncf/609");
+  revalidatePath("/impuestos/609");
   return { success: "Pago al exterior actualizado" };
 });
 
@@ -216,8 +216,8 @@ export const issueB17FromForeignPaymentAction = withPermission("ncf", async (for
   const documentId = result.document_id;
   const ncf = result.ncf;
   await logAudit({ action: "custom", entity: "supplier_tax_document", entityId: documentId, meta: { event: "b17_issue_confirmed", payment_id: financePaymentId, ncf }, dealerId });
-  revalidatePath("/ncf/609");
-  revalidatePath("/ncf/606");
+  revalidatePath("/impuestos/609");
+  revalidatePath("/impuestos/606");
   return { success: `Comprobante B17 ${ncf} emitido` };
 });
 
@@ -298,7 +298,7 @@ export const saveB17SequenceAction = withPermission("settings", async (formData,
   }
 
   await logAudit({ action: existing ? "update" : "create", entity: "b17_sequence", entityId: result.data.id, meta: { range_end: parsed.data.rangeEnd, valid_until: parsed.data.validUntil, enabled: parsed.data.enabled, evidence_uploaded: Boolean(evidenceFile) }, dealerId });
-  revalidatePath("/ncf/609");
+  revalidatePath("/impuestos/609");
   return { success: "Rango B17 guardado" };
 });
 
@@ -331,7 +331,7 @@ export const deleteForeignServicePaymentAction = withPermission("ncf", async (fo
   if (error) return { error: "No se pudo eliminar el pago al exterior" };
 
   await logAudit({ action: "delete", entity: "foreign_service_payment", entityId: paymentId, meta: { beneficiary_name: existing.beneficiary_name, amount: existing.amount }, dealerId });
-  revalidatePath("/ncf/609");
+  revalidatePath("/impuestos/609");
   return { success: "Pago al exterior eliminado" };
 });
 
@@ -367,7 +367,7 @@ export const markPayable609ReportableAction = withPermission("ncf", async (formD
   if (!updated) return { error: "No se pudo marcar la CxP; recarga e intenta de nuevo" };
 
   await logAudit({ action: "update", entity: "payable", entityId: payableId, meta: { event: "mark_609_reportable", actor: userId }, dealerId });
-  revalidatePath("/ncf/609");
+  revalidatePath("/impuestos/609");
   revalidatePath("/finance");
   return { success: "CxP marcada para 609" };
 });
