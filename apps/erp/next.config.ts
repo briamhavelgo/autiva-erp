@@ -26,6 +26,18 @@ const nextConfig: NextConfig = {
     "/api/accounting/reports/export": [
       "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/standard-fonts/**",
       "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/data/**"
+    ],
+    "/api/invoices/[id]/pdf": [
+      "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/standard-fonts/**",
+      "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/data/**"
+    ],
+    "/api/contracts/[orderId]/pdf": [
+      "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/standard-fonts/**",
+      "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/data/**"
+    ],
+    "/api/ncf/606/retentions/[id]": [
+      "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/standard-fonts/**",
+      "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/data/**"
     ]
   },
   transpilePackages: ["@autiva/ui", "@autiva/database", "@autiva/auth"],
