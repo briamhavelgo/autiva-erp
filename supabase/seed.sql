@@ -3,8 +3,8 @@
 -- Solo lo aplica `supabase db reset`. `supabase db push` (remoto) NO lo ejecuta.
 -- =====================================================================
 
--- Usuario superadmin local (solo dev). Para habilitar otro, marca
--- app_metadata.superadmin = true y vuelve a iniciar sesión.
+-- Usuario superadmin local (solo dev): admin@autiva.io / Admin123!
+-- Para habilitar otro, marca app_metadata.superadmin = true y vuelve a iniciar sesión.
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
   confirmation_token, recovery_token, email_change_token_new, email_change,
@@ -34,9 +34,45 @@ values (
   'Concesionario Demo SRL',
   '131234567',
   'active',
-  'starter',
+  'pro',
   '{"currency":"DOP","ncf_authorized":true}'
 );
+
+-- Usuario demo CRM: crm@autiva.io / Admin123!
+insert into auth.users (
+  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+  confirmation_token, recovery_token, email_change_token_new, email_change,
+  phone_change_token, email_change_token_current, reauthentication_token,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+)
+select
+  '00000000-0000-0000-0000-000000000000',
+  '22222222-2222-4222-8222-222222222222',
+  'authenticated',
+  'authenticated',
+  'crm@autiva.io',
+  extensions.crypt('Admin123!', extensions.gen_salt('bf')),
+  now(),
+  '', '', '', '', '', '', '',
+  '{"provider":"email","providers":["email"]}',
+  '{"full_name":"Usuario CRM Demo"}',
+  now(),
+  now()
+where not exists (select 1 from auth.users where email = 'crm@autiva.io');
+
+-- `handle_new_user()` crea el perfil básico automáticamente. Reemplázalo con
+-- un INSERT completo, para no activar el guard de cambios de rol/dealer.
+delete from public.profiles p
+using auth.users u
+where p.id = u.id
+  and u.email = 'crm@autiva.io';
+
+insert into public.profiles (id, dealer_id, full_name, role, is_active)
+select u.id, 'd0000000-0000-0000-0000-000000000001',
+       'Usuario CRM Demo', 'sales', true
+from auth.users u
+where u.email = 'crm@autiva.io'
+  and not exists (select 1 from public.profiles p where p.id = u.id);
 
 insert into public.branches (dealer_id, name, address, is_main)
 values ('d0000000-0000-0000-0000-000000000001', 'Sede Principal', 'Av. Winston Churchill #123', true);
