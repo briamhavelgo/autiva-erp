@@ -45,6 +45,73 @@ export type Database = {
   }
   public: {
     Tables: {
+      allied_dealers: {
+        Row: {
+          contact_name: string | null
+          created_at: string
+          created_by: string | null
+          customer_id: string | null
+          dealer_id: string
+          email: string | null
+          id: string
+          is_active: boolean
+          name: string
+          notes: string | null
+          phone: string | null
+          updated_at: string
+        }
+        Insert: {
+          contact_name?: string | null
+          created_at?: string
+          created_by?: string | null
+          customer_id?: string | null
+          dealer_id: string
+          email?: string | null
+          id?: string
+          is_active?: boolean
+          name: string
+          notes?: string | null
+          phone?: string | null
+          updated_at?: string
+        }
+        Update: {
+          contact_name?: string | null
+          created_at?: string
+          created_by?: string | null
+          customer_id?: string | null
+          dealer_id?: string
+          email?: string | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          notes?: string | null
+          phone?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "allied_dealers_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "allied_dealers_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "allied_dealers_same_dealer_customer_fkey"
+            columns: ["dealer_id", "customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["dealer_id", "id"]
+          },
+        ]
+      }
       dealer_accounting_profiles: {
         Row: {
           approved_at: string | null
@@ -4369,6 +4436,145 @@ export type Database = {
           },
         ]
       }
+      referrals: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          id: string
+          notes: string | null
+          referral_date: string
+          referred_allied_dealer_id: string | null
+          referred_customer_id: string | null
+          referred_kind: string
+          referred_name: string
+          referred_phone: string | null
+          referrer_allied_dealer_id: string | null
+          referrer_customer_id: string | null
+          referrer_kind: string
+          referrer_name: string
+          referrer_phone: string | null
+          reservation_id: string | null
+          responsible_id: string | null
+          sale_order_id: string | null
+          status: string
+          status_reason: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          id?: string
+          notes?: string | null
+          referral_date: string
+          referred_allied_dealer_id?: string | null
+          referred_customer_id?: string | null
+          referred_kind: string
+          referred_name: string
+          referred_phone?: string | null
+          referrer_allied_dealer_id?: string | null
+          referrer_customer_id?: string | null
+          referrer_kind: string
+          referrer_name: string
+          referrer_phone?: string | null
+          reservation_id?: string | null
+          responsible_id?: string | null
+          sale_order_id?: string | null
+          status?: string
+          status_reason?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          id?: string
+          notes?: string | null
+          referral_date?: string
+          referred_allied_dealer_id?: string | null
+          referred_customer_id?: string | null
+          referred_kind?: string
+          referred_name?: string
+          referred_phone?: string | null
+          referrer_allied_dealer_id?: string | null
+          referrer_customer_id?: string | null
+          referrer_kind?: string
+          referrer_name?: string
+          referrer_phone?: string | null
+          reservation_id?: string | null
+          responsible_id?: string | null
+          sale_order_id?: string | null
+          status?: string
+          status_reason?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "referrals_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "referrals_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "referrals_referred_allied_dealer_fkey"
+            columns: ["dealer_id", "referred_allied_dealer_id"]
+            isOneToOne: false
+            referencedRelation: "allied_dealers"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "referrals_referred_customer_fkey"
+            columns: ["dealer_id", "referred_customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "referrals_referrer_allied_dealer_fkey"
+            columns: ["dealer_id", "referrer_allied_dealer_id"]
+            isOneToOne: false
+            referencedRelation: "allied_dealers"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "referrals_referrer_customer_fkey"
+            columns: ["dealer_id", "referrer_customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "referrals_reservation_fkey"
+            columns: ["dealer_id", "reservation_id"]
+            isOneToOne: false
+            referencedRelation: "vehicle_reservations"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "referrals_responsible_id_fkey"
+            columns: ["responsible_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "referrals_same_dealer_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          },
+        ]
+      }
       repair_order_items: {
         Row: {
           amount: number
@@ -7032,6 +7238,184 @@ export type Database = {
           },
         ]
       }
+      vehicle_reservation_attachments: {
+        Row: {
+          content_type: string
+          created_at: string
+          dealer_id: string
+          description: string | null
+          file_name: string
+          file_path: string
+          id: string
+          reservation_id: string
+          size_bytes: number
+          uploaded_by: string | null
+        }
+        Insert: {
+          content_type: string
+          created_at?: string
+          dealer_id: string
+          description?: string | null
+          file_name: string
+          file_path: string
+          id?: string
+          reservation_id: string
+          size_bytes: number
+          uploaded_by?: string | null
+        }
+        Update: {
+          content_type?: string
+          created_at?: string
+          dealer_id?: string
+          description?: string | null
+          file_name?: string
+          file_path?: string
+          id?: string
+          reservation_id?: string
+          size_bytes?: number
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vehicle_reservation_attachments_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_reservation_attachments_reservation_fkey"
+            columns: ["dealer_id", "reservation_id"]
+            isOneToOne: false
+            referencedRelation: "vehicle_reservations"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "vehicle_reservation_attachments_uploaded_by_fkey"
+            columns: ["uploaded_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      vehicle_reservations: {
+        Row: {
+          allied_dealer_id: string
+          closed_at: string | null
+          closed_by: string | null
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          expires_on: string
+          id: string
+          notes: string | null
+          previous_vehicle_status: string
+          reserved_on: string
+          responsible_id: string | null
+          sale_order_id: string | null
+          status: string
+          status_reason: string | null
+          updated_at: string
+          vehicle_id: string
+        }
+        Insert: {
+          allied_dealer_id: string
+          closed_at?: string | null
+          closed_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          expires_on: string
+          id?: string
+          notes?: string | null
+          previous_vehicle_status: string
+          reserved_on: string
+          responsible_id?: string | null
+          sale_order_id?: string | null
+          status?: string
+          status_reason?: string | null
+          updated_at?: string
+          vehicle_id: string
+        }
+        Update: {
+          allied_dealer_id?: string
+          closed_at?: string | null
+          closed_by?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          expires_on?: string
+          id?: string
+          notes?: string | null
+          previous_vehicle_status?: string
+          reserved_on?: string
+          responsible_id?: string | null
+          sale_order_id?: string | null
+          status?: string
+          status_reason?: string | null
+          updated_at?: string
+          vehicle_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vehicle_reservations_allied_dealer_fkey"
+            columns: ["dealer_id", "allied_dealer_id"]
+            isOneToOne: false
+            referencedRelation: "allied_dealers"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "vehicle_reservations_closed_by_fkey"
+            columns: ["closed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_reservations_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_reservations_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_reservations_responsible_id_fkey"
+            columns: ["responsible_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_reservations_same_dealer_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "vehicle_reservations_same_dealer_vehicle_fkey"
+            columns: ["dealer_id", "vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "crm_available_vehicles"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "vehicle_reservations_same_dealer_vehicle_fkey"
+            columns: ["dealer_id", "vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["dealer_id", "id"]
+          },
+        ]
+      }
       vehicle_tracking_events: {
         Row: {
           cost_id: string | null
@@ -7230,6 +7614,235 @@ export type Database = {
           },
         ]
       }
+      warehouse_part_movements: {
+        Row: {
+          balance_after: number
+          dealer_id: string
+          destination_vehicle_id: string | null
+          destination_vin: string | null
+          id: string
+          movement_type: string
+          notes: string | null
+          original_vin: string | null
+          part_id: string
+          performed_at: string
+          performed_by: string | null
+          quantity: number
+          reason: string | null
+          vin_differs: boolean
+          warehouse_id: string
+        }
+        Insert: {
+          balance_after: number
+          dealer_id: string
+          destination_vehicle_id?: string | null
+          destination_vin?: string | null
+          id?: string
+          movement_type: string
+          notes?: string | null
+          original_vin?: string | null
+          part_id: string
+          performed_at?: string
+          performed_by?: string | null
+          quantity: number
+          reason?: string | null
+          vin_differs?: boolean
+          warehouse_id: string
+        }
+        Update: {
+          balance_after?: number
+          dealer_id?: string
+          destination_vehicle_id?: string | null
+          destination_vin?: string | null
+          id?: string
+          movement_type?: string
+          notes?: string | null
+          original_vin?: string | null
+          part_id?: string
+          performed_at?: string
+          performed_by?: string | null
+          quantity?: number
+          reason?: string | null
+          vin_differs?: boolean
+          warehouse_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "warehouse_part_movements_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "warehouse_part_movements_part_fkey"
+            columns: ["dealer_id", "part_id"]
+            isOneToOne: false
+            referencedRelation: "warehouse_parts"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "warehouse_part_movements_performed_by_fkey"
+            columns: ["performed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "warehouse_part_movements_same_dealer_vehicle_fkey"
+            columns: ["dealer_id", "destination_vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "crm_available_vehicles"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "warehouse_part_movements_same_dealer_vehicle_fkey"
+            columns: ["dealer_id", "destination_vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "warehouse_part_movements_warehouse_fkey"
+            columns: ["dealer_id", "warehouse_id"]
+            isOneToOne: false
+            referencedRelation: "warehouses"
+            referencedColumns: ["dealer_id", "id"]
+          },
+        ]
+      }
+      warehouse_parts: {
+        Row: {
+          assigned_vehicle_id: string | null
+          assigned_vin: string | null
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          id: string
+          kind: string
+          name: string
+          notes: string | null
+          part_number: string | null
+          quantity_on_hand: number
+          updated_at: string
+          warehouse_id: string
+        }
+        Insert: {
+          assigned_vehicle_id?: string | null
+          assigned_vin?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          id?: string
+          kind: string
+          name: string
+          notes?: string | null
+          part_number?: string | null
+          quantity_on_hand?: number
+          updated_at?: string
+          warehouse_id: string
+        }
+        Update: {
+          assigned_vehicle_id?: string | null
+          assigned_vin?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          id?: string
+          kind?: string
+          name?: string
+          notes?: string | null
+          part_number?: string | null
+          quantity_on_hand?: number
+          updated_at?: string
+          warehouse_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "warehouse_parts_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "warehouse_parts_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "warehouse_parts_same_dealer_vehicle_fkey"
+            columns: ["dealer_id", "assigned_vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "crm_available_vehicles"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "warehouse_parts_same_dealer_vehicle_fkey"
+            columns: ["dealer_id", "assigned_vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "warehouse_parts_warehouse_fkey"
+            columns: ["dealer_id", "warehouse_id"]
+            isOneToOne: false
+            referencedRelation: "warehouses"
+            referencedColumns: ["dealer_id", "id"]
+          },
+        ]
+      }
+      warehouses: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          id: string
+          is_active: boolean
+          location: string | null
+          name: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          id?: string
+          is_active?: boolean
+          location?: string | null
+          name: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          id?: string
+          is_active?: boolean
+          location?: string | null
+          name?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "warehouses_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "warehouses_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       crm_available_vehicles: {
@@ -7256,6 +7869,55 @@ export type Database = {
       },
     },
     Functions: {
+      cancel_vehicle_reservation: {
+        Args: { p_reason: string; p_reservation_id: string }
+        Returns: undefined
+      }
+      create_vehicle_reservation: {
+        Args: {
+          p_allied_dealer_id: string
+          p_expires_on: string
+          p_notes?: string
+          p_responsible_id: string
+          p_vehicle_id: string
+        }
+        Returns: string
+      }
+      expire_vehicle_reservations: { Args: Record<PropertyKey, never>; Returns: number }
+      extend_vehicle_reservation: {
+        Args: { p_expires_on: string; p_reservation_id: string }
+        Returns: undefined
+      }
+      reassign_warehouse_part_vin: {
+        Args: { p_part_id: string; p_reason?: string; p_vin: string }
+        Returns: string
+      }
+      register_warehouse_part: {
+        Args: {
+          p_assigned_vin: string
+          p_kind: string
+          p_name: string
+          p_notes?: string
+          p_part_number: string
+          p_quantity: number
+          p_warehouse_id: string
+        }
+        Returns: string
+      }
+      register_warehouse_part_entry: {
+        Args: { p_notes?: string; p_part_id: string; p_quantity: number }
+        Returns: string
+      }
+      register_warehouse_part_exit: {
+        Args: {
+          p_destination_vin: string
+          p_notes?: string
+          p_part_id: string
+          p_quantity: number
+          p_reason?: string
+        }
+        Returns: string
+      }
       validate_sale_order_documents: { Args: { p_order_id: string; p_dealer_id: string; p_stage: string }; Returns: Json }
       grant_sale_document_exception: {
         Args: {

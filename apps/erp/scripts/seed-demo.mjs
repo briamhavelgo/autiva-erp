@@ -135,6 +135,14 @@ function demoPdf(title) {
 // usan service_role, que sí puede atravesar los triggers de inmutabilidad).
 // ---------------------------------------------------------------------------
 const RESET_ORDER = [
+  // Alianzas y almacén: referencian ventas, vehículos y clientes, así que van primero.
+  "referrals",
+  "vehicle_reservation_attachments",
+  "vehicle_reservations",
+  "allied_dealers",
+  "warehouse_part_movements",
+  "warehouse_parts",
+  "warehouses",
   "foreign_service_payments",
   "supplier_tax_document_payments",
   "supplier_tax_documents",

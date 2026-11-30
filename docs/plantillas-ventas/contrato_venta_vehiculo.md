@@ -18,12 +18,14 @@ Y, de la otra parte, **{{buyer_name}}**, de nacionalidad **{{buyer_nationality}}
 - **CHASIS / VIN:** {{vehicle_vin}}
 - **PLACA:** {{vehicle_plate}}
 
-**SEGUNDO:** El precio convenido y pactado entre las partes para la presente venta ha sido fijado en la suma de **{{total_amount_words}} ({{sale_currency}} {{total_amount}})**, desglosado conforme al cuadre de la operación (Orden **{{order_no}}**):
+**SEGUNDO:** El precio convenido y pactado entre las partes para la presente venta ha sido fijado en la suma de **{{sale_currency}} {{total_amount}}**, desglosado conforme al cuadre de la operación (Orden **{{order_no}}**):
 - Precio del vehículo: {{sale_currency}} {{sale_price}}
 - Cargos adicionales autorizados: {{sale_currency}} {{authorized_additional_fees_total}}
 - Total convenido (`precio + cargos adicionales autorizados`): **{{sale_currency}} {{total_amount}}**
 - Inicial: {{sale_currency}} {{initial_payment}}
 - Monto financiado: {{sale_currency}} {{financed_amount}}
+
+Para ventas de contado, el monto financiado debe ser cero. Si la operación contempla financiamiento externo, registrar las condiciones configuradas por el dealer: financiera **{{external_financier_name}}**, tasa **{{external_financing_rate}}**, moneda **{{external_financing_currency}}**, monto **{{external_financing_amount}}** y base de GPS/seguro **{{external_financing_gps_insurance_basis}}**. Completar o marcar como no aplicable según el expediente antes de emitir.
 
 **TERCERO:** EL (LA) VENDEDOR(A) justifica su derecho de propiedad mediante Matrícula No. **{{vehicle_registration_no}}**, expedida por la Dirección General de Impuestos Internos, en fecha **{{vehicle_registration_date}}**.
 

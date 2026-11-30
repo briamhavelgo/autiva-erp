@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   Car, ShoppingCart, BadgeDollarSign, Users, Wrench, Wallet, BookOpenCheck,
   FileText, Files, Building2, ShieldCheck, LayoutDashboard, Target, Settings,
-  ClipboardList, ChevronsLeft, ChevronsRight, Landmark, BarChart3, type LucideIcon
+  ClipboardList, ChevronsLeft, ChevronsRight, Landmark, BarChart3, Package, type LucideIcon
 } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
 import { Button, Sheet, SheetContent, SheetTitle } from "@autiva/ui/components";
@@ -34,7 +34,8 @@ const NAV: { section: string; items: NavItem[] }[] = [
       { href: "/sales", label: "Ventas", icon: BadgeDollarSign, module: "sales" },
       { href: "/customers", label: "Clientes", icon: Users, module: "customers" },
       { href: "/claims", label: "Reclamaciones", icon: ClipboardList, module: "claims" },
-      { href: "/workshop", label: "Taller", icon: Wrench, module: "workshop" }
+      { href: "/workshop", label: "Taller", icon: Wrench, module: "workshop" },
+      { href: "/warehouse", label: "Almacén de piezas", icon: Package, module: "warehouse" }
     ]
   },
   {

@@ -29,11 +29,16 @@ Las modalidades combinadas reúnen los documentos base y sus complementos sin du
 
 La garantía existente contiene una cobertura fija; no debe aplicarse automáticamente a operaciones con cobertura distinta. Hay ejemplos originales con plazos diferentes. La carta de aprobación y el cierre nuevos son formatos resumidos que deben contrastarse con los formatos internos antes de su aprobación. El cierre usa los resultados del cuadre validado; no replica fórmulas de Excel.
 
+El contrato de venta cubre contado y financiamiento mediante el desglose de inicial y monto financiado; en contado, el monto financiado debe ser cero. Para una financiera externa, el dealer define al configurar su financiera de confianza los marcadores `external_financier_name`, `external_financing_rate`, `external_financing_currency`, `external_financing_amount` y `external_financing_gps_insurance_basis`. No hay financiera, tasa, moneda, monto ni regla fija de GPS/seguro preestablecidos. Completar los valores aplicables o indicar que no aplican antes de emitir.
+
+El catálogo declara en `pending_variables` los datos legales que el ERP aún no captura para contrato y recepción. En el contrato quedan pendientes nacionalidad y estado civil de las partes, datos de matrícula, destinatario de matrícula, ciudad, apoderado y datos notariales; en recepción, ciudad y datos notariales. Negocio debe definir cómo completar y validar estos marcadores antes de considerar una plantilla para aprobación. No se infieren ni se sustituyen por datos inventados.
+
 ## Archivos excluidos y pendientes
 
 - Placas provisionales, autorizaciones de pago DGII, comprobantes y aprobaciones bancarias recibidas: anexos originales del expediente.
 - Archivos de búsquedas web (`https.docx`): excluidos del catálogo.
 - Formulario Conozca su Cliente y solicitud de crédito: falta el formato fuente; no se inventaron formularios aprobados.
+- Los marcadores legales listados en `pending_variables` requieren definición de Negocio porque no se capturan hoy en los datos de venta; no se consideran aprobados ni se autocompletan.
 - Incautación y venta por entrega voluntaria ante atraso: se conservan en los originales como documentos del proceso de recuperación, fuera del paquete de venta. Su clasificación previa como faltantes queda corregida: existen fuentes locales en `docs/expedientes`.
 - Contratos con comprador en blanco: se utiliza un contrato parametrizado con partes identificadas. No se crea una versión destinada a firma con partes sin completar.
 - Copias con sufijos `(1)`, `(2)`, etc.: no crean plantillas distintas por sí solas. Las variantes de garantía, préstamo o banco deben revisarse antes de consolidarse.

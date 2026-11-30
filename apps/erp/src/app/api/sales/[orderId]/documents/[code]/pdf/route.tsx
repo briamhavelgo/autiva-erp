@@ -295,7 +295,6 @@ export async function POST(
       render: async () => {
         let buffer: Buffer;
         if (useStructuredCuadre) {
-          const { data: legRows } = await supabase.from("sale_order_financing_legs").select("id, position, creditor_kind, entity_name, principal, annual_rate, term_months").eq("dealer_id", dealerId).eq("sale_order_id", orderId).order("position");
           buffer = await renderToBuffer(
             <CuadrePdf
               dealer={dealerView(dealer)}

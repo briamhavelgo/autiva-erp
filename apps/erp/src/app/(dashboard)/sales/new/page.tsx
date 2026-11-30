@@ -70,6 +70,15 @@ export default async function NewOrderPage({
       .not("vehicle_id", "is", null),
     admin.from("dealer_sale_fee_policy_versions").select("rules").eq("dealer_id", session.profile.dealer_id!).eq("status", "active").maybeSingle()
   ]);
+  // Unidades reservadas para un dealer aliado: el selector lo indica, porque la base solo deja vendérselas a ese dealer.
+  const { data: activeReservations } = await supabase
+    .from("vehicle_reservations")
+    .select("vehicle_id, allied_dealers!vehicle_reservations_allied_dealer_fkey(name)")
+    .eq("dealer_id", session.profile.dealer_id!)
+    .eq("status", "active");
+  const reservedFor = new Map(
+    (activeReservations ?? []).map((reservation) => [reservation.vehicle_id, reservation.allied_dealers?.name ?? "un dealer aliado"])
+  );
   const saleFeePolicyRules = activeSaleFeePolicy?.rules as {
     schema_version?: unknown;
     origin_rules?: unknown;
@@ -214,7 +223,7 @@ export default async function NewOrderPage({
         customers={customers ?? []}
          vehicles={(vehicles ?? []).map((v) => ({
            id: v.id,
-           label: saleVehicleLabel(v),
+           label: reservedFor.has(v.id) ? `${saleVehicleLabel(v)} · Reservada para ${reservedFor.get(v.id)}` : saleVehicleLabel(v),
            source: v.source,
            cif_usd: v.cif_usd,
           cif_exchange_rate: v.cif_exchange_rate,

@@ -10,6 +10,7 @@ Quien suscribe, **{{customer_name}}**, de nacionalidad **{{customer_nationality}
 - **COLOR:** {{vehicle_color}}
 - **CHASIS / VIN:** {{vehicle_vin}}
 - **PLACA:** {{vehicle_plate}}
+- **KILOMETRAJE:** {{vehicle_mileage}}
 
 el cual he recibido a entera satisfacción.
 
