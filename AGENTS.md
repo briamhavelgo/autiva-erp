@@ -28,6 +28,7 @@ Guía de trabajo para este monorepo. Mantén aquí solo comandos, límites de ar
 - Los embeds PostgREST usan el nombre real de la tabla referenciada, por ejemplo `profiles!sale_orders_salesperson_id_fkey(...)`; aliases inventados pueden inferir consultas como `never`.
 - No ejecutes `next build` mientras `next dev` use el mismo `apps/erp/.next`; detén el servidor dev primero.
 - En este host, Vector puede reiniciarse si Docker no alcanza su API por IPv6; eso afecta la captura local de logs, no la DB ni el API.
+- Firma los commits con el email vinculado a la cuenta de Vercel (briamhavelgo); el plan Hobby bloquea los previews de autores que no son miembros del team.
 
 ## Referencias
 
