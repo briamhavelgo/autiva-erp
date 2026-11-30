@@ -11,8 +11,8 @@ import { FormDialog } from "@/components/form-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { fmtDateTime } from "@/lib/format";
 import {
-  MOVEMENT_TYPES, MOVEMENT_TYPE_LABELS, MOVEMENT_TYPE_VARIANTS, PART_KINDS, PART_KIND_LABELS, normalizeVin,
-  summarizeStockByWarehouse, vinDiffers, type PartKind
+  MOVEMENTS_PAGE_SIZE, MOVEMENT_TYPES, MOVEMENT_TYPE_LABELS, MOVEMENT_TYPE_VARIANTS, PART_KINDS, PART_KIND_LABELS,
+  normalizeVin, summarizeStockByWarehouse, vinDiffers, type PartKind
 } from "@/lib/warehouse-parts";
 import {
   createWarehouseAction, reassignPartVinAction, registerPartAction, registerPartEntryAction, registerPartExitAction,
@@ -61,7 +61,16 @@ export interface MovementRow {
 interface Props {
   warehouses: WarehouseRow[];
   parts: PartRow[];
+  /** Hay más piezas de las que carga la pantalla. */
+  partsTruncated: boolean;
+  /** Una página del historial general, o el historial completo de `partFilter`. */
   movements: MovementRow[];
+  /** Página del historial general; 1 es la más reciente. */
+  movementPage: number;
+  hasOlderMovements: boolean;
+  /** Pieza cuyo historial completo se está viendo. */
+  partFilter: { id: string; name: string } | null;
+  initialTab: "stock" | "movements";
   canEdit: boolean;
   canManageWarehouses: boolean;
   canChangeVin: boolean;
@@ -183,7 +192,12 @@ function ExitFields({ part }: { part: PartRow }) {
   );
 }
 
-export function WarehouseClient({ warehouses, parts, movements, canEdit, canManageWarehouses, canChangeVin }: Props) {
+export function WarehouseClient({
+  warehouses, parts, partsTruncated, movements, movementPage, hasOlderMovements, partFilter, initialTab, canEdit,
+  canManageWarehouses, canChangeVin
+}: Props) {
+  // La pestaña es estado local: los enlaces del historial cambian la URL y la página se vuelve a cargar sin perderla.
+  const [tab, setTab] = useState<string>(initialTab);
   const [warehouseFilter, setWarehouseFilter] = useState("all");
   const [stockFilter, setStockFilter] = useState("in_stock");
   const [movementType, setMovementType] = useState("all");
@@ -243,6 +257,16 @@ export function WarehouseClient({ warehouses, parts, movements, canEdit, canMana
       header: "Notas",
       hideOnMobile: true,
       cell: (row) => row.notes ? <span className="line-clamp-2 max-w-[200px]" title={row.notes}>{row.notes}</span> : <span className="text-muted-foreground">-</span>
+    },
+    {
+      key: "history",
+      header: "",
+      className: "text-right",
+      cell: (row) => (
+        <Button asChild variant="ghost" size="sm">
+          <Link href={`/warehouse?part=${row.id}`} scroll={false} onClick={() => setTab("movements")}>Historial</Link>
+        </Button>
+      )
     }
   ];
 
@@ -465,10 +489,10 @@ export function WarehouseClient({ warehouses, parts, movements, canEdit, canMana
   }
 
   return (
-    <Tabs defaultValue="stock">
+    <Tabs value={tab} onValueChange={setTab}>
       <TabsList className="h-auto w-full flex-wrap justify-start gap-1">
         <TabsTrigger value="stock">Existencias ({parts.filter((part) => part.quantity_on_hand > 0).length})</TabsTrigger>
-        <TabsTrigger value="movements">Movimientos ({movements.length})</TabsTrigger>
+        <TabsTrigger value="movements">Movimientos</TabsTrigger>
         <TabsTrigger value="warehouses">Almacenes ({warehouses.length})</TabsTrigger>
       </TabsList>
 
@@ -507,9 +531,25 @@ export function WarehouseClient({ warehouses, parts, movements, canEdit, canMana
             ? "Crea primero un almacén en la pestaña Almacenes."
             : "No hay piezas con esos filtros. Registra una con el botón Nueva pieza."}
         />
+        {partsTruncated ? (
+          <p role="status" className="rounded-md bg-warning/15 px-3 py-2 text-xs text-foreground">
+            El almacén tiene más piezas de las que esta pantalla carga: se muestran las primeras {parts.length.toLocaleString("es-DO")} por orden alfabético.
+          </p>
+        ) : null}
       </TabsContent>
 
       <TabsContent value="movements" className="space-y-4">
+        {partFilter ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 text-sm">
+            <p>
+              Historial completo de <span className="font-medium">{partFilter.name}</span> · {movements.length.toLocaleString("es-DO")}{" "}
+              {movements.length === 1 ? "movimiento" : "movimientos"}
+            </p>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/warehouse" scroll={false}>Ver todos los movimientos</Link>
+            </Button>
+          </div>
+        ) : null}
         <DataTable
           data={visibleMovements}
           columns={movementColumns}
@@ -530,7 +570,27 @@ export function WarehouseClient({ warehouses, parts, movements, canEdit, canMana
           emptyTitle="Sin movimientos"
           emptyDescription="Las entradas, salidas y cambios de chasis aparecen aquí con su usuario y fecha."
         />
-        {movements.length >= 500 ? <p className="text-xs text-muted-foreground">Se muestran los 500 movimientos más recientes.</p> : null}
+        {!partFilter && (movementPage > 1 || hasOlderMovements) ? (
+          <nav aria-label="Páginas del historial" className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <p>
+              Movimientos {((movementPage - 1) * MOVEMENTS_PAGE_SIZE + 1).toLocaleString("es-DO")} a{" "}
+              {((movementPage - 1) * MOVEMENTS_PAGE_SIZE + movements.length).toLocaleString("es-DO")}, del más reciente al más antiguo.
+              Para ver todo lo de una pieza usa su botón Historial en Existencias.
+            </p>
+            <div className="flex gap-2">
+              {movementPage > 1 ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={movementPage === 2 ? "/warehouse" : `/warehouse?mov=${movementPage - 1}`} scroll={false}>Más recientes</Link>
+                </Button>
+              ) : null}
+              {hasOlderMovements ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href={`/warehouse?mov=${movementPage + 1}`} scroll={false}>Anteriores</Link>
+                </Button>
+              ) : null}
+            </div>
+          </nav>
+        ) : null}
       </TabsContent>
 
       <TabsContent value="warehouses" className="space-y-4">
