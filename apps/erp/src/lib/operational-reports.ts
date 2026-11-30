@@ -18,7 +18,9 @@ export const OPERATIONAL_REPORTS = {
   inventory: { title: "Inventario propio", description: "Unidades propias y costos capitalizados validados.", module: "inventory", filename: "inventario-propio.csv" },
   consignments: { title: "Inventario en consignación", description: "Unidades de terceros, condiciones registradas y estado operativo.", module: "purchases", filename: "consignaciones.csv" },
   "cost-of-sales": { title: "Costo de venta", description: "Costo reconocido y margen almacenado por unidad; requiere lectura de finanzas.", module: "finance", filename: "costo-de-ventas.csv" },
-  "vehicle-history": { title: "Historial por vehículo", description: "Eventos comerciales, costos y asientos visibles para roles con lectura de finanzas.", module: "finance", filename: "historial-por-vehiculo.csv" }
+  "vehicle-history": { title: "Historial por vehículo", description: "Eventos comerciales, costos y asientos visibles para roles con lectura de finanzas.", module: "finance", filename: "historial-por-vehiculo.csv" },
+  "dealer-reservations": { title: "Reservas para dealers", description: "Reservas activas, vencidas, canceladas y las que terminaron en venta.", module: "sales", filename: "reservas-dealers.csv" },
+  referrals: { title: "Referidos y conversiones", description: "Referidos registrados y los que generaron una reserva o una venta.", module: "sales", filename: "referidos.csv" }
 } as const;
 
 export type OperationalReport = keyof typeof OPERATIONAL_REPORTS;
@@ -33,7 +35,9 @@ export const OPERATIONAL_REPORT_HEADERS: Record<OperationalReport, readonly stri
   inventory: ["VIN", "Stock", "Marca", "Modelo", "Origen", "Fecha de ingreso", "Ubicación", "Estado", "Moneda", "Compra (referencia)", "Costo validado DOP", "Validación", "Sucursal"],
   consignments: ["VIN", "Propietario", "Recepción", "Valor pactado", "Moneda pactada", "Precio", "Moneda precio", "Comisión", "Estado", "Saldo propietario"],
   "cost-of-sales": ["VIN", "Factura", "Orden", "Fecha", "Tipo", "Costo DOP", "Estado del costo", "Versión de política", "Margen DOP"],
-  "vehicle-history": ["Fecha", "Tipo de evento", "Referencia", "Descripción", "Estado", "Actor", "Importe", "Moneda"]
+  "vehicle-history": ["Fecha", "Tipo de evento", "Referencia", "Descripción", "Estado", "Actor", "Importe", "Moneda"],
+  "dealer-reservations": ["Reservada", "Vence", "Unidad", "VIN", "Dealer aliado", "Responsable", "Estado", "Venta", "Cierre", "Motivo"],
+  referrals: ["Fecha", "Quién refiere", "Tipo de referente", "Referido", "Tipo de referido", "Responsable", "Estado", "Conversión", "Reserva", "Venta", "Estado de la venta"]
 };
 
 const RECEIVABLE_STATUSES = ["cancelled", "active", "paid", "defaulted"] as const;
@@ -52,6 +56,9 @@ export interface ReportFilters {
   customerId?: string;
   vin?: string;
   owner?: string;
+  /** Dealer aliado y responsable: filtros de los reportes de reservas y referidos. */
+  alliedDealerId?: string;
+  responsibleId?: string;
 }
 
 export interface SalesReportRow {
@@ -337,11 +344,19 @@ function validDate(value: string | undefined): string | undefined {
   return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? undefined : value;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export function parseReportFilters(params: Record<string, string | string[] | undefined>): ReportFilters {
   const text = (key: "ncf" | "customer" | "vin" | "owner") => firstValue(params[key])?.slice(0, 120);
   const status = firstValue(params.status)?.slice(0, 40);
   const currency = firstValue(params.currency);
   const customerId = firstValue(params.customerId);
+  const uuid = (key: "alliedDealerId" | "responsibleId") => {
+    const value = firstValue(params[key]);
+    return value && UUID_RE.test(value) ? value : undefined;
+  };
+  const alliedDealerId = uuid("alliedDealerId");
+  const responsibleId = uuid("responsibleId");
   return {
     from: validDate(firstValue(params.from)),
     to: validDate(firstValue(params.to)),
@@ -350,9 +365,11 @@ export function parseReportFilters(params: Record<string, string | string[] | un
     ...(currency === "DOP" || currency === "USD" ? { currency } : {}),
     ...(text("ncf") ? { ncf: text("ncf") } : {}),
     ...(text("customer") ? { customer: text("customer") } : {}),
-    ...(customerId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(customerId) ? { customerId } : {}),
+    ...(customerId && UUID_RE.test(customerId) ? { customerId } : {}),
     ...(text("vin") ? { vin: text("vin") } : {}),
-    ...(text("owner") ? { owner: text("owner") } : {})
+    ...(text("owner") ? { owner: text("owner") } : {}),
+    ...(alliedDealerId ? { alliedDealerId } : {}),
+    ...(responsibleId ? { responsibleId } : {})
   };
 }
 

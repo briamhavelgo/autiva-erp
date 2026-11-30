@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { createSupabaseAdminClientMock, purgeOrphanClaimAttachmentsMock } = vi.hoisted(() => ({
+const { createSupabaseAdminClientMock, purgeOrphanClaimAttachmentsMock, rpcMock } = vi.hoisted(() => ({
   createSupabaseAdminClientMock: vi.fn(),
-  purgeOrphanClaimAttachmentsMock: vi.fn()
+  purgeOrphanClaimAttachmentsMock: vi.fn(),
+  rpcMock: vi.fn()
 }));
 
 vi.mock("server-only", () => ({}));
@@ -61,7 +62,10 @@ describe("GET /api/cron/notifications CRM agreements", () => {
   beforeEach(() => {
     vi.stubEnv("CRON_SECRET", "test-secret");
     purgeOrphanClaimAttachmentsMock.mockResolvedValue(0);
+    rpcMock.mockReset();
+    rpcMock.mockResolvedValue({ data: 0, error: null });
     createSupabaseAdminClientMock.mockReturnValue({
+      rpc: rpcMock,
       from: (table: string) => {
         if (table === "dealers") {
           return createQuery({
@@ -106,5 +110,28 @@ describe("GET /api/cron/notifications CRM agreements", () => {
     expect(agreementFilters).toContainEqual(["status", "pending"]);
     expect(upsert).not.toHaveBeenCalled();
     expect((await response.json()).claimAttachmentsPurged).toBe(0);
+  });
+
+  it("cierra las reservas de dealers aliados vencidas y reporta cuántas fueron", async () => {
+    rpcMock.mockResolvedValue({ data: 3, error: null });
+
+    const response = await GET(new Request("http://localhost/api/cron/notifications", {
+      headers: { authorization: "Bearer test-secret" }
+    }) as never);
+
+    expect(response.status).toBe(200);
+    expect(rpcMock).toHaveBeenCalledWith("expire_vehicle_reservations");
+    expect((await response.json()).reservationsExpired).toBe(3);
+  });
+
+  it("si falla el cierre de reservas, el cron termina igual y lo deja en el log", async () => {
+    rpcMock.mockResolvedValue({ data: null, error: { message: "boom" } });
+
+    const response = await GET(new Request("http://localhost/api/cron/notifications", {
+      headers: { authorization: "Bearer test-secret" }
+    }) as never);
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).reservationsExpired).toBe(0);
   });
 });

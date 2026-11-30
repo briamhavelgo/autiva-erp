@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useEffect, useState, type ReactNode } from "react";
+import { startTransition, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Button,
   Dialog,
@@ -38,22 +38,37 @@ export function FormDialog({
 }) {
   const { state, submit, pending } = useToastAction(action);
   const [open, setOpen] = useState(defaultOpen);
+  const [errorVisible, setErrorVisible] = useState(false);
+  const onSuccessRef = useRef(onSuccess);
 
+  useEffect(() => {
+    onSuccessRef.current = onSuccess;
+  });
+
+  // Depende del resultado completo, no solo del texto: dos envíos seguidos con el mismo mensaje de éxito (registrar
+  // dos piezas, dos reservas) deben cerrar el diálogo las dos veces.
   useEffect(() => {
     if (state.success) {
       setOpen(false);
-      onSuccess?.();
+      onSuccessRef.current?.();
     }
-  }, [state.success, onSuccess]);
+    setErrorVisible(Boolean(state.error));
+  }, [state]);
 
   useEffect(() => {
     setOpen(defaultOpen);
   }, [defaultOpen]);
 
+  // Al reabrir no se muestra el error del intento anterior.
+  const handleOpenChange = (next: boolean) => {
+    if (next) setErrorVisible(false);
+    setOpen(next);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description ? <DialogDescription>{description}</DialogDescription> : null}
@@ -70,8 +85,8 @@ export function FormDialog({
           {hiddenInputs.map((h) => (
             <input key={h.name} type="hidden" name={h.name} value={h.value} />
           ))}
-          {state.error ? (
-            <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{state.error}</p>
+          {state.error && errorVisible ? (
+            <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{state.error}</p>
           ) : null}
           {children}
           <DialogFooter>
