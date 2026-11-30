@@ -12,10 +12,21 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  serverExternalPackages: ["pdfkit"],
   experimental: {
     serverActions: {
       bodySizeLimit: "11mb"
     }
+  },
+  outputFileTracingIncludes: {
+    "/api/sales/[orderId]/documents/[code]/pdf": [
+      "./node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/standard-fonts/**",
+      "./node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/data/**"
+    ],
+    "/api/accounting/reports/export": [
+      "./node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/standard-fonts/**",
+      "./node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/data/**"
+    ]
   },
   transpilePackages: ["@autiva/ui", "@autiva/database", "@autiva/auth"],
   images: {
