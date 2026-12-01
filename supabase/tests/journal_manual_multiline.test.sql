@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(5);
+select plan(8);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -17,11 +17,18 @@ insert into auth.users (
   ('00000000-0000-0000-0000-000000000000', 'd2111111-1111-4111-8111-000000000901',
    'authenticated', 'authenticated', 'journal-finance@example.test', '', now(),
    '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}',
-   '{"full_name":"Journal Finance"}', now(), now());
+   '{"full_name":"Journal Finance"}', now(), now()),
+  ('00000000-0000-0000-0000-000000000000', 'd2222222-2222-4222-8222-000000000902',
+   'authenticated', 'authenticated', 'journal-b@example.test', '', now(),
+   '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}',
+   '{"full_name":"Journal B"}', now(), now());
 select set_config('autiva.bypass_profile_trigger', 'true', true);
 update public.profiles
 set dealer_id = 'd2111111-1111-4111-8111-000000000001', role = 'finance'
 where id = 'd2111111-1111-4111-8111-000000000901';
+update public.profiles
+set dealer_id = 'd2222222-2222-4222-8222-000000000002', role = 'finance'
+where id = 'd2222222-2222-4222-8222-000000000902';
 select set_config('autiva.bypass_profile_trigger', 'false', true);
 insert into public.dealer_accounting_profiles (
   dealer_id, version, status, legal_name, document_number, framework_code, framework_name,
@@ -77,6 +84,49 @@ select is(
   (select count(*)::int from public.journal_entries where id = 'd2111111-1111-4111-8111-000000000302'),
   0,
   'draft deletion removes the entry'
+);
+
+reset role;
+select set_config('request.jwt.claims', '{"sub":"d2222222-2222-4222-8222-000000000902","role":"authenticated"}', true);
+select set_config('request.jwt.claim.sub', 'd2222222-2222-4222-8222-000000000902', true);
+set local role authenticated;
+select throws_ok(
+  $$select public.update_journal_entry_draft(
+    'd2111111-1111-4111-8111-000000000301',
+    '{"entry_date":"2026-03-03","description":"Intruso"}',
+    '[]'::jsonb
+  )$$,
+  '42501', null,
+  'a user from another dealer cannot update a draft'
+);
+
+reset role;
+insert into public.journal_entries (id, dealer_id, entry_date, description)
+values ('d2111111-1111-4111-8111-000000000304', 'd2111111-1111-4111-8111-000000000001', '2026-03-05', 'Período');
+update public.accounting_periods
+set status = 'closed'
+where dealer_id = 'd2111111-1111-4111-8111-000000000001' and name = '2026';
+insert into public.accounting_periods (dealer_id, name, starts_on, ends_on)
+values ('d2111111-1111-4111-8111-000000000001', '2027', '2027-01-01', '2027-12-31');
+
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select throws_ok(
+  $$select public.update_journal_entry_draft(
+    'd2111111-1111-4111-8111-000000000304',
+    '{"entry_date":"2026-03-06","description":"Cerrado"}',
+    '[{"account_id":"d2111111-1111-4111-8111-000000000101","debit":5,"credit":0,"currency":"DOP","base_debit":5,"base_credit":0},{"account_id":"d2111111-1111-4111-8111-000000000102","debit":0,"credit":5,"currency":"DOP","base_debit":0,"base_credit":5}]'::jsonb
+  )$$,
+  '23514', null,
+  'a draft cannot be dated in a closed period'
+);
+select lives_ok(
+  $$select public.update_journal_entry_draft(
+    'd2111111-1111-4111-8111-000000000304',
+    '{"entry_date":"2027-03-06","description":"Abierto"}',
+    '[{"account_id":"d2111111-1111-4111-8111-000000000101","debit":5,"credit":0,"currency":"DOP","base_debit":5,"base_credit":0},{"account_id":"d2111111-1111-4111-8111-000000000102","debit":0,"credit":5,"currency":"DOP","base_debit":0,"base_credit":5}]'::jsonb
+  )$$,
+  'a draft can be dated in an open period'
 );
 
 select * from finish();
