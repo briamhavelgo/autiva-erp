@@ -6,23 +6,26 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   adminRpc: vi.fn(),
   logAudit: vi.fn(),
-  revalidatePath: vi.fn()
+  revalidatePath: vi.fn(),
+  permissionAllowed: true
 }));
 
 type QueryResult = { data?: unknown; error?: { message: string } | null };
 type Query = {
   select: () => Query;
   insert: (row?: unknown) => Query;
+  update: (row?: unknown) => Query;
   eq: () => Query;
   maybeSingle: () => Promise<QueryResult>;
   single: () => Promise<QueryResult>;
 };
 
-function tableMock(resultFor: (operation: "select" | "insert") => QueryResult): Query {
-  let operation: "select" | "insert" = "select";
+function tableMock(resultFor: (operation: "select" | "insert" | "update") => QueryResult): Query {
+  let operation: "select" | "insert" | "update" = "select";
   const query: Query = {
     select: () => query,
     insert: () => { operation = "insert"; return query; },
+    update: () => { operation = "update"; return query; },
     eq: () => query,
     maybeSingle: async () => resultFor(operation),
     single: async () => resultFor(operation)
@@ -40,7 +43,9 @@ vi.mock("@autiva/auth", () => ({ logAudit: mocks.logAudit }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/lib/server-action", () => ({
   withPermission: (_module: string, action: (formData: FormData, dealerId: string, userId: string) => Promise<unknown>) =>
-    (_previous: unknown, formData: FormData) => action(formData, "e6111111-1111-4111-8111-000000000001", "e6111111-1111-4111-8111-000000000901")
+    (_previous: unknown, formData: FormData) => mocks.permissionAllowed
+      ? action(formData, "e6111111-1111-4111-8111-000000000001", "e6111111-1111-4111-8111-000000000901")
+      : Promise.resolve({ error: "Acceso denegado. No tienes permisos para este módulo." })
 }));
 
 import {
@@ -51,7 +56,8 @@ import {
   postJournalEntryAction,
   reopenAccountingPeriodAction,
   retryAccountingEventAction,
-  reverseJournalEntryAction
+  reverseJournalEntryAction,
+  updateAccountingAccountAction
 } from "@/app/(dashboard)/accounting/actions";
 
 const accountA = "e6111111-1111-4111-8111-000000000101";
@@ -66,6 +72,7 @@ function form(overrides: Record<string, string> = {}) {
 describe("accounting actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.permissionAllowed = true;
     mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: { id: accountA }, error: null })));
     mocks.adminFrom.mockImplementation(() => tableMock((operation) =>
       operation === "insert" ? { data: { id: "created-1" }, error: null } : { data: null, error: null }
@@ -91,6 +98,34 @@ describe("accounting actions", () => {
     const result = await createAccountingAccountAction({}, form({ code: "1100", name: "Caja", type: "asset" }));
     expect(result).toEqual({ success: "Cuenta contable creada" });
     expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({ entity: "accounting_account", entityId: "created-1" }));
+  });
+
+  it("exige permiso financiero para actualizar cuentas", async () => {
+    mocks.permissionAllowed = false;
+    const result = await updateAccountingAccountAction({}, form({ account_id: accountA, name: "Nueva" }));
+    expect(result).toEqual({ error: "Acceso denegado. No tienes permisos para este módulo." });
+    expect(mocks.adminFrom).not.toHaveBeenCalled();
+  });
+
+  it("rechaza una cuenta padre de otro dealer al actualizar", async () => {
+    mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: null, error: null })));
+    const result = await updateAccountingAccountAction({}, form({ account_id: accountA, parent_id: "foreign" }));
+    expect(result).toEqual({ error: "Cuenta padre no encontrada" });
+    expect(mocks.adminFrom).not.toHaveBeenCalled();
+  });
+
+  it("actualiza una cuenta y registra la auditoría", async () => {
+    mocks.adminFrom.mockImplementation(() => tableMock((operation) =>
+      operation === "update" ? { data: { id: accountA }, error: null } : { data: null, error: null }
+    ));
+    const result = await updateAccountingAccountAction({}, form({
+      account_id: accountA, name: "Caja principal", parent_id: "", is_postable: "false"
+    }));
+    expect(result).toEqual({ success: "Cuenta contable actualizada" });
+    expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({
+      action: "update", entity: "accounting_account", entityId: accountA,
+      meta: { name: "Caja principal", parent_id: null, is_postable: false }
+    }));
   });
 
   it("rechaza un período con fechas invertidas", async () => {

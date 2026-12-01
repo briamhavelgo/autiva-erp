@@ -14,7 +14,8 @@ import {
   reopenAccountingPeriodAction,
   retryAccountingEventAction,
   reverseJournalEntryAction,
-  saveAccountingPostingRuleAction
+  saveAccountingPostingRuleAction,
+  updateAccountingAccountAction
 } from "./actions";
 
 const ACCOUNT_TYPE_LABELS: Record<string, string> = {
@@ -32,6 +33,7 @@ interface AccountOption {
   type: string;
   is_active: boolean;
   is_postable: boolean;
+  parent_id: string | null;
 }
 
 interface EntryLine {
@@ -217,6 +219,66 @@ function EventRow({ event }: { event: AccountingEvent }) {
   );
 }
 
+function AccountRow({ account, accounts }: { account: AccountOption; accounts: AccountOption[] }) {
+  const [editing, setEditing] = useState(false);
+  const update = useToastAction(updateAccountingAccountAction);
+
+  return (
+    <li className="space-y-2 rounded-lg border p-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span>{account.code} · {account.name}</span>
+        <span className="flex items-center gap-2 text-muted-foreground">
+          {ACCOUNT_TYPE_LABELS[account.type] ?? account.type}{account.is_active ? "" : " · inactiva"}
+          <Button type="button" size="sm" variant="outline" onClick={() => setEditing(!editing)}>
+            {editing ? "Cancelar" : "Editar"}
+          </Button>
+          <form action={update.submit} onSubmit={(event) => {
+            if (!window.confirm(`¿${account.is_active ? "Desactivar" : "Reactivar"} ${account.code} · ${account.name}?`)) event.preventDefault();
+          }}>
+            <input type="hidden" name="account_id" value={account.id} />
+            <input type="hidden" name="is_active" value={String(!account.is_active)} />
+            <Button type="submit" size="sm" variant="outline" disabled={update.pending}>
+              {account.is_active ? "Desactivar" : "Reactivar"}
+            </Button>
+          </form>
+        </span>
+      </div>
+      {editing ? (
+        <form action={update.submit} className="flex flex-wrap items-end gap-2">
+          <input type="hidden" name="account_id" value={account.id} />
+          <div className="space-y-1">
+            <Label htmlFor={`account-edit-name-${account.id}`}>Nombre</Label>
+            <Input id={`account-edit-name-${account.id}`} name="name" defaultValue={account.name} required />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`account-edit-parent-${account.id}`}>Cuenta padre</Label>
+            <Select name="parent_id" defaultValue={account.parent_id ?? "none"}>
+              <SelectTrigger id={`account-edit-parent-${account.id}`}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Sin padre</SelectItem>
+                {accounts.filter((candidate) => candidate.id !== account.id).map((candidate) => (
+                  <SelectItem key={candidate.id} value={candidate.id}>{candidate.code} · {candidate.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`account-edit-postable-${account.id}`}>Imputable</Label>
+            <Select name="is_postable" defaultValue={String(account.is_postable)}>
+              <SelectTrigger id={`account-edit-postable-${account.id}`}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="true">Sí</SelectItem>
+                <SelectItem value="false">No</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <Button type="submit" size="sm" disabled={update.pending}>Guardar</Button>
+        </form>
+      ) : null}
+    </li>
+  );
+}
+
 const RECON_STATUS_LABELS: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
   reconciled: { label: "Conciliado", variant: "default" },
   pending: { label: "Pendiente", variant: "secondary" },
@@ -306,22 +368,28 @@ export function AccountingClient({
             </div>
             <div className="space-y-1">
               <Label htmlFor="account-parent">Cuenta padre (opcional)</Label>
-              <Select name="parent_id">
+              <Select name="parent_id" defaultValue="none">
                 <SelectTrigger id="account-parent"><SelectValue placeholder="Sin padre" /></SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="none">Sin padre</SelectItem>
                   {accounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="account-postable">Imputable</Label>
+              <Select name="is_postable" defaultValue="true">
+                <SelectTrigger id="account-postable"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="true">Sí</SelectItem>
+                  <SelectItem value="false">No</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <Button type="submit" size="sm" disabled={accountForm.pending}>Crear cuenta</Button>
           </form>
-          <ul className="grid gap-1 text-sm sm:grid-cols-2">
-            {accounts.map((account) => (
-              <li key={account.id} className="flex justify-between gap-2">
-                <span>{account.code} · {account.name}</span>
-                <span className="text-muted-foreground">{ACCOUNT_TYPE_LABELS[account.type] ?? account.type}{account.is_active ? "" : " · inactiva"}</span>
-              </li>
-            ))}
+          <ul className="grid gap-2 text-sm sm:grid-cols-2">
+            {accounts.map((account) => <AccountRow key={account.id} account={account} accounts={accounts} />)}
           </ul>
         </CardContent>
       </Card>
