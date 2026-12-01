@@ -27,6 +27,7 @@ import { saleDeliverySchema } from "@/lib/sale-delivery";
 import { isSellableVehicleStatus } from "@/lib/vehicle-sale-status";
 import { resolveSaleFeeOrigin, type SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
 import { syncOrderDocumentStaleness } from "@/lib/sale-document-compliance";
+import { activeDocumentStage } from "@/lib/sale-document-stage-view";
 
 export interface ActionResult {
   error?: string;
@@ -633,6 +634,19 @@ export const grantSaleDocumentExceptionAction = withPermission("sales", async (
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos de excepción inválidos." };
 
   const { order_id: orderId, stage, document_code: documentCode, reason } = parsed.data;
+  const supabase = await createSupabaseServerClient();
+  const { data: order, error: orderError } = await supabase
+    .from("sale_orders")
+    .select("status")
+    .eq("id", orderId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (orderError) return { error: orderError.message };
+  if (!order) return { error: "Orden no encontrada." };
+  if (activeDocumentStage(order.status) !== stage) {
+    return { error: "La excepción solo puede autorizarse para la etapa documental activa de la venta." };
+  }
+
   const { error } = await createSupabaseAdminClient().rpc("grant_sale_document_exception", {
     p_dealer_id: dealerId,
     p_actor_profile_id: userId,
