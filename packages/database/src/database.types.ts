@@ -8281,6 +8281,10 @@ export type Database = {
         Args: { p_dealer_id: string; p_invoice_id: string; p_actor: string; p_cancellation_type: number; p_notes: string }
         Returns: string
       }
+      void_supplier_tax_document: {
+        Args: { p_id: string; p_dealer_id: string; p_actor_id: string; p_reason: string }
+        Returns: undefined
+      }
       prepare_ecf_annulment: {
         Args: {
           p_actor: string
