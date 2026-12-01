@@ -2,7 +2,7 @@ import { renderToBuffer } from "@react-pdf/renderer";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { canViewModule } from "@/lib/permissions";
-import { toAccountingStatementsCsv } from "@/lib/accounting-reports";
+import { buildAccountingCashFlowStatement, parseAccountingStatement, toAccountingStatementsCsv } from "@/lib/accounting-reports";
 import { AccountingStatementsPdf } from "@/lib/accounting-report-pdf";
 import { fetchAccountingReportData } from "@/lib/accounting-report-query";
 
@@ -15,9 +15,11 @@ export async function GET(request: Request) {
   const supabase = await createSupabaseServerClient();
   const url = new URL(request.url);
 
-  const [{ data: profile }, report] = await Promise.all([
+  const [{ data: profile }, { data: cashBankRules }, report] = await Promise.all([
     supabase.from("dealer_accounting_profiles").select("base_currency")
       .eq("dealer_id", dealerId).eq("status", "active").maybeSingle(),
+    supabase.from("accounting_posting_rules").select("account_id")
+      .eq("dealer_id", dealerId).in("role", ["cash", "bank"]),
     fetchAccountingReportData(supabase, dealerId, {
       from: url.searchParams.get("from") ?? undefined,
       to: url.searchParams.get("to") ?? undefined,
@@ -26,8 +28,21 @@ export async function GET(request: Request) {
     })
   ]);
   const currency = profile?.base_currency ?? "DOP";
+  const statement = parseAccountingStatement(url.searchParams.get("statement"));
+  const cashFlow = buildAccountingCashFlowStatement(
+    report.lines,
+    report.entries,
+    new Set((cashBankRules ?? []).map((rule) => rule.account_id))
+  );
   if (url.searchParams.get("format") === "pdf") {
-    const pdf = await renderToBuffer(<AccountingStatementsPdf report={report} currency={currency} />);
+    const pdf = await renderToBuffer(<AccountingStatementsPdf
+      report={report}
+      currency={currency}
+      statement={statement}
+      cashFlow={cashFlow}
+      from={url.searchParams.get("from") ?? undefined}
+      to={url.searchParams.get("to") ?? undefined}
+    />);
     return new Response(new Uint8Array(pdf), {
       headers: {
         "Content-Type": "application/pdf",
@@ -36,7 +51,12 @@ export async function GET(request: Request) {
       }
     });
   }
-  const csv = toAccountingStatementsCsv(report, currency);
+  const csv = toAccountingStatementsCsv(report, currency, {
+    statement,
+    from: url.searchParams.get("from") ?? undefined,
+    to: url.searchParams.get("to") ?? undefined,
+    cashFlow
+  });
 
   return new Response("\uFEFF" + csv, {
     headers: {

@@ -1,6 +1,39 @@
 import { csvRows } from "@/lib/csv";
+import { buildCashFlowStatement, type CashFlowStatement } from "@/lib/bank-reconciliation";
 
 export type AccountingAccountType = "asset" | "liability" | "equity" | "income" | "expense";
+export type AccountingStatement = "all" | "trial_balance" | "income" | "balance" | "cash_flow";
+
+export const ACCOUNTING_STATEMENTS: AccountingStatement[] = [
+  "all",
+  "trial_balance",
+  "income",
+  "balance",
+  "cash_flow"
+];
+
+export function parseAccountingStatement(value: string | null | undefined): AccountingStatement {
+  return ACCOUNTING_STATEMENTS.includes(value as AccountingStatement)
+    ? value as AccountingStatement
+    : "all";
+}
+
+export function buildAccountingCashFlowStatement(
+  lines: Array<{ entry_id: string; account_id: string; debit: number; credit: number }>,
+  entries: Array<{ id: string; source_type: string | null }>,
+  cashAccountIds: Set<string>
+): CashFlowStatement {
+  const sourceTypes = new Map(entries.map((entry) => [entry.id, entry.source_type]));
+  return buildCashFlowStatement(
+    lines
+      .filter((line) => cashAccountIds.has(line.account_id))
+      .map((line) => ({
+        sourceType: sourceTypes.get(line.entry_id) ?? null,
+        debitCents: Math.round(line.debit * 100),
+        creditCents: Math.round(line.credit * 100)
+      }))
+  );
+}
 
 export interface AccountingAccountMeta {
   id: string;
@@ -130,9 +163,21 @@ export function toAccountingStatementsCsv(report: {
   };
   income: IncomeStatement;
   balance: BalanceSheet;
-}, currency = "DOP"): string {
+  cashFlow?: CashFlowStatement;
+}, currency = "DOP", options: {
+  statement?: string | null;
+  from?: string;
+  to?: string;
+  cashFlow?: CashFlowStatement;
+} = {}): string {
+  const statement = parseAccountingStatement(options.statement);
+  const period = options.from || options.to
+    ? `${options.from || "Inicio"} – ${options.to || "Actualidad"}`
+    : "Todos";
+  const selected = (key: AccountingStatement) => statement === "all" || statement === key;
   const incomeRows: Array<Array<string | number>> = [
     [`Estado de resultados (${currency})`],
+    [`Período: ${period}`],
     ["Tipo", "Código", "Cuenta", "Monto"],
     ...report.income.income.map((row) => ["Ingreso", row.account.code, row.account.name, row.amount]),
     ...report.income.expenses.map((row) => ["Gasto", row.account.code, row.account.name, row.amount]),
@@ -142,6 +187,7 @@ export function toAccountingStatementsCsv(report: {
   ];
   const balanceRows: Array<Array<string | number>> = [
     [`Situación financiera (${currency})`],
+    [`Período: ${period}`],
     ["Tipo", "Código", "Cuenta", "Saldo"],
     ...report.balance.assetRows.map((row) => ["Activo", row.account.code, row.account.name, row.balance]),
     ...report.balance.liabilityRows.map((row) => ["Pasivo", row.account.code, row.account.name, row.balance]),
@@ -154,6 +200,7 @@ export function toAccountingStatementsCsv(report: {
   const accountsById = new Map(report.accounts.map((account) => [account.id, account]));
   const trialRows: Array<Array<string | number>> = [
     [`Balance de comprobación (${currency})`],
+    [`Período: ${period}`],
     ["Código", "Cuenta", "Débito", "Crédito", "Saldo"],
     ...report.trial.rows.map((row) => {
       const account = accountsById.get(row.accountId);
@@ -173,8 +220,20 @@ export function toAccountingStatementsCsv(report: {
       report.trial.balanced ? "OK" : "Diferencia"
     ]
   ];
+  const cashFlowRows: Array<Array<string | number>> = [
+    [`Flujo de efectivo (${currency})`],
+    [`Período: ${period}`],
+    ["Categoría", "Entradas", "Salidas", "Flujo neto"],
+    ...(options.cashFlow?.rows ?? report.cashFlow?.rows ?? []).map((row) => [row.category, row.inflows, row.outflows, row.net]),
+    ["Total flujo neto", "", "", options.cashFlow?.netCashFlow ?? report.cashFlow?.netCashFlow ?? 0]
+  ];
   const formulaPrefix = /^[\t\r\n ]*[=+\-@]/;
-  return [csvRows(incomeRows, formulaPrefix), csvRows(balanceRows, formulaPrefix), csvRows(trialRows, formulaPrefix)].join("\r\n\r\n");
+  return [
+    selected("income") ? csvRows(incomeRows, formulaPrefix) : null,
+    selected("balance") ? csvRows(balanceRows, formulaPrefix) : null,
+    selected("trial_balance") ? csvRows(trialRows, formulaPrefix) : null,
+    selected("cash_flow") ? csvRows(cashFlowRows, formulaPrefix) : null
+  ].filter((section): section is string => section !== null).join("\r\n\r\n");
 }
 
 export function buildBalanceSheet(accounts: AccountingAccountMeta[], lines: AccountingReportLine[]): BalanceSheet {

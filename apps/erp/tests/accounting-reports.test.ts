@@ -90,6 +90,72 @@ describe("accounting reports", () => {
     expect(csv).toContain(`"'=HYPERLINK(""https://bad.example"")"`);
   });
 
+  it("exports only the requested statement and defaults invalid or missing selections to all", () => {
+    const report = {
+      accounts,
+      trial: {
+        rows: [],
+        totalDebitCents: 0n,
+        totalCreditCents: 0n,
+        balanced: true
+      },
+      income: buildIncomeStatement(accounts, []),
+      balance: buildBalanceSheet(accounts, [])
+    };
+
+    const incomeCsv = toAccountingStatementsCsv(report, "DOP", {
+      statement: "income",
+      from: "2026-01-01",
+      to: "2026-01-31"
+    });
+    expect(incomeCsv).toContain("Estado de resultados");
+    expect(incomeCsv).toContain("2026-01-01");
+    expect(incomeCsv).not.toContain("Situación financiera");
+    expect(incomeCsv).not.toContain("Balance de comprobación");
+    expect(toAccountingStatementsCsv(report, "DOP", { statement: "invalid" })).toContain("Situación financiera");
+    expect(toAccountingStatementsCsv(report)).toContain("Balance de comprobación");
+  });
+
+  it("builds empty cash-flow totals without throwing", async () => {
+    const { buildAccountingCashFlowStatement } = await import("@/lib/accounting-reports");
+    expect(buildAccountingCashFlowStatement([], [], new Set())).toEqual({
+      rows: [],
+      totalInflows: 0,
+      totalOutflows: 0,
+      netCashFlow: 0
+    });
+  });
+
+  it("exports the provided cash-flow statement with its period", () => {
+    const report = {
+      accounts,
+      trial: {
+        rows: [],
+        totalDebitCents: 0n,
+        totalCreditCents: 0n,
+        balanced: true
+      },
+      income: buildIncomeStatement(accounts, []),
+      balance: buildBalanceSheet(accounts, [])
+    };
+    const csv = toAccountingStatementsCsv(report, "DOP", {
+      statement: "cash_flow",
+      from: "2026-01-01",
+      to: "2026-01-31",
+      cashFlow: {
+        rows: [{ category: "Operación", inflows: 100, outflows: 40, net: 60 }],
+        totalInflows: 100,
+        totalOutflows: 40,
+        netCashFlow: 60
+      }
+    });
+
+    expect(csv).toContain('"Flujo de efectivo (DOP)"');
+    expect(csv).toContain('"Período: 2026-01-01 – 2026-01-31"');
+    expect(csv).toContain('"Operación","100","40","60"');
+    expect(csv).not.toContain("Estado de resultados");
+  });
+
   it("mantiene balanceados los estados en operación propia y consignación C-14 sin inflar ingresos", () => {
     const extendedAccounts: AccountingAccountMeta[] = [
       ...accounts,
