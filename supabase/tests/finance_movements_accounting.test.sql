@@ -1,0 +1,214 @@
+create extension if not exists pgtap with schema extensions;
+
+begin;
+select plan(23);
+
+insert into public.dealers (id, name, slug, status)
+values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'Finance movements', 'finance-movements', 'active'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-000000000103', 'Other dealer', 'finance-movements-other', 'active');
+
+insert into auth.users (
+  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+  confirmation_token, recovery_token, email_change_token_new, email_change,
+  phone_change_token, email_change_token_current, reauthentication_token,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+) values (
+  '00000000-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+  'authenticated', 'authenticated', 'finance-movements@example.test', '', now(),
+  '', '', '', '', '', '', '',
+  '{"provider":"email","providers":["email"]}', '{"full_name":"Finance movements"}', now(), now()
+);
+select set_config('autiva.bypass_profile_trigger', 'true', true);
+update public.profiles
+set dealer_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', role = 'finance'
+where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102';
+
+insert into public.dealer_accounting_profiles
+  (dealer_id, version, status, legal_name, document_number, framework_code, framework_name, effective_from, approved_at, approver_name, approver_function, evidence_reference)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 1, 'active', 'Finance movements', '000000001', 'niif_pymes', 'NIIF para Pymes', current_date, now(), 'QA', 'QA', 'test');
+
+insert into public.accounting_accounts (id, dealer_id, code, name, type)
+values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-000000000110', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', '101', 'Banco', 'asset'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-000000000111', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', '102', 'Caja', 'asset'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-000000000112', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', '501', 'Gastos', 'expense');
+insert into public.accounting_accounts (id, dealer_id, code, name, type)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000113', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000103', '101', 'Banco otro dealer', 'asset');
+insert into public.accounting_periods (dealer_id, name, starts_on, ends_on)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000101', '2026', '2026-01-01', '2026-12-31');
+insert into public.bank_accounts (id, dealer_id, name, currency, accounting_account_id)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000120', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'Banco', 'DOP', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000110');
+insert into public.bank_accounts (id, dealer_id, name, currency, accounting_account_id)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000123', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000103', 'Banco otro dealer', 'DOP', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000113');
+insert into public.cash_boxes (id, dealer_id, name, currency, balance, opening_balance, open_at, accounting_account_id, adjustment_account_id)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000121', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'Caja', 'DOP', 100, 100, now(), 'aaaaaaaa-aaaa-4aaa-8aaa-000000000111', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000112');
+insert into public.cash_boxes (id, dealer_id, name, currency, balance, opening_balance, open_at, accounting_account_id)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000122', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'Caja sin ajuste', 'DOP', 50, 50, now(), 'aaaaaaaa-aaaa-4aaa-8aaa-000000000111');
+insert into public.transactions (id, dealer_id, bank_account_id, type, amount, currency, date, origin_type, counterparty_account_id)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000130', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000120', 'expense', 10, 'DOP', current_date, 'manual', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000112');
+
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+
+select lives_ok(
+  $$select public.post_manual_transaction('aaaaaaaa-aaaa-4aaa-8aaa-000000000130')$$,
+  'manual transaction posts'
+);
+select lives_ok(
+  $$select public.post_manual_transaction('aaaaaaaa-aaaa-4aaa-8aaa-000000000130')$$,
+  'manual transaction posting is idempotent'
+);
+select is(
+  (select count(*) from public.journal_entries where source_type = 'manual_transaction' and source_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000130' and status = 'posted'),
+  1::bigint,
+  'exactly one posted entry exists'
+);
+select is(
+  (select sum(l.credit) from public.journal_lines l join public.journal_entries e on e.id = l.entry_id
+   where e.source_type = 'manual_transaction' and e.source_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000130'
+     and l.account_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000110'),
+  10::numeric,
+  'expense credits the selected bank accounting account'
+);
+select is(
+  (select sum(l.debit) from public.journal_lines l join public.journal_entries e on e.id = l.entry_id
+   where e.source_type = 'manual_transaction' and e.source_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000130'
+     and l.account_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000112'),
+  10::numeric,
+  'expense debits its counterparty account'
+);
+select lives_ok(
+  $$select public.void_transaction(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000130', 'motivo válido'
+  )$$,
+  'manual transaction voids via reversal-capable function'
+);
+select is(
+   (select count(*) from public.journal_entries where reversal_of = (
+     select id from public.journal_entries where source_type = 'manual_transaction' and source_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000130' and reversal_of is null
+   )),
+  1::bigint,
+  'voiding a manual transaction reverses its journal entry'
+);
+select is(
+  (select count(*) from public.transactions where origin_type = 'manual' and record_status = 'voided'),
+  1::bigint,
+  'manual transaction is voided'
+);
+insert into public.transactions (
+  id, dealer_id, bank_account_id, type, amount, currency, date, origin_type
+) values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-000000000134', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000103',
+   'aaaaaaaa-aaaa-4aaa-8aaa-000000000123', 'income', 2, 'DOP', current_date, 'manual'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-000000000131', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101',
+   'aaaaaaaa-aaaa-4aaa-8aaa-000000000120', 'income', 2, 'DOP', current_date, 'automatic'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-000000000132', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101',
+   'aaaaaaaa-aaaa-4aaa-8aaa-000000000120', 'income', 2, 'DOP', current_date, 'transfer_leg');
+select throws_ok(
+  $$select public.void_transaction(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000134', 'otro dealer'
+  )$$,
+  'P0002', null, 'a transaction from another dealer cannot be voided'
+);
+select throws_ok(
+  $$select public.void_transaction(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000131', 'bloqueo automatico'
+  )$$,
+  '23514', null, 'automatic transactions cannot be voided manually'
+);
+select throws_ok(
+  $$select public.void_transaction(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000132', 'bloqueo transferencia'
+  )$$,
+  '23514', null, 'transfer legs cannot be voided individually'
+);
+select lives_ok(
+  $$select public.transfer_funds(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    null, 'aaaaaaaa-aaaa-4aaa-8aaa-000000000121',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000120', null, 5, current_date, 'Caja a banco'
+  )$$,
+  'cash to bank transfer succeeds'
+);
+select is(
+  (select count(*) from public.journal_entries e
+   where e.source_type = 'transaction_transfer'
+     and e.source_id = (select transfer_group_id from public.transactions
+                        where category = 'Transferencia' and transfer_group_id is not null limit 1)
+     and e.status = 'posted' and e.reversal_of is null),
+  1::bigint,
+  'cash to bank transfer creates one posted journal entry'
+);
+select throws_ok(
+  $$select public.void_transaction(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    (select id from public.transactions where transfer_group_id is not null limit 1), 'una por una'
+  )$$,
+  '23514', null, 'transfer legs can only be voided as a group'
+);
+select lives_ok(
+  $$select public.void_transfer(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    (select transfer_group_id from public.transactions where transfer_group_id is not null limit 1),
+    'reversion completa'
+  )$$,
+  'void transfer reverses both legs and its entry'
+);
+select is(
+  (select count(*) from public.transactions where transfer_group_id is not null and record_status = 'voided'),
+  2::bigint,
+  'void transfer voids both legs'
+);
+select is(
+  (select count(*) from public.journal_entries e
+   where e.source_type = 'transaction_transfer' and e.reversal_of is not null),
+  1::bigint,
+  'void transfer creates one journal reversal'
+);
+select lives_ok(
+  $$select public.close_cash_box(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000121', 95, 'Faltante con cuenta'
+  )$$,
+  'cash count with adjustment account closes successfully'
+);
+select is(
+  (select count(*) from public.transactions t join public.journal_entries e
+    on e.source_type = 'manual_transaction' and e.source_id = t.id and e.status = 'posted'
+   where t.cash_box_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000121'
+     and t.origin_type = 'audit_adjustment' and t.type = 'expense' and t.amount = 5),
+  1::bigint,
+  'cash count shortage creates an adjustment movement and journal entry'
+);
+select lives_ok(
+  $$select public.close_cash_box(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000122', 47, 'Faltante sin cuenta'
+  )$$,
+  'cash count without adjustment account closes successfully'
+);
+select is(
+  (select count(*) from public.transactions t join public.journal_entries e
+    on e.source_type = 'manual_transaction' and e.source_id = t.id and e.status = 'posted'
+   where t.cash_box_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000122'
+     and t.origin_type = 'audit_adjustment'),
+  0::bigint,
+  'cash count without adjustment account remains unposted'
+);
+select ok(
+  not has_function_privilege('authenticated', 'public.post_manual_transaction(uuid)', 'execute'),
+  'authenticated users cannot post manual entries directly'
+);
+select is(
+  has_table_privilege('authenticated', 'public.transactions', 'UPDATE'),
+  false,
+  'authenticated users cannot update transactions directly'
+);
+
+select * from finish();
+rollback;

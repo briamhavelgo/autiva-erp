@@ -8,7 +8,7 @@ export default async function FinancePage() {
   const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: payableSettlementTotals, error: payableSettlementTotalsError }] = await Promise.all([
+  const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: accountingAccounts }, { data: payableSettlementTotals, error: payableSettlementTotalsError }] = await Promise.all([
     supabase.from("bank_accounts").select("*").order("name"),
     supabase.from("transactions").select("*, bank_accounts(name), cash_boxes(name)").order("created_at", { ascending: false }).limit(100),
     supabase.from("cash_boxes").select("*, branches(name)").order("name"),
@@ -20,10 +20,18 @@ export default async function FinancePage() {
     supabase.from("supplier_tax_documents").select("id, supplier_id, ncf, currency, exchange_rate").eq("record_status", "active").order("issue_date", { ascending: false }).limit(500),
     supabase.from("commissions").select("id, rate, amount, currency, status, created_at, sale_order_id, sale_orders(order_no), profiles!commissions_salesperson_id_fkey(full_name)").order("created_at", { ascending: false }).limit(500),
     supabase.from("branches").select("id, name, is_main").order("is_main", { ascending: false }),
+    supabase.from("accounting_accounts").select("id, code, name").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true).eq("is_postable", true).order("code"),
     supabase.rpc("get_payable_settlement_totals")
   ]);
 
   if (payableSettlementTotalsError) throw new Error("No se pudieron leer los totales aplicados a las cuentas por pagar.");
+  const movementIds = (txns ?? []).flatMap((transaction) => transaction.origin_type === "manual" || transaction.origin_type === "audit_adjustment" ? [transaction.id] : []);
+  const transferIds = [...new Set((txns ?? []).flatMap((transaction) => transaction.transfer_group_id ? [transaction.transfer_group_id] : []))];
+  const sourceIds = [...movementIds, ...transferIds];
+  const { data: postedEntries } = sourceIds.length
+    ? await supabase.from("journal_entries").select("source_type, source_id").eq("dealer_id", session.profile.dealer_id!).eq("status", "posted").in("source_type", ["manual_transaction", "transaction_transfer"]).in("source_id", sourceIds)
+    : { data: [] };
+  const postedSourceKeys = new Set((postedEntries ?? []).map((entry) => `${entry.source_type}:${entry.source_id}`));
 
   const costCenterOptions = costCenters ?? [];
   const supplierOptions = (suppliers ?? []).map((s) => ({ id: s.id, name: s.name }));
@@ -46,7 +54,8 @@ export default async function FinancePage() {
       <PageHeader title="Finanzas" description="Bancos, cajas, movimientos, cuentas por cobrar y por pagar" />
       <FinanceClient
         role={session.profile.role}
-         accounts={(accounts ?? []).map((a) => ({ id: a.id, name: a.name, holder_name: a.holder_name, account_type: a.account_type, account_no: a.account_no, currency: a.currency, is_active: a.is_active }))}
+         accounts={(accounts ?? []).map((a) => ({ id: a.id, name: a.name, holder_name: a.holder_name, account_type: a.account_type, account_no: a.account_no, currency: a.currency, is_active: a.is_active, accounting_account_id: a.accounting_account_id }))}
+        accountingAccounts={accountingAccounts ?? []}
         txns={(txns ?? []).map((t) => ({
           id: t.id,
           date: t.date,
@@ -59,7 +68,12 @@ export default async function FinancePage() {
           currency: t.currency,
           type: t.type,
           record_status: t.record_status,
-          void_reason: t.void_reason
+          void_reason: t.void_reason,
+          origin_type: t.origin_type,
+          transfer_group_id: t.transfer_group_id,
+          has_journal_entry: t.origin_type === "transfer_leg"
+            ? Boolean(t.transfer_group_id && postedSourceKeys.has(`transaction_transfer:${t.transfer_group_id}`))
+            : Boolean(postedSourceKeys.has(`manual_transaction:${t.id}`))
         }))}
         boxes={(boxes ?? []).map((b) => ({
           id: b.id,
@@ -70,7 +84,9 @@ export default async function FinancePage() {
           is_active: b.is_active,
           open_at: b.open_at,
           closed_at: b.closed_at,
-          opening_balance: Number(b.opening_balance)
+          opening_balance: Number(b.opening_balance),
+          accounting_account_id: b.accounting_account_id,
+          adjustment_account_id: b.adjustment_account_id
         }))}
         receivables={(receivables ?? []).map((r) => {
           const paid = paidByReceivable.get(r.id) ?? 0;

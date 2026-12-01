@@ -11,6 +11,8 @@ import {
   OpenCashBoxButton,
   ToggleCashBoxActiveButton,
   VoidTransactionButton,
+  VoidTransferButton,
+  type AccountingAccountOption,
   type BranchOption
 } from "../../finance-forms";
 
@@ -24,6 +26,8 @@ interface MovementRow {
   note: string | null;
   record_status: string;
   void_reason: string | null;
+  origin_type: string;
+  transfer_group_id: string | null;
   createdBy: string | null;
 }
 
@@ -51,6 +55,8 @@ interface BoxDetail {
   is_active: boolean;
   open_at: string | null;
   closed_at: string | null;
+  accounting_account_id: string | null;
+  adjustment_account_id: string | null;
 }
 
 const movementColumns = (canVoid: boolean, role: string): Column<MovementRow>[] => [
@@ -100,6 +106,10 @@ const movementColumns = (canVoid: boolean, role: string): Column<MovementRow>[] 
     cell: (m) =>
       m.record_status === "voided" ? (
         <span className="text-xs text-muted-foreground" title={m.void_reason ?? undefined}>Anulado</span>
+      ) : m.origin_type === "transfer_leg" && m.transfer_group_id ? (
+        m.type === "expense" ? <VoidTransferButton transferGroupId={m.transfer_group_id} /> : <span className="text-xs text-muted-foreground">Anulación desde la otra pata</span>
+      ) : m.origin_type === "automatic" ? (
+        <Button size="sm" variant="outline" disabled title="Se anula desde su operación de origen">Anular</Button>
       ) : canVoid ? (
         <RoleGate role={role} module="finance">
           <VoidTransactionButton transactionId={m.id} />
@@ -133,12 +143,14 @@ export function CashBoxDetail({
   role,
   box,
   branches,
+  accountingAccounts,
   movements,
   audits
 }: {
   role: string;
   box: BoxDetail;
   branches: BranchOption[];
+  accountingAccounts: AccountingAccountOption[];
   movements: MovementRow[];
   audits: AuditRow[];
 }) {
@@ -181,7 +193,15 @@ export function CashBoxDetail({
                   trigger={<Button size="sm" variant="outline">Cerrar y arquear</Button>}
                 />
               ) : null}
-              <EditCashBoxDialog cashBoxId={box.id} name={box.name} branchId={box.branchId} branches={branches} />
+              <EditCashBoxDialog
+                cashBoxId={box.id}
+                name={box.name}
+                branchId={box.branchId}
+                branches={branches}
+                accountingAccounts={accountingAccounts}
+                accountingAccountId={box.accounting_account_id}
+                adjustmentAccountId={box.adjustment_account_id}
+              />
               {box.is_active && !isOpen ? <ToggleCashBoxActiveButton cashBoxId={box.id} isActive /> : null}
             </div>
           </RoleGate>

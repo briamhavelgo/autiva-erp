@@ -14,6 +14,16 @@ function isValidDate(value: string) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+function rpcErrorMessage(message: string) {
+  if (message.startsWith("Only the server finance flow")) return "La operación no pudo validarse desde el flujo financiero autorizado.";
+  return message;
+}
+
+function optionalAccountId(formData: FormData, field: string) {
+  const value = String(formData.get(field) ?? "").trim();
+  return value && value !== "__none" ? value : null;
+}
+
 export const createBankAccountAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
   const bankName = String(formData.get("bank_name") ?? "");
   if (bankName.trim().length < 2) return { error: "Banco requerido" };
@@ -29,6 +39,7 @@ export const createBankAccountAction = withPermission("finance", async (formData
       holder_name: String(formData.get("holder_name") ?? "").trim() || null,
       account_type: accountType,
       account_no: String(formData.get("account_number") ?? "").trim() || null,
+      accounting_account_id: optionalAccountId(formData, "accounting_account_id"),
       currency: String(formData.get("currency") ?? "DOP") as "DOP" | "USD",
       balance: Number(formData.get("balance") ?? 0) || 0
     })
@@ -56,6 +67,7 @@ export const updateBankAccountAction = withPermission("finance", async (formData
       holder_name: String(formData.get("holder_name") ?? "").trim() || null,
       account_type: accountType,
       account_no: String(formData.get("account_number") ?? "").trim() || null,
+      accounting_account_id: optionalAccountId(formData, "accounting_account_id"),
       currency: String(formData.get("currency") ?? "DOP") as "DOP" | "USD",
       is_active: formData.get("is_active") === "on"
     })
@@ -105,6 +117,8 @@ export const createTransactionAction = withPermission("finance", async (formData
     currency = data.currency;
   }
 
+  const counterpartyAccountId = String(formData.get("counterparty_account_id") ?? "").trim() || null;
+  const exchangeRate = Number(formData.get("exchange_rate") ?? 0) || null;
   const { data, error } = await supabase
     .from("transactions")
     .insert({
@@ -116,6 +130,11 @@ export const createTransactionAction = withPermission("finance", async (formData
       currency: currency as "DOP" | "USD",
       counterparty: String(formData.get("counterparty") ?? "").trim().slice(0, 120) || null,
       cost_center_id: String(formData.get("cost_center_id") ?? "") || null,
+      counterparty_account_id: counterpartyAccountId,
+      document_number: String(formData.get("document_number") ?? "").trim().slice(0, 100) || null,
+      reference: String(formData.get("reference") ?? "").trim().slice(0, 200) || null,
+      exchange_rate: exchangeRate,
+      origin_type: "manual",
       note: String(formData.get("note") ?? "").trim().slice(0, 500) || null,
       date,
       created_by: userId
@@ -124,6 +143,11 @@ export const createTransactionAction = withPermission("finance", async (formData
     .single();
   if (error) return { error: error.message };
   await logAudit({ action: "create", entity: "transaction", entityId: data.id, dealerId });
+  if (counterpartyAccountId) {
+    const adminSupabase = createSupabaseAdminClient();
+    const { error: postingError } = await adminSupabase.rpc("post_manual_transaction", { p_transaction_id: data.id });
+    if (postingError) return { error: `Movimiento guardado, pero no se pudo contabilizar: ${postingError.message}` };
+  }
   revalidatePath("/finance");
   if (source.kind === "cash") revalidatePath(`/finance/cash-boxes/${source.id}`);
   return { success: "Movimiento registrado" };
@@ -158,6 +182,8 @@ export const createCashBoxAction = withPermission("finance", async (formData: Fo
       name,
       branch_id: branchId,
       currency: currency as "DOP" | "USD",
+      accounting_account_id: optionalAccountId(formData, "accounting_account_id"),
+      adjustment_account_id: optionalAccountId(formData, "adjustment_account_id"),
       balance,
       opening_balance: balance,
       is_active: true,
@@ -235,11 +261,16 @@ export const updateCashBoxAction = withPermission("finance", async (formData: Fo
 
   const { data, error } = await supabase
     .from("cash_boxes")
-    .update({ name, branch_id: branchId })
+  .update({
+    name,
+    branch_id: branchId,
+    accounting_account_id: optionalAccountId(formData, "accounting_account_id"),
+    adjustment_account_id: optionalAccountId(formData, "adjustment_account_id")
+  })
     .eq("id", cashBoxId)
     .eq("dealer_id", dealerId)
     .select("id");
-  if (error) return { error: error.message };
+  if (error) return { error: rpcErrorMessage(error.message) };
   if (!data || data.length === 0) return { error: "La caja no existe" };
   await logAudit({ action: "update", entity: "cash_box", entityId: cashBoxId, dealerId });
   revalidatePath("/finance");
@@ -276,11 +307,22 @@ export const toggleCashBoxActiveAction = withPermission("finance", async (formDa
 
 export const voidTransactionAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
   const transactionId = String(formData.get("transaction_id") ?? "");
-  const reason = String(formData.get("reason") ?? "").trim();
   if (!transactionId) return { error: "Movimiento requerido" };
-  if (reason.length < 5) return { error: "Indica un motivo de al menos cinco caracteres" };
 
   const adminSupabase = createSupabaseAdminClient();
+  const { data: transaction, error: transactionError } = await adminSupabase
+    .from("transactions")
+    .select("origin_type")
+    .eq("id", transactionId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (transactionError || !transaction) return { error: "El movimiento no existe para este concesionario" };
+  if (transaction.origin_type === "automatic" || transaction.origin_type === "transfer_leg") {
+    return { error: "Este movimiento autom\u00e1tico se anula desde su operaci\u00f3n de origen" };
+  }
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (reason.length < 5) return { error: "Indica un motivo de al menos cinco caracteres" };
+
   const { error } = await adminSupabase.rpc("void_transaction", {
     p_dealer_id: dealerId,
     p_actor_id: userId,
@@ -316,12 +358,31 @@ export const transferFundsAction = withPermission("finance", async (formData: Fo
     p_date: date,
     p_note: note
   });
-  if (error) return { error: error.message };
+  if (error) return { error: rpcErrorMessage(error.message) };
   await logAudit({ action: "create", entity: "fund_transfer", entityId: undefined, meta: { from: `${from.kind}:${from.id}`, to: `${to.kind}:${to.id}`, amount, date }, dealerId });
   revalidatePath("/finance");
   if (from.kind === "cash") revalidatePath(`/finance/cash-boxes/${from.id}`);
   if (to.kind === "cash") revalidatePath(`/finance/cash-boxes/${to.id}`);
   return { success: "Transferencia registrada" };
+});
+
+export const voidTransferAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const groupId = String(formData.get("transfer_group_id") ?? "").trim();
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!groupId) return { error: "Transferencia requerida" };
+  if (reason.length < 5) return { error: "Indica un motivo de al menos cinco caracteres" };
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("void_transfer", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_group_id: groupId,
+    p_reason: reason
+  });
+  if (error) return { error: rpcErrorMessage(error.message) };
+  await logAudit({ action: "update", entity: "fund_transfer", meta: { to: "voided", reason }, dealerId });
+  revalidatePath("/finance");
+  return { success: "Transferencia anulada" };
 });
 
 export const createPayableAction = withPermission("finance", async (formData: FormData, dealerId: string) => {

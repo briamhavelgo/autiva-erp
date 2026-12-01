@@ -14,7 +14,8 @@ import {
   toggleCashBoxActiveAction,
   transferFundsAction,
   updateCashBoxAction,
-  voidTransactionAction
+  voidTransactionAction,
+  voidTransferAction
 } from "./actions";
 import { useToastAction } from "@/lib/use-toast-action";
 
@@ -34,6 +35,12 @@ export interface CashBoxOption {
 export interface TransferOption {
   value: string;
   label: string;
+}
+
+export interface AccountingAccountOption {
+  id: string;
+  code: string;
+  name: string;
 }
 
 export interface BranchOption {
@@ -295,12 +302,18 @@ export function EditCashBoxDialog({
   cashBoxId,
   name,
   branchId,
-  branches
+  branches,
+  accountingAccounts,
+  accountingAccountId,
+  adjustmentAccountId
 }: {
   cashBoxId: string;
   name: string;
   branchId: string | null;
   branches: BranchOption[];
+  accountingAccounts: AccountingAccountOption[];
+  accountingAccountId: string | null;
+  adjustmentAccountId: string | null;
 }) {
   return (
     <FormDialog
@@ -325,8 +338,52 @@ export function EditCashBoxDialog({
             </SelectContent>
           </Select>
         </div>
+        <AccountingAccountSelect
+          name="accounting_account_id"
+          label="Cuenta contable de caja"
+          accounts={accountingAccounts}
+          selectedId={accountingAccountId}
+        />
+        <AccountingAccountSelect
+          name="adjustment_account_id"
+          label="Cuenta de ajuste de arqueo"
+          accounts={accountingAccounts}
+          selectedId={adjustmentAccountId}
+          hint="Para sobrantes/faltantes de arqueo."
+        />
       </div>
     </FormDialog>
+  );
+}
+
+export function AccountingAccountSelect({
+  name,
+  label,
+  accounts,
+  selectedId,
+  hint
+}: {
+  name: string;
+  label: string;
+  accounts: AccountingAccountOption[];
+  selectedId?: string | null;
+  hint?: string;
+}) {
+  return (
+    <div className="grid gap-2">
+      <Label>{label}</Label>
+      <Select name={name} defaultValue={selectedId ?? "__none"}>
+        <SelectTrigger><SelectValue placeholder="Sin cuenta contable" /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="__none">Sin cuenta contable</SelectItem>
+          {accounts.map((account) => (
+            <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>
+          ))}
+          {!accounts.length ? <SelectEmpty>No hay cuentas activas imputables.</SelectEmpty> : null}
+        </SelectContent>
+      </Select>
+      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+    </div>
   );
 }
 
@@ -358,6 +415,24 @@ export function VoidTransactionButton({ transactionId }: { transactionId: string
       <div className="grid gap-2">
         <Label htmlFor={`void-reason-${transactionId}`}>Motivo *</Label>
         <Input id={`void-reason-${transactionId}`} name="reason" minLength={5} maxLength={500} required />
+      </div>
+    </FormDialog>
+  );
+}
+
+export function VoidTransferButton({ transferGroupId }: { transferGroupId: string }) {
+  return (
+    <FormDialog
+      title="Anular transferencia"
+      description="Se anulan juntas las dos patas y se revierte su asiento contable."
+      action={voidTransferAction}
+      submitLabel="Anular transferencia"
+      hiddenInputs={[{ name: "transfer_group_id", value: transferGroupId }]}
+      trigger={<Button size="sm" variant="outline">Anular transferencia</Button>}
+    >
+      <div className="grid gap-2">
+        <Label htmlFor={`void-transfer-reason-${transferGroupId}`}>Motivo *</Label>
+        <Input id={`void-transfer-reason-${transferGroupId}`} name="reason" minLength={5} maxLength={500} required />
       </div>
     </FormDialog>
   );
