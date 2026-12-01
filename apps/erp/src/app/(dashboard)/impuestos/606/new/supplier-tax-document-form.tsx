@@ -8,6 +8,7 @@ import { HelpLabel } from "@/components/help-label";
 import { NewSupplierDialog } from "@/components/new-supplier-dialog";
 import { useToastAction } from "@/lib/use-toast-action";
 import { fmtMoney } from "@/lib/format";
+import { PAYMENT_TERMS } from "@/lib/expense-invoices";
 import type { PendingVehiclePurchase, VehiclePurchasePrefill } from "@/lib/vehicle-purchase-606";
 import { createSupplierTaxDocumentAction } from "../actions";
 
@@ -39,27 +40,31 @@ export function SupplierTaxDocumentForm({
   suppliers,
   purchaseOrders,
   prefill = null,
-  pendingPurchases = []
+  pendingPurchases = [],
+  expense = null
 }: {
   suppliers: { id: string; name: string; rnc: string | null }[];
   purchaseOrders: { id: string; po_no: string }[];
   prefill?: VehiclePurchasePrefill | null;
   pendingPurchases?: PendingVehiclePurchase[];
+  /** Modo «factura de gasto» (Finanzas): pide la cuenta de gasto y la condición de pago, y la base crea la cuenta por pagar. */
+  expense?: { accounts: { id: string; code: string; name: string }[] } | null;
 }) {
   const router = useRouter();
   const { state, submit, pending } = useToastAction(createSupplierTaxDocumentAction);
   // Proveedor y sus datos fiscales son controlados para poder rellenarlos al crear un proveedor nuevo desde el diálogo.
-  const [supplierId, setSupplierId] = useState(prefill?.supplierId ?? "__none");
+  const [supplierId, setSupplierId] = useState(prefill?.supplierId ?? (expense ? "" : "__none"));
   const [supplierName, setSupplierName] = useState(prefill?.supplierName ?? "");
   const [supplierDocumentType, setSupplierDocumentType] = useState("1");
   const [supplierDocument, setSupplierDocument] = useState(prefill?.supplierDocument ?? "");
   const [supplierDialogOpen, setSupplierDialogOpen] = useState(false);
   const [createdSuppliers, setCreatedSuppliers] = useState<{ id: string; name: string; rnc: string | null }[]>([]);
   const selectableSuppliers = [...suppliers, ...createdSuppliers.filter((created) => !suppliers.some((supplier) => supplier.id === created.id))];
+  const [paymentTerms, setPaymentTerms] = useState("30");
 
   useEffect(() => {
-    if (state.success) router.replace("/impuestos/606");
-  }, [router, state.success]);
+    if (state.success) router.replace(expense ? "/finance/expenses" : "/impuestos/606");
+  }, [router, state.success, expense]);
 
   return (
     <>
@@ -86,6 +91,7 @@ export function SupplierTaxDocumentForm({
         </section>
       ) : null}
       <form action={submit} className="space-y-8">
+      {expense ? <input type="hidden" name="expense_mode" value="1" /> : null}
       {state.error ? <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{state.error}</p> : null}
       <section className="space-y-4 rounded-lg border p-4 sm:p-5">
         <div>
@@ -94,11 +100,13 @@ export function SupplierTaxDocumentForm({
         </div>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="grid gap-2">
-            <HelpLabel help="Vincula la factura con un proveedor ya registrado. El nombre fiscal se guarda como snapshot.">Proveedor (opcional)</HelpLabel>
+            <HelpLabel help={expense ? "Proveedor al que se le debe la factura. Sin proveedor no se puede registrar el pago." : "Vincula la factura con un proveedor ya registrado. El nombre fiscal se guarda como snapshot."}>
+              {expense ? "Proveedor *" : "Proveedor (opcional)"}
+            </HelpLabel>
             <Select name="supplier_id" value={supplierId} onValueChange={setSupplierId}>
-              <SelectTrigger><SelectValue placeholder="Sin proveedor vinculado" /></SelectTrigger>
+              <SelectTrigger><SelectValue placeholder={expense ? "Elige el proveedor" : "Sin proveedor vinculado"} /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="__none">Sin proveedor vinculado</SelectItem>
+                {expense ? null : <SelectItem value="__none">Sin proveedor vinculado</SelectItem>}
                 {selectableSuppliers.map((supplier) => <SelectItem key={supplier.id} value={supplier.id}>{supplier.name}</SelectItem>)}
               </SelectContent>
             </Select>
@@ -145,16 +153,18 @@ export function SupplierTaxDocumentForm({
               </SelectContent>
             </Select>
           </div>
-          <div className="grid gap-2">
-            <HelpLabel htmlFor="purchase-order" help="Relaciona este soporte fiscal con una orden interna de Autiva.">Orden de compra (opcional)</HelpLabel>
-            <Select name="purchase_order_id" defaultValue={prefill?.purchaseOrderId ?? "__none"}>
-              <SelectTrigger><SelectValue placeholder="Sin orden vinculada" /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none">Sin orden vinculada</SelectItem>
-                {purchaseOrders.map((order) => <SelectItem key={order.id} value={order.id}>{order.po_no}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
+          {expense ? null : (
+            <div className="grid gap-2">
+              <HelpLabel htmlFor="purchase-order" help="Relaciona este soporte fiscal con una orden interna de Autiva.">Orden de compra (opcional)</HelpLabel>
+              <Select name="purchase_order_id" defaultValue={prefill?.purchaseOrderId ?? "__none"}>
+                <SelectTrigger><SelectValue placeholder="Sin orden vinculada" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none">Sin orden vinculada</SelectItem>
+                  {purchaseOrders.map((order) => <SelectItem key={order.id} value={order.id}>{order.po_no}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <div className="grid gap-2">
             <HelpLabel help="Verifica la aceptación del comprobante en DGII antes de incluirlo en un 606.">Estado de e-CF</HelpLabel>
             <Select name="ecf_status" defaultValue="pending_review">
@@ -217,8 +227,48 @@ export function SupplierTaxDocumentForm({
         <p className="text-xs text-muted-foreground">DGII mantiene inactivos los campos de percepción de ITBIS e ISR hasta que una norma establezca ese régimen; por eso el 606 los reporta en cero.</p>
       </section>
 
+      {expense ? (
+        <section className="space-y-4 rounded-lg border p-4 sm:p-5">
+          <div>
+            <h2 className="font-semibold">Cuenta de gasto y pago</h2>
+            <p className="text-sm text-muted-foreground">
+              Al guardar se crea la cuenta por pagar por el total de la factura y el asiento: la cuenta de gasto y el ITBIS adelantado contra cuentas por pagar.
+              Las retenciones se aplican al pagar.
+            </p>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid gap-2">
+              <HelpLabel help="Cuenta contable del gasto. El ITBIS llevado al costo, el ISC, los otros impuestos y la propina se suman a este gasto.">Cuenta de gasto *</HelpLabel>
+              <Select name="expense_account_id">
+                <SelectTrigger><SelectValue placeholder="Elige la cuenta de gasto" /></SelectTrigger>
+                <SelectContent>
+                  {expense.accounts.length
+                    ? expense.accounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>)
+                    : <SelectItem value="__none" disabled>No hay cuentas de gasto activas</SelectItem>}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-2">
+              <HelpLabel help="De contado vence el día de la factura. A crédito, cuenta los días desde la fecha del comprobante.">Condición de pago *</HelpLabel>
+              <Select name="payment_terms" value={paymentTerms} onValueChange={setPaymentTerms}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {PAYMENT_TERMS.map((term) => <SelectItem key={term.value} value={term.value}>{term.label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            {paymentTerms === "custom" ? (
+              <div className="grid gap-2">
+                <HelpLabel htmlFor="due-date" help="Fecha límite para pagar la factura.">Vence *</HelpLabel>
+                <Input id="due-date" name="due_date" type="date" required />
+              </div>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" disabled={pending}>{pending ? "Guardando…" : "Guardar factura de proveedor"}</Button>
+        <Button type="submit" disabled={pending}>{pending ? "Guardando…" : expense ? "Registrar factura de gasto" : "Guardar factura de proveedor"}</Button>
         <Button type="button" variant="outline" onClick={() => router.back()}>Volver</Button>
       </div>
     </form>

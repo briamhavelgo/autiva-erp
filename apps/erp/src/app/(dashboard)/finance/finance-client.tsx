@@ -11,6 +11,7 @@ import { RoleGate } from "@/components/role-gate";
 import { HelpLabel } from "@/components/help-label";
 import { NewSupplierDialog } from "@/components/new-supplier-dialog";
 import { fmtMoney, fmtDate } from "@/lib/format";
+import { PAYABLE_STATUS_LABELS, PAYABLE_STATUS_VARIANTS, payableStatusKey } from "@/lib/expense-invoices";
 import {
   CashBoxQuickActions,
   CommissionPayButton,
@@ -396,9 +397,9 @@ const payableColumns = (role: string, cashBoxes: CashBoxOption[]): Column<Payabl
     sortValue: (p) => p.status,
     cell: (p) => (
       <StatusBadge
-        value={p.status}
-        variants={{ paid: "success", pending: "warning" }}
-        labels={{ paid: "Pagada", pending: "Pendiente" }}
+        value={payableStatusKey(p.status, p.paid)}
+        variants={PAYABLE_STATUS_VARIANTS}
+        labels={PAYABLE_STATUS_LABELS}
         fallback="outline"
       />
     )
@@ -407,7 +408,7 @@ const payableColumns = (role: string, cashBoxes: CashBoxOption[]): Column<Payabl
     key: "action",
     header: "Acción",
     cell: (p) =>
-      p.status !== "paid" && p.remaining > 0 ? (
+      p.status !== "paid" && p.status !== "cancelled" && p.remaining > 0 ? (
         <RoleGate role={role} module="finance">
           <RecordPayablePayment
             payableId={p.id}
@@ -646,6 +647,8 @@ export function FinanceClient({
           emptyTitle="Sin cuentas por pagar"
           pageSize={10}
           toolbar={
+            <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline"><Link href="/finance/expenses">Facturas de gasto</Link></Button>
             <RoleGate role={role} module="finance">
               <FormDialog
                 title="Nueva cuenta por pagar"
@@ -700,6 +703,7 @@ export function FinanceClient({
                 </div>
               </FormDialog>
             </RoleGate>
+            </div>
           }
         />
       </TabsContent>
