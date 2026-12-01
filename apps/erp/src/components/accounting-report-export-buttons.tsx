@@ -3,7 +3,7 @@
 import { Button } from "@autiva/ui/components";
 
 export function AccountingReportExportButtons({ formId }: { formId: string }) {
-  function exportReport(format: "csv" | "pdf") {
+  function exportReport(format: "csv" | "pdf" | "xlsx") {
     const form = document.getElementById(formId);
     if (!(form instanceof HTMLFormElement)) return;
 
@@ -19,6 +19,7 @@ export function AccountingReportExportButtons({ formId }: { formId: string }) {
     <>
       <Button type="button" variant="outline" size="sm" onClick={() => exportReport("csv")}>Exportar CSV</Button>
       <Button type="button" variant="outline" size="sm" onClick={() => exportReport("pdf")}>Exportar PDF</Button>
+      <Button type="button" variant="outline" size="sm" onClick={() => exportReport("xlsx")}>Exportar Excel</Button>
     </>
   );
 }

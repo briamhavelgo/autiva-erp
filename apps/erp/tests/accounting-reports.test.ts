@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildBalanceSheet,
   buildIncomeStatement,
+  parseAccountingStructure,
   toAccountingStatementsCsv,
   toTrialBalanceCsv,
   type AccountingAccountMeta
@@ -39,6 +40,34 @@ describe("accounting reports", () => {
     expect(balance.equity).toBe(1700);
     expect(balance.netIncome).toBe(200);
     expect(balance.balanced).toBe(true);
+  });
+
+  it("construye estructuras simple y detallada con utilidad neta idéntica", () => {
+    const structuredAccounts: AccountingAccountMeta[] = [
+      { id: "sales", code: "4101", name: "Ventas", type: "income" },
+      { id: "otherIncome", code: "4901", name: "Otros ingresos", type: "income" },
+      { id: "cogs", code: "5101", name: "Costo de ventas", type: "expense" },
+      { id: "operating", code: "5201", name: "Gasto operativo", type: "expense" }
+    ];
+    const lines = [
+      { accountId: "sales", debit: "0", credit: "1000" },
+      { accountId: "otherIncome", debit: "0", credit: "100" },
+      { accountId: "cogs", debit: "600", credit: "0" },
+      { accountId: "operating", debit: "200", credit: "0" }
+    ];
+    const simple = buildIncomeStatement(structuredAccounts, lines, { structure: "simple" });
+    const detailed = buildIncomeStatement(structuredAccounts, lines, { structure: "detailed" });
+
+    expect(simple.structure).toBe("simple");
+    expect(simple.rows.map((row) => row.label)).toEqual(["Ingresos totales", "Gastos totales", "Utilidad neta"]);
+    expect(detailed.rows.map((row) => row.label)).toEqual([
+      "Ventas netas", "Costo de ventas", "Utilidad bruta", "Gastos operativos",
+      "Utilidad operativa", "Otros ingresos/egresos", "Utilidad neta"
+    ]);
+    expect(detailed.rows.map((row) => row.amount)).toEqual([1000, 600, 400, 200, 200, 100, 300]);
+    expect(simple.netIncome).toBe(detailed.netIncome);
+    expect(parseAccountingStructure("invalid")).toBe("detailed");
+    expect(parseAccountingStructure(undefined)).toBe("detailed");
   });
 
   it("exporta el balance de comprobación con cuentas y saldos", () => {

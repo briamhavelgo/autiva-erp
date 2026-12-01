@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/page-header";
 import { AccountingReportExportButtons } from "@/components/accounting-report-export-buttons";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { fetchAccountingReportData } from "@/lib/accounting-report-query";
-import { buildAccountingCashFlowStatement, parseAccountingStatement } from "@/lib/accounting-reports";
+import { buildAccountingCashFlowStatement, parseAccountingStatement, parseAccountingStructure } from "@/lib/accounting-reports";
 import { canViewModule } from "@/lib/permissions";
 
 export default async function AccountingReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -25,7 +25,8 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
       from: filters.from,
       to: filters.to,
       sourceType: filters.source_type,
-      accountId: filters.account_id
+      accountId: filters.account_id,
+      structure: filters.structure
     })
   ]);
   const baseCurrency = profile?.base_currency ?? "DOP";
@@ -73,6 +74,13 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
                 <option value="cash_flow">Flujo de efectivo</option>
               </select>
             </div>
+            <div className="space-y-1">
+              <Label htmlFor="structure">Estructura</Label>
+              <select id="structure" name="structure" defaultValue={parseAccountingStructure(filters.structure)} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+                <option value="simple">Simple</option>
+                <option value="detailed">Detallado</option>
+              </select>
+            </div>
             <div className="sm:col-span-4"><Button type="submit" size="sm">Aplicar filtros</Button></div>
           </form>
         </CardContent>
@@ -82,11 +90,9 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
         <Card>
           <CardHeader><CardTitle>Resultados</CardTitle></CardHeader>
           <CardContent className="space-y-3 text-sm">
-            <p className="flex justify-between"><span>Ingresos</span><b>{fmtMoney(income.incomeTotal, baseCurrency)}</b></p>
-            <p className="flex justify-between"><span>Gastos y costo</span><b>{fmtMoney(income.expenseTotal, baseCurrency)}</b></p>
-            <p className="flex justify-between border-t pt-2 text-base"><span>Resultado neto</span><b>{fmtMoney(income.netIncome, baseCurrency)}</b></p>
-            {income.income.map((row) => <p key={row.account.id} className="flex justify-between text-muted-foreground"><span>{row.account.code} · {row.account.name}</span><span>{fmtMoney(row.amount, baseCurrency)}</span></p>)}
-            {income.expenses.map((row) => <p key={row.account.id} className="flex justify-between text-muted-foreground"><span>{row.account.code} · {row.account.name}</span><span>{fmtMoney(row.amount, baseCurrency)}</span></p>)}
+            {income.rows.map((row) => <p key={row.label} className="flex justify-between"><span>{row.label}</span><b>{fmtMoney(row.amount, baseCurrency)}</b></p>)}
+            {income.structure === "detailed" && income.income.map((row) => <p key={row.account.id} className="flex justify-between text-muted-foreground"><span>{row.account.code} · {row.account.name}</span><span>{fmtMoney(row.amount, baseCurrency)}</span></p>)}
+            {income.structure === "detailed" && income.expenses.map((row) => <p key={row.account.id} className="flex justify-between text-muted-foreground"><span>{row.account.code} · {row.account.name}</span><span>{fmtMoney(row.amount, baseCurrency)}</span></p>)}
           </CardContent>
         </Card>
 

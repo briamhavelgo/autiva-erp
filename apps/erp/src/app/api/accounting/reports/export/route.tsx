@@ -1,10 +1,12 @@
 import { renderToBuffer } from "@react-pdf/renderer";
+import * as XLSX from "xlsx";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { canViewModule } from "@/lib/permissions";
 import { buildAccountingCashFlowStatement, parseAccountingStatement, toAccountingStatementsCsv } from "@/lib/accounting-reports";
 import { AccountingStatementsPdf } from "@/lib/accounting-report-pdf";
 import { fetchAccountingReportData } from "@/lib/accounting-report-query";
+import { buildAccountingReportXlsx } from "@/lib/accounting-report-xlsx";
 
 export async function GET(request: Request) {
   const session = await requireActiveDealer();
@@ -24,7 +26,8 @@ export async function GET(request: Request) {
       from: url.searchParams.get("from") ?? undefined,
       to: url.searchParams.get("to") ?? undefined,
       sourceType: url.searchParams.get("source_type") ?? undefined,
-      accountId: url.searchParams.get("account_id") ?? undefined
+      accountId: url.searchParams.get("account_id") ?? undefined,
+      structure: url.searchParams.get("structure")
     })
   ]);
   const currency = profile?.base_currency ?? "DOP";
@@ -34,6 +37,22 @@ export async function GET(request: Request) {
     report.entries,
     new Set((cashBankRules ?? []).map((rule) => rule.account_id))
   );
+  if (url.searchParams.get("format") === "xlsx") {
+    const workbook = buildAccountingReportXlsx(report, currency, {
+      statement,
+      from: url.searchParams.get("from") ?? undefined,
+      to: url.searchParams.get("to") ?? undefined,
+      cashFlow
+    });
+    const file = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
+    return new Response(new Uint8Array(file), {
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": 'attachment; filename="estados-financieros.xlsx"',
+        "Cache-Control": "private, no-store"
+      }
+    });
+  }
   if (url.searchParams.get("format") === "pdf") {
     const pdf = await renderToBuffer(<AccountingStatementsPdf
       report={report}
@@ -55,7 +74,8 @@ export async function GET(request: Request) {
     statement,
     from: url.searchParams.get("from") ?? undefined,
     to: url.searchParams.get("to") ?? undefined,
-    cashFlow
+    cashFlow,
+    structure: url.searchParams.get("structure")
   });
 
   return new Response("\uFEFF" + csv, {

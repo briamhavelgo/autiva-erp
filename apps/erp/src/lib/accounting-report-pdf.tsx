@@ -81,13 +81,9 @@ export function AccountingStatementsPdf({
   };
   const period = from || to ? `${from || "Inicio"} – ${to || "Actualidad"}` : "Todos";
   const accountById = new Map(report.accounts.map((account) => [account.id, account]));
-  const incomeRows: Array<[string, string, string, string]> = [
-    ...report.income.income.map((row): [string, string, string, string] => ["Ingreso", row.account.code, row.account.name, formatMoney(row.amount, currency)]),
-    ...report.income.expenses.map((row): [string, string, string, string] => ["Gasto", row.account.code, row.account.name, formatMoney(row.amount, currency)]),
-    ["Total", "", "Ingresos", formatMoney(report.income.incomeTotal, currency)],
-    ["Total", "", "Gastos y costo", formatMoney(report.income.expenseTotal, currency)],
-    ["Total", "", "Resultado neto", formatMoney(report.income.netIncome, currency)]
-  ];
+  const incomeRows: Array<[string, string, string, string]> = report.income.rows.map(
+    (row): [string, string, string, string] => ["", "", row.label, formatMoney(row.amount, currency)]
+  );
   const balanceRows: Array<[string, string, string, string]> = [
     ...report.balance.assetRows.map((row): [string, string, string, string] => ["Activo", row.account.code, row.account.name, formatMoney(row.balance, currency)]),
     ...report.balance.liabilityRows.map((row): [string, string, string, string] => ["Pasivo", row.account.code, row.account.name, formatMoney(row.balance, currency)]),
