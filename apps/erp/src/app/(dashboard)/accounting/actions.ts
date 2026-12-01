@@ -132,7 +132,9 @@ export const createAccountingAccountAction = withPermission("finance", async (fo
   const code = String(formData.get("code") ?? "").trim();
   const name = String(formData.get("name") ?? "").trim();
   const type = String(formData.get("type") ?? "");
-  const parentId = String(formData.get("parent_id") ?? "").trim() || null;
+  const parentValue = String(formData.get("parent_id") ?? "").trim();
+  const parentId = parentValue && parentValue !== "none" ? parentValue : null;
+  const isPostable = formData.get("is_postable") !== "false";
   if (!code) return { error: "Código requerido" };
   if (!name) return { error: "Nombre requerido" };
   if (!ACCOUNT_TYPES.includes(type as (typeof ACCOUNT_TYPES)[number])) return { error: "Tipo de cuenta inválido" };
@@ -156,6 +158,7 @@ export const createAccountingAccountAction = withPermission("finance", async (fo
       name,
       type: type as (typeof ACCOUNT_TYPES)[number],
       parent_id: parentId,
+      is_postable: isPostable,
       created_by: userId
     })
     .select("id")
@@ -165,6 +168,59 @@ export const createAccountingAccountAction = withPermission("finance", async (fo
   await logAudit({ action: "create", entity: "accounting_account", entityId: data.id, meta: { code }, dealerId });
   revalidatePath("/accounting");
   return { success: "Cuenta contable creada" };
+});
+
+export const updateAccountingAccountAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const accountId = String(formData.get("account_id") ?? "").trim();
+  const name = formData.has("name") ? String(formData.get("name") ?? "").trim() : undefined;
+  const parentValue = String(formData.get("parent_id") ?? "").trim();
+  const parentId = formData.has("parent_id") ? (parentValue && parentValue !== "none" ? parentValue : null) : undefined;
+  const postableValue = formData.get("is_postable");
+  const activeValue = formData.get("is_active");
+  if (!accountId) return { error: "Cuenta no encontrada" };
+  if (name !== undefined && !name) return { error: "Nombre requerido" };
+  if (postableValue !== null && postableValue !== "true" && postableValue !== "false") return { error: "Valor de cuenta imputable inválido" };
+  if (activeValue !== null && activeValue !== "true" && activeValue !== "false") return { error: "Estado de cuenta inválido" };
+
+  const updates: Record<string, string | boolean | null> = {};
+  if (name !== undefined) updates.name = name;
+  if (parentId !== undefined) updates.parent_id = parentId;
+  if (postableValue !== null) updates.is_postable = postableValue === "true";
+  if (activeValue !== null) updates.is_active = activeValue === "true";
+  if (Object.keys(updates).length === 0) return { error: "No hay cambios para guardar" };
+
+  const supabase = await createSupabaseServerClient();
+  if (parentId) {
+    const { data: parent } = await supabase
+      .from("accounting_accounts")
+      .select("id")
+      .eq("id", parentId)
+      .eq("dealer_id", dealerId)
+      .maybeSingle();
+    if (!parent) return { error: "Cuenta padre no encontrada" };
+  }
+
+  const { data, error } = await createSupabaseAdminClient()
+    .from("accounting_accounts")
+    .update(updates)
+    .eq("id", accountId)
+    .eq("dealer_id", dealerId)
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    if (error.message.includes("No se puede desactivar una cuenta usada por una regla")) {
+      return { error: "No se puede desactivar esta cuenta porque una regla de contabilización la utiliza." };
+    }
+    if (error.message.includes("No se puede cambiar el código o tipo")) {
+      return { error: "No se puede cambiar el código o tipo de una cuenta que ya tiene movimientos." };
+    }
+    return { error: error.message };
+  }
+  if (!data) return { error: "Cuenta no encontrada" };
+
+  await logAudit({ action: "update", entity: "accounting_account", entityId: accountId, meta: updates, dealerId, actorId: userId });
+  revalidatePath("/accounting");
+  return { success: "Cuenta contable actualizada" };
 });
 
 export const createAccountingPeriodAction = withPermission("finance", async (formData: FormData, dealerId: string) => {

@@ -15,7 +15,7 @@ export default async function AccountingPage() {
   const supabase = await createSupabaseServerClient();
 
   const [{ data: accounts }, { data: periods }, { data: entries }, { data: postingRules }, { data: accountingEvents }, { data: activeProfile }, { data: reconciliationRows }] = await Promise.all([
-    supabase.from("accounting_accounts").select("id, code, name, type, is_active, is_postable").eq("dealer_id", dealerId).order("code"),
+    supabase.from("accounting_accounts").select("id, code, name, type, parent_id, is_active, is_postable").eq("dealer_id", dealerId).order("code"),
     supabase.from("accounting_periods").select("id, name, starts_on, ends_on, status").eq("dealer_id", dealerId).order("starts_on", { ascending: false }),
     supabase
       .from("journal_entries")
@@ -91,6 +91,7 @@ export default async function AccountingPage() {
           code: account.code,
           name: account.name,
           type: account.type,
+          parent_id: account.parent_id,
           is_active: account.is_active,
           is_postable: account.is_postable
         }))}
