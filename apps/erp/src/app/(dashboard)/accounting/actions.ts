@@ -382,6 +382,7 @@ export const updateJournalEntryAction = withPermission("finance", async (formDat
     }))
   });
   if (error) return { error: error.message };
+  await logAudit({ action: "update", entity: "journal_entry", entityId: entryId, meta: { entry_date: entryDate, currency, amount: debitTotal }, dealerId });
   revalidatePath("/accounting");
   return { success: "Borrador actualizado" };
 });
@@ -394,6 +395,7 @@ export const deleteJournalEntryAction = withPermission("finance", async (formDat
   if (!entry) return { error: "Asiento no encontrado" };
   const { error } = await supabase.rpc("delete_journal_entry_draft", { p_entry_id: entryId });
   if (error) return { error: error.message };
+  await logAudit({ action: "delete", entity: "journal_entry", entityId: entryId, meta: { from: "draft" }, dealerId });
   revalidatePath("/accounting");
   return { success: "Borrador eliminado" };
 });
@@ -401,8 +403,9 @@ export const deleteJournalEntryAction = withPermission("finance", async (formDat
 export const createJournalReasonAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
   const name = String(formData.get("name") ?? "").trim();
   if (!name) return { error: "Motivo requerido" };
-  const { error } = await createSupabaseAdminClient().from("journal_reasons").insert({ dealer_id: dealerId, name, created_by: userId });
+  const { data: created, error } = await createSupabaseAdminClient().from("journal_reasons").insert({ dealer_id: dealerId, name, created_by: userId }).select("id").single();
   if (error) return { error: error.message };
+  await logAudit({ action: "create", entity: "journal_reason", entityId: created?.id, meta: { name }, dealerId });
   revalidatePath("/accounting");
   return { success: "Motivo creado" };
 });
@@ -432,6 +435,7 @@ export const cloneJournalEntryAction = withPermission("finance", async (formData
     }
   });
   if (error || !cloneId) return { error: error?.message ?? "No se pudo clonar el asiento" };
+  await logAudit({ action: "create", entity: "journal_entry", entityId: cloneId, meta: { cloned_from: entryId }, dealerId });
   revalidatePath("/accounting");
   return { success: "Asiento clonado en borrador" };
 });
