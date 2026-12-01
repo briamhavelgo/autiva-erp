@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(8);
+select plan(10);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -127,6 +127,30 @@ select lives_ok(
     '[{"account_id":"d2111111-1111-4111-8111-000000000101","debit":5,"credit":0,"currency":"DOP","base_debit":5,"base_credit":0},{"account_id":"d2111111-1111-4111-8111-000000000102","debit":0,"credit":5,"currency":"DOP","base_debit":0,"base_credit":5}]'::jsonb
   )$$,
   'a draft can be dated in an open period'
+);
+
+reset role;
+insert into public.journal_entries (id, dealer_id, entry_date, description)
+values ('d2111111-1111-4111-8111-000000000305', 'd2111111-1111-4111-8111-000000000001', '2027-05-01', 'A reversar');
+insert into public.journal_lines (dealer_id, entry_id, account_id, debit, credit, currency, base_debit, base_credit, memo)
+values
+  ('d2111111-1111-4111-8111-000000000001', 'd2111111-1111-4111-8111-000000000305', 'd2111111-1111-4111-8111-000000000101', 50, 0, 'DOP', 50, 0, 'Débito'),
+  ('d2111111-1111-4111-8111-000000000001', 'd2111111-1111-4111-8111-000000000305', 'd2111111-1111-4111-8111-000000000102', 0, 50, 'DOP', 0, 50, 'Crédito');
+update public.journal_entries set status = 'posted' where id = 'd2111111-1111-4111-8111-000000000305';
+
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select lives_ok(
+  $$select public.reverse_journal_entry(
+    'd2111111-1111-4111-8111-000000000305', '2027-06-01', 'Error de digitación'
+  )$$,
+  'a posted entry can be reversed with a reason'
+);
+select is(
+  (select reason from public.journal_entries
+   where reversal_of = 'd2111111-1111-4111-8111-000000000305'),
+  'Error de digitación',
+  'the reversal entry stores the reversal reason'
 );
 
 select * from finish();
