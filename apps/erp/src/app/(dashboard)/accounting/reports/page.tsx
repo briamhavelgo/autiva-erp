@@ -4,9 +4,10 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
+import { AccountingReportExportButtons } from "@/components/accounting-report-export-buttons";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { fetchAccountingReportData } from "@/lib/accounting-report-query";
-import { buildCashFlowStatement } from "@/lib/bank-reconciliation";
+import { buildAccountingCashFlowStatement, parseAccountingStatement } from "@/lib/accounting-reports";
 import { canViewModule } from "@/lib/permissions";
 
 export default async function AccountingReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -32,43 +33,20 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
   const accountsById = new Map(accountList.map((account) => [account.id, account]));
   const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
   const cashAccountIds = new Set((cashBankRules ?? []).map((rule) => rule.account_id));
-  const cashFlow = buildCashFlowStatement(
-    lines
-      .filter((line) => cashAccountIds.has(line.account_id))
-      .map((line) => ({
-        sourceType: entriesById.get(line.entry_id)?.source_type ?? null,
-        debitCents: Math.round(line.debit * 100),
-        creditCents: Math.round(line.credit * 100)
-      }))
-  );
-  const csvParams = new URLSearchParams();
-  const pdfParams = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) {
-    if (value) {
-      csvParams.set(key, value);
-      pdfParams.set(key, value);
-    }
-  }
-  csvParams.set("format", "csv");
-  pdfParams.set("format", "pdf");
+  const cashFlow = buildAccountingCashFlowStatement(lines, entries, cashAccountIds);
 
   return (
     <div className="space-y-6">
       <PageHeader title="Estados financieros" description="Balance de comprobación, resultados y situación financiera en la moneda base del dealer" />
       <div className="flex flex-wrap gap-2">
         <Button asChild variant="outline" size="sm"><Link href="/accounting">Volver a contabilidad</Link></Button>
-        <Button asChild variant="outline" size="sm">
-          <Link href={`/api/accounting/reports/export?${csvParams.toString()}`}>Exportar CSV</Link>
-        </Button>
-        <Button asChild variant="outline" size="sm">
-          <Link href={`/api/accounting/reports/export?${pdfParams.toString()}`}>Exportar PDF</Link>
-        </Button>
+        <AccountingReportExportButtons formId="accounting-report-filters" />
       </div>
 
       <Card>
         <CardHeader><CardTitle>Filtros</CardTitle></CardHeader>
         <CardContent>
-          <form className="grid gap-3 sm:grid-cols-4">
+          <form id="accounting-report-filters" className="grid gap-3 sm:grid-cols-4">
             <div className="space-y-1"><Label htmlFor="from">Desde</Label><Input id="from" name="from" type="date" defaultValue={filters.from} /></div>
             <div className="space-y-1"><Label htmlFor="to">Hasta</Label><Input id="to" name="to" type="date" defaultValue={filters.to} /></div>
             <div className="space-y-1">
@@ -83,6 +61,16 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
               <select id="account_id" name="account_id" defaultValue={filters.account_id ?? ""} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
                 <option value="">Todas</option>
                 {accountList.map((account) => <option key={account.id} value={account.id}>{account.code} · {account.name}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="statement">Estado a imprimir/exportar</Label>
+              <select id="statement" name="statement" defaultValue={parseAccountingStatement(filters.statement)} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+                <option value="all">Todos</option>
+                <option value="trial_balance">Balanza de comprobación</option>
+                <option value="income">Estado de resultados</option>
+                <option value="balance">Situación financiera (Balance general)</option>
+                <option value="cash_flow">Flujo de efectivo</option>
               </select>
             </div>
             <div className="sm:col-span-4"><Button type="submit" size="sm">Aplicar filtros</Button></div>

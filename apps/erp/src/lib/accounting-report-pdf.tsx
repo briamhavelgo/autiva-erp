@@ -1,5 +1,7 @@
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import type { AccountingReportData } from "@/lib/accounting-report-query";
+import type { CashFlowStatement } from "@/lib/bank-reconciliation";
+import { parseAccountingStatement, type AccountingStatement } from "@/lib/accounting-reports";
 
 const styles = StyleSheet.create({
   page: { padding: 34, paddingBottom: 46, fontFamily: "Helvetica", fontSize: 8, color: "#17212b" },
@@ -55,11 +57,29 @@ function StatementsTable({
 
 export function AccountingStatementsPdf({
   report,
-  currency
+  currency,
+  statement: statementValue,
+  cashFlow,
+  from,
+  to
 }: {
   report: AccountingReportData;
   currency: string;
+  statement?: string | null;
+  cashFlow: CashFlowStatement;
+  from?: string;
+  to?: string;
 }) {
+  const statement = parseAccountingStatement(statementValue);
+  const selected = (key: AccountingStatement) => statement === "all" || statement === key;
+  const titles: Record<AccountingStatement, string> = {
+    all: "Estados financieros",
+    trial_balance: "Balanza de comprobación",
+    income: "Estado de resultados",
+    balance: "Situación financiera (Balance general)",
+    cash_flow: "Flujo de efectivo"
+  };
+  const period = from || to ? `${from || "Inicio"} – ${to || "Actualidad"}` : "Todos";
   const accountById = new Map(report.accounts.map((account) => [account.id, account]));
   const incomeRows: Array<[string, string, string, string]> = [
     ...report.income.income.map((row): [string, string, string, string] => ["Ingreso", row.account.code, row.account.name, formatMoney(row.amount, currency)]),
@@ -79,23 +99,46 @@ export function AccountingStatementsPdf({
   ];
 
   return (
-    <Document title="Estados financieros">
+    <Document title={titles[statement]}>
       <Page size="A4" wrap style={styles.page}>
         <View style={styles.header} fixed>
           <Text style={styles.eyebrow}>AUTIVA ERP · CONTABILIDAD</Text>
-          <Text style={styles.title}>Estados financieros</Text>
+          <Text style={styles.title}>{titles[statement]}</Text>
+          <Text style={styles.eyebrow}>Período: {period}</Text>
         </View>
+        {selected("income") && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Estado de resultados</Text>
           <StatementsTable rows={incomeRows} lastHeader="Monto" />
         </View>
+        )}
+        {selected("balance") && (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Situación financiera</Text>
+          <Text style={styles.sectionTitle}>Situación financiera (Balance general)</Text>
           <StatementsTable rows={balanceRows} lastHeader="Saldo" />
         </View>
+        )}
+        {selected("cash_flow") && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Flujo de efectivo</Text>
+            <StatementsTable
+              rows={[
+                ...cashFlow.rows.map((row): [string, string, string, string] => [
+                  row.category,
+                  "",
+                  "",
+                  `${formatMoney(row.net, currency)} (E: ${formatMoney(row.inflows, currency)} · S: ${formatMoney(row.outflows, currency)})`
+                ]),
+                ["Total", "", "Flujo neto", formatMoney(cashFlow.netCashFlow, currency)]
+              ]}
+              lastHeader="Entradas / salidas / neto"
+            />
+          </View>
+        )}
+        {selected("trial_balance") && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>
-            Balance de comprobación · {report.trial.balanced ? "Balanceado" : "Diferencia"}
+            Balanza de comprobación · {report.trial.balanced ? "Balanceado" : "Diferencia"}
           </Text>
           <View style={styles.table}>
             <View style={[styles.row, styles.headerRow]}>
@@ -126,6 +169,7 @@ export function AccountingStatementsPdf({
             </View>
           </View>
         </View>
+        )}
         <Text
           fixed
           style={styles.footer}
