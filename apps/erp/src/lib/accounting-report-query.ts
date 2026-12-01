@@ -13,6 +13,7 @@ export interface AccountingReportFilters {
   to?: string;
   sourceType?: string;
   accountId?: string;
+  structure?: string | null;
 }
 
 export interface AccountingReportData {
@@ -103,7 +104,7 @@ export async function fetchAccountingReportData(
       currency
     })),
     trial: trialBalance(reportTrialLines),
-    income: buildIncomeStatement(accountList, reportLines),
+    income: buildIncomeStatement(accountList, reportLines, { structure: filters.structure }),
     balance: buildBalanceSheet(accountList, reportLines)
   };
 }

@@ -3,6 +3,7 @@ import { buildCashFlowStatement, type CashFlowStatement } from "@/lib/bank-recon
 
 export type AccountingAccountType = "asset" | "liability" | "equity" | "income" | "expense";
 export type AccountingStatement = "all" | "trial_balance" | "income" | "balance" | "cash_flow";
+export type AccountingReportStructure = "simple" | "detailed";
 
 export const ACCOUNTING_STATEMENTS: AccountingStatement[] = [
   "all",
@@ -16,6 +17,10 @@ export function parseAccountingStatement(value: string | null | undefined): Acco
   return ACCOUNTING_STATEMENTS.includes(value as AccountingStatement)
     ? value as AccountingStatement
     : "all";
+}
+
+export function parseAccountingStructure(value: string | null | undefined): AccountingReportStructure {
+  return value === "simple" || value === "detailed" ? value : "detailed";
 }
 
 export function buildAccountingCashFlowStatement(
@@ -54,6 +59,8 @@ export interface IncomeStatementRow {
 }
 
 export interface IncomeStatement {
+  structure: AccountingReportStructure;
+  rows: Array<{ label: string; amount: number }>;
   income: IncomeStatementRow[];
   expenses: IncomeStatementRow[];
   incomeTotal: number;
@@ -101,12 +108,18 @@ function balances(accounts: AccountingAccountMeta[], lines: AccountingReportLine
   return { byId, result };
 }
 
-export function buildIncomeStatement(accounts: AccountingAccountMeta[], lines: AccountingReportLine[]): IncomeStatement {
+export function buildIncomeStatement(
+  accounts: AccountingAccountMeta[],
+  lines: AccountingReportLine[],
+  options: { structure?: string | null } = {}
+): IncomeStatement {
   const { byId, result } = balances(accounts, lines);
   const income: IncomeStatementRow[] = [];
   const expenses: IncomeStatementRow[] = [];
   let incomeTotal = 0n;
   let expenseTotal = 0n;
+  let costOfSales = 0n;
+  let otherIncome = 0n;
 
   for (const [accountId, net] of result) {
     const account = byId.get(accountId)!;
@@ -115,24 +128,49 @@ export function buildIncomeStatement(accounts: AccountingAccountMeta[], lines: A
       if (value !== 0n) {
         income.push({ account, amount: amount(value) });
         incomeTotal += value;
+        // shortcut: clasificación por convención de códigos (41x ventas, 49x otros ingresos), cambiar cuando el contador apruebe grupos propios
+        if (!account.code.startsWith("41")) otherIncome += value;
       }
     } else if (account.type === "expense") {
       const value = net;
       if (value !== 0n) {
         expenses.push({ account, amount: amount(value) });
         expenseTotal += value;
+        // shortcut: clasificación por convención de códigos del seed, cambiar a campo explícito cuando el contador apruebe grupos propios
+        if (account.code.startsWith("51")) costOfSales += value;
       }
     }
   }
 
   income.sort((a, b) => a.account.code.localeCompare(b.account.code));
   expenses.sort((a, b) => a.account.code.localeCompare(b.account.code));
+  const structure = parseAccountingStructure(options.structure);
+  const netIncome = incomeTotal - expenseTotal;
+  const salesTotal = incomeTotal - otherIncome;
+  const otherIncomeAndExpenses = otherIncome;
+  const rows = structure === "simple"
+    ? [
+        { label: "Ingresos totales", amount: amount(incomeTotal) },
+        { label: "Gastos totales", amount: amount(expenseTotal) },
+        { label: "Utilidad neta", amount: amount(netIncome) }
+      ]
+    : [
+        { label: "Ventas netas", amount: amount(salesTotal) },
+        { label: "Costo de ventas", amount: amount(costOfSales) },
+        { label: "Utilidad bruta", amount: amount(salesTotal - costOfSales) },
+        { label: "Gastos operativos", amount: amount(expenseTotal - costOfSales) },
+        { label: "Utilidad operativa", amount: amount(salesTotal - expenseTotal) },
+        { label: "Otros ingresos/egresos", amount: amount(otherIncomeAndExpenses) },
+        { label: "Utilidad neta", amount: amount(netIncome) }
+      ];
   return {
+    structure,
+    rows,
     income,
     expenses,
     incomeTotal: amount(incomeTotal),
     expenseTotal: amount(expenseTotal),
-    netIncome: amount(incomeTotal - expenseTotal)
+    netIncome: amount(netIncome)
   };
 }
 
@@ -166,6 +204,7 @@ export function toAccountingStatementsCsv(report: {
   cashFlow?: CashFlowStatement;
 }, currency = "DOP", options: {
   statement?: string | null;
+  structure?: string | null;
   from?: string;
   to?: string;
   cashFlow?: CashFlowStatement;
@@ -179,11 +218,7 @@ export function toAccountingStatementsCsv(report: {
     [`Estado de resultados (${currency})`],
     [`Período: ${period}`],
     ["Tipo", "Código", "Cuenta", "Monto"],
-    ...report.income.income.map((row) => ["Ingreso", row.account.code, row.account.name, row.amount]),
-    ...report.income.expenses.map((row) => ["Gasto", row.account.code, row.account.name, row.amount]),
-    ["Total ingresos", "", "", report.income.incomeTotal],
-    ["Total gastos y costo", "", "", report.income.expenseTotal],
-    ["Resultado neto", "", "", report.income.netIncome]
+    ...report.income.rows.map((row) => [row.label, "", "", row.amount])
   ];
   const balanceRows: Array<Array<string | number>> = [
     [`Situación financiera (${currency})`],
