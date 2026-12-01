@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   adminRpc: vi.fn(),
   serverFrom: vi.fn(),
+  orderStatus: "draft",
   logAudit: vi.fn(),
   revalidatePath: vi.fn()
 }));
@@ -29,6 +30,15 @@ function form() {
   const data = new FormData();
   data.set("order_id", "11111111-1111-4111-8111-111111111111");
   return data;
+}
+
+function orderQuery() {
+  const query = {
+    select: vi.fn(() => query),
+    eq: vi.fn(() => query),
+    maybeSingle: vi.fn(async () => ({ data: { status: mocks.orderStatus }, error: null }))
+  };
+  return query;
 }
 
 describe("sale order document transition validation", () => {
@@ -61,6 +71,8 @@ describe("sale order document transition validation", () => {
 describe("sale document exception action", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.orderStatus = "draft";
+    mocks.serverFrom.mockReturnValue(orderQuery());
     mocks.adminRpc.mockResolvedValue({ data: "exception-1", error: null });
   });
 
@@ -73,6 +85,18 @@ describe("sale document exception action", () => {
     const result = await grantSaleDocumentExceptionAction({}, data);
 
     expect(result).toMatchObject({ error: expect.stringMatching(/motivo/i) });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects an exception for a stage other than the order's active stage", async () => {
+    const data = form();
+    data.set("stage", "before_invoice");
+    data.set("document_code", "conozca_cliente");
+    data.set("reason", "Aprobado por gerencia");
+
+    const result = await grantSaleDocumentExceptionAction({}, data);
+
+    expect(result).toMatchObject({ error: expect.stringMatching(/etapa documental activa/i) });
     expect(mocks.adminRpc).not.toHaveBeenCalled();
   });
 

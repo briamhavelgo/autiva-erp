@@ -30,6 +30,7 @@ import {
 import { SALE_DOCUMENT_LABELS, SALE_DOCUMENT_TRADE_IN_GATE_CODES } from "@/lib/sale-document-requirements";
 import type { ModalityChecklist } from "@/lib/sale-document-checklist";
 import { groupDossier } from "@/lib/sale-document-dossier";
+import { activeDocumentStage, exceptionStagesFor, splitPendingStages } from "@/lib/sale-document-stage-view";
 import { grantSaleDocumentExceptionAction } from "../actions";
 import { reviewSaleDocumentAction, updateSaleOperationContextAction, uploadSaleDocumentAction } from "./documents-actions";
 
@@ -68,13 +69,6 @@ interface ComplianceRow {
 }
 
 const STAGES: DocumentStage[] = ["before_confirm", "before_invoice", "before_delivery", "post_delivery"];
-
-const NEXT_STAGE_BY_STATUS: Record<string, DocumentStage | null> = {
-  draft: "before_confirm",
-  confirmed: "before_invoice",
-  invoiced: "before_delivery",
-  delivered: "post_delivery"
-};
 
 function resolveComplianceStatus(
   doc: GlobalDocumentDefinition,
@@ -394,11 +388,13 @@ export function SaleDocumentsPanel({
 
   const applicableDocs = resolveApplicableDocuments(ctx, catalogDocs);
   const applicableEvidences = resolveApplicableEvidences(ctx, catalogDocs);
-  const activeStage = NEXT_STAGE_BY_STATUS[orderStatus] ?? null;
+  const activeStage = activeDocumentStage(orderStatus);
   const dossierGroups = groupDossier(documents);
   const blockedStages = canReadDocuments
     ? (Object.keys(STAGE_LABELS) as DocumentStage[]).filter((stage) => (pendingStages[stage] ?? []).length > 0)
     : [];
+  // Lo que bloquea el paso actual va aparte de lo que se pedirá en etapas siguientes.
+  const { current: blockingNow, other: pendingLater } = splitPendingStages(blockedStages, activeStage);
 
   const selectedDocDef = catalogDocs.find((d) => d.code === selectedCode) ?? null;
   const selectedDocArtifacts = selectedCode ? artifacts.filter((a) => a.documentCode === selectedCode) : [];
@@ -476,12 +472,22 @@ export function SaleDocumentsPanel({
             No tienes permiso para comprobar desde aquí cuáles documentos ya se recibieron.
           </div>
         ) : null}
-        {blockedStages.length > 0 ? (
+        {blockingNow.length > 0 ? (
           <div role="status" className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
-            <p className="font-medium">Documentos que todavía bloquean el avance</p>
+            <p className="font-medium">Documentos que bloquean este paso</p>
             <ul className="mt-1 space-y-1">
-              {blockedStages.map((stage) => (
-                <li key={stage}><span className="font-medium">Para {STAGE_LABELS[stage]}:</span> {(pendingStages[stage] ?? []).join(" · ")}</li>
+              {blockingNow.map((stage) => (
+                <li key={stage}><span className="font-medium">{STAGE_LABELS[stage]}:</span> {(pendingStages[stage] ?? []).join(" · ")}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {pendingLater.length > 0 ? (
+          <div role="status" className="rounded-lg border p-3 text-xs text-muted-foreground">
+            <p className="font-medium">Se pedirán en otras etapas (no bloquean este paso)</p>
+            <ul className="mt-1 space-y-1">
+              {pendingLater.map((stage) => (
+                <li key={stage}><span className="font-medium">{STAGE_LABELS[stage]}:</span> {(pendingStages[stage] ?? []).join(" · ")}</li>
               ))}
             </ul>
           </div>
@@ -527,7 +533,7 @@ export function SaleDocumentsPanel({
                       {" · "}<time dateTime={exception.createdAt}>{fmtDate(exception.createdAt)}</time>
                     </p>
                   )) : null}
-                  {canManageExceptions && item.reviewStatus !== "accepted" && item.stages
+                  {canManageExceptions && item.reviewStatus !== "accepted" && exceptionStagesFor(item.stages, activeStage)
                     .filter((stage) => !item.exceptions.some((exception) => exception.stage === stage))
                     .map((stage) => {
                       const reasonId = `exception-${orderId}-${checklist.modality}-${item.code}-${stage}`;
