@@ -41,13 +41,18 @@ function form(values: Record<string, string>) {
 }
 
 describe("finance movement accounting actions", () => {
+  let insertedTransaction: Record<string, unknown> | undefined;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    insertedTransaction = undefined;
     mocks.allowed = true;
-    mocks.serverFrom.mockImplementation((table: string) => query((_t, op) =>
-      table === "bank_accounts" && op === "select"
+    mocks.serverFrom.mockImplementation((table: string) => query((_t, op, _filters, values) => {
+      if (table === "transactions" && op === "insert") insertedTransaction = values as Record<string, unknown>;
+      return table === "bank_accounts" && op === "select"
         ? { data: { currency: "DOP", is_active: true }, error: null }
-        : { data: { id: "transaction-1" }, error: null }, table));
+        : { data: { id: "transaction-1" }, error: null };
+    }, table));
     mocks.adminFrom.mockImplementation((table: string) => query((_t, op) =>
       op === "select"
         ? table === "transactions"
@@ -95,6 +100,16 @@ describe("finance movement accounting actions", () => {
     }));
     expect(result).toEqual({ success: "Movimiento registrado" });
     expect(mocks.serverFrom).toHaveBeenCalledWith("transactions");
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("guarda con contrapartida null y sin asiento si el select envía __none", async () => {
+    const result = await createTransactionAction({}, form({
+      source: "bank:bank-1", type: "expense", amount: "20", date: "2026-12-01",
+      counterparty_account_id: "__none"
+    }));
+    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(insertedTransaction?.counterparty_account_id).toBeNull();
     expect(mocks.adminRpc).not.toHaveBeenCalled();
   });
 

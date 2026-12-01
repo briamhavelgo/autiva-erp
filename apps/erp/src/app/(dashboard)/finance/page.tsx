@@ -25,7 +25,7 @@ export default async function FinancePage() {
   ]);
 
   if (payableSettlementTotalsError) throw new Error("No se pudieron leer los totales aplicados a las cuentas por pagar.");
-  const movementIds = (txns ?? []).flatMap((transaction) => transaction.origin_type === "manual" || transaction.origin_type === "audit_adjustment" ? [transaction.id] : []);
+  const movementIds = (txns ?? []).flatMap((transaction) => ["legacy", "manual", "audit_adjustment"].includes(transaction.origin_type) ? [transaction.id] : []);
   const transferIds = [...new Set((txns ?? []).flatMap((transaction) => transaction.transfer_group_id ? [transaction.transfer_group_id] : []))];
   const sourceIds = [...movementIds, ...transferIds];
   const { data: postedEntries } = sourceIds.length

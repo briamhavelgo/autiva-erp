@@ -117,7 +117,7 @@ export const createTransactionAction = withPermission("finance", async (formData
     currency = data.currency;
   }
 
-  const counterpartyAccountId = String(formData.get("counterparty_account_id") ?? "").trim() || null;
+  const counterpartyAccountId = optionalAccountId(formData, "counterparty_account_id");
   const exchangeRate = Number(formData.get("exchange_rate") ?? 0) || null;
   const { data, error } = await supabase
     .from("transactions")
@@ -372,7 +372,7 @@ export const transferFundsAction = withPermission("finance", async (formData: Fo
 
 export const postTransactionAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
   const transactionId = String(formData.get("transaction_id") ?? "").trim();
-  const counterpartyAccountId = String(formData.get("counterparty_account_id") ?? "").trim();
+  const counterpartyAccountId = optionalAccountId(formData, "counterparty_account_id");
   if (!transactionId) return { error: "Movimiento requerido" };
 
   const adminSupabase = createSupabaseAdminClient();
@@ -384,7 +384,7 @@ export const postTransactionAction = withPermission("finance", async (formData: 
     .maybeSingle();
   if (transactionError || !transaction) return { error: "El movimiento no existe para este concesionario" };
   if (transaction.record_status !== "active") return { error: "No se puede contabilizar un movimiento anulado" };
-  if (!counterpartyAccountId || counterpartyAccountId === "__none") return { error: "Selecciona una cuenta de contrapartida" };
+  if (!counterpartyAccountId) return { error: "Selecciona una cuenta de contrapartida" };
   const { data: existingEntry, error: entryError } = await adminSupabase
     .from("journal_entries")
     .select("id")
