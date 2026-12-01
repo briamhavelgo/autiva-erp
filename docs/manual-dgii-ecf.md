@@ -163,12 +163,12 @@ RPCs `reserve_ecf_adjustment` / `apply_accepted_ecf_adjustment`):
   rejected | error | cancelled`; un documento sin emitir (sin trackId ni XML)
   puede cancelarse.
 
-## 5. B17 — comprobante de pago al exterior (`/ncf/609`)
+## 5. B17 — comprobante de pago al exterior (`/impuestos/609`)
 
 El B17 es el comprobante de pago a proveedor no residente; entra al 606 y su
 retención ISR se reporta en el 609.
 
-1. **Configurar B17** (solo owner/admin, diálogo en `/ncf/609`): un rango por
+1. **Configurar B17** (solo owner/admin, diálogo en `/impuestos/609`): un rango por
    dealer `B17` + 8 dígitos, con:
    - **Referencia de aprobación DGII/OFV** (obligatoria),
    - **PDF de la autorización** (obligatorio para habilitar; se archiva en
@@ -178,7 +178,7 @@ retención ISR se reporta en el 609.
    - `enabled` nace en `false`; sin evidencia el rango queda deshabilitado y la
      emisión permanece apagada.
 2. **Emitir B17** (permiso `ncf`): botón por cada pago al exterior registrado en
-   `/ncf/609`. El RPC `issue_b17_from_foreign_payment` (solo server, atómico e
+   `/impuestos/609`. El RPC `issue_b17_from_foreign_payment` (solo server, atómico e
    idempotente por pago) exige:
    - CxP marcada como **servicio sujeto a reporte 609** (`payables.is_609_reportable`),
    - Proveedor **no residente** (`suppliers.is_foreign`),
@@ -191,15 +191,15 @@ retención ISR se reporta en el 609.
 4. **Inmutabilidad**: emitido el B17, el registro 609 enlazado y el vínculo de
    pago quedan fijos (triggers); no se pueden editar ni borrar.
 
-## 6. Reportes DGII (`/ncf`)
+## 6. Reportes DGII (`/impuestos`)
 
 | Reporte | Ruta | Reglas verificadas |
 |---|---|---|
-| 606 Compras | `/ncf/606`, `/ncf/606/new`, `/api/ncf/export606` | TXT oficial (23 campos, `DGII-606-2026-02`), máx. 10,000 registros; período = pagos con `paid_at` en el período; multi-fecha de pago permitida solo si **no** hay retenciones en el período (sino debe reportarse una fecha); consumo de retenciones por fecha; puente: compras de vehículos sin comprobante aparecen como pendientes y `/ncf/606/new?purchase_order=<id>` precarga; B17 usa el documento del emisor y su propio comprobante como soporte |
-| 607 Ventas | `/ncf/607`, `/api/ncf/export607` | 23 campos, máx. 65,000; tipo de ingreso 01; pagos = total con impuestos; **facturas de consumo B02/E32 solo desde RD$250,000** (NG 10-18; menores se omiten y la vista previa lo indica; consumo ≥ 250,000 sin identificación del comprador bloquea); **NCF `E*` excluidos** (`excluded_ecf`) |
-| 608 Anulados | `/ncf/608`, `/api/ncf/export608` | 3 campos, max. 4,999; exige motivo 1-10; excluye E*; solo incluye facturas B anuladas; las solicitudes ANECF se conservan en el expediente e-CF y no se reportan en 608 |
-| 609 Pagos al exterior | `/ncf/609`, `/api/ncf/export609` | 13 campos, máx. 5,000; período = **fecha de retención ISR**, con fallback a fecha de documento; catálogos oficiales de tipo/detalle y 246 países; proveedores extranjeros se marcan en `/purchases` y sus pagos sin 609 aparecen como pendientes (`?payment=<id>` precarga) |
-| IT-1 / IR-17 | `/ncf/declaraciones` | IT-1 (ITBIS ventas/compras/adelantar/proporcionalidad/percepciones + ITBIS retenido por clientes) e IR-17 (retenciones ITBIS/ISR por tipo, incluye ISR de pagos al exterior **por fecha de retención**, sin duplicar); **saldo anterior configurable** ("Configurar saldo anterior", persistido por período); **USD→DOP con la tasa persistida** del documento — sin tasa válida se muestra error `It1ExchangeRateError` en vez de un monto inventado; export CSV (no es TXT oficial) |
+| 606 Compras | `/impuestos/606`, `/impuestos/606/new`, `/api/ncf/export606` | TXT oficial (23 campos, `DGII-606-2026-02`), máx. 10,000 registros; período = pagos con `paid_at` en el período; multi-fecha de pago permitida solo si **no** hay retenciones en el período (sino debe reportarse una fecha); consumo de retenciones por fecha; puente: compras de vehículos sin comprobante aparecen como pendientes y `/impuestos/606/new?purchase_order=<id>` precarga; B17 usa el documento del emisor y su propio comprobante como soporte |
+| 607 Ventas | `/impuestos/607`, `/api/ncf/export607` | 23 campos, máx. 65,000; tipo de ingreso 01; pagos = total con impuestos; **facturas de consumo B02/E32 solo desde RD$250,000** (NG 10-18; menores se omiten y la vista previa lo indica; consumo ≥ 250,000 sin identificación del comprador bloquea); **NCF `E*` excluidos** (`excluded_ecf`) |
+| 608 Anulados | `/impuestos/608`, `/api/ncf/export608` | 3 campos, max. 4,999; exige motivo 1-10; excluye E*; solo incluye facturas B anuladas; las solicitudes ANECF se conservan en el expediente e-CF y no se reportan en 608 |
+| 609 Pagos al exterior | `/impuestos/609`, `/api/ncf/export609` | 13 campos, máx. 5,000; período = **fecha de retención ISR**, con fallback a fecha de documento; catálogos oficiales de tipo/detalle y 246 países; proveedores extranjeros se marcan en `/purchases` y sus pagos sin 609 aparecen como pendientes (`?payment=<id>` precarga) |
+| IT-1 / IR-17 | `/impuestos/declaraciones` | IT-1 (ITBIS ventas/compras/adelantar/proporcionalidad/percepciones + ITBIS retenido por clientes) e IR-17 (retenciones ITBIS/ISR por tipo, incluye ISR de pagos al exterior **por fecha de retención**, sin duplicar); **saldo anterior configurable** ("Configurar saldo anterior", persistido por período); **USD→DOP con la tasa persistida** del documento — sin tasa válida se muestra error `It1ExchangeRateError` en vez de un monto inventado; export CSV (no es TXT oficial) |
 
 Fechas de vencimiento de los formatos (marco regulatorio; el sistema no las
 bloquea): 606/607/608 día 15, IT-1 día 20 del mes siguiente; en cero obligatorio
@@ -207,7 +207,7 @@ vía OFV.
 
 ## 7. Constancias de retención PDF
 
-- En `/ncf/606`, cada pago fiscal con retención (ITBIS o ISR > 0) tiene el enlace
+- En `/impuestos/606`, cada pago fiscal con retención (ITBIS o ISR > 0) tiene el enlace
   **"Constancia PDF"** → `/api/ncf/606/retentions/[id]` (Node, `no-store`).
 - Requiere sesión activa y permiso del módulo `ncf`; genera un PDF determinista
   (`RET-<id>`), lo **archiva** en `tax-documents` con su SHA-256 en
@@ -250,7 +250,7 @@ vía OFV.
 | Rango E31–E34 **agotado** | Solicita un nuevo rango autorizado a la DGII y actualízalo en `/settings` (no se puede rebobinar; el contador continúa) |
 | Rango **vencido** | Mismo flujo: nuevo rango/autorización con vigencia futura; mientras tanto ese tipo no puede emitirse |
 | Emisión B **bloqueada** desde la fecha de obligatoriedad | Opción correcta: habilita e-CF (certificado + rangos). Excepción: registra una **contingencia DGII vigente con su PDF** en `/settings`. Corregir la fecha mal configurada también es válido si fue un error |
-| B17: rango vencido/agotado o sin evidencia | Actualiza el rango en el diálogo "Configurar B17" de `/ncf/609` con la autorización y el PDF vigentes |
+| B17: rango vencido/agotado o sin evidencia | Actualiza el rango en el diálogo "Configurar B17" de `/impuestos/609` con la autorización y el PDF vigentes |
 | Fallo tras enviar (DGII recibió pero no se guardó) | Los mensajes lo indican explícitamente: consulta DGII/OFV antes de reintentar; nunca asumas que no llegó |
 | Soporte | Contacta al equipo de Autiva soportando con el e-NCF, trackId (si existe) y captura del estado del panel |
 
@@ -263,10 +263,10 @@ vía OFV.
 | Transmitir / reintentar / consultar estado e-CF o RFCE | `/invoices/[id]` | `owner`/`admin`/`manager`/`sales` (`sales`) | Transmisión existente; certificado configurado |
 | Anular e-NCF por ANECF | `/invoices/[id]` | `owner`/`admin`/`manager`/`finance` (`ncf`) | E31/E32 activo sin intentos de envio ni notas/cobros; certificado vigente; confirmar que no llego a DGII ni al receptor; motivo interno |
 | Anular NCF (608) | `/invoices/[id]` | `owner`/`admin`/`manager`/`finance` (`ncf`) | NCF `B*` sin cobros en la CxC; motivo 1–10 |
-| 606/607/608/609: vista previa, descarga, expediente | `/ncf/*`, `/api/ncf/export*` | `owner`/`admin`/`manager`/`finance` (`ncf`) | Soporte (`source_file_path`) salvo B17 |
-| Configurar rango B17 | `/ncf/609` | `owner` / `admin` (`settings`) | Referencia DGII/OFV + PDF de evidencia real en `tax-documents` |
-| Emitir B17 | `/ncf/609` | `owner`/`admin`/`manager`/`finance` (`ncf`) | Pago de CxP `is_609_reportable`, proveedor `is_foreign`, 609 previo, rango vigente |
-| Registro 609 y proveedores extranjeros | `/ncf/609`, `/purchases` | `ncf` / `purchases` | País ISO numérico; tipo/detalle del catálogo oficial |
+| 606/607/608/609: vista previa, descarga, expediente | `/impuestos/*`, `/api/ncf/export*` | `owner`/`admin`/`manager`/`finance` (`ncf`) | Soporte (`source_file_path`) salvo B17 |
+| Configurar rango B17 | `/impuestos/609` | `owner` / `admin` (`settings`) | Referencia DGII/OFV + PDF de evidencia real en `tax-documents` |
+| Emitir B17 | `/impuestos/609` | `owner`/`admin`/`manager`/`finance` (`ncf`) | Pago de CxP `is_609_reportable`, proveedor `is_foreign`, 609 previo, rango vigente |
+| Registro 609 y proveedores extranjeros | `/impuestos/609`, `/purchases` | `ncf` / `purchases` | País ISO numérico; tipo/detalle del catálogo oficial |
 | Constancia de retención PDF | `/api/ncf/606/retentions/[id]` | `owner`/`admin`/`manager`/`finance` (`ncf`) | Pago activo con ITBIS o ISR > 0; documento fiscal válido del emisor; tasa USD válida |
-| IT-1/IR-17 y saldo anterior | `/ncf/declaraciones` | `owner`/`admin`/`manager`/`finance` (`ncf`) | Tasa de cambio persistida para montos USD |
+| IT-1/IR-17 y saldo anterior | `/impuestos/declaraciones` | `owner`/`admin`/`manager`/`finance` (`ncf`) | Tasa de cambio persistida para montos USD |
 | Notas E33/E34 | UI en `/invoices/[id]` (panel de ajustes) | `owner`/`admin`/`manager`/`finance` (RPC server-only) | Factura E31/E32 aceptada por DGII; rangos E33/E34 configurados |

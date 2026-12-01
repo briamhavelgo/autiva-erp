@@ -128,7 +128,7 @@ export default async function Ncf609Page({ searchParams }: { searchParams: Promi
                   {payment.description ? ` · ${payment.description}` : ""}
                 </span>
                 <Button asChild size="sm" variant="outline">
-                  <Link href={`/ncf/609?payment=${payment.id}`}>Registrar el 609</Link>
+                  <Link href={`/impuestos/609?payment=${payment.id}`}>Registrar el 609</Link>
                 </Button>
               </li>
             ))}

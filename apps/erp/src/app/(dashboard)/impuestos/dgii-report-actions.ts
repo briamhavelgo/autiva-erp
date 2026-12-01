@@ -9,6 +9,13 @@ import { withPermission } from "@/lib/server-action";
 import type { ActionResult } from "@/lib/use-toast-action";
 import { z } from "zod";
 
+const REPORT_KINDS = {
+  "608": { table: "sales_tax_608_reports", path: "/impuestos/608" },
+  "609": { table: "sales_tax_609_reports", path: "/impuestos/609" }
+} as const;
+
+type ReportKind = keyof typeof REPORT_KINDS;
+
 const formText = (data: FormData, name: string) => {
   const value = data.get(name);
   return typeof value === "string" ? value.trim() : "";
@@ -42,14 +49,12 @@ async function verifyFileContent(file: File, mime: string): Promise<boolean> {
   return false;
 }
 
-export const recordSalesTax607ReportAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
+export const recordDgiiReportStatusAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
+  const kind = formText(formData, "report_kind") as ReportKind;
+  const config = REPORT_KINDS[kind];
+  if (!config) return { error: "Formato de reporte inválido" };
+
   const reportId = formText(formData, "report_id");
-  const prevalidationStatus = formText(formData, "prevalidation_status");
-  const submissionStatus = formText(formData, "submission_status");
-  const prevalidationNotes = formText(formData, "prevalidation_notes");
-  const submissionNotes = formText(formData, "submission_notes");
-  const ofvReference = formText(formData, "ofv_reference");
-  const submittedDate = formText(formData, "submitted_at");
   const parsed = z.object({
     report_id: z.string().uuid(),
     prevalidation_status: z.enum(["pending", "passed", "failed"]),
@@ -60,23 +65,25 @@ export const recordSalesTax607ReportAction = withPermission("ncf", async (formDa
     submitted_at: z.string().regex(/^$|^\d{4}-\d{2}-\d{2}$/)
   }).safeParse({
     report_id: reportId,
-    prevalidation_status: prevalidationStatus,
-    submission_status: submissionStatus,
-    prevalidation_notes: prevalidationNotes,
-    submission_notes: submissionNotes,
-    ofv_reference: ofvReference,
-    submitted_at: submittedDate
+    prevalidation_status: formText(formData, "prevalidation_status"),
+    submission_status: formText(formData, "submission_status"),
+    prevalidation_notes: formText(formData, "prevalidation_notes"),
+    submission_notes: formText(formData, "submission_notes"),
+    ofv_reference: formText(formData, "ofv_reference"),
+    submitted_at: formText(formData, "submitted_at")
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos de presentación inválidos" };
-  if (parsed.data.submission_status !== "not_submitted" && parsed.data.submitted_at && !validDate(parsed.data.submitted_at)) return { error: "La fecha de presentación no es válida" };
+  if (parsed.data.submission_status !== "not_submitted" && parsed.data.submitted_at && !validDate(parsed.data.submitted_at)) {
+    return { error: "La fecha de presentación no es válida" };
+  }
 
   const supabase = await createSupabaseServerClient();
-  const { data: report } = await supabase.from("sales_tax_607_reports")
+  const { data: report } = await supabase.from(config.table)
     .select("id, receipt_file_path")
     .eq("id", reportId)
     .eq("dealer_id", dealerId)
     .maybeSingle();
-  if (!report) return { error: "No se encontró el expediente 607" };
+  if (!report) return { error: `No se encontró el expediente ${kind}` };
 
   let uploadedReceiptPath: string | null = null;
   const receiptValue = formData.get("receipt_file");
@@ -84,7 +91,7 @@ export const recordSalesTax607ReportAction = withPermission("ncf", async (formDa
     if (receiptValue.size > 10 * 1024 * 1024) return { error: "La constancia no puede superar 10 MB" };
     const file = fileKind(receiptValue);
     if (!file || !(await verifyFileContent(receiptValue, file.mime))) return { error: "Adjunta una constancia válida en PDF, JPG o PNG" };
-    uploadedReceiptPath = `${dealerId}/607/${reportId}/receipt-${randomUUID()}.${file.extension}`;
+    uploadedReceiptPath = `${dealerId}/${kind}/${reportId}/receipt-${randomUUID()}.${file.extension}`;
     const { error } = await supabase.storage.from("tax-documents").upload(uploadedReceiptPath, receiptValue, { contentType: file.mime, upsert: false });
     if (error) return { error: "No se pudo guardar la constancia en el expediente privado" };
   }
@@ -105,7 +112,7 @@ export const recordSalesTax607ReportAction = withPermission("ncf", async (formDa
     updated_at: now
   };
   const adminSupabase = createSupabaseAdminClient();
-  const { data: updated, error } = await adminSupabase.from("sales_tax_607_reports")
+  const { data: updated, error } = await adminSupabase.from(config.table)
     .update(update)
     .eq("id", reportId)
     .eq("dealer_id", dealerId)
@@ -113,11 +120,11 @@ export const recordSalesTax607ReportAction = withPermission("ncf", async (formDa
     .maybeSingle();
   if (error || !updated) {
     if (uploadedReceiptPath) await adminSupabase.storage.from("tax-documents").remove([uploadedReceiptPath]);
-    return { error: error?.message ?? "No se pudo actualizar el expediente 607" };
+    return { error: error?.message ?? `No se pudo actualizar el expediente ${kind}` };
   }
   if (uploadedReceiptPath && report.receipt_file_path) await adminSupabase.storage.from("tax-documents").remove([report.receipt_file_path]);
 
-  await logAudit({ action: "update", entity: "dgii_607_report", entityId: reportId, meta: { prevalidation_status: parsed.data.prevalidation_status, submission_status: parsed.data.submission_status, receipt_attached: Boolean(uploadedReceiptPath) }, dealerId });
-  revalidatePath("/ncf/607");
-  return { success: "Expediente 607 actualizado" };
+  await logAudit({ action: "update", entity: `dgii_${kind}_report`, entityId: reportId, meta: { prevalidation_status: parsed.data.prevalidation_status, submission_status: parsed.data.submission_status, receipt_attached: Boolean(uploadedReceiptPath) }, dealerId });
+  revalidatePath(config.path);
+  return { success: `Expediente ${kind} actualizado` };
 });

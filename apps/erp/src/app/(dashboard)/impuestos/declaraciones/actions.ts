@@ -35,6 +35,6 @@ export const saveIt1OpeningBalanceAction = withPermission("ncf", async (formData
     meta: { period: parsed.data.period, itbis_credit_balance: parsed.data.balance },
     dealerId
   });
-  revalidatePath("/ncf/declaraciones");
+  revalidatePath("/impuestos/declaraciones");
   return { success: "Saldo a favor actualizado" };
 });

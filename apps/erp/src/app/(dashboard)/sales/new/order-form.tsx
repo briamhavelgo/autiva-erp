@@ -501,10 +501,10 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
                     </Link>
                   </>
                 ) : null}
-                {warning.link === "/ncf/609" && showNcfLink ? (
+                {warning.link === "/impuestos/609" && showNcfLink ? (
                   <>
                     {" "}
-                    <Link href="/ncf/609" className="underline underline-offset-2">
+                    <Link href="/impuestos/609" className="underline underline-offset-2">
                       Ver B17
                     </Link>
                   </>

@@ -58,7 +58,7 @@ export default async function Ncf606Page() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Compras DGII · 606" description="Registra facturas de proveedor y prepara el archivo mensual de compras." createHref="/ncf/606/new" createLabel="Registrar factura" />
+      <PageHeader title="Compras DGII · 606" description="Registra facturas de proveedor y prepara el archivo mensual de compras." createHref="/impuestos/606/new" createLabel="Registrar factura" />
       {pendingVehiclePurchases.length ? (
         <section className="rounded-lg border border-warning/30 bg-warning/5 p-4">
           <h2 className="text-sm font-semibold">Compras de vehículos sin comprobante 606</h2>
@@ -72,7 +72,7 @@ export default async function Ncf606Page() {
                   {purchase.po_no} · {purchase.vehicleLabel} · {purchase.supplierName} · {fmtMoney(purchase.total, purchase.currency)}
                 </span>
                 <Button asChild size="sm" variant="outline">
-                  <Link href={`/ncf/606/new?purchase_order=${purchase.id}`}>Registrar el 606</Link>
+                  <Link href={`/impuestos/606/new?purchase_order=${purchase.id}`}>Registrar el 606</Link>
                 </Button>
               </li>
             ))}

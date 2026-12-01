@@ -452,7 +452,7 @@ export const registerSupplierPayablePaymentAction = withPermission("finance", as
 
   await logAudit({ action: "create", entity: "supplier_payable_payment", entityId: payment.payment_id, meta: { payable_id: payment.payable_id, document_id: payment.document_id, amount: payment.amount }, dealerId });
   revalidatePath("/finance");
-  revalidatePath("/ncf/606");
+  revalidatePath("/impuestos/606");
   return { success: "Pago registrado y conciliado con la cuenta por pagar" };
 });
 
@@ -543,7 +543,7 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
   await logAudit({ action: "create", entity: "receivable_payment", entityId: receipt.payment_id, meta: { receivable_id: receipt.receivable_id, amortization_id: receipt.amortization_id, amount: receipt.amount, itbis_retained: receipt.itbis_retained }, dealerId });
   revalidatePath("/finance");
   revalidatePath(`/finance/receivables/${receipt.receivable_id}`);
-  revalidatePath("/ncf/declaraciones");
+  revalidatePath("/impuestos/declaraciones");
   return { success: "Cobro registrado" };
 });
 

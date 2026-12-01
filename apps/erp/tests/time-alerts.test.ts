@@ -45,7 +45,7 @@ describe("time alerts", () => {
 
     expect(alerts.map((alert) => alert.type)).toEqual(["ecf_certificate_expiring", "ecf_sequence_low", "b17_sequence_low"]);
     expect(alerts[0]?.link).toBe("/settings");
-    expect(alerts[2]?.link).toBe("/ncf/609");
+    expect(alerts[2]?.link).toBe("/impuestos/609");
     expect(alerts.every((alert) => alert.dedupe_key.endsWith("2026-10-21"))).toBe(true);
   });
 

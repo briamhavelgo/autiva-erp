@@ -105,7 +105,7 @@ describe("ecf readiness", () => {
     );
     expect(low[0]?.code).toBe("b17_sequence_low");
     expect(low[0]?.message).toContain("0 comprobantes");
-    expect(low[0]?.link).toBe("/ncf/609");
+    expect(low[0]?.link).toBe("/impuestos/609");
 
     const expired = buildEcfReadinessWarnings(
       { enabled: false, b17: { remaining: 20, validUntil: "2026-10-20" } },
