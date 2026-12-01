@@ -1,5 +1,10 @@
 begin;
-select plan(7);
+select plan(8);
+
+select ok(
+  not has_table_privilege('authenticated', 'public.accounting_accounts', 'UPDATE'),
+  'authenticated users cannot update accounts directly'
+);
 
 insert into public.dealers (id, name, slug, status)
 values ('e7333333-3333-4333-8333-000000000001', 'Account guards', 'account-guards', 'active');
