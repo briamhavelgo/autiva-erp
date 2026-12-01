@@ -3693,7 +3693,13 @@ export type Database = {
           enabled: boolean
           id: string
           ncf_type: Database["public"]["Enums"]["ncf_type"]
+          authorization_number: string | null
+          expires_at: string | null
           prefix: string
+          range_end: number | null
+          range_start: number | null
+          updated_at: string | null
+          updated_by: string | null
         }
         Insert: {
           branch_id?: string | null
@@ -3703,7 +3709,13 @@ export type Database = {
           enabled?: boolean
           id?: string
           ncf_type: Database["public"]["Enums"]["ncf_type"]
+          authorization_number?: string | null
+          expires_at?: string | null
           prefix?: string
+          range_end?: number | null
+          range_start?: number | null
+          updated_at?: string | null
+          updated_by?: string | null
         }
         Update: {
           branch_id?: string | null
@@ -3713,7 +3725,13 @@ export type Database = {
           enabled?: boolean
           id?: string
           ncf_type?: Database["public"]["Enums"]["ncf_type"]
+          authorization_number?: string | null
+          expires_at?: string | null
           prefix?: string
+          range_end?: number | null
+          range_start?: number | null
+          updated_at?: string | null
+          updated_by?: string | null
         }
         Relationships: [
           {
@@ -8309,6 +8327,19 @@ export type Database = {
           p_type: Database["public"]["Enums"]["ncf_type"]
         }
         Returns: string
+      }
+      update_ncf_sequence: {
+        Args: {
+          p_authorization_number: string | null
+          p_dealer_id: string
+          p_enabled: boolean | null
+          p_expires_at: string | null
+          p_next_number: number | null
+          p_range_end: number | null
+          p_range_start: number | null
+          p_sequence_id: string
+        }
+        Returns: Json
       }
       save_ecf_policy: {
         Args: { p_dealer_id: string; p_disable?: string[]; p_sequences: Json }

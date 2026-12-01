@@ -1,4 +1,5 @@
 import { buildEcfReadinessWarnings, type EcfReadinessInput } from "./ecf-readiness";
+import { buildFiscalSeriesAlerts, type FiscalSeriesRow } from "./fiscal-series";
 
 export interface DailyAlertData {
   /** Fecha local del dealer en formato YYYY-MM-DD. */
@@ -10,6 +11,8 @@ export interface DailyAlertData {
   aged: { count: number; days: number };
   missingFiscal: string[];
   ecf?: EcfReadinessInput;
+  /** Series NCF habilitadas (B01, B02, B14, B15) con su rango y vencimiento. */
+  fiscalSeries?: FiscalSeriesRow[];
 }
 
 export interface DailyAlert {
@@ -131,6 +134,17 @@ export function buildDailyAlerts(data: DailyAlertData): DailyAlert[] {
         dedupe_key: `ecf-readiness:${warning.subject}:${data.date}`
       });
     }
+  }
+
+  for (const alert of buildFiscalSeriesAlerts(data.fiscalSeries ?? [], data.date)) {
+    alerts.push({
+      type: alert.type,
+      title: alert.title,
+      body: alert.body,
+      link: alert.link,
+      app: "erp",
+      dedupe_key: `fiscal-series:${alert.type}:${alert.subject}:${data.date}`
+    });
   }
 
   return alerts;
