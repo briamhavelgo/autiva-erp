@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(29);
+select plan(32);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -205,6 +205,32 @@ select is(
    )),
   60::numeric,
   'USD transfer stores exchange rate on journal lines'
+);
+insert into public.cash_boxes (id, dealer_id, name, currency, balance, opening_balance, open_at, accounting_account_id, adjustment_account_id)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000126', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'Caja periodo abierto', 'DOP', 100, 100, now(), 'aaaaaaaa-aaaa-4aaa-8aaa-000000000111', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000112');
+select lives_ok(
+  $$select public.close_cash_box(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000126', 97, 'Faltante en periodo abierto'
+  )$$,
+  'cash count with adjustment account in open period closes successfully'
+);
+select is(
+  (select count(*) from public.transactions t join public.journal_entries e
+    on e.source_type = 'manual_transaction' and e.source_id = t.id and e.status = 'posted'
+   where t.cash_box_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000126'
+     and t.origin_type = 'audit_adjustment' and t.type = 'expense' and t.amount = 3),
+  1::bigint,
+  'cash count in open period creates an adjustment movement and posts its journal entry'
+);
+select is(
+  (select sum(l.debit) from public.journal_lines l join public.journal_entries e on e.id = l.entry_id
+   where e.source_type = 'manual_transaction'
+     and e.source_id = (select id from public.transactions
+                        where cash_box_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000126' and origin_type = 'audit_adjustment')
+     and l.account_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000112'),
+  3::numeric,
+  'cash count shortage debits the configured adjustment account'
 );
 update public.accounting_periods set status = 'closed' where dealer_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101';
 select lives_ok(
