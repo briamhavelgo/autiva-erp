@@ -8547,7 +8547,7 @@ export type Database = {
         Args: { p_actor_id: string; p_cash_box_id: string; p_dealer_id: string }
         Returns: undefined
       }
-      post_manual_transaction: { Args: { p_transaction_id: string }; Returns: string }
+      post_manual_transaction: { Args: { p_counterparty_account_id: string | null; p_transaction_id: string }; Returns: string }
       void_transfer: { Args: { p_actor_id: string; p_dealer_id: string; p_group_id: string; p_reason: string }; Returns: undefined }
       transfer_funds: {
         Args: {
@@ -8558,6 +8558,7 @@ export type Database = {
           p_from_bank_id: string | null
           p_from_cash_id: string | null
           p_note: string | null
+          p_exchange_rate: number | null
           p_to_bank_id: string | null
           p_to_cash_id: string | null
         }

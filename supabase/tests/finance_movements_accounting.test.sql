@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(23);
+select plan(29);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -41,6 +41,10 @@ insert into public.bank_accounts (id, dealer_id, name, currency, accounting_acco
 values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000120', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'Banco', 'DOP', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000110');
 insert into public.bank_accounts (id, dealer_id, name, currency, accounting_account_id)
 values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000123', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000103', 'Banco otro dealer', 'DOP', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000113');
+insert into public.bank_accounts (id, dealer_id, name, currency, accounting_account_id)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000124', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'Banco USD', 'USD', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000110');
+insert into public.bank_accounts (id, dealer_id, name, currency, accounting_account_id)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000125', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'Banco USD destino', 'USD', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000110');
 insert into public.cash_boxes (id, dealer_id, name, currency, balance, opening_balance, open_at, accounting_account_id, adjustment_account_id)
 values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000121', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'Caja', 'DOP', 100, 100, now(), 'aaaaaaaa-aaaa-4aaa-8aaa-000000000111', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000112');
 insert into public.cash_boxes (id, dealer_id, name, currency, balance, opening_balance, open_at, accounting_account_id)
@@ -52,11 +56,11 @@ set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 
 select lives_ok(
-  $$select public.post_manual_transaction('aaaaaaaa-aaaa-4aaa-8aaa-000000000130')$$,
+  $$select public.post_manual_transaction('aaaaaaaa-aaaa-4aaa-8aaa-000000000130', null)$$,
   'manual transaction posts'
 );
 select lives_ok(
-  $$select public.post_manual_transaction('aaaaaaaa-aaaa-4aaa-8aaa-000000000130')$$,
+  $$select public.post_manual_transaction('aaaaaaaa-aaaa-4aaa-8aaa-000000000130', null)$$,
   'manual transaction posting is idempotent'
 );
 select is(
@@ -131,7 +135,7 @@ select lives_ok(
   $$select public.transfer_funds(
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
     null, 'aaaaaaaa-aaaa-4aaa-8aaa-000000000121',
-    'aaaaaaaa-aaaa-4aaa-8aaa-000000000120', null, 5, current_date, 'Caja a banco'
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000120', null, 5, current_date, 'Caja a banco', null
   )$$,
   'cash to bank transfer succeeds'
 );
@@ -171,6 +175,39 @@ select is(
   'void transfer creates one journal reversal'
 );
 select lives_ok(
+  $$select public.void_transfer(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    (select transfer_group_id from public.transactions where transfer_group_id is not null limit 1),
+    'repetir anulacion'
+  )$$,
+  'void transfer is idempotent'
+);
+select throws_ok(
+  $$select public.transfer_funds(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000124', null,
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000125', null, 5, current_date, 'USD sin tasa', null
+  )$$,
+  '23514', null, 'USD transfer without rate asks for an exchange rate'
+);
+select lives_ok(
+  $$select public.transfer_funds(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000124', null,
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000125', null, 5, current_date, 'USD con tasa', 60
+  )$$,
+  'USD transfer with exchange rate succeeds'
+);
+select is(
+  (select min(l.exchange_rate) from public.journal_lines l join public.journal_entries e on e.id = l.entry_id
+   where e.source_type = 'transaction_transfer' and e.source_id = (
+     select transfer_group_id from public.transactions where note = 'USD con tasa' limit 1
+   )),
+  60::numeric,
+  'USD transfer stores exchange rate on journal lines'
+);
+update public.accounting_periods set status = 'closed' where dealer_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101';
+select lives_ok(
   $$select public.close_cash_box(
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000121', 95, 'Faltante con cuenta'
@@ -178,12 +215,19 @@ select lives_ok(
   'cash count with adjustment account closes successfully'
 );
 select is(
-  (select count(*) from public.transactions t join public.journal_entries e
-    on e.source_type = 'manual_transaction' and e.source_id = t.id and e.status = 'posted'
+  (select count(*) from public.transactions t
    where t.cash_box_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000121'
-     and t.origin_type = 'audit_adjustment' and t.type = 'expense' and t.amount = 5),
+     and t.origin_type = 'audit_adjustment'
+     and not exists (select 1 from public.journal_entries e where e.source_type = 'manual_transaction' and e.source_id = t.id)),
   1::bigint,
-  'cash count shortage creates an adjustment movement and journal entry'
+  'cash adjustment in closed period remains unposted'
+);
+select is(
+  (select count(*) from public.transactions t
+    where t.cash_box_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000121'
+      and t.origin_type = 'audit_adjustment' and t.type = 'expense' and t.amount = 5),
+  1::bigint,
+  'cash count shortage creates an adjustment movement'
 );
 select lives_ok(
   $$select public.close_cash_box(
@@ -201,8 +245,16 @@ select is(
   'cash count without adjustment account remains unposted'
 );
 select ok(
-  not has_function_privilege('authenticated', 'public.post_manual_transaction(uuid)', 'execute'),
+  not has_function_privilege('authenticated', 'public.post_manual_transaction(uuid, uuid)', 'execute'),
   'authenticated users cannot post manual entries directly'
+);
+select ok(
+  has_column_privilege('authenticated', 'public.cash_boxes', 'accounting_account_id', 'UPDATE')
+    and has_column_privilege('authenticated', 'public.cash_boxes', 'adjustment_account_id', 'UPDATE')
+    and not has_table_privilege('authenticated', 'public.cash_boxes', 'UPDATE')
+    and not has_column_privilege('authenticated', 'public.cash_boxes', 'balance', 'UPDATE')
+    and has_column_privilege('authenticated', 'public.bank_accounts', 'accounting_account_id', 'UPDATE'),
+  'authenticated may update only the explicitly granted cash box accounting columns; bank account retains existing broad update grant'
 );
 select is(
   has_table_privilege('authenticated', 'public.transactions', 'UPDATE'),

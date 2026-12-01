@@ -12,9 +12,10 @@ function query(result: (table: string, op: string, filters: Record<string, unkno
   const self: any = {
     select: () => self,
     insert: (v: unknown) => { op = "insert"; values = v; return self; },
-    update: (v: unknown) => { op = "update"; values = v; return self; },
-    eq: (k: string, v: unknown) => { filters[k] = v; return self; },
-    maybeSingle: async () => result(table, op, filters, values),
+     update: (v: unknown) => { op = "update"; values = v; return self; },
+     eq: (k: string, v: unknown) => { filters[k] = v; return self; },
+     is: (k: string, v: unknown) => { filters[k] = v; return self; },
+     maybeSingle: async () => result(table, op, filters, values),
     single: async () => result(table, op, filters, values)
   };
   return self;
@@ -31,7 +32,7 @@ vi.mock("@/lib/server-action", () => ({
       : Promise.resolve({ error: "Acceso denegado. No tienes permisos para este módulo." })
 }));
 
-import { createTransactionAction, voidTransactionAction, voidTransferAction } from "@/app/(dashboard)/finance/actions";
+import { createTransactionAction, postTransactionAction, voidTransactionAction, voidTransferAction } from "@/app/(dashboard)/finance/actions";
 
 function form(values: Record<string, string>) {
   const result = new FormData();
@@ -48,7 +49,11 @@ describe("finance movement accounting actions", () => {
         ? { data: { currency: "DOP", is_active: true }, error: null }
         : { data: { id: "transaction-1" }, error: null }, table));
     mocks.adminFrom.mockImplementation((table: string) => query((_t, op) =>
-      op === "select" ? { data: { origin_type: "manual" }, error: null } : { data: { id: "transaction-1" }, error: null }, table));
+      op === "select"
+        ? table === "transactions"
+          ? { data: { id: "transaction-1", origin_type: "manual", record_status: "active" }, error: null }
+          : { data: null, error: null }
+        : { data: { id: "transaction-1" }, error: null }, table));
     mocks.adminRpc.mockResolvedValue({ data: "entry-1", error: null });
   });
 
@@ -80,7 +85,7 @@ describe("finance movement accounting actions", () => {
     }));
     expect(result).toEqual({ success: "Movimiento registrado" });
     expect(mocks.serverFrom).toHaveBeenCalledWith("transactions");
-    expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", { p_transaction_id: "transaction-1" });
+    expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", { p_transaction_id: "transaction-1", p_counterparty_account_id: null });
   });
 
   it("guarda documento y referencia y no contabiliza si falta contrapartida", async () => {
@@ -90,6 +95,47 @@ describe("finance movement accounting actions", () => {
     }));
     expect(result).toEqual({ success: "Movimiento registrado" });
     expect(mocks.serverFrom).toHaveBeenCalledWith("transactions");
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("contabiliza un movimiento pendiente con su contrapartida", async () => {
+    const result = await postTransactionAction({}, form({ transaction_id: "transaction-1", counterparty_account_id: "account-1" }));
+    expect(result).toEqual({ success: "Movimiento contabilizado" });
+    expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", {
+      p_transaction_id: "transaction-1",
+      p_counterparty_account_id: "account-1"
+    });
+    expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({
+      action: "update",
+      entity: "transaction",
+      entityId: "transaction-1",
+      dealerId: "dealer-1"
+    }));
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/finance");
+  });
+
+  it("no consulta ni contabiliza si el permiso financiero es denegado", async () => {
+    mocks.allowed = false;
+    const result = await postTransactionAction({}, form({ transaction_id: "transaction-1", counterparty_account_id: "account-1" }));
+    expect(result).toEqual({ error: "Acceso denegado. No tienes permisos para este módulo." });
+    expect(mocks.adminFrom).not.toHaveBeenCalled();
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("rechaza movimientos de otro dealer antes del RPC", async () => {
+    mocks.adminFrom.mockImplementation((table: string) => query(() => ({ data: null, error: null }), table));
+    const result = await postTransactionAction({}, form({ transaction_id: "foreign", counterparty_account_id: "account-1" }));
+    expect(result).toEqual({ error: "El movimiento no existe para este concesionario" });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("rechaza contabilizar un movimiento que ya tiene asiento", async () => {
+    mocks.adminFrom.mockImplementation((table: string) => query((_t, op) =>
+      table === "transactions"
+        ? { data: { id: "transaction-1", record_status: "active", origin_type: "manual" }, error: null }
+        : { data: { id: "entry-1" }, error: null }, table));
+    const result = await postTransactionAction({}, form({ transaction_id: "transaction-1", counterparty_account_id: "account-1" }));
+    expect(result).toEqual({ error: "El movimiento ya está contabilizado" });
     expect(mocks.adminRpc).not.toHaveBeenCalled();
   });
 

@@ -39,8 +39,8 @@ export default async function FinancePage() {
   const today = new Date().toISOString().slice(0, 10);
   const openBoxes = (boxes ?? []).filter((b) => b.is_active && b.open_at && !b.closed_at);
   const transferOptions = [
-    ...(accounts ?? []).map((a) => ({ value: `bank:${a.id}`, label: `Banco · ${a.name} (${a.currency})` })),
-    ...openBoxes.map((b) => ({ value: `cash:${b.id}`, label: `Caja · ${b.name} (${b.currency})` }))
+    ...(accounts ?? []).map((a) => ({ value: `bank:${a.id}`, label: `Banco · ${a.name} (${a.currency})`, currency: a.currency })),
+    ...openBoxes.map((b) => ({ value: `cash:${b.id}`, label: `Caja · ${b.name} (${b.currency})`, currency: b.currency }))
   ];
   const cashBoxOptions = openBoxes.map((b) => ({ id: b.id, name: b.name, currency: b.currency }));
 

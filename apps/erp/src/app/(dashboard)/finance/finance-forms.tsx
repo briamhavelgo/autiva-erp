@@ -11,6 +11,7 @@ import {
   payCommissionAction,
   registerSupplierPayablePaymentAction,
   registerReceiptAction,
+  postTransactionAction,
   toggleCashBoxActiveAction,
   transferFundsAction,
   updateCashBoxAction,
@@ -35,6 +36,7 @@ export interface CashBoxOption {
 export interface TransferOption {
   value: string;
   label: string;
+  currency: string;
 }
 
 export interface AccountingAccountOption {
@@ -438,7 +440,24 @@ export function VoidTransferButton({ transferGroupId }: { transferGroupId: strin
   );
 }
 
+export function PostTransactionButton({ transactionId, accounts }: { transactionId: string; accounts: AccountingAccountOption[] }) {
+  return (
+    <FormDialog
+      title="Contabilizar movimiento"
+      description="Selecciona la cuenta contable de contrapartida para generar el asiento."
+      action={postTransactionAction}
+      submitLabel="Contabilizar"
+      hiddenInputs={[{ name: "transaction_id", value: transactionId }]}
+      trigger={<Button size="sm" variant="outline">Contabilizar</Button>}
+    >
+      <AccountingAccountSelect name="counterparty_account_id" label="Contrapartida contable" accounts={accounts} />
+    </FormDialog>
+  );
+}
+
 export function TransferDialog({ options, today }: { options: TransferOption[]; today: string }) {
+  const [from, setFrom] = useState("");
+  const transferCurrency = options.find((option) => option.value === from)?.currency;
   return (
     <FormDialog
       title="Transferencia interna"
@@ -450,13 +469,19 @@ export function TransferDialog({ options, today }: { options: TransferOption[]; 
       <div className="grid gap-3">
         <div className="grid gap-2">
           <Label>Origen *</Label>
-          <Select name="from" required>
+            <Select name="from" required value={from} onValueChange={setFrom}>
             <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
             <SelectContent>
               {options.length ? options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>) : <SelectEmpty>No hay cuentas ni cajas disponibles.</SelectEmpty>}
             </SelectContent>
           </Select>
         </div>
+        {transferCurrency === "USD" ? (
+          <div className="grid gap-2">
+            <Label htmlFor="transfer-exchange-rate">Tasa DOP por USD *</Label>
+            <Input id="transfer-exchange-rate" name="exchange_rate" type="number" min="0.000001" step="0.000001" required />
+          </div>
+        ) : null}
         <div className="grid gap-2">
           <Label>Destino *</Label>
           <Select name="to" required>

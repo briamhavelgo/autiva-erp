@@ -18,6 +18,8 @@ alter table public.cash_boxes
   foreign key (dealer_id, adjustment_account_id)
   references public.accounting_accounts (dealer_id, id) on delete restrict;
 
+grant update (accounting_account_id, adjustment_account_id) on public.cash_boxes to authenticated;
+
 alter table public.transactions
   add column counterparty_account_id uuid,
   add column document_number text,
@@ -102,7 +104,8 @@ before insert on public.transactions
 for each row execute function public.classify_finance_transaction_origin();
 revoke all on function public.classify_finance_transaction_origin() from public, anon, authenticated;
 
-create or replace function public.post_manual_transaction(p_transaction_id uuid)
+drop function if exists public.post_manual_transaction(uuid);
+create function public.post_manual_transaction(p_transaction_id uuid, p_counterparty_account_id uuid)
 returns uuid
 language plpgsql
 security definer
@@ -125,6 +128,12 @@ begin
   if not found then
     raise exception 'El movimiento no existe' using errcode = 'P0002';
   end if;
+  if p_counterparty_account_id is not null then
+    update public.transactions
+    set counterparty_account_id = p_counterparty_account_id
+    where id = v_transaction.id and dealer_id = v_transaction.dealer_id
+    returning * into v_transaction;
+  end if;
   select e.id into v_entry_id
   from public.journal_entries e
   where e.dealer_id = v_transaction.dealer_id
@@ -137,7 +146,7 @@ begin
   if v_transaction.record_status <> 'active' then
     raise exception 'No se puede contabilizar un movimiento anulado' using errcode = '23514';
   end if;
-  if v_transaction.origin_type not in ('manual', 'audit_adjustment') then
+  if v_transaction.origin_type not in ('legacy', 'manual', 'audit_adjustment') then
     raise exception 'Solo se contabilizan movimientos manuales o ajustes de arqueo' using errcode = '23514';
   end if;
   if v_transaction.counterparty_account_id is null then
@@ -225,8 +234,8 @@ begin
   return v_entry_id;
 end;
 $function$;
-revoke all on function public.post_manual_transaction(uuid) from public, anon, authenticated;
-grant execute on function public.post_manual_transaction(uuid) to service_role;
+revoke all on function public.post_manual_transaction(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.post_manual_transaction(uuid, uuid) to service_role;
 
 create or replace function public.void_transaction_internal(
   p_dealer_id uuid, p_actor_id uuid, p_transaction_id uuid, p_reason text, p_allow_automatic boolean
@@ -296,9 +305,11 @@ $function$;
 revoke all on function public.void_transaction(uuid, uuid, uuid, text) from public, anon, authenticated;
 grant execute on function public.void_transaction(uuid, uuid, uuid, text) to service_role;
 
-create or replace function public.transfer_funds(
+drop function public.transfer_funds(uuid, uuid, uuid, uuid, uuid, uuid, numeric, date, text);
+create function public.transfer_funds(
   p_dealer_id uuid, p_actor_id uuid, p_from_bank_id uuid, p_from_cash_id uuid,
-  p_to_bank_id uuid, p_to_cash_id uuid, p_amount numeric, p_date date, p_note text
+  p_to_bank_id uuid, p_to_cash_id uuid, p_amount numeric, p_date date, p_note text,
+  p_exchange_rate numeric
 )
 returns void
 language plpgsql
@@ -359,6 +370,9 @@ begin
   if v_from_currency <> v_to_currency then
     raise exception 'El origen y el destino deben usar la misma moneda' using errcode = '23514';
   end if;
+  if v_from_currency = 'USD' and (p_exchange_rate is null or p_exchange_rate <= 0) then
+    raise exception 'Indica una tasa de cambio positiva para transferencias en USD' using errcode = '23514';
+  end if;
   insert into public.transactions (
     dealer_id, bank_account_id, cash_box_id, type, amount, currency, counterparty,
     category, note, date, created_by, origin_type, transfer_group_id
@@ -379,23 +393,22 @@ begin
       and role = case when p_to_bank_id is not null then 'bank' else 'cash' end;
   end if;
   if v_from_account is not null and v_to_account is not null then
-    if v_from_currency = 'USD' then
-      raise exception 'Configure una tasa de cambio para contabilizar transferencias en USD' using errcode = '23514';
-    end if;
     insert into public.journal_entries (dealer_id, entry_date, description, source_type, source_id, created_by)
     values (p_dealer_id, p_date, coalesce(nullif(btrim(p_note), ''), 'Transferencia interna'),
       'transaction_transfer', v_group_id, p_actor_id) returning id into v_entry_id;
     insert into public.journal_lines (
-      dealer_id, entry_id, account_id, debit, credit, currency, base_debit, base_credit, memo
+      dealer_id, entry_id, account_id, debit, credit, currency, base_debit, base_credit, exchange_rate, memo
     ) values
-      (p_dealer_id, v_entry_id, v_to_account, p_amount, 0, v_from_currency, p_amount, 0, p_note),
-      (p_dealer_id, v_entry_id, v_from_account, 0, p_amount, v_from_currency, 0, p_amount, p_note);
+      (p_dealer_id, v_entry_id, v_to_account, p_amount, 0, v_from_currency,
+       round(p_amount * coalesce(p_exchange_rate, 1), 2), 0, case when v_from_currency = 'USD' then p_exchange_rate end, p_note),
+      (p_dealer_id, v_entry_id, v_from_account, 0, p_amount, v_from_currency,
+       0, round(p_amount * coalesce(p_exchange_rate, 1), 2), case when v_from_currency = 'USD' then p_exchange_rate end, p_note);
     perform public.post_journal_entry(v_entry_id);
   end if;
 end;
 $function$;
-revoke all on function public.transfer_funds(uuid, uuid, uuid, uuid, uuid, uuid, numeric, date, text) from public, anon, authenticated;
-grant execute on function public.transfer_funds(uuid, uuid, uuid, uuid, uuid, uuid, numeric, date, text) to service_role;
+revoke all on function public.transfer_funds(uuid, uuid, uuid, uuid, uuid, uuid, numeric, date, text, numeric) from public, anon, authenticated;
+grant execute on function public.transfer_funds(uuid, uuid, uuid, uuid, uuid, uuid, numeric, date, text, numeric) to service_role;
 
 create or replace function public.void_transfer(p_dealer_id uuid, p_actor_id uuid, p_group_id uuid, p_reason text)
 returns void
@@ -419,6 +432,15 @@ begin
   where dealer_id = p_dealer_id and transfer_group_id = p_group_id and origin_type = 'transfer_leg';
   if v_count <> 2 then raise exception 'La transferencia está incompleta o no existe' using errcode = '23514'; end if;
   if exists (select 1 from public.transactions where dealer_id = p_dealer_id and transfer_group_id = p_group_id and record_status <> 'active') then
+    if (select count(*) from public.transactions where dealer_id = p_dealer_id and transfer_group_id = p_group_id and record_status = 'voided') = 2
+      and not exists (
+        select 1 from public.journal_entries e
+        where e.dealer_id = p_dealer_id and e.source_type = 'transaction_transfer'
+          and e.source_id = p_group_id and e.reversal_of is null and e.status = 'posted'
+          and not exists (select 1 from public.journal_entries r where r.reversal_of = e.id)
+      ) then
+      return;
+    end if;
     raise exception 'La transferencia ya fue anulada parcialmente' using errcode = '23514';
   end if;
   select id into v_entry_id from public.journal_entries
@@ -478,8 +500,12 @@ begin
       abs(v_difference), v_box.currency, 'Ajuste de arqueo',
       nullif(btrim(p_notes), ''), current_date, p_actor_id, 'audit_adjustment', v_box.adjustment_account_id
     ) returning id into v_transaction_id;
-    if v_box.adjustment_account_id is not null then
-      perform public.post_manual_transaction(v_transaction_id);
+    if v_box.adjustment_account_id is not null and exists (
+      select 1 from public.accounting_periods p
+      where p.dealer_id = p_dealer_id and p.status = 'open'
+        and p.starts_on <= current_date and p.ends_on >= current_date
+    ) then
+      perform public.post_manual_transaction(v_transaction_id, null);
     end if;
   end if;
   update public.cash_boxes set balance = p_counted_balance, closed_at = now()

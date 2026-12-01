@@ -18,6 +18,7 @@ import {
   TransferDialog,
   VoidTransactionButton,
   VoidTransferButton,
+  PostTransactionButton,
   AccountingAccountSelect,
   type AccountingAccountOption,
   type BranchOption,
@@ -187,7 +188,7 @@ function BankAccountFields({ account, accountingAccounts }: { account?: AccountR
   );
 }
 
-const txnColumns = (role: string): Column<TxnRow>[] => [
+const txnColumns = (role: string, accountingAccounts: AccountingAccountOption[], showPost: boolean): Column<TxnRow>[] => [
   { key: "date", header: "Fecha", sortValue: (t) => t.date, cell: (t) => <span className="whitespace-nowrap text-xs">{fmtDate(t.date)}</span> },
   {
     key: "source",
@@ -250,6 +251,8 @@ const txnColumns = (role: string): Column<TxnRow>[] => [
       <RoleGate role={role} module="finance">
         {t.record_status === "voided" ? (
           <span className="text-xs text-muted-foreground" title={t.void_reason ?? undefined}>Anulado</span>
+        ) : showPost && !t.has_journal_entry ? (
+          <PostTransactionButton transactionId={t.id} accounts={accountingAccounts} />
         ) : t.origin_type === "transfer_leg" && t.transfer_group_id ? (
           t.type === "expense" ? <VoidTransferButton transferGroupId={t.transfer_group_id} /> : <span className="text-xs text-muted-foreground">Anulación desde la otra pata</span>
         ) : t.origin_type === "automatic" ? (
@@ -518,7 +521,7 @@ export function FinanceClient({
       <TabsContent value="transactions" className="space-y-4">
         <DataTable
           data={visibleTransactions}
-          columns={txnColumns(role)}
+          columns={txnColumns(role, accountingAccounts, onlyUnposted)}
           searchKeys={["source", "note", "counterparty", "type"]}
           emptyTitle="Sin movimientos"
           pageSize={10}

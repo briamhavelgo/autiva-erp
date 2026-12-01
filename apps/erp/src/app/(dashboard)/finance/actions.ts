@@ -145,7 +145,7 @@ export const createTransactionAction = withPermission("finance", async (formData
   await logAudit({ action: "create", entity: "transaction", entityId: data.id, dealerId });
   if (counterpartyAccountId) {
     const adminSupabase = createSupabaseAdminClient();
-    const { error: postingError } = await adminSupabase.rpc("post_manual_transaction", { p_transaction_id: data.id });
+    const { error: postingError } = await adminSupabase.rpc("post_manual_transaction", { p_transaction_id: data.id, p_counterparty_account_id: null });
     if (postingError) return { error: `Movimiento guardado, pero no se pudo contabilizar: ${postingError.message}` };
   }
   revalidatePath("/finance");
@@ -341,10 +341,13 @@ export const transferFundsAction = withPermission("finance", async (formData: Fo
   const amount = Number(formData.get("amount") ?? 0);
   const date = String(formData.get("date") ?? "").trim() || new Date().toISOString().slice(0, 10);
   const note = String(formData.get("note") ?? "").trim().slice(0, 500) || null;
+  const exchangeRateValue = String(formData.get("exchange_rate") ?? "").trim();
+  const exchangeRate = exchangeRateValue ? Number(exchangeRateValue) : null;
   if (!from || !to) return { error: "Selecciona el origen y el destino" };
   if (from.kind === to.kind && from.id === to.id) return { error: "El origen y el destino deben ser diferentes" };
   if (!Number.isFinite(amount) || amount <= 0) return { error: "Monto inválido" };
   if (!isValidDate(date)) return { error: "La fecha de la transferencia no es válida" };
+  if (exchangeRate !== null && (!Number.isFinite(exchangeRate) || exchangeRate <= 0)) return { error: "La tasa de cambio debe ser mayor que cero" };
 
   const adminSupabase = createSupabaseAdminClient();
   const { error } = await adminSupabase.rpc("transfer_funds", {
@@ -356,7 +359,8 @@ export const transferFundsAction = withPermission("finance", async (formData: Fo
     p_to_cash_id: to.kind === "cash" ? to.id : null,
     p_amount: amount,
     p_date: date,
-    p_note: note
+    p_note: note,
+    p_exchange_rate: exchangeRate
   });
   if (error) return { error: rpcErrorMessage(error.message) };
   await logAudit({ action: "create", entity: "fund_transfer", entityId: undefined, meta: { from: `${from.kind}:${from.id}`, to: `${to.kind}:${to.id}`, amount, date }, dealerId });
@@ -364,6 +368,43 @@ export const transferFundsAction = withPermission("finance", async (formData: Fo
   if (from.kind === "cash") revalidatePath(`/finance/cash-boxes/${from.id}`);
   if (to.kind === "cash") revalidatePath(`/finance/cash-boxes/${to.id}`);
   return { success: "Transferencia registrada" };
+});
+
+export const postTransactionAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+  const transactionId = String(formData.get("transaction_id") ?? "").trim();
+  const counterpartyAccountId = String(formData.get("counterparty_account_id") ?? "").trim();
+  if (!transactionId) return { error: "Movimiento requerido" };
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { data: transaction, error: transactionError } = await adminSupabase
+    .from("transactions")
+    .select("id, record_status, origin_type")
+    .eq("id", transactionId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (transactionError || !transaction) return { error: "El movimiento no existe para este concesionario" };
+  if (transaction.record_status !== "active") return { error: "No se puede contabilizar un movimiento anulado" };
+  if (!counterpartyAccountId || counterpartyAccountId === "__none") return { error: "Selecciona una cuenta de contrapartida" };
+  const { data: existingEntry, error: entryError } = await adminSupabase
+    .from("journal_entries")
+    .select("id")
+    .eq("dealer_id", dealerId)
+    .eq("source_type", "manual_transaction")
+    .eq("source_id", transactionId)
+    .is("reversal_of", null)
+    .eq("status", "posted")
+    .maybeSingle();
+  if (entryError) return { error: entryError.message };
+  if (existingEntry) return { error: "El movimiento ya está contabilizado" };
+
+  const { error } = await adminSupabase.rpc("post_manual_transaction", {
+    p_transaction_id: transactionId,
+    p_counterparty_account_id: counterpartyAccountId
+  });
+  if (error) return { error: error.message };
+  await logAudit({ action: "update", entity: "transaction", entityId: transactionId, meta: { to: "posted", counterpartyAccountId }, dealerId });
+  revalidatePath("/finance");
+  return { success: "Movimiento contabilizado" };
 });
 
 export const voidTransferAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
