@@ -4,82 +4,123 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
+import { readPaginatedRows } from "@/lib/read-paginated-rows";
 import { suggestBankMatches, type SupportedCurrency } from "@/lib/bank-reconciliation";
+import { hasExceededRowLimit } from "@/lib/bank-reconciliation-pagination";
 import { canViewModule } from "@/lib/permissions";
 import { BankReconciliationClient } from "./bank-reconciliation-client";
 
-export default async function BankReconciliationPage({
-  searchParams
-}: {
-  searchParams: Promise<Record<string, string | undefined>>;
-}) {
-  const filters = await searchParams;
+const PAGE_SIZE = 25;
+const MAX_ROWS = 100_000;
+type Params = Record<string, string | undefined>;
+
+function monthRange(value: string | undefined): { month: string; from: string; to: string } {
+  const month = value && /^\d{4}-(0[1-9]|1[0-2])$/.test(value)
+    ? value
+    : new Date().toISOString().slice(0, 7);
+  const from = `${month}-01`;
+  const to = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
+  return { month, from, to };
+}
+
+function pageHref(params: Params, page: number): string {
+  const search = new URLSearchParams();
+  if (params.bank_account_id) search.set("bank_account_id", params.bank_account_id);
+  if (params.month) search.set("month", params.month);
+  search.set("page", String(page));
+  return `/accounting/bank-reconciliation?${search.toString()}`;
+}
+
+export default async function BankReconciliationPage({ searchParams }: { searchParams: Promise<Params> }) {
+  const params = await searchParams;
+  const { month, from, to } = monthRange(params.month);
+  const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
   const session = await requireActiveDealer();
   if (!canViewModule(session.profile.role, "finance")) notFound();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
-
   const { data: accounts } = await supabase
     .from("bank_accounts")
-    .select("id, name, currency")
+    .select("id, name, currency, balance, opening_balance_cents")
     .eq("dealer_id", dealerId)
     .eq("is_active", true)
     .order("name");
-
   const accountList = accounts ?? [];
-  const selectedAccountId = accountList.find((a) => a.id === filters.bank_account_id)?.id ?? accountList[0]?.id ?? "";
+  const selectedAccount = accountList.find((account) => account.id === params.bank_account_id) ?? accountList[0];
+  const selectedAccountId = selectedAccount?.id ?? "";
+  const candidateEnd = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 3)).toISOString().slice(0, 10);
 
-  const [{ data: imports }, { data: lines }, { data: transactions }] = selectedAccountId
-    ? await Promise.all([
-        supabase
-          .from("bank_statement_imports")
-          .select("id, file_name, currency, status, total_lines, imported_at, file_sha256")
-          .eq("dealer_id", dealerId)
-          .eq("bank_account_id", selectedAccountId)
-          .order("imported_at", { ascending: false })
-          .limit(20),
-        supabase
-          .from("bank_statement_lines")
-          .select("id, posted_on, description, reference, debit_cents, credit_cents, currency, status, review_note")
-          .eq("dealer_id", dealerId)
-          .eq("bank_account_id", selectedAccountId)
-          .neq("status", "reversed")
-          .order("posted_on", { ascending: false })
-          .limit(100),
-        supabase
-          .from("transactions")
-          .select("id, bank_account_id, type, amount, currency, date, note, counterparty")
-          .eq("dealer_id", dealerId)
-          .eq("bank_account_id", selectedAccountId)
-          .order("date", { ascending: false })
-          .limit(200)
-      ])
-    : [{ data: [] }, { data: [] }, { data: [] }];
+  const [{ data: imports }, { data: lines, count: lineCount }, { data: latestStatementLine }, { count: reconciledCount }, transactions, matchedLines] =
+    selectedAccountId
+      ? await Promise.all([
+          supabase.from("bank_statement_imports")
+            .select("id, file_name, currency, status, total_lines, imported_at, file_sha256")
+            .eq("dealer_id", dealerId).eq("bank_account_id", selectedAccountId)
+            .order("imported_at", { ascending: false }).limit(20),
+          supabase.from("bank_statement_lines")
+            .select("id, import_id, posted_on, line_no, description, reference, debit_cents, credit_cents, balance_cents, currency, status, review_note", { count: "exact" })
+            .eq("dealer_id", dealerId).eq("bank_account_id", selectedAccountId)
+            .gte("posted_on", from).lte("posted_on", to)
+            .order("posted_on", { ascending: false }).order("line_no", { ascending: false })
+            .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1),
+          supabase.from("bank_statement_lines").select("balance_cents")
+            .eq("dealer_id", dealerId).eq("bank_account_id", selectedAccountId)
+            .gte("posted_on", from).lte("posted_on", to).not("balance_cents", "is", null)
+            .order("posted_on", { ascending: false }).order("line_no", { ascending: false }).limit(1).maybeSingle(),
+          supabase.from("bank_statement_lines").select("id", { count: "exact", head: true })
+            .eq("dealer_id", dealerId).eq("bank_account_id", selectedAccountId)
+            .gte("posted_on", from).lte("posted_on", to).eq("status", "matched"),
+          readPaginatedRows((offset, end) => supabase.from("transactions")
+            .select("id, bank_account_id, type, amount, currency, date, created_at, note, counterparty, record_status")
+            .eq("dealer_id", dealerId).eq("bank_account_id", selectedAccountId).lte("date", candidateEnd)
+            .order("date").order("created_at").order("id").range(offset, end), 1000, MAX_ROWS),
+          readPaginatedRows((offset, end) => supabase.from("bank_statement_lines")
+            .select("matched_transaction_id").eq("dealer_id", dealerId).eq("bank_account_id", selectedAccountId)
+            .eq("status", "matched").not("matched_transaction_id", "is", null)
+            .order("matched_transaction_id").range(offset, end), 1000, MAX_ROWS)
+        ])
+      : [{ data: [] }, { data: [], count: 0 }, { data: null }, { count: 0 }, [], []];
 
+  if (hasExceededRowLimit([transactions.length, matchedLines.length], MAX_ROWS)) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Conciliación bancaria" description="Importación idempotente de extractos CSV y conciliación asistida por cuenta bancaria" />
+        <p role="alert" className="text-destructive">
+          No se puede calcular el resumen: se alcanzó el límite de 100,000 filas y los datos podrían estar incompletos.
+        </p>
+      </div>
+    );
+  }
+
+  const matchedTransactionIds = new Set(matchedLines.map(({ matched_transaction_id }) => matched_transaction_id));
+  const activeTransactions = transactions.filter((tx) => tx.record_status === "active");
+  const closingBookBalance = (selectedAccount?.opening_balance_cents ?? 0)
+    + activeTransactions.filter((tx) => tx.date <= to)
+      .reduce((total, tx) => total + (tx.type === "income" ? 1 : -1) * Math.round(Number(tx.amount) * 100), 0);
+  const monthlyTransactions = activeTransactions.filter((tx) => tx.date >= from && tx.date <= to);
+  const inTransit = monthlyTransactions.filter((tx) => !matchedTransactionIds.has(tx.id)).length;
+  const candidates = transactions.filter((tx) =>
+    tx.record_status === "active"
+    && !matchedTransactionIds.has(tx.id)
+    && tx.date >= new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1) - 3 * 86_400_000).toISOString().slice(0, 10)
+  );
   const suggestions = suggestBankMatches({
     dealerId,
     bankAccountId: selectedAccountId,
     lines: (lines ?? []).map((line) => ({
-      id: line.id,
-      postedOn: line.posted_on,
-      debitCents: line.debit_cents,
-      creditCents: line.credit_cents,
-      currency: line.currency as SupportedCurrency,
-      status: line.status
+      id: line.id, postedOn: line.posted_on, debitCents: line.debit_cents, creditCents: line.credit_cents,
+      currency: line.currency as SupportedCurrency, status: line.status
     })),
-    transactions: (transactions ?? []).map((tx) => ({
-      id: tx.id,
-      dealerId,
-      bankAccountId: tx.bank_account_id,
+    transactions: candidates.map((tx) => ({
+      id: tx.id, dealerId, bankAccountId: tx.bank_account_id,
       type: tx.type === "income" ? "income" : "expense",
-      amountCents: Math.round(Number(tx.amount) * 100),
-      currency: tx.currency as SupportedCurrency,
-      date: tx.date,
-      note: tx.note,
-      counterparty: tx.counterparty
+      amountCents: Math.round(Number(tx.amount) * 100), currency: tx.currency as SupportedCurrency,
+      date: tx.date, note: tx.note, counterparty: tx.counterparty,
+      recordStatus: tx.record_status, reconciled: matchedTransactionIds.has(tx.id)
     }))
   });
-  const suggestionsByLineId = new Map(suggestions.map((s) => [s.lineId, s]));
+  const suggestionsByLineId = new Map(suggestions.map((suggestion) => [suggestion.lineId, suggestion]));
+  const totalPages = Math.max(1, Math.ceil((lineCount ?? 0) / PAGE_SIZE));
 
   return (
     <div className="space-y-6">
@@ -89,35 +130,36 @@ export default async function BankReconciliationPage({
         <Button asChild variant="outline" size="sm"><Link href="/accounting/reports">Estados financieros y flujo de efectivo</Link></Button>
       </div>
       <BankReconciliationClient
-        accounts={accountList}
+        accounts={accountList.map(({ id, name, currency }) => ({ id, name, currency }))}
         selectedAccountId={selectedAccountId}
+        month={month}
+        exportFrom={from}
+        exportTo={to}
+        summary={{
+          closingBookBalance: closingBookBalance / 100,
+          currentBookBalance: Number(selectedAccount?.balance ?? 0),
+          statementBalance: latestStatementLine?.balance_cents == null ? null : latestStatementLine.balance_cents / 100,
+          inTransit,
+          reconciledCount: reconciledCount ?? 0,
+          currency: selectedAccount?.currency ?? "DOP"
+        }}
+        page={page}
+        totalPages={totalPages}
+        totalLines={lineCount ?? 0}
+        previousHref={page > 1 ? pageHref({ ...params, month }, page - 1) : undefined}
+        nextHref={page < totalPages ? pageHref({ ...params, month }, page + 1) : undefined}
         imports={(imports ?? []).map((imp) => ({
-          id: imp.id,
-          fileName: imp.file_name,
-          currency: imp.currency,
-          status: imp.status,
-          totalLines: imp.total_lines,
-          importedAt: imp.imported_at,
-          fileSha256: imp.file_sha256
+          id: imp.id, fileName: imp.file_name, currency: imp.currency, status: imp.status,
+          totalLines: imp.total_lines, importedAt: imp.imported_at, fileSha256: imp.file_sha256
         }))}
         lines={(lines ?? []).map((line) => {
-          const sug = suggestionsByLineId.get(line.id);
+          const suggestion = suggestionsByLineId.get(line.id);
           return {
-            id: line.id,
-            postedOn: line.posted_on,
-            description: line.description,
-            reference: line.reference,
-            debitCents: line.debit_cents,
-            creditCents: line.credit_cents,
-            currency: line.currency,
-            status: line.status,
-            reviewNote: line.review_note,
-            suggestionStatus: sug?.status ?? "none",
-            candidates: (sug?.candidates ?? []).map((c) => ({
-              id: c.id,
-              date: c.date,
-              note: c.note,
-              amountCents: c.amountCents
+            id: line.id, postedOn: line.posted_on, description: line.description, reference: line.reference,
+            debitCents: line.debit_cents, creditCents: line.credit_cents, currency: line.currency,
+            status: line.status, reviewNote: line.review_note, suggestionStatus: suggestion?.status ?? "none",
+            candidates: (suggestion?.candidates ?? []).map((candidate) => ({
+              id: candidate.id, date: candidate.date, note: candidate.note, amountCents: candidate.amountCents
             }))
           };
         })}

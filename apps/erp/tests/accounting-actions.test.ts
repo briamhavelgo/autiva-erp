@@ -53,10 +53,14 @@ import {
   createAccountingAccountAction,
   createAccountingPeriodAction,
   createJournalEntryAction,
+  createJournalReasonAction,
+  cloneJournalEntryAction,
+  deleteJournalEntryAction,
   postJournalEntryAction,
   reopenAccountingPeriodAction,
   retryAccountingEventAction,
   reverseJournalEntryAction,
+  updateJournalEntryAction,
   updateAccountingAccountAction
 } from "@/app/(dashboard)/accounting/actions";
 
@@ -159,6 +163,78 @@ describe("accounting actions", () => {
         ]
       })
     });
+  });
+
+  it("crea un asiento con varias líneas, motivo y número de documento", async () => {
+    const lines = [
+      { account_id: accountA, debit: 70, credit: 0, memo: "Parte uno" },
+      { account_id: accountA, debit: 30, credit: 0, memo: "Parte dos" },
+      { account_id: accountB, debit: 0, credit: 100, memo: "Contrapartida" }
+    ];
+    const result = await createJournalEntryAction({}, form({
+      entry_date: "2026-03-01", description: "Asiento", currency: "DOP",
+      reason: "Reclasificación", document_number: "DOC-12", lines: JSON.stringify(lines)
+    }));
+    expect(result).toEqual({ success: "Asiento creado en borrador" });
+    expect(mocks.rpc).toHaveBeenCalledWith("create_journal_entry", {
+      p_dealer_id: "e6111111-1111-4111-8111-000000000001",
+      p_entry: expect.objectContaining({
+        reason: "Reclasificación", document_number: "DOC-12",
+        lines: [
+          expect.objectContaining({ account_id: accountA, debit: 70, credit: 0, memo: "Parte uno", base_debit: 70 }),
+          expect.objectContaining({ account_id: accountA, debit: 30, credit: 0, memo: "Parte dos", base_debit: 30 }),
+          expect.objectContaining({ account_id: accountB, debit: 0, credit: 100, memo: "Contrapartida", base_credit: 100 })
+        ]
+      })
+    });
+  });
+
+  it("exige permiso financiero para las acciones de diario", async () => {
+    mocks.permissionAllowed = false;
+    const input = form({ entry_id: "entry-1", entry_date: "2026-03-01", description: "Ajuste", lines: "[]" });
+
+    await expect(updateJournalEntryAction({}, input)).resolves.toEqual({ error: "Acceso denegado. No tienes permisos para este módulo." });
+    await expect(deleteJournalEntryAction({}, input)).resolves.toEqual({ error: "Acceso denegado. No tienes permisos para este módulo." });
+    await expect(cloneJournalEntryAction({}, input)).resolves.toEqual({ error: "Acceso denegado. No tienes permisos para este módulo." });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("actualiza las líneas del borrador preservando moneda y calculando importes base con la tasa", async () => {
+    const lines = [
+      { account_id: accountA, debit: 100, credit: 0, currency: "USD", exchange_rate: 58.5, memo: "Cargo" },
+      { account_id: accountB, debit: 0, credit: 100, currency: "USD", exchange_rate: 58.5, memo: "Abono" }
+    ];
+    const result = await updateJournalEntryAction({}, form({
+      entry_id: "entry-1", entry_date: "2026-03-01", description: "Ajuste", currency: "USD",
+      exchange_rate: "58.5", reason: "Reclasificación", document_number: "DOC-13", lines: JSON.stringify(lines)
+    }));
+
+    expect(result).toEqual({ success: "Borrador actualizado" });
+    expect(mocks.rpc).toHaveBeenCalledWith("update_journal_entry_draft", {
+      p_entry_id: "entry-1",
+      p_entry: { entry_date: "2026-03-01", description: "Ajuste", reason: "Reclasificación", document_number: "DOC-13" },
+      p_lines: [
+        expect.objectContaining({ account_id: accountA, currency: "USD", exchange_rate: 58.5, base_debit: 5850, base_credit: 0 }),
+        expect.objectContaining({ account_id: accountB, currency: "USD", exchange_rate: 58.5, base_debit: 0, base_credit: 5850 })
+      ]
+    });
+  });
+
+  it("rechaza editar, eliminar o clonar un asiento de otro dealer", async () => {
+    mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: null, error: null })));
+    const input = form({ entry_id: "foreign-entry", entry_date: "2026-03-01", description: "Ajuste", lines: "[]" });
+
+    await expect(updateJournalEntryAction({}, input)).resolves.toEqual({ error: "Asiento no encontrado" });
+    await expect(deleteJournalEntryAction({}, input)).resolves.toEqual({ error: "Asiento no encontrado" });
+    await expect(cloneJournalEntryAction({}, input)).resolves.toEqual({ error: "Asiento no encontrado" });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("crea un motivo contable", async () => {
+    const result = await createJournalReasonAction({}, form({ name: "Ajuste de inventario" }));
+
+    expect(result).toEqual({ success: "Motivo creado" });
+    expect(mocks.adminFrom).toHaveBeenCalledWith("journal_reasons");
   });
 
   it("contabiliza un asiento y audita el cambio", async () => {
