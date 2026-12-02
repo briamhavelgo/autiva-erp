@@ -788,6 +788,7 @@ export type Database = {
       bank_accounts: {
         Row: {
           account_no: string | null
+          accounting_account_id: string | null
           account_type: string
           balance: number
           created_at: string
@@ -800,6 +801,7 @@ export type Database = {
         }
         Insert: {
           account_no?: string | null
+          accounting_account_id?: string | null
           account_type?: string
           balance?: number
           created_at?: string
@@ -812,6 +814,7 @@ export type Database = {
         }
         Update: {
           account_no?: string | null
+          accounting_account_id?: string | null
           account_type?: string
           balance?: number
           created_at?: string
@@ -823,6 +826,13 @@ export type Database = {
           name?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "bank_accounts_accounting_account_fkey"
+            columns: ["dealer_id", "accounting_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounting_accounts"
+            referencedColumns: ["dealer_id", "id"]
+          },
           {
             foreignKeyName: "bank_accounts_dealer_id_fkey"
             columns: ["dealer_id"]
@@ -1086,6 +1096,8 @@ export type Database = {
       }
       cash_boxes: {
         Row: {
+          adjustment_account_id: string | null
+          accounting_account_id: string | null
           balance: number
           branch_id: string | null
           closed_at: string | null
@@ -1100,6 +1112,8 @@ export type Database = {
           opening_balance: number
         }
         Insert: {
+          adjustment_account_id?: string | null
+          accounting_account_id?: string | null
           balance?: number
           branch_id?: string | null
           closed_at?: string | null
@@ -1115,6 +1129,8 @@ export type Database = {
         }
         Update: {
           balance?: number
+          adjustment_account_id?: string | null
+          accounting_account_id?: string | null
           branch_id?: string | null
           closed_at?: string | null
           created_at?: string
@@ -1128,6 +1144,20 @@ export type Database = {
           opening_balance?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "cash_boxes_accounting_account_fkey"
+            columns: ["dealer_id", "accounting_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounting_accounts"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "cash_boxes_adjustment_account_fkey"
+            columns: ["dealer_id", "adjustment_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounting_accounts"
+            referencedColumns: ["dealer_id", "id"]
+          },
           {
             foreignKeyName: "cash_boxes_branch_id_fkey"
             columns: ["branch_id"]
@@ -6981,6 +7011,12 @@ export type Database = {
       }
       transactions: {
         Row: {
+          counterparty_account_id: string | null
+          document_number: string | null
+          exchange_rate: number | null
+          origin_type: string
+          reference: string | null
+          transfer_group_id: string | null
           amount: number
           bank_account_id: string | null
           cash_box_id: string | null
@@ -7002,6 +7038,12 @@ export type Database = {
           voided_by: string | null
         }
         Insert: {
+          counterparty_account_id?: string | null
+          document_number?: string | null
+          exchange_rate?: number | null
+          origin_type?: string
+          reference?: string | null
+          transfer_group_id?: string | null
           amount?: number
           bank_account_id?: string | null
           cash_box_id?: string | null
@@ -7023,6 +7065,12 @@ export type Database = {
           voided_by?: string | null
         }
         Update: {
+          counterparty_account_id?: string | null
+          document_number?: string | null
+          exchange_rate?: number | null
+          origin_type?: string
+          reference?: string | null
+          transfer_group_id?: string | null
           amount?: number
           bank_account_id?: string | null
           cash_box_id?: string | null
@@ -7044,6 +7092,13 @@ export type Database = {
           voided_by?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "transactions_counterparty_account_fkey"
+            columns: ["dealer_id", "counterparty_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounting_accounts"
+            referencedColumns: ["dealer_id", "id"]
+          },
           {
             foreignKeyName: "transactions_bank_account_id_fkey"
             columns: ["bank_account_id"]
@@ -8543,6 +8598,8 @@ export type Database = {
         Args: { p_actor_id: string; p_cash_box_id: string; p_dealer_id: string }
         Returns: undefined
       }
+      post_manual_transaction: { Args: { p_counterparty_account_id: string | null; p_transaction_id: string }; Returns: string }
+      void_transfer: { Args: { p_actor_id: string; p_dealer_id: string; p_group_id: string; p_reason: string }; Returns: undefined }
       transfer_funds: {
         Args: {
           p_actor_id: string
@@ -8552,6 +8609,7 @@ export type Database = {
           p_from_bank_id: string | null
           p_from_cash_id: string | null
           p_note: string | null
+          p_exchange_rate: number | null
           p_to_bank_id: string | null
           p_to_cash_id: string | null
         }
