@@ -1,10 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useActionState, useState } from "react";
 import Link from "next/link";
+import { toast } from "sonner";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { useToastAction } from "@/lib/use-toast-action";
+import { canEditModule } from "@/lib/permissions";
+import { EVENT_SOURCE_LABELS, EVENT_TYPE_LABELS, eventSourceLabel } from "@/lib/accounting-recovery";
 import {
   closeAccountingPeriodAction,
   createAccountingAccountAction,
@@ -16,6 +19,7 @@ import {
   postJournalEntryAction,
   reopenAccountingPeriodAction,
   retryAccountingEventAction,
+  recoverFailedAccountingEventsAction,
   reverseJournalEntryAction,
   saveAccountingPostingRuleAction,
   updateAccountingAccountAction,
@@ -98,7 +102,6 @@ interface AccountingEvent {
   source_id: string;
   status: string;
   attempts: number;
-  last_error: string | null;
   created_at: string;
 }
 
@@ -355,21 +358,20 @@ function PeriodRow({ period }: { period: { id: string; name: string; starts_on: 
   );
 }
 
-function EventRow({ event }: { event: AccountingEvent }) {
+function EventRow({ event, canEdit }: { event: AccountingEvent; canEdit: boolean }) {
   const retry = useToastAction(retryAccountingEventAction);
   const variant = event.status === "processed" ? "default" : event.status === "failed" ? "destructive" : "secondary";
   return (
     <li className="space-y-1 rounded-lg border p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="font-medium">{event.event_type} · {event.source_type}</p>
+          <p className="font-medium">{EVENT_TYPE_LABELS[event.event_type] ?? event.event_type} · {eventSourceLabel(event.source_type, EVENT_SOURCE_LABELS)}</p>
           <p className="font-mono text-xs text-muted-foreground">{event.source_id}</p>
         </div>
         <Badge variant={variant}>{event.status === "processed" ? "Contabilizado" : event.status === "failed" ? "Fallido" : "Pendiente"}</Badge>
       </div>
-      {event.last_error ? <p className="text-xs text-destructive">{event.last_error}</p> : null}
       <p className="text-xs text-muted-foreground">Intentos: {event.attempts}</p>
-      {event.status !== "processed" ? (
+      {canEdit && event.status !== "processed" ? (
         <form action={retry.submit}>
           <input type="hidden" name="event_id" value={event.id} />
           <Button type="submit" size="sm" variant="outline" disabled={retry.pending}>Reintentar</Button>
@@ -454,7 +456,9 @@ export function AccountingClient({
   reasons,
   postingRules,
   accountingEvents,
-  reconciliationRows = []
+  reconciliationRows = [],
+  failedAccountingEventsCount,
+  role
 }: {
   accounts: AccountOption[];
   periods: { id: string; name: string; starts_on: string; ends_on: string; status: string }[];
@@ -463,11 +467,23 @@ export function AccountingClient({
   postingRules: PostingRule[];
   accountingEvents: AccountingEvent[];
   reconciliationRows?: ReconciliationRow[];
+  failedAccountingEventsCount: number | null;
+  role: string | null;
 }) {
+  const canEditAccounting = canEditModule(role, "finance");
   const [traceFilter, setTraceFilter] = useState("");
   const accountForm = useToastAction(createAccountingAccountAction);
   const periodForm = useToastAction(createAccountingPeriodAction);
   const ruleForm = useToastAction(saveAccountingPostingRuleAction);
+  const [recoveryState, recoverEvents, recoveryPending] = useActionState(
+    async (_previous: { error?: string; success?: string }, formData: FormData) => {
+      const result = await recoverFailedAccountingEventsAction(_previous, formData);
+      if (result.error) toast.error(result.error);
+      if (result.success) toast.success(result.success);
+      return result;
+    },
+    {}
+  );
   const today = new Date().toISOString().slice(0, 10);
   const postableAccounts = accounts.filter((account) => account.is_active && account.is_postable);
   const activePeriods = periods.filter((period) => period.status === "open");
@@ -558,13 +574,13 @@ export function AccountingClient({
       <Card>
         <CardHeader><CardTitle>Reglas de contabilización</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          <form action={ruleForm.submit} className="grid gap-3 sm:grid-cols-4">
+          {canEditAccounting ? <form action={ruleForm.submit} className="grid gap-3 sm:grid-cols-4">
             <div className="space-y-1">
               <Label htmlFor="rule-event">Evento</Label>
               <Select name="event_type" required>
                 <SelectTrigger id="rule-event"><SelectValue placeholder="Selecciona" /></SelectTrigger>
                 <SelectContent>
-                  {EVENT_TYPES.map((event) => <SelectItem key={event} value={event}>{event}</SelectItem>)}
+                  {EVENT_TYPES.map((event) => <SelectItem key={event} value={event}>{EVENT_TYPE_LABELS[event] ?? event}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -589,14 +605,14 @@ export function AccountingClient({
             <div className="flex items-end">
               <Button type="submit" size="sm" disabled={ruleForm.pending}>Guardar regla</Button>
             </div>
-          </form>
+          </form> : null}
           <p className="text-xs text-muted-foreground">Las reglas se guardan como borrador operativo. No activan contabilidad productiva por sí solas.</p>
           <ul className="space-y-1 text-sm">
             {postingRules.map((rule) => {
               const account = accounts.find((candidate) => candidate.id === rule.account_id);
               return (
                 <li key={rule.id} className="flex justify-between gap-2">
-                  <span>{rule.event_type} · {ROLE_LABELS[rule.role] ?? rule.role} ({rule.side === "debit" ? "débito" : "crédito"})</span>
+                  <span>{EVENT_TYPE_LABELS[rule.event_type] ?? rule.event_type} · {ROLE_LABELS[rule.role] ?? rule.role} ({rule.side === "debit" ? "débito" : "crédito"})</span>
                   <span className="text-muted-foreground">{account ? `${account.code} · ${account.name}` : rule.account_id}</span>
                 </li>
               );
@@ -608,9 +624,22 @@ export function AccountingClient({
       <Card>
         <CardHeader><CardTitle>Eventos contables</CardTitle></CardHeader>
         <CardContent className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm">
+            <p className="text-muted-foreground">Eventos fallidos: {failedAccountingEventsCount ?? "No disponible"}</p>
+            {canEditAccounting && failedAccountingEventsCount !== null && failedAccountingEventsCount > 0 ? (
+              <form action={recoverEvents}>
+                <Button type="submit" size="sm" variant="outline" disabled={recoveryPending}>
+                  {recoveryPending ? "Procesando lote…" : "Reintentar fallidos (hasta 25)"}
+                </Button>
+              </form>
+            ) : null}
+            {recoveryState.success || recoveryState.error ? (
+              <p className="basis-full text-xs text-muted-foreground">{recoveryState.success ?? recoveryState.error}</p>
+            ) : null}
+          </div>
           {accountingEvents.length > 0 ? (
-            <ul className="space-y-2">{accountingEvents.map((event) => <EventRow key={event.id} event={event} />)}</ul>
-          ) : <p className="text-sm text-muted-foreground">No hay eventos pendientes.</p>}
+            <ul className="space-y-2">{accountingEvents.map((event) => <EventRow key={event.id} event={event} canEdit={canEditAccounting} />)}</ul>
+          ) : <p className="text-sm text-muted-foreground">{failedAccountingEventsCount === null ? "No se pudo consultar el conteo de eventos fallidos." : failedAccountingEventsCount > 0 ? "No hay eventos fallidos entre los 50 más recientes." : "No hay eventos pendientes."}</p>}
         </CardContent>
       </Card>
 
