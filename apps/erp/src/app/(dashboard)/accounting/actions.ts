@@ -274,37 +274,170 @@ export const reopenAccountingPeriodAction = withPermission("finance", async (for
 export const createJournalEntryAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
   const entryDate = String(formData.get("entry_date") ?? "");
   const description = String(formData.get("description") ?? "").trim();
-  const debitAccountId = String(formData.get("debit_account_id") ?? "");
-  const creditAccountId = String(formData.get("credit_account_id") ?? "");
-  const amount = Number(formData.get("amount") ?? 0);
+  const reasonValue = String(formData.get("reason") ?? "").trim();
+  const reason = reasonValue === "none" ? "" : reasonValue;
+  const documentNumber = String(formData.get("document_number") ?? "").trim();
   const currency = String(formData.get("currency") ?? "DOP");
   const exchangeRate = Number(formData.get("exchange_rate") ?? 0);
 
   if (!isIsoDate(entryDate)) return { error: "Fecha inválida" };
   if (!description) return { error: "Descripción requerida" };
-  if (!debitAccountId || !creditAccountId) return { error: "Selecciona las cuentas del asiento" };
-  if (debitAccountId === creditAccountId) return { error: "Las cuentas deben ser diferentes" };
-  if (!Number.isFinite(amount) || amount <= 0) return { error: "Importe inválido" };
   if (!CURRENCIES.includes(currency as (typeof CURRENCIES)[number])) return { error: "Moneda inválida" };
   const rate = currency === "USD" ? exchangeRate : 1;
   if (!Number.isFinite(rate) || rate <= 0) return { error: "Tasa de cambio requerida" };
-  const baseAmount = round2(amount * rate);
+  const rawLines = String(formData.get("lines") ?? "");
+  let lines: { account_id: string; debit: number; credit: number; memo?: string }[];
+  if (rawLines) {
+    try {
+      lines = JSON.parse(rawLines) as typeof lines;
+    } catch {
+      return { error: "Líneas del asiento inválidas" };
+    }
+  } else {
+    const debitAccountId = String(formData.get("debit_account_id") ?? "");
+    const creditAccountId = String(formData.get("credit_account_id") ?? "");
+    const amount = Number(formData.get("amount") ?? 0);
+    if (!debitAccountId || !creditAccountId) return { error: "Selecciona las cuentas del asiento" };
+    if (debitAccountId === creditAccountId) return { error: "Las cuentas deben ser diferentes" };
+    if (!Number.isFinite(amount) || amount <= 0) return { error: "Importe inválido" };
+    lines = [{ account_id: debitAccountId, debit: amount, credit: 0 }, { account_id: creditAccountId, debit: 0, credit: amount }];
+  }
+  if (!Array.isArray(lines) || lines.length < 2 || lines.some((line) =>
+    !line || typeof line.account_id !== "string" || !line.account_id ||
+    !Number.isFinite(Number(line.debit)) || !Number.isFinite(Number(line.credit)) ||
+    Number(line.debit) < 0 || Number(line.credit) < 0 ||
+    (Number(line.debit) > 0) === (Number(line.credit) > 0)
+  )) return { error: "Líneas del asiento inválidas" };
+  const debitTotal = round2(lines.reduce((sum, line) => sum + Number(line.debit), 0));
+  const creditTotal = round2(lines.reduce((sum, line) => sum + Number(line.credit), 0));
+  if (debitTotal <= 0 || debitTotal !== creditTotal) return { error: "El asiento debe estar balanceado" };
 
   const supabase = await createSupabaseServerClient();
   const payload = {
     entry_date: entryDate,
     description,
-    lines: [
-      { account_id: debitAccountId, debit: amount, credit: 0, currency, base_debit: baseAmount, base_credit: 0, exchange_rate: currency === "USD" ? rate : null },
-      { account_id: creditAccountId, debit: 0, credit: amount, currency, base_debit: 0, base_credit: baseAmount, exchange_rate: currency === "USD" ? rate : null }
-    ]
+    reason: reason || null,
+    document_number: documentNumber || null,
+    lines: lines.map((line) => ({
+      ...line,
+      currency,
+      base_debit: round2(Number(line.debit) * rate),
+      base_credit: round2(Number(line.credit) * rate),
+      exchange_rate: currency === "USD" ? rate : null
+    }))
   };
   const { data: entryId, error } = await supabase.rpc("create_journal_entry", { p_dealer_id: dealerId, p_entry: payload });
   if (error || !entryId) return { error: error?.message ?? "No se pudo crear el asiento" };
 
-  await logAudit({ action: "create", entity: "journal_entry", entityId: entryId, meta: { entry_date: entryDate, currency, amount }, dealerId });
+  await logAudit({ action: "create", entity: "journal_entry", entityId: entryId, meta: { entry_date: entryDate, currency, amount: debitTotal }, dealerId });
   revalidatePath("/accounting");
   return { success: "Asiento creado en borrador" };
+});
+
+export const updateJournalEntryAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+  const entryId = String(formData.get("entry_id") ?? "");
+  const entryDate = String(formData.get("entry_date") ?? "");
+  const description = String(formData.get("description") ?? "").trim();
+  const reasonValue = String(formData.get("reason") ?? "").trim();
+  const reason = reasonValue === "none" ? "" : reasonValue;
+  const documentNumber = String(formData.get("document_number") ?? "").trim();
+  const currency = String(formData.get("currency") ?? "DOP");
+  const exchangeRate = Number(formData.get("exchange_rate") ?? 0);
+  const rawLines = String(formData.get("lines") ?? "");
+  if (!entryId) return { error: "Asiento no encontrado" };
+  const supabase = await createSupabaseServerClient();
+  const { data: entry } = await supabase.from("journal_entries").select("id").eq("id", entryId).eq("dealer_id", dealerId).maybeSingle();
+  if (!entry) return { error: "Asiento no encontrado" };
+  if (!isIsoDate(entryDate) || !description || !rawLines) return { error: "Datos de asiento inválidos" };
+  if (!CURRENCIES.includes(currency as (typeof CURRENCIES)[number])) return { error: "Moneda inválida" };
+  const rate = currency === "USD" ? exchangeRate : 1;
+  if (!Number.isFinite(rate) || rate <= 0) return { error: "Tasa de cambio requerida" };
+  let lines: { account_id: string; debit: number; credit: number; memo?: string }[];
+  try {
+    lines = JSON.parse(rawLines) as typeof lines;
+  } catch {
+    return { error: "Líneas del asiento inválidas" };
+  }
+  if (!Array.isArray(lines) || lines.length < 2 || lines.some((line) =>
+    !line || typeof line.account_id !== "string" || !line.account_id ||
+    !Number.isFinite(Number(line.debit)) || !Number.isFinite(Number(line.credit)) ||
+    Number(line.debit) < 0 || Number(line.credit) < 0 ||
+    (Number(line.debit) > 0) === (Number(line.credit) > 0)
+  )) return { error: "Líneas del asiento inválidas" };
+  const debitTotal = round2(lines.reduce((sum, line) => sum + Number(line.debit), 0));
+  const creditTotal = round2(lines.reduce((sum, line) => sum + Number(line.credit), 0));
+  if (debitTotal <= 0 || debitTotal !== creditTotal) return { error: "El asiento debe estar balanceado" };
+
+  const { error } = await supabase.rpc("update_journal_entry_draft", {
+    p_entry_id: entryId,
+    p_entry: { entry_date: entryDate, description, reason, document_number: documentNumber },
+    p_lines: lines.map((line) => ({
+      ...line,
+      debit: Number(line.debit),
+      credit: Number(line.credit),
+      currency,
+      base_debit: round2(Number(line.debit) * rate),
+      base_credit: round2(Number(line.credit) * rate),
+      exchange_rate: currency === "USD" ? rate : null
+    }))
+  });
+  if (error) return { error: error.message };
+  await logAudit({ action: "update", entity: "journal_entry", entityId: entryId, meta: { entry_date: entryDate, currency, amount: debitTotal }, dealerId });
+  revalidatePath("/accounting");
+  return { success: "Borrador actualizado" };
+});
+
+export const deleteJournalEntryAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+  const entryId = String(formData.get("entry_id") ?? "");
+  if (!entryId) return { error: "Asiento no encontrado" };
+  const supabase = await createSupabaseServerClient();
+  const { data: entry } = await supabase.from("journal_entries").select("id").eq("id", entryId).eq("dealer_id", dealerId).maybeSingle();
+  if (!entry) return { error: "Asiento no encontrado" };
+  const { error } = await supabase.rpc("delete_journal_entry_draft", { p_entry_id: entryId });
+  if (error) return { error: error.message };
+  await logAudit({ action: "delete", entity: "journal_entry", entityId: entryId, meta: { from: "draft" }, dealerId });
+  revalidatePath("/accounting");
+  return { success: "Borrador eliminado" };
+});
+
+export const createJournalReasonAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name) return { error: "Motivo requerido" };
+  const { data: created, error } = await createSupabaseAdminClient().from("journal_reasons").insert({ dealer_id: dealerId, name, created_by: userId }).select("id").single();
+  if (error) return { error: error.message };
+  await logAudit({ action: "create", entity: "journal_reason", entityId: created?.id, meta: { name }, dealerId });
+  revalidatePath("/accounting");
+  return { success: "Motivo creado" };
+});
+
+export const cloneJournalEntryAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+  const entryId = String(formData.get("entry_id") ?? "");
+  if (!entryId) return { error: "Asiento no encontrado" };
+  const supabase = await createSupabaseServerClient();
+  const { data: entry } = await supabase.from("journal_entries")
+    .select("id, entry_date, description, reason, document_number")
+    .eq("id", entryId).eq("dealer_id", dealerId).maybeSingle();
+  if (!entry) return { error: "Asiento no encontrado" };
+  const { data: lines, error: linesError } = await supabase.from("journal_lines")
+    .select("account_id, debit, credit, currency, base_debit, base_credit, exchange_rate, memo")
+    .eq("entry_id", entryId).eq("dealer_id", dealerId);
+  if (linesError || !lines?.length) return { error: linesError?.message ?? "No se encontraron líneas" };
+  const today = new Date().toISOString().slice(0, 10);
+  const { data: cloneId, error } = await supabase.rpc("create_journal_entry", {
+    p_dealer_id: dealerId,
+    p_entry: {
+      entry_date: today, description: `${entry.description} (copia)`, reason: entry.reason,
+      document_number: entry.document_number,
+      lines: lines.map((line) => ({
+        account_id: line.account_id, debit: line.debit, credit: line.credit, currency: line.currency,
+        base_debit: line.base_debit, base_credit: line.base_credit, exchange_rate: line.exchange_rate, memo: line.memo
+      }))
+    }
+  });
+  if (error || !cloneId) return { error: error?.message ?? "No se pudo clonar el asiento" };
+  await logAudit({ action: "create", entity: "journal_entry", entityId: cloneId, meta: { cloned_from: entryId }, dealerId });
+  revalidatePath("/accounting");
+  return { success: "Asiento clonado en borrador" };
 });
 
 export const postJournalEntryAction = withPermission("finance", async (formData: FormData, dealerId: string) => {

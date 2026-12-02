@@ -57,7 +57,7 @@ select set_config('request.jwt.claim.sub', 'f5111111-1111-4111-8111-111111111110
 
 select results_eq(
   $$insert into public.sale_agreements (dealer_id, sale_order_id, agreement_type, description, conditions, assigned_to, committed_date, idempotency_key)
-    values ('f5111111-1111-4111-8111-111111111111', 'f5111111-1111-4111-8111-111111111401', 'gift', 'Kit de emergencia', 'Se entrega con el vehículo', 'f5111111-1111-4111-8111-111111111110', '2026-12-01', 'f5111111-1111-4111-8111-111111111901')
+    values ('f5111111-1111-4111-8111-111111111111', 'f5111111-1111-4111-8111-111111111401', 'gift', 'Kit de emergencia', 'Se entrega con el vehículo', 'f5111111-1111-4111-8111-111111111110', (now() at time zone 'America/Santo_Domingo')::date, 'f5111111-1111-4111-8111-111111111901')
     returning status$$,
   array['pending']::text[], 'un vendedor registra un acuerdo pendiente sobre una venta de su dealer'
 );
@@ -68,22 +68,22 @@ select is(
 );
 select throws_ok(
   $$insert into public.sale_agreements (dealer_id, sale_order_id, agreement_type, description, assigned_to, committed_date, idempotency_key)
-    values ('f5111111-1111-4111-8111-111111111111', 'f5111111-1111-4111-8111-111111111401', 'gift', 'Kit de emergencia', 'f5111111-1111-4111-8111-111111111110', '2026-12-01', 'f5111111-1111-4111-8111-111111111901')$$,
+    values ('f5111111-1111-4111-8111-111111111111', 'f5111111-1111-4111-8111-111111111401', 'gift', 'Kit de emergencia', 'f5111111-1111-4111-8111-111111111110', (now() at time zone 'America/Santo_Domingo')::date, 'f5111111-1111-4111-8111-111111111901')$$,
   '23505', null, 'reenviar el mismo formulario no duplica el acuerdo'
 );
 select throws_ok(
   $$insert into public.sale_agreements (dealer_id, sale_order_id, agreement_type, description, assigned_to, committed_date, idempotency_key)
-    values ('f5111111-1111-4111-8111-111111111111', 'f5111111-1111-4111-8111-111111111402', 'review', 'Revisión gratis', 'f5111111-1111-4111-8111-111111111110', '2026-12-01', 'f5111111-1111-4111-8111-111111111902')$$,
+    values ('f5111111-1111-4111-8111-111111111111', 'f5111111-1111-4111-8111-111111111402', 'review', 'Revisión gratis', 'f5111111-1111-4111-8111-111111111110', (now() at time zone 'America/Santo_Domingo')::date, 'f5111111-1111-4111-8111-111111111902')$$,
   '23514', null, 'no se registran acuerdos sobre una venta cancelada'
 );
 select throws_ok(
   $$insert into public.sale_agreements (dealer_id, sale_order_id, agreement_type, description, assigned_to, committed_date, idempotency_key)
-    values ('f5111111-1111-4111-8111-111111111111', 'f5222222-2222-4222-8222-222222222401', 'benefit', 'Descuento', 'f5111111-1111-4111-8111-111111111110', '2026-12-01', 'f5111111-1111-4111-8111-111111111903')$$,
+    values ('f5111111-1111-4111-8111-111111111111', 'f5222222-2222-4222-8222-222222222401', 'benefit', 'Descuento', 'f5111111-1111-4111-8111-111111111110', (now() at time zone 'America/Santo_Domingo')::date, 'f5111111-1111-4111-8111-111111111903')$$,
   '23503', null, 'no se registran acuerdos sobre una venta de otro dealer'
 );
 select throws_ok(
   $$insert into public.sale_agreements (dealer_id, sale_order_id, agreement_type, description, assigned_to, committed_date, idempotency_key)
-    values ('f5111111-1111-4111-8111-111111111111', 'f5111111-1111-4111-8111-111111111401', 'benefit', 'Descuento', 'f5222222-2222-4222-8222-222222222210', '2026-12-01', 'f5111111-1111-4111-8111-111111111904')$$,
+    values ('f5111111-1111-4111-8111-111111111111', 'f5111111-1111-4111-8111-111111111401', 'benefit', 'Descuento', 'f5222222-2222-4222-8222-222222222210', (now() at time zone 'America/Santo_Domingo')::date, 'f5111111-1111-4111-8111-111111111904')$$,
   '42501', null, 'el responsable debe ser del mismo dealer'
 );
 select lives_ok(
@@ -111,7 +111,7 @@ select throws_ok(
 select set_config('request.jwt.claim.sub', 'f5111111-1111-4111-8111-111111111120', true);
 select throws_ok(
   $$insert into public.sale_agreements (dealer_id, sale_order_id, agreement_type, description, assigned_to, committed_date, idempotency_key)
-    values ('f5111111-1111-4111-8111-111111111111', 'f5111111-1111-4111-8111-111111111401', 'gift', 'Intento', 'f5111111-1111-4111-8111-111111111110', '2026-12-01', 'f5111111-1111-4111-8111-111111111905')$$,
+    values ('f5111111-1111-4111-8111-111111111111', 'f5111111-1111-4111-8111-111111111401', 'gift', 'Intento', 'f5111111-1111-4111-8111-111111111110', (now() at time zone 'America/Santo_Domingo')::date, 'f5111111-1111-4111-8111-111111111905')$$,
   '42501', null, 'el rol de solo lectura no registra acuerdos'
 );
 select set_config('request.jwt.claim.sub', 'f5222222-2222-4222-8222-222222222210', true);
@@ -122,7 +122,7 @@ select is(
 select set_config('request.jwt.claim.sub', 'f5333333-3333-4333-8333-333333333310', true);
 select throws_ok(
   $$insert into public.sale_agreements (dealer_id, sale_order_id, agreement_type, description, assigned_to, committed_date, idempotency_key)
-    values ('f5333333-3333-4333-8333-333333333333', 'f5333333-3333-4333-8333-333333333401', 'gift', 'Intento', 'f5333333-3333-4333-8333-333333333310', '2026-12-01', 'f5333333-3333-4333-8333-333333333906')$$,
+    values ('f5333333-3333-4333-8333-333333333333', 'f5333333-3333-4333-8333-333333333401', 'gift', 'Intento', 'f5333333-3333-4333-8333-333333333310', (now() at time zone 'America/Santo_Domingo')::date, 'f5333333-3333-4333-8333-333333333906')$$,
   '42501', null, 'el plan starter no accede a acuerdos del CRM'
 );
 
