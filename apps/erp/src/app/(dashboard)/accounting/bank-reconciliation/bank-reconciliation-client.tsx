@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@autiva/ui/components";
 import { fmtMoney } from "@/lib/format";
 import { useToastAction } from "@/lib/use-toast-action";
@@ -40,14 +41,47 @@ interface LineRow {
   candidates: Array<{ id: string; date: string; note: string | null; amountCents: number }>;
 }
 
+const STATUS_LABELS: Record<string, string> = {
+  imported: "Importada",
+  reversed: "Revertida",
+  unmatched: "Pendiente",
+  matched: "Conciliada",
+  discarded: "Descartada"
+};
+
 export function BankReconciliationClient({
   accounts,
   selectedAccountId,
+  month,
+  exportFrom,
+  exportTo,
+  summary,
+  page,
+  totalPages,
+  totalLines,
+  previousHref,
+  nextHref,
   imports,
   lines
 }: {
   accounts: BankAccountOption[];
   selectedAccountId: string;
+  month: string;
+  exportFrom: string;
+  exportTo: string;
+  summary: {
+    closingBookBalance: number;
+    currentBookBalance: number;
+    statementBalance: number | null;
+    inTransit: number;
+    reconciledCount: number;
+    currency: string;
+  };
+  page: number;
+  totalPages: number;
+  totalLines: number;
+  previousHref?: string;
+  nextHref?: string;
   imports: ImportRow[];
   lines: LineRow[];
 }) {
@@ -55,9 +89,40 @@ export function BankReconciliationClient({
   const matchAction = useToastAction(matchBankLineAction);
   const discardAction = useToastAction(discardBankLineAction);
   const reverseAction = useToastAction(reverseBankImportAction);
+  const exportUrl = (format: "csv" | "xlsx") =>
+    `/api/finance/movements/export?bank_account_id=${encodeURIComponent(selectedAccountId)}&from=${exportFrom}&to=${exportTo}&format=${format}`;
 
   return (
     <div className="space-y-6">
+      <Card>
+        <CardHeader><CardTitle>Cuenta y período</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          <form method="get" action="/accounting/bank-reconciliation" className="grid gap-3 sm:grid-cols-3">
+            <div className="space-y-1">
+              <Label htmlFor="filter_bank_account_id">Cuenta bancaria</Label>
+              <select id="filter_bank_account_id" name="bank_account_id" defaultValue={selectedAccountId}
+                className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+                {accounts.map((account) => <option key={account.id} value={account.id}>{account.name} ({account.currency})</option>)}
+              </select>
+            </div>
+            <div className="space-y-1"><Label htmlFor="month">Mes</Label><Input id="month" name="month" type="month" defaultValue={month} /></div>
+            <div className="flex items-end"><Button type="submit" size="sm">Aplicar</Button></div>
+          </form>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm" variant="outline"><a href={exportUrl("xlsx")}>Exportar Excel</a></Button>
+            <Button asChild size="sm" variant="outline"><a href={exportUrl("csv")}>Exportar CSV</a></Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <section aria-label="Resumen del mes" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Saldo al {exportTo}</p><p className="font-semibold">{fmtMoney(summary.closingBookBalance, summary.currency)}</p></CardContent></Card>
+        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Saldo actual</p><p className="font-semibold">{fmtMoney(summary.currentBookBalance, summary.currency)}</p></CardContent></Card>
+        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Según extracto</p><p className="font-semibold">{summary.statementBalance == null ? "—" : fmtMoney(summary.statementBalance, summary.currency)}</p></CardContent></Card>
+        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">En tránsito</p><p className="font-semibold">{summary.inTransit}</p></CardContent></Card>
+        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Líneas conciliadas</p><p className="font-semibold">{summary.reconciledCount}</p></CardContent></Card>
+      </section>
+
       <Card>
         <CardHeader><CardTitle>Importar extracto bancario (CSV)</CardTitle></CardHeader>
         <CardContent>
@@ -100,7 +165,7 @@ export function BankReconciliationClient({
                 <p className="font-mono text-[10px] text-muted-foreground">{imp.fileSha256}</p>
               </div>
               <div className="flex items-center gap-2">
-                <Badge variant={imp.status === "reversed" ? "destructive" : "outline"}>{imp.status}</Badge>
+                <Badge variant={imp.status === "reversed" ? "destructive" : "outline"}>{STATUS_LABELS[imp.status] ?? imp.status}</Badge>
                 {imp.status !== "reversed" ? (
                   <form action={reverseAction.submit} className="flex items-center gap-2">
                     <input type="hidden" name="import_id" value={imp.id} />
@@ -117,7 +182,7 @@ export function BankReconciliationClient({
       <Card>
         <CardHeader><CardTitle>Movimientos del extracto</CardTitle></CardHeader>
         <CardContent className="space-y-3 text-sm">
-          {lines.length === 0 ? <p className="text-muted-foreground">Sin movimientos para revisar.</p> : null}
+          {lines.length === 0 ? <p className="text-muted-foreground">No hay movimientos para el mes seleccionado.</p> : null}
           {lines.map((line) => (
             <div key={line.id} className="space-y-2 rounded-lg border p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -131,7 +196,7 @@ export function BankReconciliationClient({
                 <div className="flex items-center gap-2">
                   {line.suggestionStatus === "ambiguous" ? <Badge variant="secondary">Coincidencia ambigua</Badge> : null}
                   {line.suggestionStatus === "unique" ? <Badge variant="default">Sugerencia única</Badge> : null}
-                  <Badge variant="outline">{line.status}</Badge>
+                  <Badge variant="outline">{STATUS_LABELS[line.status] ?? line.status}</Badge>
                 </div>
               </div>
               {line.status === "unmatched" ? (
@@ -160,6 +225,13 @@ export function BankReconciliationClient({
           ))}
         </CardContent>
       </Card>
+      <nav aria-label="Paginación de líneas" className="flex items-center justify-between text-sm">
+        <span className="text-muted-foreground">Página {page} de {totalPages} · {totalLines} líneas del mes</span>
+        <span className="flex gap-2">
+          {previousHref ? <Button asChild variant="outline" size="sm"><Link href={previousHref}>Anterior</Link></Button> : null}
+          {nextHref ? <Button asChild variant="outline" size="sm"><Link href={nextHref}>Siguiente</Link></Button> : null}
+        </span>
+      </nav>
     </div>
   );
 }

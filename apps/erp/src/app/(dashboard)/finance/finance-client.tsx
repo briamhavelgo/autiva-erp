@@ -10,7 +10,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { RoleGate } from "@/components/role-gate";
 import { HelpLabel } from "@/components/help-label";
 import { NewSupplierDialog } from "@/components/new-supplier-dialog";
-import { fmtMoney, fmtDate } from "@/lib/format";
+import { fmtMoney, fmtMoneyDecimal, fmtDate } from "@/lib/format";
 import {
   CashBoxQuickActions,
   CommissionPayButton,
@@ -36,6 +36,7 @@ export interface AccountRow {
   account_type: string | null;
   account_no: string | null;
   currency: string;
+  balance: number;
   is_active: boolean;
   accounting_account_id: string | null;
 }
@@ -119,6 +120,7 @@ const accountColumns = (role: string, accountingAccounts: AccountingAccountOptio
   { key: "account_type", header: "Tipo de cuenta", cell: (a) => ACCOUNT_TYPE_LABELS[a.account_type ?? ""] ?? a.account_type ?? "-" },
   { key: "account_no", header: "Número", cell: (a) => <span className="font-mono text-xs">{a.account_no || "-"}</span> },
   { key: "currency", header: "Moneda", cell: (a) => <StatusBadge value={a.currency} variants={{ DOP: "default", USD: "info" }} /> },
+  { key: "balance", header: "Saldo actual", className: "text-right", sortValue: (a) => a.balance, cell: (a) => <span className="font-medium">{fmtMoneyDecimal(a.balance, a.currency)}</span> },
   { key: "is_active", header: "Estado", cell: (a) => <StatusBadge value={a.is_active ? "active" : "inactive"} labels={{ active: "Activa", inactive: "Inactiva" }} variants={{ active: "success", inactive: "outline" }} /> },
   {
     key: "actions",
@@ -160,6 +162,12 @@ function BankAccountFields({ account, accountingAccounts }: { account?: AccountR
         <HelpLabel htmlFor={`${prefix}-number`} help="Número de cuenta que se utilizará para identificar y conciliar los movimientos.">Número de cuenta</HelpLabel>
         <Input id={`${prefix}-number`} name="account_number" defaultValue={account?.account_no ?? ""} />
       </div>
+      {!account ? (
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={`${prefix}-opening-balance`} help="Saldo existente antes de registrar movimientos en Autiva.">Saldo inicial</HelpLabel>
+          <Input id={`${prefix}-opening-balance`} name="opening_balance" type="number" step="0.01" defaultValue="0" />
+        </div>
+      ) : null}
       <AccountingAccountSelect name="accounting_account_id" label="Cuenta contable del banco" accounts={accountingAccounts} selectedId={account?.accounting_account_id} />
       <div className="grid gap-2">
         <HelpLabel htmlFor={`${prefix}-type`} help="Clasificación de la cuenta bancaria.">Tipo de cuenta</HelpLabel>

@@ -29,6 +29,12 @@ export const createBankAccountAction = withPermission("finance", async (formData
   if (bankName.trim().length < 2) return { error: "Banco requerido" };
   const accountType = String(formData.get("account_type") ?? "checking");
   if (!["checking", "savings", "other"].includes(accountType)) return { error: "Tipo de cuenta inválido" };
+  const openingBalance = String(formData.get("opening_balance") ?? "").trim();
+  if (openingBalance && !/^-?\d+(?:\.\d{1,2})?$/.test(openingBalance)) {
+    return { error: "El saldo inicial debe ser un importe válido con hasta dos decimales" };
+  }
+  const openingBalanceCents = openingBalance ? Math.round(Number(openingBalance) * 100) : 0;
+  if (!Number.isSafeInteger(openingBalanceCents)) return { error: "El saldo inicial debe ser un importe válido con hasta dos decimales" };
 
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase
@@ -41,7 +47,8 @@ export const createBankAccountAction = withPermission("finance", async (formData
       account_no: String(formData.get("account_number") ?? "").trim() || null,
       accounting_account_id: optionalAccountId(formData, "accounting_account_id"),
       currency: String(formData.get("currency") ?? "DOP") as "DOP" | "USD",
-      balance: Number(formData.get("balance") ?? 0) || 0
+      opening_balance_cents: openingBalanceCents,
+      balance: openingBalanceCents / 100
     })
     .select("id")
     .single();

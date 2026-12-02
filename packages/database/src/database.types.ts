@@ -798,6 +798,7 @@ export type Database = {
           id: string
           is_active: boolean
           name: string
+          opening_balance_cents: number
         }
         Insert: {
           account_no?: string | null
@@ -811,6 +812,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           name: string
+          opening_balance_cents?: number
         }
         Update: {
           account_no?: string | null
@@ -824,6 +826,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           name?: string
+          opening_balance_cents?: number
         }
         Relationships: [
           {
