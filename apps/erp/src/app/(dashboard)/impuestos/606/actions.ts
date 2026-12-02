@@ -8,6 +8,7 @@ import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { validateDocument } from "@/lib/document-validation";
 import { isValidDgiiNcf } from "@/lib/dgii-606";
+import { resolvePaymentTerms } from "@/lib/expense-invoices";
 import type { ActionResult } from "@/lib/use-toast-action";
 import { z } from "zod";
 
@@ -172,6 +173,27 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
     }
   }
 
+  // Factura de gasto (Finanzas → Facturas de gasto): además del comprobante lleva la cuenta de gasto y la condición de pago,
+  // y la base crea la cuenta por pagar enlazada en el mismo INSERT.
+  let expense: { accountId: string; paymentMode: "credit" | "cash"; dueDate: string } | null = null;
+  if (formText(formData, "expense_mode") === "1") {
+    if (document.purchase_order_id) return { error: "Las compras de vehículos con orden de compra se registran desde Impuestos → 606" };
+    if (!document.supplier_id) return { error: "Elige o crea el proveedor: sin él no se puede pagar la factura" };
+    const accountId = nullableUuid(formText(formData, "expense_account_id"));
+    if (!accountId || !z.string().uuid().safeParse(accountId).success) return { error: "Elige la cuenta de gasto" };
+    const terms = resolvePaymentTerms(formText(formData, "payment_terms"), document.issue_date, formText(formData, "due_date"));
+    if (!terms.ok) return { error: terms.error };
+    const { data: account } = await supabase.from("accounting_accounts")
+      .select("id, type, is_active, is_postable")
+      .eq("id", accountId)
+      .eq("dealer_id", dealerId)
+      .maybeSingle();
+    if (!account || account.type !== "expense" || !account.is_active || !account.is_postable) {
+      return { error: "La cuenta de gasto no es válida: elige una cuenta de gasto activa" };
+    }
+    expense = { accountId, paymentMode: terms.paymentMode, dueDate: terms.dueDate };
+  }
+
   const id = randomUUID();
   const path = `${dealerId}/${id}/source.${file.extension}`;
   const { error: uploadError } = await supabase.storage.from("tax-documents").upload(path, fileValue, { contentType: file.mime, upsert: false });
@@ -209,7 +231,8 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
     ecf_track_id: document.ecf_track_id || null,
     source_file_path: path,
     source_mime: file.mime,
-    created_by: userId
+    created_by: userId,
+    ...(expense ? { expense_account_id: expense.accountId, due_date: expense.dueDate, payment_mode: expense.paymentMode } : {})
   });
   if (error) {
     const { error: cleanupError } = await adminSupabase.storage.from("tax-documents").remove([path]);
@@ -217,9 +240,19 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
     return { error: error.code === "23505" ? "Ese NCF ya está registrado para este proveedor" : error.message };
   }
 
-  await logAudit({ action: "create", entity: "supplier_tax_document", entityId: id, dealerId });
+  await logAudit({
+    action: "create",
+    entity: "supplier_tax_document",
+    entityId: id,
+    meta: expense ? { expense_account_id: expense.accountId, payment_mode: expense.paymentMode, due_date: expense.dueDate } : undefined,
+    dealerId
+  });
   revalidatePath("/impuestos/606");
-  return { success: "Factura de proveedor registrada" };
+  if (expense) {
+    revalidatePath("/finance");
+    revalidatePath("/finance/expenses");
+  }
+  return { success: expense ? "Factura de gasto registrada" : "Factura de proveedor registrada" };
 });
 
 export const voidSupplierTaxDocumentAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
@@ -227,24 +260,14 @@ export const voidSupplierTaxDocumentAction = withPermission("ncf", async (formDa
   const reason = formText(formData, "reason");
   if (!z.string().uuid().safeParse(id).success || reason.length < 5) return { error: "Indica una razón de anulación de al menos 5 caracteres" };
 
-  const supabase = await createSupabaseServerClient();
-  const { data: document } = await supabase.from("supplier_tax_documents").select("id, record_status").eq("id", id).eq("dealer_id", dealerId).maybeSingle();
-  if (!document || document.record_status !== "active") return { error: "Factura fiscal no encontrada o ya anulada" };
-  const { data: activePayments, error: paymentsError } = await supabase.from("supplier_tax_document_payments")
-    .select("id")
-    .eq("dealer_id", dealerId)
-    .eq("document_id", id)
-    .eq("record_status", "active")
-    .limit(1);
-  if (paymentsError) return { error: "No se pudo verificar si la factura tiene pagos activos" };
-  if (activePayments?.length) return { error: "Anula primero los pagos activos asociados a esta factura" };
-
   const adminSupabase = createSupabaseAdminClient();
-  const { data: voided, error } = await adminSupabase.from("supplier_tax_documents").update({
-    record_status: "voided", void_reason: reason, voided_at: new Date().toISOString(), voided_by: userId
-  }).eq("id", id).eq("dealer_id", dealerId).eq("record_status", "active").select("id").maybeSingle();
+  const { error } = await adminSupabase.rpc("void_supplier_tax_document", {
+    p_id: id,
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_reason: reason
+  });
   if (error) return { error: error.message };
-  if (!voided) return { error: "La factura cambió mientras se procesaba la anulación; recarga la lista." };
   await logAudit({ action: "status_change", entity: "supplier_tax_document", entityId: id, meta: { record_status: "voided", reason }, dealerId });
   revalidatePath("/impuestos/606");
   return { success: "Registro fiscal anulado; se conserva para auditoría" };

@@ -9,7 +9,9 @@ import { FormDialog } from "@/components/form-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { RoleGate } from "@/components/role-gate";
 import { HelpLabel } from "@/components/help-label";
-import { fmtMoney, fmtDate } from "@/lib/format";
+import { PAYABLE_STATUS_LABELS, PAYABLE_STATUS_VARIANTS, payableStatusKey } from "@/lib/expense-invoices";
+import { NewSupplierDialog } from "@/components/new-supplier-dialog";
+import { fmtMoney, fmtMoneyDecimal, fmtDate } from "@/lib/format";
 import {
   CashBoxQuickActions,
   CommissionPayButton,
@@ -17,6 +19,10 @@ import {
   ReceiptDialog,
   TransferDialog,
   VoidTransactionButton,
+  VoidTransferButton,
+  PostTransactionButton,
+  AccountingAccountSelect,
+  type AccountingAccountOption,
   type BranchOption,
   type CashBoxOption,
   type SupplierTaxDocumentOption,
@@ -31,7 +37,9 @@ export interface AccountRow {
   account_type: string | null;
   account_no: string | null;
   currency: string;
+  balance: number;
   is_active: boolean;
+  accounting_account_id: string | null;
 }
 
 export interface TxnRow {
@@ -47,6 +55,9 @@ export interface TxnRow {
   type: string;
   record_status: string;
   void_reason: string | null;
+  origin_type: string;
+  transfer_group_id: string | null;
+  has_journal_entry: boolean;
 }
 
 export interface BoxRow {
@@ -59,6 +70,8 @@ export interface BoxRow {
   open_at: string | null;
   closed_at: string | null;
   opening_balance: number;
+  accounting_account_id: string | null;
+  adjustment_account_id: string | null;
 }
 
 export interface ReceivableRow {
@@ -102,12 +115,13 @@ export interface PayableRow {
   today: string;
 }
 
-const accountColumns = (role: string): Column<AccountRow>[] => [
+const accountColumns = (role: string, accountingAccounts: AccountingAccountOption[]): Column<AccountRow>[] => [
   { key: "name", header: "Banco", sortValue: (a) => a.name, cell: (a) => <span className="font-medium">{a.name}</span> },
   { key: "holder_name", header: "Titular", cell: (a) => a.holder_name || "-" },
   { key: "account_type", header: "Tipo de cuenta", cell: (a) => ACCOUNT_TYPE_LABELS[a.account_type ?? ""] ?? a.account_type ?? "-" },
   { key: "account_no", header: "Número", cell: (a) => <span className="font-mono text-xs">{a.account_no || "-"}</span> },
   { key: "currency", header: "Moneda", cell: (a) => <StatusBadge value={a.currency} variants={{ DOP: "default", USD: "info" }} /> },
+  { key: "balance", header: "Saldo actual", className: "text-right", sortValue: (a) => a.balance, cell: (a) => <span className="font-medium">{fmtMoneyDecimal(a.balance, a.currency)}</span> },
   { key: "is_active", header: "Estado", cell: (a) => <StatusBadge value={a.is_active ? "active" : "inactive"} labels={{ active: "Activa", inactive: "Inactiva" }} variants={{ active: "success", inactive: "outline" }} /> },
   {
     key: "actions",
@@ -122,7 +136,7 @@ const accountColumns = (role: string): Column<AccountRow>[] => [
           hiddenInputs={[{ name: "account_id", value: a.id }]}
           trigger={<Button size="sm" variant="outline">Editar</Button>}
         >
-          <BankAccountFields account={a} />
+          <BankAccountFields account={a} accountingAccounts={accountingAccounts} />
         </FormDialog>
       </RoleGate>
     )
@@ -131,7 +145,7 @@ const accountColumns = (role: string): Column<AccountRow>[] => [
 
 const ACCOUNT_TYPE_LABELS: Record<string, string> = { checking: "Corriente", savings: "Ahorros", other: "Otra" };
 
-function BankAccountFields({ account }: { account?: AccountRow }) {
+function BankAccountFields({ account, accountingAccounts }: { account?: AccountRow; accountingAccounts: AccountingAccountOption[] }) {
   const prefix = account ? `account-${account.id}` : "account-new";
   return (
     <div className="space-y-3">
@@ -149,6 +163,13 @@ function BankAccountFields({ account }: { account?: AccountRow }) {
         <HelpLabel htmlFor={`${prefix}-number`} help="Número de cuenta que se utilizará para identificar y conciliar los movimientos.">Número de cuenta</HelpLabel>
         <Input id={`${prefix}-number`} name="account_number" defaultValue={account?.account_no ?? ""} />
       </div>
+      {!account ? (
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={`${prefix}-opening-balance`} help="Saldo existente antes de registrar movimientos en Autiva.">Saldo inicial</HelpLabel>
+          <Input id={`${prefix}-opening-balance`} name="opening_balance" type="number" step="0.01" defaultValue="0" />
+        </div>
+      ) : null}
+      <AccountingAccountSelect name="accounting_account_id" label="Cuenta contable del banco" accounts={accountingAccounts} selectedId={account?.accounting_account_id} />
       <div className="grid gap-2">
         <HelpLabel htmlFor={`${prefix}-type`} help="Clasificación de la cuenta bancaria.">Tipo de cuenta</HelpLabel>
         <Select name="account_type" defaultValue={account?.account_type ?? "checking"}>
@@ -177,7 +198,7 @@ function BankAccountFields({ account }: { account?: AccountRow }) {
   );
 }
 
-const txnColumns = (role: string): Column<TxnRow>[] => [
+const txnColumns = (role: string, accountingAccounts: AccountingAccountOption[], showPost: boolean): Column<TxnRow>[] => [
   { key: "date", header: "Fecha", sortValue: (t) => t.date, cell: (t) => <span className="whitespace-nowrap text-xs">{fmtDate(t.date)}</span> },
   {
     key: "source",
@@ -191,6 +212,11 @@ const txnColumns = (role: string): Column<TxnRow>[] => [
   },
   { key: "counterparty", header: "Beneficiario", hideOnMobile: true, cell: (t) => <span className="text-muted-foreground">{t.counterparty ?? "-"}</span> },
   { key: "note", header: "Concepto", cell: (t) => <span className="max-w-[240px] truncate text-muted-foreground">{t.note || "-"}</span> },
+  {
+    key: "journal",
+    header: "Asiento",
+    cell: (t) => <StatusBadge value={t.has_journal_entry ? "posted" : "missing"} variants={{ posted: "success", missing: "warning" }} labels={{ posted: "Contabilizado", missing: "Sin asiento" }} />
+  },
   {
     key: "amount",
     header: "Monto",
@@ -235,6 +261,12 @@ const txnColumns = (role: string): Column<TxnRow>[] => [
       <RoleGate role={role} module="finance">
         {t.record_status === "voided" ? (
           <span className="text-xs text-muted-foreground" title={t.void_reason ?? undefined}>Anulado</span>
+        ) : showPost && !t.has_journal_entry ? (
+          <PostTransactionButton transactionId={t.id} accounts={accountingAccounts} />
+        ) : t.origin_type === "transfer_leg" && t.transfer_group_id ? (
+          t.type === "expense" ? <VoidTransferButton transferGroupId={t.transfer_group_id} /> : <span className="text-xs text-muted-foreground">Anulación desde la otra pata</span>
+        ) : t.origin_type === "automatic" ? (
+          <Button size="sm" variant="outline" disabled title="Se anula desde su operación de origen">Anular</Button>
         ) : (
           <VoidTransactionButton transactionId={t.id} />
         )}
@@ -395,9 +427,9 @@ const payableColumns = (role: string, cashBoxes: CashBoxOption[]): Column<Payabl
     sortValue: (p) => p.status,
     cell: (p) => (
       <StatusBadge
-        value={p.status}
-        variants={{ paid: "success", pending: "warning" }}
-        labels={{ paid: "Pagada", pending: "Pendiente" }}
+        value={payableStatusKey(p.status, p.paid)}
+        variants={PAYABLE_STATUS_VARIANTS}
+        labels={PAYABLE_STATUS_LABELS}
         fallback="outline"
       />
     )
@@ -406,7 +438,7 @@ const payableColumns = (role: string, cashBoxes: CashBoxOption[]): Column<Payabl
     key: "action",
     header: "Acción",
     cell: (p) =>
-      p.status !== "paid" && p.remaining > 0 ? (
+      p.status !== "paid" && p.status !== "cancelled" && p.remaining > 0 ? (
         <RoleGate role={role} module="finance">
           <RecordPayablePayment
             payableId={p.id}
@@ -431,6 +463,7 @@ export function FinanceClient({
   receivables,
   payables,
   commissions,
+  accountingAccounts,
   costCenters,
   supplierOptions,
   branches,
@@ -445,6 +478,7 @@ export function FinanceClient({
   receivables: ReceivableRow[];
   payables: PayableRow[];
   commissions: CommissionRow[];
+  accountingAccounts: AccountingAccountOption[];
   costCenters: { id: string; name: string }[];
   supplierOptions: { id: string; name: string }[];
   branches: BranchOption[];
@@ -454,9 +488,22 @@ export function FinanceClient({
   role: string;
 }) {
   const [commissionFilter, setCommissionFilter] = useState<"pending" | "paid" | "all">("pending");
+  const [onlyUnposted, setOnlyUnposted] = useState(false);
   const visibleCommissions = commissionFilter === "all" ? commissions : commissions.filter((c) => c.status === commissionFilter);
+  // «Nuevo proveedor» se monta fuera del formulario de la cuenta por pagar (ver NewSupplierDialog).
+  const [supplierDialogOpen, setSupplierDialogOpen] = useState(false);
+  const [createdSuppliers, setCreatedSuppliers] = useState<{ id: string; name: string }[]>([]);
+  const [payableSupplierId, setPayableSupplierId] = useState("");
+  const selectableSuppliers = [
+    ...supplierOptions,
+    ...createdSuppliers.filter((created) => !supplierOptions.some((supplier) => supplier.id === created.id))
+  ];
+  const visibleTransactions = onlyUnposted
+    ? txns.filter((transaction) => transaction.record_status !== "voided" && ["legacy", "manual", "audit_adjustment"].includes(transaction.origin_type) && !transaction.has_journal_entry)
+    : txns;
 
   return (
+    <>
     <Tabs defaultValue="accounts">
       <TabsList className="h-auto w-full flex-wrap justify-start gap-1">
         <TabsTrigger value="accounts">Bancos</TabsTrigger>
@@ -470,7 +517,7 @@ export function FinanceClient({
       <TabsContent value="accounts" className="space-y-4">
         <DataTable
           data={accounts}
-          columns={accountColumns(role)}
+          columns={accountColumns(role, accountingAccounts)}
           searchKeys={["name", "holder_name", "account_no"]}
           searchPlaceholder="Buscar cuenta…"
           emptyTitle="Sin cuentas bancarias"
@@ -483,7 +530,7 @@ export function FinanceClient({
                 submitLabel="Crear cuenta"
                 trigger={<Button><Plus /> Nueva cuenta</Button>}
               >
-                <BankAccountFields />
+                <BankAccountFields accountingAccounts={accountingAccounts} />
               </FormDialog>
             </RoleGate>
           }
@@ -492,12 +539,21 @@ export function FinanceClient({
 
       <TabsContent value="transactions" className="space-y-4">
         <DataTable
-          data={txns}
-          columns={txnColumns(role)}
+          data={visibleTransactions}
+          columns={txnColumns(role, accountingAccounts, onlyUnposted)}
           searchKeys={["source", "note", "counterparty", "type"]}
           emptyTitle="Sin movimientos"
           pageSize={10}
           toolbar={
+            <div className="flex flex-wrap items-center gap-2">
+              <Select value={onlyUnposted ? "missing" : "all"} onValueChange={(value) => setOnlyUnposted(value === "missing")}>
+                <SelectTrigger className="w-44" aria-label="Filtrar movimientos por asiento"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos los movimientos</SelectItem>
+                  <SelectItem value="missing">Sin asiento</SelectItem>
+                </SelectContent>
+              </Select>
+              {onlyUnposted ? <span className="text-xs text-muted-foreground">{visibleTransactions.length} movimiento(s) sin asiento</span> : null}
             <RoleGate role={role} module="finance">
               <div className="flex flex-wrap gap-2">
                 <FormDialog
@@ -556,11 +612,17 @@ export function FinanceClient({
                       <HelpLabel htmlFor="tx-note" help="Descripción breve que permite identificar el motivo del movimiento.">Concepto</HelpLabel>
                       <Input id="tx-note" name="note" maxLength={500} />
                     </div>
+                    <AccountingAccountSelect name="counterparty_account_id" label="Contrapartida contable" accounts={accountingAccounts} hint="Opcional. Si queda vacía, el movimiento se guardará como «Sin asiento»." />
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="grid gap-2"><HelpLabel htmlFor="tx-document-number" help="Número de factura, recibo u otro documento de respaldo.">Número de documento</HelpLabel><Input id="tx-document-number" name="document_number" maxLength={100} /></div>
+                      <div className="grid gap-2"><HelpLabel htmlFor="tx-reference" help="Referencia bancaria u otro identificador externo.">Referencia</HelpLabel><Input id="tx-reference" name="reference" maxLength={200} /></div>
+                    </div>
                   </div>
                 </FormDialog>
                 <TransferDialog options={transferOptions} today={today} />
               </div>
             </RoleGate>
+            </div>
           }
         />
       </TabsContent>
@@ -612,6 +674,8 @@ export function FinanceClient({
                       </Select>
                     </div>
                   </div>
+                  <AccountingAccountSelect name="accounting_account_id" label="Cuenta contable de caja" accounts={accountingAccounts} />
+                  <AccountingAccountSelect name="adjustment_account_id" label="Cuenta de ajuste de arqueo" accounts={accountingAccounts} hint="Para sobrantes/faltantes de arqueo." />
                 </div>
               </FormDialog>
             </RoleGate>
@@ -636,11 +700,14 @@ export function FinanceClient({
           emptyTitle="Sin cuentas por pagar"
           pageSize={10}
           toolbar={
+            <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline"><Link href="/finance/expenses">Facturas de gasto</Link></Button>
             <RoleGate role={role} module="finance">
               <FormDialog
                 title="Nueva cuenta por pagar"
                 action={createPayableAction}
                 submitLabel="Registrar cuenta"
+                onSuccess={() => setPayableSupplierId("")}
                 trigger={<Button><Plus /> Nueva cuenta por pagar</Button>}
               >
                 <div className="space-y-3">
@@ -670,12 +737,15 @@ export function FinanceClient({
                   </div>
                   <div className="grid gap-2">
                      <HelpLabel help="Proveedor al que se le debe el monto. Es opcional para gastos sin proveedor asociado.">Proveedor</HelpLabel>
-                    <Select name="supplier_id">
+                    <Select name="supplier_id" value={payableSupplierId} onValueChange={setPayableSupplierId}>
                       <SelectTrigger><SelectValue placeholder="Ninguno" /></SelectTrigger>
                       <SelectContent>
-                        {supplierOptions.length ? supplierOptions.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>) : <SelectEmpty>No hay proveedores registrados.</SelectEmpty>}
+                        {selectableSuppliers.length ? selectableSuppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>) : <SelectEmpty>No hay proveedores registrados.</SelectEmpty>}
                       </SelectContent>
                     </Select>
+                    <Button type="button" variant="link" size="sm" className="h-auto justify-start p-0" onClick={() => setSupplierDialogOpen(true)}>
+                      ¿No está en la lista? Crear un proveedor
+                    </Button>
                   </div>
                   <div className="flex items-start gap-2 rounded-md border p-3">
                     <input id="pa-609" name="is_609_reportable" type="checkbox" className="mt-0.5 h-4 w-4 rounded border-primary" />
@@ -686,6 +756,7 @@ export function FinanceClient({
                 </div>
               </FormDialog>
             </RoleGate>
+            </div>
           }
         />
       </TabsContent>
@@ -711,5 +782,14 @@ export function FinanceClient({
         />
       </TabsContent>
     </Tabs>
+    <NewSupplierDialog
+      open={supplierDialogOpen}
+      onOpenChange={setSupplierDialogOpen}
+      onSelected={(supplier) => {
+        setCreatedSuppliers((current) => (current.some((c) => c.id === supplier.id) ? current : [...current, { id: supplier.id, name: supplier.name }]));
+        setPayableSupplierId(supplier.id);
+      }}
+    />
+    </>
   );
 }

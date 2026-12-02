@@ -39,10 +39,10 @@ insert into public.sale_orders (id, dealer_id, order_no, customer_id, vehicle_id
 
 -- Tres acuerdos del dealer A y uno del B.
 insert into public.sale_agreements (id, dealer_id, sale_order_id, agreement_type, description, assigned_to, committed_date, idempotency_key) values
-  ('f6111111-1111-4111-8111-111111111501', 'f6111111-1111-4111-8111-111111111111', 'f6111111-1111-4111-8111-111111111401', 'review', 'Revisión', 'f6111111-1111-4111-8111-111111111110', '2026-12-01', 'f6111111-1111-4111-8111-111111111801'),
-  ('f6111111-1111-4111-8111-111111111502', 'f6111111-1111-4111-8111-111111111111', 'f6111111-1111-4111-8111-111111111401', 'gift', 'Regalo', 'f6111111-1111-4111-8111-111111111110', '2026-12-01', 'f6111111-1111-4111-8111-111111111802'),
-  ('f6111111-1111-4111-8111-111111111503', 'f6111111-1111-4111-8111-111111111111', 'f6111111-1111-4111-8111-111111111401', 'benefit', 'Beneficio', 'f6111111-1111-4111-8111-111111111110', '2026-12-01', 'f6111111-1111-4111-8111-111111111803'),
-  ('f6222222-2222-4222-8222-222222222501', 'f6222222-2222-4222-8222-222222222222', 'f6222222-2222-4222-8222-222222222401', 'review', 'Revisión B', 'f6222222-2222-4222-8222-222222222210', '2026-12-01', 'f6222222-2222-4222-8222-222222222801');
+  ('f6111111-1111-4111-8111-111111111501', 'f6111111-1111-4111-8111-111111111111', 'f6111111-1111-4111-8111-111111111401', 'review', 'Revisión', 'f6111111-1111-4111-8111-111111111110', (now() at time zone 'America/Santo_Domingo')::date, 'f6111111-1111-4111-8111-111111111801'),
+  ('f6111111-1111-4111-8111-111111111502', 'f6111111-1111-4111-8111-111111111111', 'f6111111-1111-4111-8111-111111111401', 'gift', 'Regalo', 'f6111111-1111-4111-8111-111111111110', (now() at time zone 'America/Santo_Domingo')::date, 'f6111111-1111-4111-8111-111111111802'),
+  ('f6111111-1111-4111-8111-111111111503', 'f6111111-1111-4111-8111-111111111111', 'f6111111-1111-4111-8111-111111111401', 'benefit', 'Beneficio', 'f6111111-1111-4111-8111-111111111110', (now() at time zone 'America/Santo_Domingo')::date, 'f6111111-1111-4111-8111-111111111803'),
+  ('f6222222-2222-4222-8222-222222222501', 'f6222222-2222-4222-8222-222222222222', 'f6222222-2222-4222-8222-222222222401', 'review', 'Revisión B', 'f6222222-2222-4222-8222-222222222210', (now() at time zone 'America/Santo_Domingo')::date, 'f6222222-2222-4222-8222-222222222801');
 
 -- Vendedor del dealer A.
 set local role authenticated;
@@ -189,7 +189,7 @@ select throws_ok(
 );
 select lives_ok(
   $$insert into public.sale_agreements (dealer_id, sale_order_id, agreement_type, description, assigned_to, committed_date, idempotency_key)
-    values ('f6111111-1111-4111-8111-111111111111', 'f6111111-1111-4111-8111-111111111401', 'review', 'Revisión del segundo vendedor', 'f6111111-1111-4111-8111-111111111110', '2026-12-10', 'f6111111-1111-4111-8111-111111111804')$$,
+    values ('f6111111-1111-4111-8111-111111111111', 'f6111111-1111-4111-8111-111111111401', 'review', 'Revisión del segundo vendedor', 'f6111111-1111-4111-8111-111111111110', (now() at time zone 'America/Santo_Domingo')::date, 'f6111111-1111-4111-8111-111111111804')$$,
   'el segundo vendedor registra un acuerdo y se lo asigna a otro'
 );
 select lives_ok(
@@ -211,16 +211,16 @@ select lives_ok(
 select set_config('request.jwt.claim.sub', 'f6111111-1111-4111-8111-111111111110', true);
 select lives_ok(
   $$insert into public.sale_agreements (dealer_id, sale_order_id, agreement_type, description, assigned_to, committed_date, benefit_amount, benefit_quantity, benefit_km_limit, valid_until, idempotency_key)
-    values ('f6111111-1111-4111-8111-111111111111', 'f6111111-1111-4111-8111-111111111401', 'benefit', '24 lavados gratis', 'f6111111-1111-4111-8111-111111111110', '2026-12-10', 1200, 24, 5000, '2027-12-10', 'f6111111-1111-4111-8111-111111111805')$$,
+    values ('f6111111-1111-4111-8111-111111111111', 'f6111111-1111-4111-8111-111111111401', 'benefit', '24 lavados gratis', 'f6111111-1111-4111-8111-111111111110', (now() at time zone 'America/Santo_Domingo')::date, 1200, 24, 5000, (now() at time zone 'America/Santo_Domingo')::date + 365, 'f6111111-1111-4111-8111-111111111805')$$,
   'un beneficio guarda monto, cantidad, kilometraje límite y vigencia'
 );
 select throws_ok(
   $$insert into public.sale_agreements (dealer_id, sale_order_id, agreement_type, description, assigned_to, committed_date, benefit_quantity, idempotency_key)
-    values ('f6111111-1111-4111-8111-111111111111', 'f6111111-1111-4111-8111-111111111401', 'review', 'Revisión con cantidad', 'f6111111-1111-4111-8111-111111111110', '2026-12-10', 3, 'f6111111-1111-4111-8111-111111111806')$$,
+    values ('f6111111-1111-4111-8111-111111111111', 'f6111111-1111-4111-8111-111111111401', 'review', 'Revisión con cantidad', 'f6111111-1111-4111-8111-111111111110', (now() at time zone 'America/Santo_Domingo')::date, 3, 'f6111111-1111-4111-8111-111111111806')$$,
   '23514', 'El monto, la cantidad, el kilometraje y la vigencia solo aplican a beneficios y regalos', 'una revisión no lleva datos de beneficio'
 );
 select throws_ok(
-  $$update public.sale_agreements set valid_until = '2026-12-01' where idempotency_key = 'f6111111-1111-4111-8111-111111111805'$$,
+  $$update public.sale_agreements set valid_until = (now() at time zone 'America/Santo_Domingo')::date - 1 where idempotency_key = 'f6111111-1111-4111-8111-111111111805'$$,
   '23514', 'La vigencia no puede ser anterior a la fecha comprometida', 'la vigencia no puede ser anterior a la fecha comprometida'
 );
 select throws_ok(
@@ -304,7 +304,7 @@ insert into public.sale_agreements (
 ) values (
   'f6111111-1111-4111-8111-111111111504', 'f6111111-1111-4111-8111-111111111111',
   'f6111111-1111-4111-8111-111111111401', 'review', 'Acuerdo sin creador',
-  null, null, '2026-12-15',
+  null, null, (now() at time zone 'America/Santo_Domingo')::date,
   'f6111111-1111-4111-8111-111111111807'
 );
 reset role;

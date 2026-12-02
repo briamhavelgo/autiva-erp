@@ -51,7 +51,7 @@ select ok(
   'authenticated users cannot close cash boxes directly'
 );
 select ok(
-  not has_function_privilege('authenticated', 'public.transfer_funds(uuid, uuid, uuid, uuid, uuid, uuid, numeric, date, text)', 'execute'),
+  not has_function_privilege('authenticated', 'public.transfer_funds(uuid, uuid, uuid, uuid, uuid, uuid, numeric, date, text, numeric)', 'execute'),
   'authenticated users cannot transfer funds directly'
 );
 select ok(
@@ -111,7 +111,7 @@ select lives_ok(
   $$select public.transfer_funds(
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
     null, 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010', null,
-    20, current_date, 'Fondeo'
+     20, current_date, 'Fondeo', null
   )$$,
   'transfer between a cash box and a bank succeeds'
 );
@@ -134,7 +134,7 @@ select throws_ok(
   $$select public.transfer_funds(
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000010', null, 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010', null,
-    10, current_date, null
+     10, current_date, null, null
   )$$,
   '23514', null, 'transfer rejects the same source and destination'
 );
@@ -142,7 +142,7 @@ select throws_ok(
   $$select public.transfer_funds(
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000010', null, 'aaaaaaaa-aaaa-4aaa-8aaa-000000000011', null,
-    10, current_date, null
+     10, current_date, null, null
   )$$,
   '23514', null, 'transfer rejects different currencies'
 );

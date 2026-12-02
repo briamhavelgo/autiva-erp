@@ -108,10 +108,11 @@ export const matchBankLineAction = withPermission("finance", async (formData: Fo
   const admin = createSupabaseAdminClient();
   const [{ data: line }, { data: tx }] = await Promise.all([
     admin.from("bank_statement_lines").select("id, bank_account_id, status").eq("id", lineId).eq("dealer_id", dealerId).maybeSingle(),
-    admin.from("transactions").select("id, bank_account_id").eq("id", transactionId).eq("dealer_id", dealerId).maybeSingle()
+    admin.from("transactions").select("id, bank_account_id, record_status").eq("id", transactionId).eq("dealer_id", dealerId).maybeSingle()
   ]);
   if (!line || line.status !== "unmatched") return { error: "La línea no está pendiente de conciliar" };
   if (!tx || tx.bank_account_id !== line.bank_account_id) return { error: "La transacción no pertenece a la misma cuenta bancaria" };
+  if (tx.record_status !== "active") return { error: "No se puede conciliar una transacción anulada" };
 
   const now = new Date().toISOString();
   const { error } = await admin

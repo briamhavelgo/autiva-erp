@@ -788,6 +788,7 @@ export type Database = {
       bank_accounts: {
         Row: {
           account_no: string | null
+          accounting_account_id: string | null
           account_type: string
           balance: number
           created_at: string
@@ -797,9 +798,11 @@ export type Database = {
           id: string
           is_active: boolean
           name: string
+          opening_balance_cents: number
         }
         Insert: {
           account_no?: string | null
+          accounting_account_id?: string | null
           account_type?: string
           balance?: number
           created_at?: string
@@ -809,9 +812,11 @@ export type Database = {
           id?: string
           is_active?: boolean
           name: string
+          opening_balance_cents?: number
         }
         Update: {
           account_no?: string | null
+          accounting_account_id?: string | null
           account_type?: string
           balance?: number
           created_at?: string
@@ -821,8 +826,16 @@ export type Database = {
           id?: string
           is_active?: boolean
           name?: string
+          opening_balance_cents?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "bank_accounts_accounting_account_fkey"
+            columns: ["dealer_id", "accounting_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounting_accounts"
+            referencedColumns: ["dealer_id", "id"]
+          },
           {
             foreignKeyName: "bank_accounts_dealer_id_fkey"
             columns: ["dealer_id"]
@@ -1086,6 +1099,8 @@ export type Database = {
       }
       cash_boxes: {
         Row: {
+          adjustment_account_id: string | null
+          accounting_account_id: string | null
           balance: number
           branch_id: string | null
           closed_at: string | null
@@ -1100,6 +1115,8 @@ export type Database = {
           opening_balance: number
         }
         Insert: {
+          adjustment_account_id?: string | null
+          accounting_account_id?: string | null
           balance?: number
           branch_id?: string | null
           closed_at?: string | null
@@ -1115,6 +1132,8 @@ export type Database = {
         }
         Update: {
           balance?: number
+          adjustment_account_id?: string | null
+          accounting_account_id?: string | null
           branch_id?: string | null
           closed_at?: string | null
           created_at?: string
@@ -1128,6 +1147,20 @@ export type Database = {
           opening_balance?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "cash_boxes_accounting_account_fkey"
+            columns: ["dealer_id", "accounting_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounting_accounts"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "cash_boxes_adjustment_account_fkey"
+            columns: ["dealer_id", "adjustment_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounting_accounts"
+            referencedColumns: ["dealer_id", "id"]
+          },
           {
             foreignKeyName: "cash_boxes_branch_id_fkey"
             columns: ["branch_id"]
@@ -3374,12 +3407,14 @@ export type Database = {
           customer_id: string | null
           dealer_id: string
           description: string
+          document_number: string | null
           entry_date: string
           entry_no: number
           id: string
           invoice_id: string | null
           posted_at: string | null
           posted_by: string | null
+          reason: string | null
           reversal_of: string | null
           sale_order_id: string | null
           source_id: string | null
@@ -3393,12 +3428,14 @@ export type Database = {
           customer_id?: string | null
           dealer_id: string
           description: string
+          document_number?: string | null
           entry_date: string
           entry_no?: number
           id?: string
           invoice_id?: string | null
           posted_at?: string | null
           posted_by?: string | null
+          reason?: string | null
           reversal_of?: string | null
           sale_order_id?: string | null
           source_id?: string | null
@@ -3412,12 +3449,14 @@ export type Database = {
           customer_id?: string | null
           dealer_id?: string
           description?: string
+          document_number?: string | null
           entry_date?: string
           entry_no?: number
           id?: string
           invoice_id?: string | null
           posted_at?: string | null
           posted_by?: string | null
+          reason?: string | null
           reversal_of?: string | null
           sale_order_id?: string | null
           source_id?: string | null
@@ -3467,6 +3506,45 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "vehicles"
             referencedColumns: ["dealer_id", "id"]
+          },
+        ]
+      }
+      journal_reasons: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          id: string
+          name: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          id?: string
+          name: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          id?: string
+          name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "journal_reasons_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "journal_reasons_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -3816,6 +3894,7 @@ export type Database = {
           paid_at: string | null
           status: Database["public"]["Enums"]["payable_status"]
           supplier_id: string | null
+          supplier_tax_document_id: string | null
         }
         Insert: {
           amount?: number
@@ -3829,6 +3908,7 @@ export type Database = {
           paid_at?: string | null
           status?: Database["public"]["Enums"]["payable_status"]
           supplier_id?: string | null
+          supplier_tax_document_id?: string | null
         }
         Update: {
           amount?: number
@@ -3842,6 +3922,7 @@ export type Database = {
           paid_at?: string | null
           status?: Database["public"]["Enums"]["payable_status"]
           supplier_id?: string | null
+          supplier_tax_document_id?: string | null
         }
         Relationships: [
           {
@@ -3857,6 +3938,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "suppliers"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payables_supplier_tax_document_fkey"
+            columns: ["supplier_tax_document_id", "dealer_id"]
+            isOneToOne: false
+            referencedRelation: "supplier_tax_documents"
+            referencedColumns: ["id", "dealer_id"]
           },
         ]
       }
@@ -6715,7 +6803,10 @@ export type Database = {
           default_payment_form: number
           ecf_status: string
           ecf_track_id: string | null
+          due_date: string | null
+          expense_account_id: string | null
           expense_type: number
+          payment_mode: string | null
           exchange_rate: number
           id: string
           isr_perceived: number
@@ -6753,7 +6844,10 @@ export type Database = {
           default_payment_form?: number
           ecf_status?: string
           ecf_track_id?: string | null
+          due_date?: string | null
+          expense_account_id?: string | null
           expense_type: number
+          payment_mode?: string | null
           exchange_rate?: number
           id?: string
           isr_perceived?: number
@@ -6791,7 +6885,10 @@ export type Database = {
           default_payment_form?: number
           ecf_status?: string
           ecf_track_id?: string | null
+          due_date?: string | null
+          expense_account_id?: string | null
           expense_type?: number
+          payment_mode?: string | null
           exchange_rate?: number
           id?: string
           isr_perceived?: number
@@ -6954,6 +7051,12 @@ export type Database = {
       }
       transactions: {
         Row: {
+          counterparty_account_id: string | null
+          document_number: string | null
+          exchange_rate: number | null
+          origin_type: string
+          reference: string | null
+          transfer_group_id: string | null
           amount: number
           bank_account_id: string | null
           cash_box_id: string | null
@@ -6975,6 +7078,12 @@ export type Database = {
           voided_by: string | null
         }
         Insert: {
+          counterparty_account_id?: string | null
+          document_number?: string | null
+          exchange_rate?: number | null
+          origin_type?: string
+          reference?: string | null
+          transfer_group_id?: string | null
           amount?: number
           bank_account_id?: string | null
           cash_box_id?: string | null
@@ -6996,6 +7105,12 @@ export type Database = {
           voided_by?: string | null
         }
         Update: {
+          counterparty_account_id?: string | null
+          document_number?: string | null
+          exchange_rate?: number | null
+          origin_type?: string
+          reference?: string | null
+          transfer_group_id?: string | null
           amount?: number
           bank_account_id?: string | null
           cash_box_id?: string | null
@@ -7017,6 +7132,13 @@ export type Database = {
           voided_by?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "transactions_counterparty_account_fkey"
+            columns: ["dealer_id", "counterparty_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounting_accounts"
+            referencedColumns: ["dealer_id", "id"]
+          },
           {
             foreignKeyName: "transactions_bank_account_id_fkey"
             columns: ["bank_account_id"]
@@ -8070,6 +8192,8 @@ export type Database = {
       activate_dealer_accounting_profile: { Args: { p_actor_id: string; p_approver_function: string; p_approver_name: string; p_effective_from: string; p_evidence_reference: string; p_profile_id: string }; Returns: string }
       has_active_accounting_profile: { Args: { p_dealer_id: string }; Returns: boolean }
       create_journal_entry: { Args: { p_dealer_id: string; p_entry: Json }; Returns: string }
+      update_journal_entry_draft: { Args: { p_entry_id: string; p_entry: Json; p_lines: Json }; Returns: string }
+      delete_journal_entry_draft: { Args: { p_entry_id: string }; Returns: string }
       import_accounting_accounts: { Args: { p_dealer_id: string; p_rows: Json }; Returns: number }
       post_journal_entry: { Args: { p_entry_id: string }; Returns: string }
       reverse_journal_entry: { Args: { p_entry_id: string; p_date: string; p_reason: string }; Returns: string }
@@ -8299,6 +8423,10 @@ export type Database = {
         Args: { p_dealer_id: string; p_invoice_id: string; p_actor: string; p_cancellation_type: number; p_notes: string }
         Returns: string
       }
+      void_supplier_tax_document: {
+        Args: { p_id: string; p_dealer_id: string; p_actor_id: string; p_reason: string }
+        Returns: undefined
+      }
       prepare_ecf_annulment: {
         Args: {
           p_actor: string
@@ -8523,6 +8651,8 @@ export type Database = {
         Args: { p_actor_id: string; p_cash_box_id: string; p_dealer_id: string }
         Returns: undefined
       }
+      post_manual_transaction: { Args: { p_counterparty_account_id: string | null; p_transaction_id: string }; Returns: string }
+      void_transfer: { Args: { p_actor_id: string; p_dealer_id: string; p_group_id: string; p_reason: string }; Returns: undefined }
       transfer_funds: {
         Args: {
           p_actor_id: string
@@ -8532,6 +8662,7 @@ export type Database = {
           p_from_bank_id: string | null
           p_from_cash_id: string | null
           p_note: string | null
+          p_exchange_rate: number | null
           p_to_bank_id: string | null
           p_to_cash_id: string | null
         }

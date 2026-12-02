@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { canEditModule } from "@/lib/permissions";
 import { PageHeader } from "@/components/page-header";
 import {
@@ -23,7 +24,10 @@ export default async function NewSupplierTaxDocumentPage({ searchParams }: { sea
   const [suppliersResult, ordersResult, vehicleOrdersResult, documentsResult] = await Promise.all([
     supabase.from("suppliers").select("id, name, rnc").eq("dealer_id", dealerId).order("name").limit(500),
     supabase.from("purchase_orders").select("id, po_no").eq("dealer_id", dealerId).order("created_at", { ascending: false }).limit(100),
-    supabase.from("purchase_orders").select(VEHICLE_PURCHASE_SELECT).eq("dealer_id", dealerId).order("created_at", { ascending: false }).limit(100),
+    // `vehicles.dealer_invoice_no` no tiene SELECT para `authenticated` (la tabla usa permisos por columna): con el cliente de
+    // sesión esta consulta falla y la página no carga. Se lee con el cliente de servidor, igual que la lista del 606, después de
+    // comprobar el permiso del módulo y filtrando por el dealer.
+    createSupabaseAdminClient().from("purchase_orders").select(VEHICLE_PURCHASE_SELECT).eq("dealer_id", dealerId).order("created_at", { ascending: false }).limit(100),
     supabase.from("supplier_tax_documents").select("purchase_order_id, ncf, supplier_id").eq("dealer_id", dealerId).eq("record_status", "active").limit(500)
   ]);
   if (suppliersResult.error || ordersResult.error || vehicleOrdersResult.error || documentsResult.error) {

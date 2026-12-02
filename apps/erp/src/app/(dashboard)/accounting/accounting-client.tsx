@@ -10,12 +10,16 @@ import {
   createAccountingAccountAction,
   createAccountingPeriodAction,
   createJournalEntryAction,
+  createJournalReasonAction,
+  cloneJournalEntryAction,
+  deleteJournalEntryAction,
   postJournalEntryAction,
   reopenAccountingPeriodAction,
   retryAccountingEventAction,
   reverseJournalEntryAction,
   saveAccountingPostingRuleAction,
-  updateAccountingAccountAction
+  updateAccountingAccountAction,
+  updateJournalEntryAction
 } from "./actions";
 
 const ACCOUNT_TYPE_LABELS: Record<string, string> = {
@@ -37,9 +41,12 @@ interface AccountOption {
 }
 
 interface EntryLine {
+  account_id: string;
   debit: number;
   credit: number;
   currency: string;
+  exchange_rate: number | null;
+  memo: string | null;
   code: string;
   name: string;
 }
@@ -49,6 +56,9 @@ interface JournalEntry {
   entry_no: number;
   entry_date: string;
   description: string;
+  reason: string | null;
+  document_number: string | null;
+  created_by_name: string | null;
   status: string;
   reversal_of: string | null;
   vehicle_label: string | null;
@@ -117,9 +127,144 @@ const ROLE_LABELS: Record<string, string> = {
   interest_income: "Ingreso por interés"
 };
 
-function EntryRow({ entry, today }: { entry: JournalEntry; today: string }) {
+interface JournalLineDraft {
+  account_id: string;
+  debit: string;
+  credit: string;
+  memo: string;
+}
+
+function JournalEntryForm({
+  accounts,
+  reasons,
+  entry,
+  today,
+  onCancel
+}: {
+  accounts: AccountOption[];
+  reasons: string[];
+  entry?: JournalEntry;
+  today: string;
+  onCancel?: () => void;
+}) {
+  const create = useToastAction(createJournalEntryAction);
+  const update = useToastAction(updateJournalEntryAction);
+  const reasonAction = useToastAction(createJournalReasonAction);
+  const initialCurrency = entry?.lines[0]?.currency ?? "DOP";
+  const [exchangeRate, setExchangeRate] = useState(entry?.lines[0]?.exchange_rate ? String(entry.lines[0].exchange_rate) : "");
+  const [lines, setLines] = useState<JournalLineDraft[]>(entry
+    ? entry.lines.map((line) => ({
+      account_id: line.account_id,
+      debit: line.debit ? String(line.debit) : "",
+      credit: line.credit ? String(line.credit) : "",
+      memo: line.memo ?? ""
+    }))
+    : [{ account_id: "", debit: "", credit: "", memo: "" }, { account_id: "", debit: "", credit: "", memo: "" }]);
+  const [currency, setCurrency] = useState(initialCurrency);
+  const debitTotal = lines.reduce((sum, line) => sum + (Number(line.debit) || 0), 0);
+  const creditTotal = lines.reduce((sum, line) => sum + (Number(line.credit) || 0), 0);
+  const difference = Math.round((debitTotal - creditTotal) * 100) / 100;
+  const action = entry ? update : create;
+  const setLine = (index: number, key: keyof JournalLineDraft, value: string) =>
+    setLines((current) => current.map((line, row) => row === index ? { ...line, [key]: value } : line));
+
+  return (
+    <div className="space-y-3 rounded-lg border p-3">
+      <form action={action.submit} className="space-y-3">
+        {entry ? <input type="hidden" name="entry_id" value={entry.id} /> : null}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="space-y-1">
+            <Label htmlFor={`${entry?.id ?? "new"}-entry-date`}>Fecha</Label>
+            <Input id={`${entry?.id ?? "new"}-entry-date`} name="entry_date" type="date" defaultValue={entry?.entry_date ?? today} required />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`${entry?.id ?? "new"}-entry-description`}>Descripción</Label>
+            <Input id={`${entry?.id ?? "new"}-entry-description`} name="description" defaultValue={entry?.description} required />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`${entry?.id ?? "new"}-entry-reason`}>Motivo</Label>
+            <Select name="reason" defaultValue={entry?.reason || "none"}>
+              <SelectTrigger id={`${entry?.id ?? "new"}-entry-reason`}><SelectValue placeholder="Selecciona un motivo" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Sin motivo</SelectItem>
+                {reasons.map((reason) => <SelectItem key={reason} value={reason}>{reason}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`${entry?.id ?? "new"}-document-number`}>N.º de documento</Label>
+            <Input id={`${entry?.id ?? "new"}-document-number`} name="document_number" defaultValue={entry?.document_number ?? ""} />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`${entry?.id ?? "new"}-currency`}>Moneda</Label>
+            <Select name="currency" value={currency} onValueChange={setCurrency}>
+              <SelectTrigger id={`${entry?.id ?? "new"}-currency`}><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="DOP">DOP</SelectItem><SelectItem value="USD">USD</SelectItem></SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`${entry?.id ?? "new"}-exchange-rate`}>Tasa (solo USD)</Label>
+            <Input id={`${entry?.id ?? "new"}-exchange-rate`} name="exchange_rate" type="number" min="0.000001" step="0.000001" value={exchangeRate} onChange={(event) => setExchangeRate(event.target.value)} disabled={currency !== "USD"} required={currency === "USD"} />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <div className="hidden gap-2 text-xs font-medium text-muted-foreground sm:grid sm:grid-cols-[minmax(12rem,2fr)_1fr_1fr_minmax(8rem,1fr)_auto]">
+            <span>Cuenta</span><span>Débito</span><span>Crédito</span><span>Memo</span><span />
+          </div>
+          {lines.map((line, index) => (
+            <div key={index} className="grid gap-2 rounded-md bg-muted/40 p-2 sm:grid-cols-[minmax(12rem,2fr)_1fr_1fr_minmax(8rem,1fr)_auto]">
+              <Select value={line.account_id || "none"} onValueChange={(value) => setLine(index, "account_id", value === "none" ? "" : value)}>
+                <SelectTrigger aria-label={`Cuenta de la línea ${index + 1}`}><SelectValue placeholder="Selecciona cuenta" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Selecciona cuenta</SelectItem>
+                  {accounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Input aria-label={`Débito línea ${index + 1}`} type="number" min="0" step="0.01" placeholder="Débito" value={line.debit} onChange={(event) => setLine(index, "debit", event.target.value)} />
+              <Input aria-label={`Crédito línea ${index + 1}`} type="number" min="0" step="0.01" placeholder="Crédito" value={line.credit} onChange={(event) => setLine(index, "credit", event.target.value)} />
+              <Input aria-label={`Memo línea ${index + 1}`} placeholder="Memo" value={line.memo} onChange={(event) => setLine(index, "memo", event.target.value)} />
+              <Button type="button" size="sm" variant="outline" aria-label={`Quitar línea ${index + 1}`} disabled={lines.length <= 2} onClick={() => setLines((current) => current.filter((_, row) => row !== index))}>Quitar</Button>
+            </div>
+          ))}
+          <Button type="button" size="sm" variant="outline" onClick={() => setLines((current) => [...current, { account_id: "", debit: "", credit: "", memo: "" }])}>Agregar línea</Button>
+        </div>
+        <input type="hidden" name="lines" value={JSON.stringify(lines.map((line) => ({
+          account_id: line.account_id,
+          debit: Number(line.debit) || 0,
+          credit: Number(line.credit) || 0,
+          memo: line.memo,
+          currency,
+          exchange_rate: currency === "USD" ? Number(exchangeRate) || 0 : null
+        })))} />
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3 text-sm">
+          <p>Débito {fmtMoney(debitTotal, currency)} · Crédito {fmtMoney(creditTotal, currency)} · <span className={difference === 0 ? "text-emerald-600" : "text-destructive"}>Diferencia {fmtMoney(Math.abs(difference), currency)}</span></p>
+          <div className="flex gap-2">
+            {onCancel ? <Button type="button" size="sm" variant="outline" onClick={onCancel}>Cancelar</Button> : null}
+            <Button type="submit" size="sm" disabled={action.pending || difference !== 0 || debitTotal <= 0 || lines.some((line) => !line.account_id)}>
+              {entry ? "Guardar cambios" : "Guardar asiento"}
+            </Button>
+          </div>
+        </div>
+      </form>
+      {!entry ? (
+        <form action={reasonAction.submit} className="flex flex-wrap items-end gap-2 border-t pt-3">
+          <div className="flex-1 space-y-1">
+            <Label htmlFor="new-journal-reason">Agregar motivo</Label>
+            <Input id="new-journal-reason" name="name" placeholder="Nuevo motivo" required />
+          </div>
+          <Button type="submit" size="sm" variant="outline" disabled={reasonAction.pending}>Agregar motivo</Button>
+        </form>
+      ) : null}
+    </div>
+  );
+}
+
+function EntryRow({ entry, today, accounts, reasons }: { entry: JournalEntry; today: string; accounts: AccountOption[]; reasons: string[] }) {
   const post = useToastAction(postJournalEntryAction);
   const reverse = useToastAction(reverseJournalEntryAction);
+  const clone = useToastAction(cloneJournalEntryAction);
+  const remove = useToastAction(deleteJournalEntryAction);
+  const [editing, setEditing] = useState(false);
   const total = entry.lines.reduce((sum, line) => sum + Number(line.debit), 0);
 
   return (
@@ -127,7 +272,8 @@ function EntryRow({ entry, today }: { entry: JournalEntry; today: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="font-medium">#{entry.entry_no} · {entry.description}</p>
-          <p className="text-xs text-muted-foreground">{fmtDate(entry.entry_date)} · {fmtMoney(total, entry.lines[0]?.currency ?? "DOP")}</p>
+          <p className="text-xs text-muted-foreground">{fmtDate(entry.entry_date)} · {fmtMoney(total, entry.lines[0]?.currency ?? "DOP")}{entry.document_number ? ` · Doc. ${entry.document_number}` : ""}</p>
+          <p className="text-xs text-muted-foreground">Motivo: {entry.reason ?? "—"} · Registrado por: {entry.created_by_name ?? "—"}</p>
           {(entry.invoice_label || entry.vehicle_label || entry.customer_label) ? (
             <p className="text-xs text-muted-foreground">
               {[
@@ -145,16 +291,30 @@ function EntryRow({ entry, today }: { entry: JournalEntry; today: string }) {
       <ul className="space-y-0.5 text-xs text-muted-foreground">
         {entry.lines.map((line, index) => (
           <li key={`${entry.id}-${index}`}>
-            {line.code} · {line.name}: débito {fmtMoney(line.debit, line.currency)} / crédito {fmtMoney(line.credit, line.currency)}
+            {line.code} · {line.name}: débito {fmtMoney(line.debit, line.currency)} / crédito {fmtMoney(line.credit, line.currency)}{line.memo ? ` · ${line.memo}` : ""}
           </li>
         ))}
       </ul>
       {entry.status === "draft" ? (
-        <form action={post.submit}>
-          <input type="hidden" name="entry_id" value={entry.id} />
-          <Button type="submit" size="sm" disabled={post.pending}>Contabilizar</Button>
-        </form>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={() => setEditing(!editing)}>{editing ? "Cancelar edición" : "Editar"}</Button>
+          <form action={post.submit}>
+            <input type="hidden" name="entry_id" value={entry.id} />
+            <Button type="submit" size="sm" disabled={post.pending}>Contabilizar</Button>
+          </form>
+          <form action={remove.submit} onSubmit={(event) => {
+            if (!window.confirm(`¿Eliminar el borrador #${entry.entry_no}?`)) event.preventDefault();
+          }}>
+            <input type="hidden" name="entry_id" value={entry.id} />
+            <Button type="submit" size="sm" variant="destructive" disabled={remove.pending}>Eliminar</Button>
+          </form>
+        </div>
       ) : null}
+      <form action={clone.submit}>
+        <input type="hidden" name="entry_id" value={entry.id} />
+        <Button type="submit" size="sm" variant="outline" disabled={clone.pending}>Clonar</Button>
+      </form>
+      {editing && entry.status === "draft" ? <JournalEntryForm accounts={accounts} reasons={reasons} entry={entry} today={today} onCancel={() => setEditing(false)} /> : null}
       {entry.status === "posted" ? (
         <form action={reverse.submit} className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="entry_id" value={entry.id} />
@@ -291,6 +451,7 @@ export function AccountingClient({
   accounts,
   periods,
   entries,
+  reasons,
   postingRules,
   accountingEvents,
   reconciliationRows = []
@@ -298,6 +459,7 @@ export function AccountingClient({
   accounts: AccountOption[];
   periods: { id: string; name: string; starts_on: string; ends_on: string; status: string }[];
   entries: JournalEntry[];
+  reasons: string[];
   postingRules: PostingRule[];
   accountingEvents: AccountingEvent[];
   reconciliationRows?: ReconciliationRow[];
@@ -305,7 +467,6 @@ export function AccountingClient({
   const [traceFilter, setTraceFilter] = useState("");
   const accountForm = useToastAction(createAccountingAccountAction);
   const periodForm = useToastAction(createAccountingPeriodAction);
-  const entryForm = useToastAction(createJournalEntryAction);
   const ruleForm = useToastAction(saveAccountingPostingRuleAction);
   const today = new Date().toISOString().slice(0, 10);
   const postableAccounts = accounts.filter((account) => account.is_active && account.is_postable);
@@ -456,55 +617,7 @@ export function AccountingClient({
       <Card>
         <CardHeader><CardTitle>Asientos</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          <form action={entryForm.submit} className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
-              <Label htmlFor="entry-date">Fecha</Label>
-              <Input id="entry-date" name="entry_date" type="date" defaultValue={today} required />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="entry-description">Descripción</Label>
-              <Input id="entry-description" name="description" required />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="entry-debit">Cuenta débito</Label>
-              <Select name="debit_account_id" required>
-                <SelectTrigger id="entry-debit"><SelectValue placeholder="Selecciona" /></SelectTrigger>
-                <SelectContent>
-                  {postableAccounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="entry-credit">Cuenta crédito</Label>
-              <Select name="credit_account_id" required>
-                <SelectTrigger id="entry-credit"><SelectValue placeholder="Selecciona" /></SelectTrigger>
-                <SelectContent>
-                  {postableAccounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="entry-amount">Importe</Label>
-              <Input id="entry-amount" name="amount" type="number" min="0.01" step="0.01" required />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="entry-currency">Moneda</Label>
-              <Select name="currency" defaultValue="DOP">
-                <SelectTrigger id="entry-currency"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="DOP">DOP</SelectItem>
-                  <SelectItem value="USD">USD</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="entry-rate">Tasa (solo USD)</Label>
-              <Input id="entry-rate" name="exchange_rate" type="number" min="0.000001" step="0.000001" />
-            </div>
-            <div className="sm:col-span-2">
-              <Button type="submit" size="sm" disabled={entryForm.pending}>Crear asiento</Button>
-            </div>
-          </form>
+          <JournalEntryForm accounts={postableAccounts} reasons={reasons} today={today} />
 
           <div className="space-y-1">
             <Label htmlFor="trace-filter">Buscar por vehículo, VIN, factura o cliente</Label>
@@ -518,7 +631,7 @@ export function AccountingClient({
 
           {filteredEntries.length > 0 ? (
             <ul className="space-y-3">
-              {filteredEntries.map((entry) => <EntryRow key={entry.id} entry={entry} today={today} />)}
+              {filteredEntries.map((entry) => <EntryRow key={entry.id} entry={entry} today={today} accounts={postableAccounts} reasons={reasons} />)}
             </ul>
           ) : <p className="text-sm text-muted-foreground">No hay asientos que coincidan con el filtro.</p>}
         </CardContent>

@@ -33,6 +33,8 @@ export interface BankTransactionCandidate {
   date: string;
   note: string | null;
   counterparty: string | null;
+  recordStatus?: string;
+  reconciled?: boolean;
 }
 
 export interface BankMatchSuggestion {
@@ -249,7 +251,11 @@ export function suggestBankMatches(input: {
 }): BankMatchSuggestion[] {
   const tolerance = input.dayTolerance ?? 3;
   const scopedTransactions = input.transactions.filter(
-    (tx) => tx.dealerId === input.dealerId && tx.bankAccountId === input.bankAccountId
+    (tx) =>
+      tx.dealerId === input.dealerId
+      && tx.bankAccountId === input.bankAccountId
+      && tx.recordStatus !== "voided"
+      && tx.reconciled !== true
   );
 
   return input.lines.map((line) => {
