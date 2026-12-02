@@ -3876,6 +3876,7 @@ export type Database = {
           paid_at: string | null
           status: Database["public"]["Enums"]["payable_status"]
           supplier_id: string | null
+          supplier_tax_document_id: string | null
         }
         Insert: {
           amount?: number
@@ -3889,6 +3890,7 @@ export type Database = {
           paid_at?: string | null
           status?: Database["public"]["Enums"]["payable_status"]
           supplier_id?: string | null
+          supplier_tax_document_id?: string | null
         }
         Update: {
           amount?: number
@@ -3902,6 +3904,7 @@ export type Database = {
           paid_at?: string | null
           status?: Database["public"]["Enums"]["payable_status"]
           supplier_id?: string | null
+          supplier_tax_document_id?: string | null
         }
         Relationships: [
           {
@@ -3917,6 +3920,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "suppliers"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payables_supplier_tax_document_fkey"
+            columns: ["supplier_tax_document_id", "dealer_id"]
+            isOneToOne: false
+            referencedRelation: "supplier_tax_documents"
+            referencedColumns: ["id", "dealer_id"]
           },
         ]
       }
@@ -6775,7 +6785,10 @@ export type Database = {
           default_payment_form: number
           ecf_status: string
           ecf_track_id: string | null
+          due_date: string | null
+          expense_account_id: string | null
           expense_type: number
+          payment_mode: string | null
           exchange_rate: number
           id: string
           isr_perceived: number
@@ -6813,7 +6826,10 @@ export type Database = {
           default_payment_form?: number
           ecf_status?: string
           ecf_track_id?: string | null
+          due_date?: string | null
+          expense_account_id?: string | null
           expense_type: number
+          payment_mode?: string | null
           exchange_rate?: number
           id?: string
           isr_perceived?: number
@@ -6851,7 +6867,10 @@ export type Database = {
           default_payment_form?: number
           ecf_status?: string
           ecf_track_id?: string | null
+          due_date?: string | null
+          expense_account_id?: string | null
           expense_type?: number
+          payment_mode?: string | null
           exchange_rate?: number
           id?: string
           isr_perceived?: number
