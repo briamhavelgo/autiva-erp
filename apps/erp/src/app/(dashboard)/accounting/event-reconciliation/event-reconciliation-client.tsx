@@ -10,12 +10,23 @@ import {
   type EventReconciliationRow
 } from "@/lib/event-reconciliation";
 
+export type VoidedWithLiveEntry = {
+  entryId: string;
+  entryNo: number;
+  entryDate: string;
+  description: string;
+  documentType: string;
+  documentNo: string;
+};
+
 export function EventReconciliationClient({
   rows,
-  filters
+  filters,
+  voidedWithLiveEntry
 }: {
   rows: EventReconciliationRow[];
   filters: Record<string, string | undefined>;
+  voidedWithLiveEntry: VoidedWithLiveEntry[];
 }) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
@@ -89,6 +100,36 @@ export function EventReconciliationClient({
               </TableBody>
             </Table>
           ) : <p className="text-sm text-muted-foreground">No hay operaciones para los filtros elegidos.</p>}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Anuladas con asiento vivo</CardTitle></CardHeader>
+        <CardContent className="overflow-x-auto pt-2">
+          <p className="pb-4 text-sm text-muted-foreground">
+            Facturas anuladas cuyo asiento original sigue contabilizado y sin reverso. Solo lectura.
+          </p>
+          {voidedWithLiveEntry.length ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Tipo</TableHead><TableHead>Documento</TableHead><TableHead>Fecha asiento</TableHead>
+                  <TableHead>Asiento</TableHead><TableHead>Descripción</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {voidedWithLiveEntry.map((entry) => (
+                  <TableRow key={entry.entryId}>
+                    <TableCell>{entry.documentType}</TableCell>
+                    <TableCell>{entry.documentNo}</TableCell>
+                    <TableCell>{fmtDate(entry.entryDate)}</TableCell>
+                    <TableCell>#{entry.entryNo}</TableCell>
+                    <TableCell><span title={entry.description} className="block max-w-72 truncate">{entry.description}</span></TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : <p className="text-sm text-muted-foreground">Ninguna factura anulada conserva un asiento sin revertir.</p>}
         </CardContent>
       </Card>
     </div>
