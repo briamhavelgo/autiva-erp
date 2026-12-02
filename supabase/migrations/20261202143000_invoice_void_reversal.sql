@@ -100,12 +100,12 @@ begin
   where id = p_invoice_id;
   if v_invoice.order_id is not null then
     select vehicle_id into v_vehicle_id from public.sale_orders where id = v_invoice.order_id and dealer_id = p_dealer_id;
-    update public.receivables set status = 'cancelled'
-      where dealer_id = p_dealer_id and sale_order_id = v_invoice.order_id and status <> 'cancelled';
     if not exists (
       select 1 from public.invoices i
       where i.dealer_id = p_dealer_id and i.order_id = v_invoice.order_id and i.status <> 'cancelled'
     ) then
+      update public.receivables set status = 'cancelled'
+        where dealer_id = p_dealer_id and sale_order_id = v_invoice.order_id and status <> 'cancelled';
       update public.sale_orders set status = 'cancelled'
         where id = v_invoice.order_id and dealer_id = p_dealer_id and status <> 'cancelled';
       if v_vehicle_id is not null then

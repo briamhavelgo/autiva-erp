@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(21);
+select plan(22);
 
 insert into public.dealers (id, name, slug, status)
 values ('d3111111-1111-4111-8111-111111111111', 'Invoice reversal', 'invoice-reversal-test', 'active');
@@ -128,6 +128,9 @@ insert into public.supplier_tax_documents (
 insert into public.supplier_tax_document_payments (dealer_id, document_id, paid_at, amount_paid, payment_form)
 values ('d3111111-1111-4111-8111-111111111111', 'd3111111-1111-4111-8111-111111111602', current_date, 100, 1);
 
+insert into public.receivables (id, dealer_id, sale_order_id, principal, total, currency)
+values ('d3111111-1111-4111-8111-111111111901', 'd3111111-1111-4111-8111-111111111111', 'd3111111-1111-4111-8111-111111111304', 1180, 1180, 'DOP');
+
 insert into public.commissions (id, dealer_id, sale_order_id, amount, currency, status)
 values ('d3111111-1111-4111-8111-111111111701', 'd3111111-1111-4111-8111-111111111111', 'd3111111-1111-4111-8111-111111111304', 50, 'DOP', 'pending');
 
@@ -178,6 +181,7 @@ select is((select record_status from public.supplier_tax_documents where id = 'd
 
 select public.cancel_invoice_transaction('d3111111-1111-4111-8111-111111111111', 'd3111111-1111-4111-8111-111111111404', null, 1::smallint, 'Comisión compartida');
 select is((select status from public.journal_entries where source_type = 'commission_accrued' and source_id = 'd3111111-1111-4111-8111-111111111701'), 'posted', 'one remaining invoice keeps accrued commission');
+select is((select status from public.receivables where id = 'd3111111-1111-4111-8111-111111111901'), 'active', 'receivable survives while one invoice remains');
 select public.cancel_invoice_transaction('d3111111-1111-4111-8111-111111111111', 'd3111111-1111-4111-8111-111111111405', null, 1::smallint, 'Última factura');
 select is((select status from public.journal_entries where source_type = 'commission_accrued' and source_id = 'd3111111-1111-4111-8111-111111111701'), 'reversed', 'commission reverses when last invoice is voided');
 select is((select status from public.journal_entries where source_type = 'commission_accrued:reversal' and source_id = 'd3111111-1111-4111-8111-111111111701'), 'posted', 'commission reversal is posted');
