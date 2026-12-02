@@ -649,6 +649,7 @@ export function FinanceClient({
           toolbar={
             <div className="flex flex-wrap items-center gap-2">
             <Button asChild variant="outline"><Link href="/finance/expenses">Facturas de gasto</Link></Button>
+            <Button asChild variant="outline"><Link href="/finance/suppliers">Proveedores</Link></Button>
             <RoleGate role={role} module="finance">
               <FormDialog
                 title="Nueva cuenta por pagar"

@@ -6696,6 +6696,44 @@ export type Database = {
           },
         ]
       }
+      supplier_bank_accounts: {
+        Row: {
+          account_number: string
+          account_type: string
+          bank_name: string
+          dealer_id: string
+          supplier_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          account_number: string
+          account_type?: string
+          bank_name: string
+          dealer_id: string
+          supplier_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          account_number?: string
+          account_type?: string
+          bank_name?: string
+          dealer_id?: string
+          supplier_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "supplier_bank_accounts_supplier_fkey"
+            columns: ["supplier_id", "dealer_id"]
+            isOneToOne: true
+            referencedRelation: "suppliers"
+            referencedColumns: ["id", "dealer_id"]
+          },
+        ]
+      }
       supplier_tax_documents: {
         Row: {
           amount_goods: number
@@ -6870,6 +6908,15 @@ export type Database = {
           is_dealer: boolean
           is_foreign: boolean
           name: string
+          contact_name: string | null
+          default_expense_type: number | null
+          document_type: string | null
+          is_active: boolean
+          isr_retention_type: number | null
+          itbis_retention_pct: number
+          payment_terms_days: number | null
+          phone_secondary: string | null
+          supplier_type: string
           phone: string | null
           rnc: string | null
         }
@@ -6884,6 +6931,15 @@ export type Database = {
           is_dealer?: boolean
           is_foreign?: boolean
           name: string
+          contact_name?: string | null
+          default_expense_type?: number | null
+          document_type?: string | null
+          is_active?: boolean
+          isr_retention_type?: number | null
+          itbis_retention_pct?: number
+          payment_terms_days?: number | null
+          phone_secondary?: string | null
+          supplier_type?: string
           phone?: string | null
           rnc?: string | null
         }
@@ -6898,6 +6954,15 @@ export type Database = {
           is_dealer?: boolean
           is_foreign?: boolean
           name?: string
+          contact_name?: string | null
+          default_expense_type?: number | null
+          document_type?: string | null
+          is_active?: boolean
+          isr_retention_type?: number | null
+          itbis_retention_pct?: number
+          payment_terms_days?: number | null
+          phone_secondary?: string | null
+          supplier_type?: string
           phone?: string | null
           rnc?: string | null
         }

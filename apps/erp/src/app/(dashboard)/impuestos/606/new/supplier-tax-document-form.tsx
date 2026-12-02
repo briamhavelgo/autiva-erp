@@ -9,6 +9,7 @@ import { NewSupplierDialog } from "@/components/new-supplier-dialog";
 import { useToastAction } from "@/lib/use-toast-action";
 import { fmtMoney } from "@/lib/format";
 import { PAYMENT_TERMS } from "@/lib/expense-invoices";
+import { supplierProposal } from "@/lib/supplier-profile";
 import type { PendingVehiclePurchase, VehiclePurchasePrefill } from "@/lib/vehicle-purchase-606";
 import { createSupplierTaxDocumentAction } from "../actions";
 
@@ -36,6 +37,17 @@ const PAYMENT_FORMS = [
   [7, "Mixto"]
 ] as const;
 
+interface SupplierOption {
+  id: string;
+  name: string;
+  rnc: string | null;
+  /** Datos de la ficha del proveedor: se proponen en la factura y se pueden cambiar. */
+  payment_terms_days?: number | null;
+  default_expense_type?: number | null;
+  itbis_retention_pct?: number;
+  isr_retention_type?: number | null;
+}
+
 export function SupplierTaxDocumentForm({
   suppliers,
   purchaseOrders,
@@ -43,7 +55,7 @@ export function SupplierTaxDocumentForm({
   pendingPurchases = [],
   expense = null
 }: {
-  suppliers: { id: string; name: string; rnc: string | null }[];
+  suppliers: SupplierOption[];
   purchaseOrders: { id: string; po_no: string }[];
   prefill?: VehiclePurchasePrefill | null;
   pendingPurchases?: PendingVehiclePurchase[];
@@ -58,9 +70,44 @@ export function SupplierTaxDocumentForm({
   const [supplierDocumentType, setSupplierDocumentType] = useState("1");
   const [supplierDocument, setSupplierDocument] = useState(prefill?.supplierDocument ?? "");
   const [supplierDialogOpen, setSupplierDialogOpen] = useState(false);
-  const [createdSuppliers, setCreatedSuppliers] = useState<{ id: string; name: string; rnc: string | null }[]>([]);
+  const [createdSuppliers, setCreatedSuppliers] = useState<SupplierOption[]>([]);
   const selectableSuppliers = [...suppliers, ...createdSuppliers.filter((created) => !suppliers.some((supplier) => supplier.id === created.id))];
+
+  // Al elegir un proveedor, su ficha llena nombre y documento y propone el tipo de gasto y la condición de pago.
+  // Todo se puede cambiar en la factura.
+  const selectSupplier = (id: string) => {
+    setSupplierId(id);
+    const supplier = selectableSuppliers.find((item) => item.id === id);
+    if (!supplier) {
+      setProposalNote(null);
+      return;
+    }
+    setSupplierName(supplier.name);
+    const digits = (supplier.rnc ?? "").replace(/\D/g, "");
+    if (digits) {
+      setSupplierDocument(digits);
+      setSupplierDocumentType(digits.length === 11 ? "2" : "1");
+    }
+    const proposal = supplierProposal({
+      paymentTermsDays: supplier.payment_terms_days ?? null,
+      defaultExpenseType: supplier.default_expense_type ?? null,
+      itbisRetentionPct: supplier.itbis_retention_pct ?? 0,
+      isrRetentionType: supplier.isr_retention_type ?? null
+    });
+    const applied: string[] = [];
+    if (proposal.expenseType) {
+      setExpenseType(proposal.expenseType);
+      applied.push("el tipo de gasto");
+    }
+    if (expense && proposal.paymentTerms) {
+      setPaymentTerms(proposal.paymentTerms);
+      applied.push("la condición de pago");
+    }
+    setProposalNote(applied.length ? `Se propuso ${applied.join(" y ")} de la ficha del proveedor; puedes cambiarlo.` : null);
+  };
   const [paymentTerms, setPaymentTerms] = useState("30");
+  const [expenseType, setExpenseType] = useState(String(prefill?.expenseType ?? 2));
+  const [proposalNote, setProposalNote] = useState<string | null>(null);
 
   useEffect(() => {
     if (state.success) router.replace(expense ? "/finance/expenses" : "/impuestos/606");
@@ -103,7 +150,7 @@ export function SupplierTaxDocumentForm({
             <HelpLabel help={expense ? "Proveedor al que se le debe la factura. Sin proveedor no se puede registrar el pago." : "Vincula la factura con un proveedor ya registrado. El nombre fiscal se guarda como snapshot."}>
               {expense ? "Proveedor *" : "Proveedor (opcional)"}
             </HelpLabel>
-            <Select name="supplier_id" value={supplierId} onValueChange={setSupplierId}>
+            <Select name="supplier_id" value={supplierId} onValueChange={selectSupplier}>
               <SelectTrigger><SelectValue placeholder={expense ? "Elige el proveedor" : "Sin proveedor vinculado"} /></SelectTrigger>
               <SelectContent>
                 {expense ? null : <SelectItem value="__none">Sin proveedor vinculado</SelectItem>}
@@ -113,6 +160,7 @@ export function SupplierTaxDocumentForm({
             <Button type="button" variant="link" size="sm" className="h-auto justify-start p-0" onClick={() => setSupplierDialogOpen(true)}>
               ¿No está en la lista? Crear un proveedor
             </Button>
+            {proposalNote ? <p className="text-xs text-muted-foreground">{proposalNote}</p> : null}
           </div>
           <div className="grid gap-2">
             <HelpLabel htmlFor="supplier-name" help="Nombre o razón social exactamente como aparece en la factura.">Nombre del proveedor *</HelpLabel>
@@ -146,7 +194,7 @@ export function SupplierTaxDocumentForm({
           </div>
           <div className="grid gap-2">
             <HelpLabel help="Clasifica la compra según las categorías oficiales del formato 606.">Tipo de bienes y servicios *</HelpLabel>
-            <Select name="expense_type" defaultValue={String(prefill?.expenseType ?? 2)}>
+            <Select name="expense_type" value={expenseType} onValueChange={setExpenseType}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 {EXPENSE_TYPES.map(([value, label]) => <SelectItem key={value} value={String(value)}>{String(value).padStart(2, "0")} · {label}</SelectItem>)}

@@ -13,7 +13,7 @@ export default async function NewExpenseInvoicePage() {
   const supabase = await createSupabaseServerClient();
 
   const [suppliersResult, accountsResult] = await Promise.all([
-    supabase.from("suppliers").select("id, name, rnc").eq("dealer_id", dealerId).order("name").limit(500),
+    supabase.from("suppliers").select("id, name, rnc, document_type, payment_terms_days, default_expense_type, itbis_retention_pct, isr_retention_type").eq("dealer_id", dealerId).eq("is_active", true).order("name").limit(500),
     supabase
       .from("accounting_accounts")
       .select("id, code, name")
