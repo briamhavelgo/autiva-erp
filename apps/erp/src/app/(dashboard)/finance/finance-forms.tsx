@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ArrowRightLeft } from "lucide-react";
-import { Button, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
+import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import {
@@ -15,9 +15,12 @@ import {
   toggleCashBoxActiveAction,
   transferFundsAction,
   updateCashBoxAction,
+  voidSupplierPaymentAction,
   voidTransactionAction,
   voidTransferAction
 } from "./actions";
+import { fmtDate, fmtMoney } from "@/lib/format";
+import { BANK_TRANSFER_KINDS, ISR_RETENTION_TYPES, PAYMENT_FORMS } from "@/lib/supplier-payment";
 import { useToastAction } from "@/lib/use-toast-action";
 
 export interface SupplierTaxDocumentOption {
@@ -51,6 +54,35 @@ export interface BranchOption {
   is_main: boolean;
 }
 
+export interface BankAccountOption {
+  id: string;
+  name: string;
+  currency: string;
+}
+
+export interface PayablePaymentRow {
+  id: string;
+  date: string;
+  amount: number;
+  currency: string;
+  method: string;
+  reference: string | null;
+  source: string | null;
+  itbis_retained: number;
+  isr_retained: number;
+}
+
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  cash: "Efectivo",
+  transfer: "Transferencia",
+  check: "Cheque",
+  card: "Tarjeta",
+  credit: "Crédito",
+  barter: "Permuta",
+  credit_note: "Nota de crédito",
+  mixed: "Mixto"
+};
+
 export function RecordPayablePayment({
   payableId,
   paymentId,
@@ -58,7 +90,9 @@ export function RecordPayablePayment({
   remaining,
   today,
   documents,
-  cashBoxes
+  cashBoxes,
+  bankAccounts,
+  linkedDocumentId
 }: {
   payableId: string;
   paymentId: string;
@@ -67,14 +101,20 @@ export function RecordPayablePayment({
   today: string;
   documents: SupplierTaxDocumentOption[];
   cashBoxes: CashBoxOption[];
+  bankAccounts: BankAccountOption[];
+  /** Factura 606 enlazada a esta cuenta por pagar (factura de gasto): se propone sola. */
+  linkedDocumentId: string | null;
 }) {
   const [paymentForm, setPaymentForm] = useState("2");
   const eligibleBoxes = cashBoxes.filter((box) => box.currency === currency);
+  const eligibleBanks = bankAccounts.filter((bank) => bank.currency === currency);
+  const needsBank = paymentForm === "2" || paymentForm === "3";
+  const selectClass = "h-9 rounded-md border bg-background px-3 text-sm";
 
   return (
     <FormDialog
       title="Registrar pago a proveedor"
-      description="Guarda el pago y actualiza la cuenta por pagar. Si es en efectivo, descuenta la caja seleccionada."
+      description="Elige de dónde sale el dinero. El pago baja el saldo del banco o de la caja y deja un solo asiento; las retenciones, si las hay, van en el mismo asiento."
       action={registerSupplierPayablePaymentAction}
       submitLabel="Registrar pago"
       hiddenInputs={[{ name: "payable_id", value: payableId }, { name: "payment_id", value: paymentId }]}
@@ -82,8 +122,8 @@ export function RecordPayablePayment({
     >
       <div className="grid gap-3">
         <div className="grid gap-2">
-          <Label htmlFor={`supplier-document-${payableId}`}>Factura 606 asociada (opcional)</Label>
-          <select id={`supplier-document-${payableId}`} name="document_id" defaultValue="__none" className="h-9 rounded-md border bg-background px-3 text-sm">
+          <Label htmlFor={`supplier-document-${payableId}`}>Factura 606 asociada{linkedDocumentId ? "" : " (opcional)"}</Label>
+          <select id={`supplier-document-${payableId}`} name="document_id" defaultValue={linkedDocumentId ?? "__none"} className={selectClass}>
             <option value="__none">Sin factura 606</option>
             {documents.map((document) => <option key={document.id} value={document.id}>{document.ncf}</option>)}
           </select>
@@ -106,36 +146,115 @@ export function RecordPayablePayment({
             name="payment_form"
             value={paymentForm}
             onChange={(event) => setPaymentForm(event.target.value)}
-            className="h-9 rounded-md border bg-background px-3 text-sm"
+            className={selectClass}
           >
-            <option value="1">01 · Efectivo</option><option value="2">02 · Cheque/transferencia/depósito</option>
-            <option value="3">03 · Tarjeta</option><option value="4">04 · Compra a crédito</option>
-            <option value="5">05 · Permuta</option><option value="6">06 · Nota de crédito</option><option value="7">07 · Mixto</option>
+            {PAYMENT_FORMS.map((form) => <option key={form.value} value={form.value}>{form.label}</option>)}
           </select>
         </div>
+        {paymentForm === "2" ? (
+          <div className="grid gap-2">
+            <Label htmlFor={`supplier-transfer-kind-${payableId}`}>Medio *</Label>
+            <select id={`supplier-transfer-kind-${payableId}`} name="transfer_kind" defaultValue="transfer" className={selectClass}>
+              {BANK_TRANSFER_KINDS.map((kind) => <option key={kind.value} value={kind.value}>{kind.label}</option>)}
+            </select>
+          </div>
+        ) : null}
         {paymentForm === "1" ? (
           <div className="grid gap-2">
             <Label htmlFor={`supplier-cash-box-${payableId}`}>Caja de efectivo *</Label>
-            <select id={`supplier-cash-box-${payableId}`} name="cash_box_id" required className="h-9 rounded-md border bg-background px-3 text-sm">
+            <select id={`supplier-cash-box-${payableId}`} name="cash_box_id" required className={selectClass}>
               <option value="">Selecciona la caja</option>
               {eligibleBoxes.map((box) => <option key={box.id} value={box.id}>{box.name} ({box.currency})</option>)}
             </select>
             {eligibleBoxes.length === 0 ? <p className="text-xs text-destructive">No hay cajas abiertas en {currency}.</p> : null}
           </div>
         ) : null}
-        <div className="grid gap-2">
-          <Label htmlFor={`supplier-payment-rate-${payableId}`}>Tasa DOP por unidad para el 606</Label>
-          <Input id={`supplier-payment-rate-${payableId}`} name="exchange_rate" type="number" min="0" step="0.000001" defaultValue={currency === "DOP" ? "1" : ""} />
-        </div>
+        {needsBank ? (
+          <>
+            <div className="grid gap-2">
+              <Label htmlFor={`supplier-bank-${payableId}`}>Cuenta bancaria *</Label>
+              <select id={`supplier-bank-${payableId}`} name="bank_account_id" required className={selectClass}>
+                <option value="">Selecciona la cuenta</option>
+                {eligibleBanks.map((bank) => <option key={bank.id} value={bank.id}>{bank.name} ({bank.currency})</option>)}
+              </select>
+              {eligibleBanks.length === 0 ? <p className="text-xs text-destructive">No hay cuentas bancarias activas en {currency}.</p> : null}
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor={`supplier-reference-${payableId}`}>{paymentForm === "3" ? "Referencia de la tarjeta" : "Nº de cheque o referencia"}</Label>
+              <Input id={`supplier-reference-${payableId}`} name="reference" maxLength={80} autoComplete="off" />
+            </div>
+          </>
+        ) : null}
+        {currency === "DOP" ? (
+          <input type="hidden" name="exchange_rate" value="1" />
+        ) : (
+          <div className="grid gap-2">
+            <Label htmlFor={`supplier-payment-rate-${payableId}`}>Tasa DOP por unidad *</Label>
+            <Input id={`supplier-payment-rate-${payableId}`} name="exchange_rate" type="number" min="0" step="0.000001" required />
+            <p className="text-xs text-muted-foreground">El asiento y el 606 convierten el pago a pesos con esta tasa.</p>
+          </div>
+        )}
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="grid gap-2"><Label htmlFor={`supplier-itbis-retained-${payableId}`}>ITBIS retenido</Label><Input id={`supplier-itbis-retained-${payableId}`} name="itbis_retained" type="number" min="0" step="0.01" defaultValue="0" /></div>
-          <div className="grid gap-2"><Label htmlFor={`supplier-isr-type-${payableId}`}>Tipo retención ISR</Label><Input id={`supplier-isr-type-${payableId}`} name="isr_retention_type" type="number" min="1" max="9" step="1" /></div>
+          <div className="grid gap-2">
+            <Label htmlFor={`supplier-isr-type-${payableId}`}>Tipo de retención de ISR</Label>
+            <select id={`supplier-isr-type-${payableId}`} name="isr_retention_type" defaultValue="" className={selectClass}>
+              <option value="">Sin retención de ISR</option>
+              {ISR_RETENTION_TYPES.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
+            </select>
+          </div>
         </div>
         <div className="grid gap-2"><Label htmlFor={`supplier-isr-retained-${payableId}`}>ISR retenido</Label><Input id={`supplier-isr-retained-${payableId}`} name="isr_retained" type="number" min="0" step="0.01" defaultValue="0" /></div>
         <div className="grid gap-2"><Label htmlFor={`supplier-payment-note-${payableId}`}>Nota</Label><Input id={`supplier-payment-note-${payableId}`} name="note" maxLength={500} /></div>
         <p className="text-xs text-muted-foreground">Las retenciones se registran con los importes indicados por Contabilidad; Autiva no calcula tasas.</p>
       </div>
     </FormDialog>
+  );
+}
+
+/** Pagos activos de una cuenta por pagar, con la opción de anular cada uno (con o sin factura 606). */
+export function PayablePaymentsDialog({ payments, remainingLabel }: { payments: PayablePaymentRow[]; remainingLabel: string }) {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="ghost">Pagos ({payments.length})</Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>Pagos registrados</DialogTitle>
+          <DialogDescription>{remainingLabel}. Anular un pago devuelve el saldo a la cuenta por pagar, el dinero al banco o a la caja y reversa el asiento.</DialogDescription>
+        </DialogHeader>
+        <ul className="divide-y rounded-md border text-sm">
+          {payments.map((payment) => (
+            <li key={payment.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
+              <div className="min-w-0">
+                <p className="font-medium">{fmtMoney(payment.amount, payment.currency)} · {fmtDate(payment.date)}</p>
+                <p className="text-xs text-muted-foreground">
+                  {PAYMENT_METHOD_LABELS[payment.method] ?? payment.method}
+                  {payment.source ? ` · ${payment.source}` : ""}
+                  {payment.reference ? ` · ${payment.reference}` : ""}
+                  {payment.itbis_retained > 0 ? ` · ITBIS retenido ${fmtMoney(payment.itbis_retained, payment.currency)}` : ""}
+                  {payment.isr_retained > 0 ? ` · ISR retenido ${fmtMoney(payment.isr_retained, payment.currency)}` : ""}
+                </p>
+              </div>
+              <FormDialog
+                title="Anular pago"
+                description="El pago queda anulado y se conserva para auditoría."
+                action={voidSupplierPaymentAction}
+                submitLabel="Anular pago"
+                hiddenInputs={[{ name: "payment_id", value: payment.id }]}
+                trigger={<Button size="sm" variant="outline">Anular</Button>}
+              >
+                <div className="grid gap-2">
+                  <Label htmlFor={`void-payment-${payment.id}`}>Motivo *</Label>
+                  <Input id={`void-payment-${payment.id}`} name="reason" required minLength={5} maxLength={300} autoComplete="off" />
+                </div>
+              </FormDialog>
+            </li>
+          ))}
+        </ul>
+      </DialogContent>
+    </Dialog>
   );
 }
 

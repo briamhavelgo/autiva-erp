@@ -9,6 +9,7 @@ import { withPermission } from "@/lib/server-action";
 import { validateDocument } from "@/lib/document-validation";
 import { isValidDgiiNcf } from "@/lib/dgii-606";
 import { resolvePaymentTerms } from "@/lib/expense-invoices";
+import { QUICK_PAYMENT_METHODS, resolvePaymentSource, supplierPaymentErrorMessage } from "@/lib/supplier-payment";
 import type { ActionResult } from "@/lib/use-toast-action";
 import { z } from "zod";
 
@@ -176,6 +177,7 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
   // Factura de gasto (Finanzas → Facturas de gasto): además del comprobante lleva la cuenta de gasto y la condición de pago,
   // y la base crea la cuenta por pagar enlazada en el mismo INSERT.
   let expense: { accountId: string; paymentMode: "credit" | "cash"; dueDate: string } | null = null;
+  let quickPayment: { form: number; method: string; bankAccountId: string | null; cashBoxId: string | null; reference: string | null } | null = null;
   if (formText(formData, "expense_mode") === "1") {
     if (document.purchase_order_id) return { error: "Las compras de vehículos con orden de compra se registran desde Impuestos → 606" };
     if (!document.supplier_id) return { error: "Elige o crea el proveedor: sin él no se puede pagar la factura" };
@@ -192,6 +194,20 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
       return { error: "La cuenta de gasto no es válida: elige una cuenta de gasto activa" };
     }
     expense = { accountId, paymentMode: terms.paymentMode, dueDate: terms.dueDate };
+
+    // De contado: la factura se paga en el mismo paso, desde el banco o la caja elegidos.
+    if (terms.paymentMode === "cash" && formText(formData, "pay_now") === "1") {
+      const kind = QUICK_PAYMENT_METHODS.find((item) => item.value === formText(formData, "pay_method"));
+      if (!kind) return { error: "Elige cómo se paga la factura de contado" };
+      const source = resolvePaymentSource({
+        paymentForm: kind.form,
+        transferKind: kind.value === "check" ? "check" : "transfer",
+        bankAccountId: nullableUuid(formText(formData, "pay_bank_account_id")),
+        cashBoxId: nullableUuid(formText(formData, "pay_cash_box_id"))
+      });
+      if (!source.ok) return { error: source.error };
+      quickPayment = { form: kind.form, method: source.method, bankAccountId: source.bankAccountId, cashBoxId: source.cashBoxId, reference: formText(formData, "pay_reference") || null };
+    }
   }
 
   const id = randomUUID();
@@ -251,6 +267,40 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
   if (expense) {
     revalidatePath("/finance");
     revalidatePath("/finance/expenses");
+  }
+  if (expense && quickPayment) {
+    const { data: payable } = await adminSupabase
+      .from("payables")
+      .select("id, amount")
+      .eq("supplier_tax_document_id", id)
+      .eq("dealer_id", dealerId)
+      .maybeSingle();
+    if (!payable) return { success: "Factura de gasto registrada, pero no se encontró su cuenta por pagar para pagarla. Págala desde Por pagar." };
+    const paymentId = randomUUID();
+    const { error: paymentError } = await adminSupabase.rpc("record_supplier_payable_payment", {
+      p_dealer_id: dealerId,
+      p_actor_id: userId,
+      p_payment_id: paymentId,
+      p_payable_id: payable.id,
+      p_amount: Number(payable.amount),
+      p_payment_date: document.issue_date,
+      p_method: quickPayment.method,
+      p_note: `Pago de contado de la factura ${ncf}`,
+      p_document_id: id,
+      p_payment_form: quickPayment.form,
+      p_exchange_rate: document.exchange_rate,
+      p_itbis_retained: 0,
+      p_isr_retention_type: null,
+      p_isr_retained: 0,
+      p_cash_box_id: quickPayment.cashBoxId,
+      p_bank_account_id: quickPayment.bankAccountId,
+      p_reference: quickPayment.reference
+    });
+    if (paymentError) {
+      return { success: `Factura de gasto registrada, pero el pago falló: ${supplierPaymentErrorMessage(paymentError)}. Págala desde Por pagar.` };
+    }
+    await logAudit({ action: "create", entity: "supplier_payable_payment", entityId: paymentId, meta: { payable_id: payable.id, document_id: id, amount: Number(payable.amount), method: quickPayment.method, from: "expense_cash" }, dealerId });
+    return { success: "Factura de gasto registrada y pagada" };
   }
   return { success: expense ? "Factura de gasto registrada" : "Factura de proveedor registrada" };
 });

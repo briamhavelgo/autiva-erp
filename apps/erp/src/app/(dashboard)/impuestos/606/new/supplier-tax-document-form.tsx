@@ -8,6 +8,7 @@ import { HelpLabel } from "@/components/help-label";
 import { useToastAction } from "@/lib/use-toast-action";
 import { fmtMoney } from "@/lib/format";
 import { PAYMENT_TERMS } from "@/lib/expense-invoices";
+import { QUICK_PAYMENT_METHODS } from "@/lib/supplier-payment";
 import type { PendingVehiclePurchase, VehiclePurchasePrefill } from "@/lib/vehicle-purchase-606";
 import { createSupplierTaxDocumentAction } from "../actions";
 
@@ -47,11 +48,16 @@ export function SupplierTaxDocumentForm({
   prefill?: VehiclePurchasePrefill | null;
   pendingPurchases?: PendingVehiclePurchase[];
   /** Modo «factura de gasto» (Finanzas): pide la cuenta de gasto y la condición de pago, y la base crea la cuenta por pagar. */
-  expense?: { accounts: { id: string; code: string; name: string }[] } | null;
+  expense?: {
+    accounts: { id: string; code: string; name: string }[];
+    bankAccounts: { id: string; name: string; currency: string }[];
+    cashBoxes: { id: string; name: string; currency: string }[];
+  } | null;
 }) {
   const router = useRouter();
   const { state, submit, pending } = useToastAction(createSupplierTaxDocumentAction);
   const [paymentTerms, setPaymentTerms] = useState("30");
+  const [payMethod, setPayMethod] = useState("transfer");
 
   useEffect(() => {
     if (state.success) router.replace(expense ? "/finance/expenses" : "/impuestos/606");
@@ -245,6 +251,57 @@ export function SupplierTaxDocumentForm({
                 </SelectContent>
               </Select>
             </div>
+            {paymentTerms === "cash" ? (
+              <div className="grid gap-3 rounded-md border bg-muted/30 p-3 md:col-span-2">
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input type="checkbox" name="pay_now" value="1" defaultChecked className="h-4 w-4 rounded border-primary" />
+                  Pagarla ahora (queda pagada al registrarla)
+                </label>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div className="grid gap-2">
+                    <HelpLabel help="De dónde sale el dinero. El pago baja el saldo del banco o de la caja y deja un solo asiento.">Cómo se paga *</HelpLabel>
+                    <Select name="pay_method" value={payMethod} onValueChange={setPayMethod}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {QUICK_PAYMENT_METHODS.map((method) => <SelectItem key={method.value} value={method.value}>{method.label}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {payMethod === "cash" ? (
+                    <div className="grid gap-2">
+                      <HelpLabel help="Solo aparecen las cajas abiertas.">Caja *</HelpLabel>
+                      <Select name="pay_cash_box_id">
+                        <SelectTrigger><SelectValue placeholder="Elige la caja" /></SelectTrigger>
+                        <SelectContent>
+                          {expense.cashBoxes.length
+                            ? expense.cashBoxes.map((box) => <SelectItem key={box.id} value={box.id}>{box.name} ({box.currency})</SelectItem>)
+                            : <SelectItem value="__none" disabled>No hay cajas abiertas</SelectItem>}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="grid gap-2">
+                        <HelpLabel help="La cuenta debe estar en la misma moneda de la factura.">Cuenta bancaria *</HelpLabel>
+                        <Select name="pay_bank_account_id">
+                          <SelectTrigger><SelectValue placeholder="Elige la cuenta" /></SelectTrigger>
+                          <SelectContent>
+                            {expense.bankAccounts.length
+                              ? expense.bankAccounts.map((bank) => <SelectItem key={bank.id} value={bank.id}>{bank.name} ({bank.currency})</SelectItem>)
+                              : <SelectItem value="__none" disabled>No hay cuentas bancarias activas</SelectItem>}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="grid gap-2 md:col-span-2">
+                        <HelpLabel htmlFor="pay-reference" help="Número del cheque o de la transferencia.">Nº de cheque o referencia</HelpLabel>
+                        <Input id="pay-reference" name="pay_reference" maxLength={80} autoComplete="off" />
+                      </div>
+                    </>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground">Sin retenciones: si la factura lleva retención, déjala a crédito y regístrala al pagar desde Por pagar.</p>
+              </div>
+            ) : null}
             {paymentTerms === "custom" ? (
               <div className="grid gap-2">
                 <HelpLabel htmlFor="due-date" help="Fecha límite para pagar la factura.">Vence *</HelpLabel>
