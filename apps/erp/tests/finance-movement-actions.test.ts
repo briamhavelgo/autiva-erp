@@ -32,7 +32,7 @@ vi.mock("@/lib/server-action", () => ({
       : Promise.resolve({ error: "Acceso denegado. No tienes permisos para este módulo." })
 }));
 
-import { createTransactionAction, postTransactionAction, voidTransactionAction, voidTransferAction } from "@/app/(dashboard)/finance/actions";
+import { createBankAccountAction, createTransactionAction, postTransactionAction, voidTransactionAction, voidTransferAction } from "@/app/(dashboard)/finance/actions";
 
 function form(values: Record<string, string>) {
   const result = new FormData();
@@ -42,13 +42,16 @@ function form(values: Record<string, string>) {
 
 describe("finance movement accounting actions", () => {
   let insertedTransaction: Record<string, unknown> | undefined;
+  let insertedBankAccount: Record<string, unknown> | undefined;
 
   beforeEach(() => {
     vi.clearAllMocks();
     insertedTransaction = undefined;
+    insertedBankAccount = undefined;
     mocks.allowed = true;
     mocks.serverFrom.mockImplementation((table: string) => query((_t, op, _filters, values) => {
       if (table === "transactions" && op === "insert") insertedTransaction = values as Record<string, unknown>;
+      if (table === "bank_accounts" && op === "insert") insertedBankAccount = values as Record<string, unknown>;
       return table === "bank_accounts" && op === "select"
         ? { data: { currency: "DOP", is_active: true }, error: null }
         : { data: { id: "transaction-1" }, error: null };
@@ -60,6 +63,24 @@ describe("finance movement accounting actions", () => {
           : { data: null, error: null }
         : { data: { id: "transaction-1" }, error: null }, table));
     mocks.adminRpc.mockResolvedValue({ data: "entry-1", error: null });
+  });
+
+  it("crea la cuenta con el saldo de apertura en centavos y como saldo actual", async () => {
+    const result = await createBankAccountAction({}, form({ bank_name: "Banco Uno", opening_balance: "-123.45" }));
+    expect(result).toEqual({ success: "Cuenta bancaria creada" });
+    expect(insertedBankAccount).toMatchObject({ opening_balance_cents: -12345, balance: -123.45 });
+  });
+
+  it("usa saldo de apertura cero por defecto", async () => {
+    const result = await createBankAccountAction({}, form({ bank_name: "Banco Uno" }));
+    expect(result).toEqual({ success: "Cuenta bancaria creada" });
+    expect(insertedBankAccount).toMatchObject({ opening_balance_cents: 0, balance: 0 });
+  });
+
+  it("rechaza un saldo de apertura inválido antes de escribir", async () => {
+    const result = await createBankAccountAction({}, form({ bank_name: "Banco Uno", opening_balance: "1.234" }));
+    expect(result).toEqual({ error: "El saldo inicial debe ser un importe válido con hasta dos decimales" });
+    expect(mocks.serverFrom).not.toHaveBeenCalled();
   });
 
   it("requiere permiso financiero antes de tocar datos", async () => {
