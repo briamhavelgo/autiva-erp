@@ -33,29 +33,31 @@ insert into public.sale_orders (id, dealer_id, order_no, customer_id, vehicle_id
   ('f7111111-1111-4111-8111-111111111401', 'f7111111-1111-4111-8111-111111111111', 'OV-RS-A1', 'f7111111-1111-4111-8111-111111111201', 'f7111111-1111-4111-8111-111111111301', 'confirmed', 100, 'DOP', 100, 0, 100),
   ('f7222222-2222-4222-8222-222222222401', 'f7222222-2222-4222-8222-222222222222', 'OV-RS-B1', 'f7222222-2222-4222-8222-222222222201', 'f7222222-2222-4222-8222-222222222301', 'confirmed', 100, 'DOP', 100, 0, 100);
 insert into public.sale_agreements (id, dealer_id, sale_order_id, agreement_type, description, assigned_to, committed_date, idempotency_key) values
-  ('f7111111-1111-4111-8111-111111111501', 'f7111111-1111-4111-8111-111111111111', 'f7111111-1111-4111-8111-111111111401', 'review', 'Revisión', 'f7111111-1111-4111-8111-111111111110', '2026-12-01', 'f7111111-1111-4111-8111-111111111801'),
-  ('f7111111-1111-4111-8111-111111111502', 'f7111111-1111-4111-8111-111111111111', 'f7111111-1111-4111-8111-111111111401', 'gift', 'Regalo', 'f7111111-1111-4111-8111-111111111110', '2026-12-05', 'f7111111-1111-4111-8111-111111111802'),
-  ('f7222222-2222-4222-8222-222222222501', 'f7222222-2222-4222-8222-222222222222', 'f7222222-2222-4222-8222-222222222401', 'review', 'Revisión B', 'f7222222-2222-4222-8222-222222222210', '2026-12-01', 'f7222222-2222-4222-8222-222222222801');
+  ('f7111111-1111-4111-8111-111111111501', 'f7111111-1111-4111-8111-111111111111', 'f7111111-1111-4111-8111-111111111401', 'review', 'Revisión', 'f7111111-1111-4111-8111-111111111110', (now() at time zone 'America/Santo_Domingo')::date, 'f7111111-1111-4111-8111-111111111801'),
+  ('f7111111-1111-4111-8111-111111111502', 'f7111111-1111-4111-8111-111111111111', 'f7111111-1111-4111-8111-111111111401', 'gift', 'Regalo', 'f7111111-1111-4111-8111-111111111110', (now() at time zone 'America/Santo_Domingo')::date, 'f7111111-1111-4111-8111-111111111802'),
+  ('f7222222-2222-4222-8222-222222222501', 'f7222222-2222-4222-8222-222222222222', 'f7222222-2222-4222-8222-222222222401', 'review', 'Revisión B', 'f7222222-2222-4222-8222-222222222210', (now() at time zone 'America/Santo_Domingo')::date, 'f7222222-2222-4222-8222-222222222801');
 
 select is(
   (select original_committed_date from public.sale_agreements where id = 'f7111111-1111-4111-8111-111111111501'),
-  '2026-12-01'::date, 'al registrar un acuerdo se guarda la fecha original'
+  (now() at time zone 'America/Santo_Domingo')::date, 'al registrar un acuerdo se guarda la fecha original'
 );
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', 'f7111111-1111-4111-8111-111111111110', true);
 
 select throws_ok(
-  $$update public.sale_agreements set committed_date = '2026-12-20' where id = 'f7111111-1111-4111-8111-111111111501'$$,
+  $$update public.sale_agreements set committed_date = (now() at time zone 'America/Santo_Domingo')::date + 19 where id = 'f7111111-1111-4111-8111-111111111501'$$,
   '23514', 'Indica el motivo de la reprogramación', 'reprogramar exige motivo'
 );
 select lives_ok(
-  $$update public.sale_agreements set committed_date = '2026-12-20', reschedule_reason = 'El cliente viaja hasta el 15' where id = 'f7111111-1111-4111-8111-111111111501'$$,
+  $$update public.sale_agreements set committed_date = (now() at time zone 'America/Santo_Domingo')::date + 19, reschedule_reason = 'El cliente viaja hasta el 15' where id = 'f7111111-1111-4111-8111-111111111501'$$,
   'reprogramar con motivo funciona'
 );
 select is(
   (select committed_date::text || '/' || original_committed_date::text from public.sale_agreements where id = 'f7111111-1111-4111-8111-111111111501'),
-  '2026-12-20/2026-12-01', 'la fecha cambia y la original se conserva'
+  format('%s/%s',
+    (now() at time zone 'America/Santo_Domingo')::date + 19,
+    (now() at time zone 'America/Santo_Domingo')::date), 'la fecha cambia y la original se conserva'
 );
 select is(
   (select reschedule_reason from public.sale_agreements where id = 'f7111111-1111-4111-8111-111111111501'),
@@ -64,7 +66,9 @@ select is(
 select is(
   (select reason || ' | ' || (meta->>'from') || ' -> ' || (meta->>'to') || ' | ' || (actor_id = 'f7111111-1111-4111-8111-111111111110')::text
    from public.sale_agreement_events where agreement_id = 'f7111111-1111-4111-8111-111111111501' and event_type = 'rescheduled'),
-  'El cliente viaja hasta el 15 | 2026-12-01 -> 2026-12-20 | true',
+  format('El cliente viaja hasta el 15 | %s -> %s | true',
+    (now() at time zone 'America/Santo_Domingo')::date,
+    (now() at time zone 'America/Santo_Domingo')::date + 19),
   'el historial conserva el motivo, la fecha anterior, la nueva y quién lo hizo'
 );
 select lives_ok(
@@ -94,7 +98,7 @@ select lives_ok(
 set local role authenticated;
 select set_config('request.jwt.claim.sub', 'f7111111-1111-4111-8111-111111111110', true);
 select throws_ok(
-  $$update public.sale_agreements set committed_date = '2026-12-30', reschedule_reason = 'Intento' where id = 'f7111111-1111-4111-8111-111111111502'$$,
+  $$update public.sale_agreements set committed_date = (now() at time zone 'America/Santo_Domingo')::date + 29, reschedule_reason = 'Intento' where id = 'f7111111-1111-4111-8111-111111111502'$$,
   '42501', null, 'un acuerdo cerrado no se reprograma'
 );
 
@@ -170,7 +174,7 @@ select is(
 );
 select lives_ok(
   $$update public.sale_agreements
-    set committed_date = '2026-12-25', reschedule_reason = 'Cambio acordado',
+    set committed_date = (now() at time zone 'America/Santo_Domingo')::date + 23, reschedule_reason = 'Cambio acordado',
         description = 'Reprogramado y editado'
     where id = 'f7111111-1111-4111-8111-111111111501'$$,
   'una reprogramación combinada conserva su flujo de motivo e historial'
