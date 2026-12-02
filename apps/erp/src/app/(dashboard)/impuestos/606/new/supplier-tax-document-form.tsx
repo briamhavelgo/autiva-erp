@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { HelpLabel } from "@/components/help-label";
+import { NewSupplierDialog } from "@/components/new-supplier-dialog";
 import { useToastAction } from "@/lib/use-toast-action";
 import { fmtMoney } from "@/lib/format";
 import { PAYMENT_TERMS } from "@/lib/expense-invoices";
@@ -51,6 +52,14 @@ export function SupplierTaxDocumentForm({
 }) {
   const router = useRouter();
   const { state, submit, pending } = useToastAction(createSupplierTaxDocumentAction);
+  // Proveedor y sus datos fiscales son controlados para poder rellenarlos al crear un proveedor nuevo desde el diálogo.
+  const [supplierId, setSupplierId] = useState(prefill?.supplierId ?? (expense ? "" : "__none"));
+  const [supplierName, setSupplierName] = useState(prefill?.supplierName ?? "");
+  const [supplierDocumentType, setSupplierDocumentType] = useState("1");
+  const [supplierDocument, setSupplierDocument] = useState(prefill?.supplierDocument ?? "");
+  const [supplierDialogOpen, setSupplierDialogOpen] = useState(false);
+  const [createdSuppliers, setCreatedSuppliers] = useState<{ id: string; name: string; rnc: string | null }[]>([]);
+  const selectableSuppliers = [...suppliers, ...createdSuppliers.filter((created) => !suppliers.some((supplier) => supplier.id === created.id))];
   const [paymentTerms, setPaymentTerms] = useState("30");
 
   useEffect(() => {
@@ -94,21 +103,24 @@ export function SupplierTaxDocumentForm({
             <HelpLabel help={expense ? "Proveedor al que se le debe la factura. Sin proveedor no se puede registrar el pago." : "Vincula la factura con un proveedor ya registrado. El nombre fiscal se guarda como snapshot."}>
               {expense ? "Proveedor *" : "Proveedor (opcional)"}
             </HelpLabel>
-            <Select name="supplier_id" defaultValue={prefill?.supplierId ?? (expense ? undefined : "__none")}>
+            <Select name="supplier_id" value={supplierId} onValueChange={setSupplierId}>
               <SelectTrigger><SelectValue placeholder={expense ? "Elige el proveedor" : "Sin proveedor vinculado"} /></SelectTrigger>
               <SelectContent>
                 {expense ? null : <SelectItem value="__none">Sin proveedor vinculado</SelectItem>}
-                {suppliers.map((supplier) => <SelectItem key={supplier.id} value={supplier.id}>{supplier.name}</SelectItem>)}
+                {selectableSuppliers.map((supplier) => <SelectItem key={supplier.id} value={supplier.id}>{supplier.name}</SelectItem>)}
               </SelectContent>
             </Select>
+            <Button type="button" variant="link" size="sm" className="h-auto justify-start p-0" onClick={() => setSupplierDialogOpen(true)}>
+              ¿No está en la lista? Crear un proveedor
+            </Button>
           </div>
           <div className="grid gap-2">
             <HelpLabel htmlFor="supplier-name" help="Nombre o razón social exactamente como aparece en la factura.">Nombre del proveedor *</HelpLabel>
-            <Input id="supplier-name" name="supplier_name" autoComplete="organization" defaultValue={prefill?.supplierName ?? ""} required />
+            <Input id="supplier-name" name="supplier_name" autoComplete="organization" value={supplierName} onChange={(event) => setSupplierName(event.target.value)} required />
           </div>
           <div className="grid gap-2">
             <HelpLabel help="Usa 1 para RNC y 2 para cédula, según el documento fiscal del proveedor.">Tipo de identificación del proveedor *</HelpLabel>
-            <Select name="supplier_document_type" defaultValue="1">
+            <Select name="supplier_document_type" value={supplierDocumentType} onValueChange={setSupplierDocumentType}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="1">RNC</SelectItem>
@@ -118,7 +130,7 @@ export function SupplierTaxDocumentForm({
           </div>
           <div className="grid gap-2">
             <HelpLabel htmlFor="supplier-document" help="Se cifra al guardarse. Para B17, DGII requiere usar el documento del emisor en el 606.">RNC o cédula del proveedor</HelpLabel>
-            <Input id="supplier-document" name="supplier_document" inputMode="numeric" placeholder="Sin guiones" defaultValue={prefill?.supplierDocument ?? ""} />
+            <Input id="supplier-document" name="supplier_document" inputMode="numeric" placeholder="Sin guiones" value={supplierDocument} onChange={(event) => setSupplierDocument(event.target.value)} />
           </div>
           <div className="grid gap-2">
             <HelpLabel htmlFor="invoice-ncf" help="Escribe la secuencia completa del comprobante recibido.">NCF o e-NCF *</HelpLabel>
@@ -260,6 +272,18 @@ export function SupplierTaxDocumentForm({
         <Button type="button" variant="outline" onClick={() => router.back()}>Volver</Button>
       </div>
     </form>
+    {/* Fuera del <form>: un envío dentro de él subiría hasta este formulario y guardaría la factura. */}
+    <NewSupplierDialog
+      open={supplierDialogOpen}
+      onOpenChange={setSupplierDialogOpen}
+      onSelected={(supplier) => {
+        setCreatedSuppliers((current) => (current.some((c) => c.id === supplier.id) ? current : [...current, { id: supplier.id, name: supplier.name, rnc: supplier.document }]));
+        setSupplierId(supplier.id);
+        setSupplierName(supplier.name);
+        setSupplierDocumentType(supplier.documentType === "cedula" ? "2" : "1");
+        setSupplierDocument(supplier.document);
+      }}
+    />
     </>
   );
 }
