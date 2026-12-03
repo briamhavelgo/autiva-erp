@@ -30,7 +30,7 @@ insert into public.vehicles (id, dealer_id, stock_no, vin, make, model, status) 
 insert into public.sale_orders (id, dealer_id, order_no, customer_id, vehicle_id, status, sale_price, sale_currency, subtotal, itbis, total) values
   ('c5111111-1111-4111-8111-111111111401', 'c5111111-1111-4111-8111-111111111111', 'OV-CR-A1', 'c5111111-1111-4111-8111-111111111201', 'c5111111-1111-4111-8111-111111111301', 'confirmed', 100, 'DOP', 100, 0, 100);
 insert into public.sale_agreements (id, dealer_id, sale_order_id, agreement_type, description, assigned_to, committed_date, idempotency_key) values
-  ('c5111111-1111-4111-8111-111111111501', 'c5111111-1111-4111-8111-111111111111', 'c5111111-1111-4111-8111-111111111401', 'review', 'Revisión', 'c5111111-1111-4111-8111-111111111110', '2026-12-01', 'c5111111-1111-4111-8111-111111111801');
+  ('c5111111-1111-4111-8111-111111111501', 'c5111111-1111-4111-8111-111111111111', 'c5111111-1111-4111-8111-111111111401', 'review', 'Revisión', 'c5111111-1111-4111-8111-111111111110', (now() at time zone 'America/Santo_Domingo')::date, 'c5111111-1111-4111-8111-111111111801');
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"c5111111-1111-4111-8111-111111111110","role":"authenticated"}', true);

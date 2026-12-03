@@ -798,6 +798,7 @@ export type Database = {
           id: string
           is_active: boolean
           name: string
+          opening_balance_cents: number
         }
         Insert: {
           account_no?: string | null
@@ -811,6 +812,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           name: string
+          opening_balance_cents?: number
         }
         Update: {
           account_no?: string | null
@@ -824,6 +826,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           name?: string
+          opening_balance_cents?: number
         }
         Relationships: [
           {
@@ -3404,12 +3407,14 @@ export type Database = {
           customer_id: string | null
           dealer_id: string
           description: string
+          document_number: string | null
           entry_date: string
           entry_no: number
           id: string
           invoice_id: string | null
           posted_at: string | null
           posted_by: string | null
+          reason: string | null
           reversal_of: string | null
           sale_order_id: string | null
           source_id: string | null
@@ -3423,12 +3428,14 @@ export type Database = {
           customer_id?: string | null
           dealer_id: string
           description: string
+          document_number?: string | null
           entry_date: string
           entry_no?: number
           id?: string
           invoice_id?: string | null
           posted_at?: string | null
           posted_by?: string | null
+          reason?: string | null
           reversal_of?: string | null
           sale_order_id?: string | null
           source_id?: string | null
@@ -3442,12 +3449,14 @@ export type Database = {
           customer_id?: string | null
           dealer_id?: string
           description?: string
+          document_number?: string | null
           entry_date?: string
           entry_no?: number
           id?: string
           invoice_id?: string | null
           posted_at?: string | null
           posted_by?: string | null
+          reason?: string | null
           reversal_of?: string | null
           sale_order_id?: string | null
           source_id?: string | null
@@ -3497,6 +3506,45 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "vehicles"
             referencedColumns: ["dealer_id", "id"]
+          },
+        ]
+      }
+      journal_reasons: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          id: string
+          name: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          id?: string
+          name: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          id?: string
+          name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "journal_reasons_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "journal_reasons_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -8138,6 +8186,8 @@ export type Database = {
       activate_dealer_accounting_profile: { Args: { p_actor_id: string; p_approver_function: string; p_approver_name: string; p_effective_from: string; p_evidence_reference: string; p_profile_id: string }; Returns: string }
       has_active_accounting_profile: { Args: { p_dealer_id: string }; Returns: boolean }
       create_journal_entry: { Args: { p_dealer_id: string; p_entry: Json }; Returns: string }
+      update_journal_entry_draft: { Args: { p_entry_id: string; p_entry: Json; p_lines: Json }; Returns: string }
+      delete_journal_entry_draft: { Args: { p_entry_id: string }; Returns: string }
       import_accounting_accounts: { Args: { p_dealer_id: string; p_rows: Json }; Returns: number }
       post_journal_entry: { Args: { p_entry_id: string }; Returns: string }
       reverse_journal_entry: { Args: { p_entry_id: string; p_date: string; p_reason: string }; Returns: string }
@@ -8366,6 +8416,10 @@ export type Database = {
       cancel_invoice_transaction: {
         Args: { p_dealer_id: string; p_invoice_id: string; p_actor: string; p_cancellation_type: number; p_notes: string }
         Returns: string
+      }
+      void_supplier_tax_document: {
+        Args: { p_id: string; p_dealer_id: string; p_actor_id: string; p_reason: string }
+        Returns: undefined
       }
       prepare_ecf_annulment: {
         Args: {

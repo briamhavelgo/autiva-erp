@@ -310,24 +310,14 @@ export const voidSupplierTaxDocumentAction = withPermission("ncf", async (formDa
   const reason = formText(formData, "reason");
   if (!z.string().uuid().safeParse(id).success || reason.length < 5) return { error: "Indica una razón de anulación de al menos 5 caracteres" };
 
-  const supabase = await createSupabaseServerClient();
-  const { data: document } = await supabase.from("supplier_tax_documents").select("id, record_status").eq("id", id).eq("dealer_id", dealerId).maybeSingle();
-  if (!document || document.record_status !== "active") return { error: "Factura fiscal no encontrada o ya anulada" };
-  const { data: activePayments, error: paymentsError } = await supabase.from("supplier_tax_document_payments")
-    .select("id")
-    .eq("dealer_id", dealerId)
-    .eq("document_id", id)
-    .eq("record_status", "active")
-    .limit(1);
-  if (paymentsError) return { error: "No se pudo verificar si la factura tiene pagos activos" };
-  if (activePayments?.length) return { error: "Anula primero los pagos activos asociados a esta factura" };
-
   const adminSupabase = createSupabaseAdminClient();
-  const { data: voided, error } = await adminSupabase.from("supplier_tax_documents").update({
-    record_status: "voided", void_reason: reason, voided_at: new Date().toISOString(), voided_by: userId
-  }).eq("id", id).eq("dealer_id", dealerId).eq("record_status", "active").select("id").maybeSingle();
+  const { error } = await adminSupabase.rpc("void_supplier_tax_document", {
+    p_id: id,
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_reason: reason
+  });
   if (error) return { error: error.message };
-  if (!voided) return { error: "La factura cambió mientras se procesaba la anulación; recarga la lista." };
   await logAudit({ action: "status_change", entity: "supplier_tax_document", entityId: id, meta: { record_status: "voided", reason }, dealerId });
   revalidatePath("/impuestos/606");
   return { success: "Registro fiscal anulado; se conserva para auditoría" };
