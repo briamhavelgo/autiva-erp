@@ -128,7 +128,9 @@ export const matchBankLineAction = withPermission("finance", async (formData: Fo
     })
     .eq("id", lineId)
     .eq("dealer_id", dealerId);
-  if (error) return { error: error.message };
+  if (error) {
+    return { error: error.code === "23505" ? "Ese movimiento ya está conciliado con otra línea del extracto" : error.message };
+  }
 
   await logAudit({
     action: "update",

@@ -48,4 +48,31 @@ describe("bank reconciliation actions", () => {
     expect(mocks.logAudit).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
+
+  it("explica que el movimiento ya está conciliado con otra línea cuando la base lo rechaza", async () => {
+    vi.clearAllMocks();
+    mocks.adminFrom.mockImplementation((table: string) => {
+      const row = table === "bank_statement_lines"
+        ? { id: "line-2", bank_account_id: "bank-1", status: "unmatched" }
+        : { id: "tx-1", bank_account_id: "bank-1", record_status: "active" };
+      const self: any = {
+        select: () => self,
+        update: () => self,
+        eq: () => self,
+        maybeSingle: async () => ({ data: row, error: null }),
+        then: (resolve: (value: unknown) => void) =>
+          resolve({ error: { code: "23505", message: "The transaction is already matched with another statement line" } })
+      };
+      return self;
+    });
+    const formData = new FormData();
+    formData.set("line_id", "line-2");
+    formData.set("transaction_id", "tx-1");
+
+    const result = await matchBankLineAction({}, formData);
+
+    expect(result).toEqual({ error: "Ese movimiento ya está conciliado con otra línea del extracto" });
+    expect(mocks.logAudit).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
 });
