@@ -3932,6 +3932,7 @@ export type Database = {
       }
       payments: {
         Row: {
+          amortization_id: string | null
           amount: number
           bank_account_id: string | null
           cash_box_id: string | null
@@ -3956,6 +3957,7 @@ export type Database = {
           voided_by: string | null
         }
         Insert: {
+          amortization_id?: string | null
           amount?: number
           bank_account_id?: string | null
           cash_box_id?: string | null
@@ -3980,6 +3982,7 @@ export type Database = {
           voided_by?: string | null
         }
         Update: {
+          amortization_id?: string | null
           amount?: number
           bank_account_id?: string | null
           cash_box_id?: string | null
@@ -4004,6 +4007,13 @@ export type Database = {
           voided_by?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "payments_amortization_id_fkey"
+            columns: ["amortization_id"]
+            isOneToOne: false
+            referencedRelation: "amortizations"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "payments_bank_account_id_fkey"
             columns: ["bank_account_id"]
@@ -8495,6 +8505,7 @@ export type Database = {
           p_actor_id: string
           p_amortization_id: string | null
           p_amount: number
+          p_bank_account_id?: string | null
           p_cash_box_id?: string | null
           p_dealer_id: string
           p_itbis_retained: number
@@ -8503,6 +8514,7 @@ export type Database = {
           p_payment_date: string
           p_payment_id: string
           p_receivable_id: string
+          p_reference?: string | null
         }
         Returns: string
       }
@@ -8661,6 +8673,10 @@ export type Database = {
         Returns: undefined
       }
       void_supplier_payable_payment: {
+        Args: { p_actor_id: string; p_dealer_id: string; p_payment_id: string; p_reason: string }
+        Returns: undefined
+      }
+      void_receivable_payment: {
         Args: { p_actor_id: string; p_dealer_id: string; p_payment_id: string; p_reason: string }
         Returns: undefined
       }

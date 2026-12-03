@@ -1,0 +1,34 @@
+/** Formas de cobro de una cuenta por cobrar. */
+export type ReceiptMethod = "cash" | "transfer" | "card" | "check" | "other";
+
+/** El efectivo entra a una caja; transferencia, tarjeta y cheque entran a una cuenta bancaria. */
+export function receiptDestination(method: ReceiptMethod): "cash_box" | "bank_account" | "none" {
+  if (method === "cash") return "cash_box";
+  if (method === "transfer" || method === "card" || method === "check") return "bank_account";
+  return "none";
+}
+
+/** Mensajes de la base que el usuario necesita leer en español. */
+export function receiptErrorMessage(
+  error: { code?: string | null; message?: string | null } | null | undefined,
+  fallback = "No se pudo registrar el cobro"
+): string {
+  if (!error) return fallback;
+  const message = error.message ?? "";
+  if (/Receipt exceeds the pending installment balance/i.test(message)) return "El cobro (más el ITBIS retenido) supera el saldo pendiente de la cuota";
+  if (/no pending installment/i.test(message)) return "La cuenta por cobrar no tiene cuotas pendientes";
+  if (/Receivable is not active/i.test(message)) return "La cuenta por cobrar está cerrada y no admite cobros";
+  if (/cash box is not open/i.test(message)) return "La caja no está abierta";
+  if (/cash box currency/i.test(message)) return "La moneda de la caja no coincide con la de la cuenta por cobrar";
+  if (/cash box does not belong/i.test(message)) return "La caja no pertenece a este concesionario";
+  if (/bank account currency/i.test(message)) return "La moneda de la cuenta bancaria no coincide con la de la cuenta por cobrar";
+  if (/bank account is not active/i.test(message)) return "La cuenta bancaria no está activa";
+  if (/bank account does not belong/i.test(message)) return "La cuenta bancaria no pertenece a este concesionario";
+  if (/either to a cash box or to a bank account/i.test(message)) return "El cobro entra a una caja o a una cuenta bancaria, no a las dos";
+  if (/does not record its installment/i.test(message)) return "Este cobro es anterior y no registra su cuota: no se puede anular desde la aplicación";
+  if (/installment was adjusted/i.test(message)) return "La cuota fue ajustada y sus cobros no se pueden anular";
+  if (/Payment is not active/i.test(message)) return "El cobro no existe o ya está anulado";
+  if (/Receivable is not available/i.test(message)) return "La cuenta por cobrar no está disponible";
+  if (/void reason/i.test(message)) return "Indica un motivo de al menos cinco caracteres";
+  return message || fallback;
+}

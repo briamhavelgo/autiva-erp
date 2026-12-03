@@ -15,11 +15,13 @@ import {
   toggleCashBoxActiveAction,
   transferFundsAction,
   updateCashBoxAction,
+  voidReceiptAction,
   voidSupplierPaymentAction,
   voidTransactionAction,
   voidTransferAction
 } from "./actions";
 import { fmtDate, fmtMoney } from "@/lib/format";
+import { receiptDestination, type ReceiptMethod } from "@/lib/receivable-receipt";
 import { BANK_TRANSFER_KINDS, ISR_RETENTION_TYPES, PAYMENT_FORMS } from "@/lib/supplier-payment";
 import { useToastAction } from "@/lib/use-toast-action";
 
@@ -265,7 +267,8 @@ export function ReceiptDialog({
   currency,
   remaining,
   today,
-  cashBoxes
+  cashBoxes,
+  bankAccounts
 }: {
   receivableId: string;
   amortizationId?: string;
@@ -274,15 +277,18 @@ export function ReceiptDialog({
   remaining: number;
   today: string;
   cashBoxes: CashBoxOption[];
+  bankAccounts: BankAccountOption[];
 }) {
-  const [method, setMethod] = useState("cash");
+  const [method, setMethod] = useState<ReceiptMethod>("cash");
   const eligibleBoxes = cashBoxes.filter((box) => box.currency === currency);
+  const eligibleBanks = bankAccounts.filter((bank) => bank.currency === currency);
+  const destination = receiptDestination(method);
   const fieldId = amortizationId ?? receivableId;
 
   return (
     <FormDialog
       title="Registrar cobro"
-      description="Aplica el cobro a la cuota pendiente. Si es en efectivo, entra a la caja seleccionada."
+      description="Aplica el cobro a la cuota pendiente. El efectivo entra a la caja que elijas; transferencia, tarjeta y cheque entran a la cuenta bancaria que elijas, y el saldo se actualiza al instante."
       action={registerReceiptAction}
       submitLabel="Registrar cobro"
       hiddenInputs={[
@@ -314,7 +320,7 @@ export function ReceiptDialog({
               id={`receipt-method-${fieldId}`}
               name="method"
               value={method}
-              onChange={(event) => setMethod(event.target.value)}
+              onChange={(event) => setMethod(event.target.value as ReceiptMethod)}
               className="h-9 rounded-md border bg-background px-3 text-sm"
             >
               <option value="cash">Efectivo</option>
@@ -325,7 +331,7 @@ export function ReceiptDialog({
             </select>
           </div>
         </div>
-        {method === "cash" ? (
+        {destination === "cash_box" ? (
           <div className="grid gap-2">
             <Label htmlFor={`receipt-cash-box-${fieldId}`}>Caja de efectivo *</Label>
             <select id={`receipt-cash-box-${fieldId}`} name="cash_box_id" required className="h-9 rounded-md border bg-background px-3 text-sm">
@@ -335,11 +341,46 @@ export function ReceiptDialog({
             {eligibleBoxes.length === 0 ? <p className="text-xs text-destructive">No hay cajas abiertas en {currency}.</p> : null}
           </div>
         ) : null}
+        {destination === "bank_account" ? (
+          <>
+            <div className="grid gap-2">
+              <Label htmlFor={`receipt-bank-${fieldId}`}>Cuenta bancaria *</Label>
+              <select id={`receipt-bank-${fieldId}`} name="bank_account_id" required className="h-9 rounded-md border bg-background px-3 text-sm">
+                <option value="">Selecciona la cuenta</option>
+                {eligibleBanks.map((bank) => <option key={bank.id} value={bank.id}>{bank.name} ({bank.currency})</option>)}
+              </select>
+              {eligibleBanks.length === 0 ? <p className="text-xs text-destructive">No hay cuentas bancarias activas en {currency}.</p> : null}
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor={`receipt-reference-${fieldId}`}>{method === "check" ? "Nº de cheque" : "Referencia"}</Label>
+              <Input id={`receipt-reference-${fieldId}`} name="reference" maxLength={80} autoComplete="off" />
+            </div>
+          </>
+        ) : null}
         <div className="grid gap-2">
           <Label htmlFor={`receipt-note-${fieldId}`}>Nota</Label>
           <Input id={`receipt-note-${fieldId}`} name="note" maxLength={500} />
         </div>
         <p className="text-xs text-muted-foreground">El monto recibido más el ITBIS retenido no puede superar el saldo de la cuota.</p>
+      </div>
+    </FormDialog>
+  );
+}
+
+/** Anula un cobro de cuota: devuelve el saldo a la cuota, saca el dinero del banco o la caja y reversa el asiento. */
+export function VoidReceiptDialog({ paymentId, receivableId }: { paymentId: string; receivableId: string }) {
+  return (
+    <FormDialog
+      title="Anular cobro"
+      description="La cuota vuelve a quedar pendiente, el dinero sale del banco o de la caja donde entró y el asiento se reversa. El cobro se conserva para auditoría."
+      action={voidReceiptAction}
+      submitLabel="Anular cobro"
+      hiddenInputs={[{ name: "payment_id", value: paymentId }, { name: "receivable_id", value: receivableId }]}
+      trigger={<Button size="sm" variant="outline">Anular</Button>}
+    >
+      <div className="grid gap-2">
+        <Label htmlFor={`void-receipt-${paymentId}`}>Motivo *</Label>
+        <Input id={`void-receipt-${paymentId}`} name="reason" required minLength={5} maxLength={300} autoComplete="off" />
       </div>
     </FormDialog>
   );
