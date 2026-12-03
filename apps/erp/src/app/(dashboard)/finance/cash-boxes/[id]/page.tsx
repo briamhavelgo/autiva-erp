@@ -18,10 +18,10 @@ export default async function CashBoxDetailPage({ params }: { params: Promise<{ 
     .maybeSingle();
   if (!box) notFound();
 
-  const [{ data: movements }, { data: audits }, { data: branches }] = await Promise.all([
+  const [{ data: movements }, { data: audits }, { data: branches }, { data: accountingAccounts }] = await Promise.all([
     supabase
       .from("transactions")
-      .select("id, date, type, amount, currency, counterparty, note, record_status, void_reason, profiles!transactions_created_by_fkey(full_name)")
+      .select("id, date, type, amount, currency, counterparty, note, record_status, void_reason, origin_type, transfer_group_id, profiles!transactions_created_by_fkey(full_name)")
       .eq("cash_box_id", id)
       .order("created_at", { ascending: false })
       .limit(200),
@@ -31,7 +31,8 @@ export default async function CashBoxDetailPage({ params }: { params: Promise<{ 
       .eq("cash_box_id", id)
       .order("closed_at", { ascending: false })
       .limit(50),
-    supabase.from("branches").select("id, name, is_main").order("is_main", { ascending: false })
+    supabase.from("branches").select("id, name, is_main").order("is_main", { ascending: false }),
+    supabase.from("accounting_accounts").select("id, code, name").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true).eq("is_postable", true).order("code")
   ]);
 
   return (
@@ -57,9 +58,12 @@ export default async function CashBoxDetailPage({ params }: { params: Promise<{ 
           currency: box.currency,
           is_active: box.is_active,
           open_at: box.open_at,
-          closed_at: box.closed_at
+          closed_at: box.closed_at,
+          accounting_account_id: box.accounting_account_id,
+          adjustment_account_id: box.adjustment_account_id
         }}
         branches={(branches ?? []).map((branch) => ({ id: branch.id, name: branch.name, is_main: branch.is_main }))}
+        accountingAccounts={accountingAccounts ?? []}
         movements={(movements ?? []).map((movement) => ({
           id: movement.id,
           date: movement.date,
@@ -70,6 +74,8 @@ export default async function CashBoxDetailPage({ params }: { params: Promise<{ 
           note: movement.note,
           record_status: movement.record_status,
           void_reason: movement.void_reason,
+          origin_type: movement.origin_type,
+          transfer_group_id: movement.transfer_group_id,
           createdBy: movement.profiles?.full_name ?? null
         }))}
         audits={(audits ?? []).map((audit) => ({

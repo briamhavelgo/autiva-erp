@@ -62,6 +62,21 @@ describe("bank reconciliation and cash flow (#48)", () => {
     expect(suggestions[1]?.candidates).toHaveLength(2);
   });
 
+  it("excludes voided and already reconciled transactions from candidates", () => {
+    const suggestions = suggestBankMatches({
+      dealerId: "dealer-a",
+      bankAccountId: "bank-1",
+      lines: [{ id: "l1", postedOn: "2026-11-10", debitCents: 0, creditCents: 100000, currency: "DOP", status: "unmatched" }],
+      transactions: [
+        { id: "voided", dealerId: "dealer-a", bankAccountId: "bank-1", type: "income", amountCents: 100000, currency: "DOP", date: "2026-11-10", note: null, counterparty: null, recordStatus: "voided" },
+        { id: "matched", dealerId: "dealer-a", bankAccountId: "bank-1", type: "income", amountCents: 100000, currency: "DOP", date: "2026-11-10", note: null, counterparty: null, reconciled: true },
+        { id: "active", dealerId: "dealer-a", bankAccountId: "bank-1", type: "income", amountCents: 100000, currency: "DOP", date: "2026-11-10", note: null, counterparty: null, recordStatus: "active" }
+      ]
+    });
+
+    expect(suggestions[0]?.candidates.map(({ id }) => id)).toEqual(["active"]);
+  });
+
   it("builds cash flow statement grouped by movement source", () => {
     const statement = buildCashFlowStatement([
       { sourceType: "payment_collection", debitCents: 500000, creditCents: 0 },
