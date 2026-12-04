@@ -35,7 +35,7 @@ describe("alta rápida: opciones del selector", () => {
 
 describe("QuickCreateLabel", () => {
   it("muestra la etiqueta del campo con el acceso «＋ Nuevo»", () => {
-    const html = renderToStaticMarkup(createElement(QuickCreateLabel, { htmlFor: "campo", onCreate: () => undefined }, "Motivo"));
+    const html = renderToStaticMarkup(createElement(QuickCreateLabel, { htmlFor: "campo", onCreate: () => undefined, children: "Motivo" }));
 
     expect(html).toContain("Motivo");
     expect(html).toContain("＋ Nuevo");
@@ -44,7 +44,7 @@ describe("QuickCreateLabel", () => {
   });
 
   it("usa el género que se le indique y no envía el formulario del padre", () => {
-    const html = renderToStaticMarkup(createElement(QuickCreateLabel, { onCreate: () => undefined, createLabel: "Nueva" }, "Cuenta"));
+    const html = renderToStaticMarkup(createElement(QuickCreateLabel, { onCreate: () => undefined, createLabel: "Nueva", children: "Cuenta" }));
 
     expect(html).toContain("＋ Nueva");
     expect(html).not.toContain('type="submit"');
