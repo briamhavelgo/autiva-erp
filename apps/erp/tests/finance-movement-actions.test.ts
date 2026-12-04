@@ -33,6 +33,7 @@ vi.mock("@/lib/server-action", () => ({
 }));
 
 import { createBankAccountAction, createTransactionAction, postTransactionAction, voidTransactionAction, voidTransferAction } from "@/app/(dashboard)/finance/actions";
+import { compatibleTransactionConcepts, shouldPreselectConcept } from "@/app/(dashboard)/finance/transaction-concepts";
 
 function form(values: Record<string, string>) {
   const result = new FormData();
@@ -43,17 +44,24 @@ function form(values: Record<string, string>) {
 describe("finance movement accounting actions", () => {
   let insertedTransaction: Record<string, unknown> | undefined;
   let insertedBankAccount: Record<string, unknown> | undefined;
+  let selectedConcept: Record<string, unknown> | null;
 
   beforeEach(() => {
     vi.clearAllMocks();
     insertedTransaction = undefined;
     insertedBankAccount = undefined;
+    selectedConcept = {
+      id: "concept-1", dealer_id: "dealer-1", name: "Gastos operativos",
+      scope: "banco", direction: "salida", is_active: true, account_id: "account-from-concept"
+    };
     mocks.allowed = true;
     mocks.serverFrom.mockImplementation((table: string) => query((_t, op, _filters, values) => {
       if (table === "transactions" && op === "insert") insertedTransaction = values as Record<string, unknown>;
       if (table === "bank_accounts" && op === "insert") insertedBankAccount = values as Record<string, unknown>;
       return table === "bank_accounts" && op === "select"
         ? { data: { currency: "DOP", is_active: true }, error: null }
+        : table === "transaction_concepts" && op === "select"
+          ? { data: selectedConcept, error: null }
         : { data: { id: "transaction-1" }, error: null };
     }, table));
     mocks.adminFrom.mockImplementation((table: string) => query((_t, op) =>
@@ -132,6 +140,105 @@ describe("finance movement accounting actions", () => {
     expect(result).toEqual({ success: "Movimiento registrado" });
     expect(insertedTransaction?.counterparty_account_id).toBeNull();
     expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("permite seleccionar un concepto recién creado compatible con el movimiento", () => {
+    const createdConcept = {
+      id: "concept-new", name: "Combustible", scope: "gasto" as const,
+      direction: "salida" as const, account_id: null
+    };
+
+    expect(compatibleTransactionConcepts([createdConcept], "bank", "expense")).toEqual([createdConcept]);
+  });
+
+  it("usa la cuenta del concepto del mismo dealer y deja el snapshot al trigger", async () => {
+    const result = await createTransactionAction({}, form({
+      source: "bank:bank-1", type: "expense", amount: "20", date: "2026-12-01",
+      conceptId: "concept-1", concept_name: "Nombre falsificado", account_id: "account-client",
+      counterparty_account_id: "account-client"
+    }));
+
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1", posted: true });
+    expect(insertedTransaction).toMatchObject({ concept_id: "concept-1" });
+    expect(insertedTransaction?.counterparty_account_id).toBeNull();
+    expect(insertedTransaction).not.toHaveProperty("concept_name");
+    expect(insertedTransaction).not.toHaveProperty("account_id");
+    expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", {
+      p_transaction_id: "transaction-1", p_counterparty_account_id: "account-from-concept"
+    });
+  });
+
+  it("guarda el vínculo de concepto sin cuenta y no contabiliza", async () => {
+    selectedConcept = { ...selectedConcept!, account_id: null };
+    const result = await createTransactionAction({}, form({
+      source: "bank:bank-1", type: "expense", amount: "20", conceptId: "concept-1"
+    }));
+
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1", posted: false });
+    expect(insertedTransaction).toMatchObject({ concept_id: "concept-1" });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["ajeno", { dealer_id: "dealer-2" }],
+    ["inactivo", { is_active: false }],
+    ["ámbito incompatible", { scope: "caja" }],
+    ["sentido incompatible", { direction: "entrada" }]
+  ])("rechaza concepto %s sin insertar ni contabilizar", async (_case, overrides) => {
+    selectedConcept = { ...selectedConcept!, ...overrides };
+    const result = await createTransactionAction({}, form({
+      source: "bank:bank-1", type: "expense", amount: "20", conceptId: "concept-1"
+    }));
+
+    expect(result).toEqual({ error: "El concepto seleccionado no es válido para este movimiento" });
+    expect(mocks.serverFrom).not.toHaveBeenCalledWith("transactions");
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("rechaza un concepto inexistente sin insertar ni contabilizar", async () => {
+    selectedConcept = null;
+    const result = await createTransactionAction({}, form({
+      source: "bank:bank-1", type: "expense", amount: "20", conceptId: "missing"
+    }));
+
+    expect(result).toEqual({ error: "El concepto seleccionado no es válido para este movimiento" });
+    expect(mocks.serverFrom).not.toHaveBeenCalledWith("transactions");
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("conserva el flujo de movimiento sin concepto", async () => {
+    const result = await createTransactionAction({}, form({
+      source: "bank:bank-1", type: "expense", amount: "20"
+    }));
+
+    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(insertedTransaction).not.toHaveProperty("concept_id");
+    expect(insertedTransaction).not.toHaveProperty("concept_name");
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("reporta error de contabilización sin presentar como contabilizado el movimiento guardado", async () => {
+    mocks.adminRpc.mockResolvedValue({ data: null, error: { message: "fallo contable" } });
+    const result = await createTransactionAction({}, form({
+      source: "bank:bank-1", type: "expense", amount: "20", conceptId: "concept-1"
+    }));
+
+    expect(result).toEqual({
+      success: "Movimiento guardado, pero no se pudo contabilizar: fallo contable",
+      transactionId: "transaction-1",
+      posted: false
+    });
+    expect(insertedTransaction).toMatchObject({ concept_id: "concept-1" });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/finance");
+  });
+
+  it("no preselecciona un concepto recién creado incompatible con el movimiento", () => {
+    const gasto = { id: "concept-new", name: "Combustible", scope: "gasto" as const, direction: "salida" as const, account_id: null };
+    const cobro = { id: "concept-in", name: "Cobro", scope: "banco" as const, direction: "entrada" as const, account_id: null };
+
+    expect(shouldPreselectConcept(gasto, "bank", "expense")).toBe(true);
+    expect(shouldPreselectConcept(gasto, "bank", "income")).toBe(false);
+    expect(shouldPreselectConcept(cobro, "bank", "expense")).toBe(false);
   });
 
   it("contabiliza un movimiento pendiente con su contrapartida", async () => {
