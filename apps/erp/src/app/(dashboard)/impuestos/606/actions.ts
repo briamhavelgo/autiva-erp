@@ -8,6 +8,7 @@ import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { validateDocument } from "@/lib/document-validation";
 import { isValidDgiiNcf } from "@/lib/dgii-606";
+import { manualSupplierDocumentNcfError } from "@/lib/manual-supplier-document";
 import { resolvePaymentTerms } from "@/lib/expense-invoices";
 import type { ActionResult } from "@/lib/use-toast-action";
 import { z } from "zod";
@@ -120,12 +121,11 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
   if (!isValidDgiiNcf(ncf)) return { error: "NCF inválido" };
   if (modifiedNcf && !isValidDgiiNcf(modifiedNcf)) return { error: "NCF modificado inválido" };
   if (!validDate(document.issue_date)) return { error: "La fecha del comprobante no es válida" };
-  const isB17 = ncf.startsWith("B17");
-  if (!isB17) {
-    if (!document.supplier_document_type || !document.supplier_document) return { error: "RNC o cédula del proveedor requerido" };
-    const kind = document.supplier_document_type === 1 ? "rnc" : document.supplier_document_type === 2 ? "cedula" : null;
-    if (!kind || !validateDocument(document.supplier_document, kind).verified) return { error: "RNC o cédula del proveedor inválido" };
-  }
+  const manualNcfError = manualSupplierDocumentNcfError(ncf);
+  if (manualNcfError) return { error: manualNcfError };
+  if (!document.supplier_document_type || !document.supplier_document) return { error: "RNC o cédula del proveedor requerido" };
+  const kind = document.supplier_document_type === 1 ? "rnc" : document.supplier_document_type === 2 ? "cedula" : null;
+  if (!kind || !validateDocument(document.supplier_document, kind).verified) return { error: "RNC o cédula del proveedor inválido" };
   if (ncf.startsWith("E") && document.ecf_status === "not_applicable") return { error: "Verifica el estado del e-CF en DGII" };
   if (document.itbis_to_cost > document.itbis_facturado || document.itbis_proportionality > document.itbis_facturado) {
     return { error: "El desglose de ITBIS excede el ITBIS facturado" };
@@ -133,7 +133,7 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
   if (document.amount_goods + document.amount_services <= 0) return { error: "El monto de bienes y servicios debe ser mayor que cero" };
   if (document.currency === "DOP" && document.exchange_rate !== 1) return { error: "La tasa de cambio para DOP debe ser 1" };
 
-  const supplierDocument = isB17 ? null : document.supplier_document;
+  const supplierDocument = document.supplier_document;
   let supplierDocumentEnc: string | null = null;
   let supplierDocumentHash: string | null = null;
   try {
@@ -200,7 +200,7 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
   if (uploadError) return { error: `No se pudo guardar la factura soporte: ${uploadError.message}` };
 
   const adminSupabase = createSupabaseAdminClient();
-  const supplierDocumentType = isB17 ? null : document.supplier_document_type;
+  const supplierDocumentType = document.supplier_document_type;
   const { error } = await adminSupabase.from("supplier_tax_documents").insert({
     id,
     dealer_id: dealerId,
