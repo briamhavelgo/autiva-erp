@@ -36,6 +36,11 @@ update public.profiles set dealer_id = 'ca110000-0000-4000-8000-000000000001', r
 where id = 'ca110000-0000-4000-8000-000000000106';
 select set_config('autiva.bypass_profile_trigger', 'false', true);
 
+-- Seed the existing designation before any JWT claims are set.
+insert into public.transaction_concept_approvers (dealer_id, profile_id, designated_by)
+values
+  ('ca110000-0000-4000-8000-000000000001', 'ca110000-0000-4000-8000-000000000103', 'ca110000-0000-4000-8000-000000000101');
+
 insert into public.accounting_accounts (id, dealer_id, code, name, type, is_active, is_postable)
 values
   ('ca110000-0000-4000-8000-000000000201', 'ca110000-0000-4000-8000-000000000001', '1000', 'Cuenta vigente', 'asset', true, true),
@@ -149,15 +154,12 @@ select throws_ok(
 );
 reset role;
 
-insert into public.transaction_concept_approvers (dealer_id, profile_id, designated_by)
-values
-  ('ca110000-0000-4000-8000-000000000001', 'ca110000-0000-4000-8000-000000000103', 'ca110000-0000-4000-8000-000000000101');
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"ca110000-0000-4000-8000-000000000102","role":"authenticated"}', true);
 select set_config('request.jwt.claim.sub', 'ca110000-0000-4000-8000-000000000102', true);
 select throws_ok(
   $$insert into public.transaction_concept_approvers (dealer_id, profile_id, designated_by)
-    values ('ca110000-0000-4000-8000-000000000001', 'ca110000-0000-4000-8000-000000000102', 'ca110000-0000-4000-8000-000000000102')$$,
+    values ('ca110000-0000-4000-8000-000000000001', 'ca110000-0000-4000-8000-000000000101', 'ca110000-0000-4000-8000-000000000102')$$,
   '42501', null, 'finance cannot designate approvers'
 );
 reset role;
@@ -320,6 +322,8 @@ select is(
   'pending',
   'revocation leaves the proposal pending'
 );
+select set_config('request.jwt.claims', '{"sub":"ca110000-0000-4000-8000-000000000101","role":"authenticated"}', true);
+select set_config('request.jwt.claim.sub', 'ca110000-0000-4000-8000-000000000101', true);
 update public.transaction_concept_approvers set is_active = true
 where dealer_id = 'ca110000-0000-4000-8000-000000000001' and profile_id = 'ca110000-0000-4000-8000-000000000103';
 
