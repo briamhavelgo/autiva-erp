@@ -124,7 +124,26 @@ export const createTransactionAction = withPermission("finance", async (formData
     currency = data.currency;
   }
 
-  const counterpartyAccountId = optionalAccountId(formData, "counterparty_account_id");
+  const conceptId = String(formData.get("conceptId") ?? "").trim();
+  let conceptAccountId: string | null = null;
+  if (conceptId) {
+    const { data: concept, error: conceptError } = await supabase
+      .from("transaction_concepts")
+      .select("id, dealer_id, name, scope, direction, is_active, account_id")
+      .eq("id", conceptId)
+      .eq("dealer_id", dealerId)
+      .eq("is_active", true)
+      .maybeSingle();
+    const scope = source.kind === "bank" ? "banco" : "caja";
+    const compatibleScope = concept?.scope === scope || (type === "expense" && concept?.scope === "gasto");
+    const compatibleDirection = concept?.direction === (type === "income" ? "entrada" : "salida");
+    if (conceptError || !concept || concept.dealer_id !== dealerId || !concept.is_active || !compatibleScope || !compatibleDirection) {
+      return { error: "El concepto seleccionado no es válido para este movimiento" };
+    }
+    conceptAccountId = concept.account_id;
+  }
+
+  const counterpartyAccountId = conceptId ? null : optionalAccountId(formData, "counterparty_account_id");
   const exchangeRate = Number(formData.get("exchange_rate") ?? 0) || null;
   const { data, error } = await supabase
     .from("transactions")
@@ -138,6 +157,7 @@ export const createTransactionAction = withPermission("finance", async (formData
       counterparty: String(formData.get("counterparty") ?? "").trim().slice(0, 120) || null,
       cost_center_id: String(formData.get("cost_center_id") ?? "") || null,
       counterparty_account_id: counterpartyAccountId,
+      ...(conceptId ? { concept_id: conceptId } : {}),
       document_number: String(formData.get("document_number") ?? "").trim().slice(0, 100) || null,
       reference: String(formData.get("reference") ?? "").trim().slice(0, 200) || null,
       exchange_rate: exchangeRate,
@@ -150,14 +170,23 @@ export const createTransactionAction = withPermission("finance", async (formData
     .single();
   if (error) return { error: error.message };
   await logAudit({ action: "create", entity: "transaction", entityId: data.id, dealerId });
-  if (counterpartyAccountId) {
-    const adminSupabase = createSupabaseAdminClient();
-    const { error: postingError } = await adminSupabase.rpc("post_manual_transaction", { p_transaction_id: data.id, p_counterparty_account_id: null });
-    if (postingError) return { error: `Movimiento guardado, pero no se pudo contabilizar: ${postingError.message}` };
-  }
   revalidatePath("/finance");
   if (source.kind === "cash") revalidatePath(`/finance/cash-boxes/${source.id}`);
-  return { success: "Movimiento registrado" };
+  if (conceptId ? conceptAccountId : counterpartyAccountId) {
+    const adminSupabase = createSupabaseAdminClient();
+    const { error: postingError } = await adminSupabase.rpc("post_manual_transaction", {
+      p_transaction_id: data.id,
+      p_counterparty_account_id: conceptId ? conceptAccountId : null
+    });
+    if (postingError) return {
+      success: `Movimiento guardado, pero no se pudo contabilizar: ${postingError.message}`,
+      transactionId: data.id,
+      posted: false
+    };
+  }
+  return conceptId
+    ? { success: "Movimiento registrado", transactionId: data.id, posted: Boolean(conceptAccountId) }
+    : { success: "Movimiento registrado" };
 });
 
 export const createCashBoxAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {

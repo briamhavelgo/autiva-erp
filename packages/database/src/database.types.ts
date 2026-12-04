@@ -7051,6 +7051,8 @@ export type Database = {
       }
       transactions: {
         Row: {
+          concept_id: string | null
+          concept_name: string | null
           counterparty_account_id: string | null
           document_number: string | null
           exchange_rate: number | null
@@ -7078,6 +7080,8 @@ export type Database = {
           voided_by: string | null
         }
         Insert: {
+          concept_id?: string | null
+          concept_name?: string | null
           counterparty_account_id?: string | null
           document_number?: string | null
           exchange_rate?: number | null
@@ -7105,6 +7109,8 @@ export type Database = {
           voided_by?: string | null
         }
         Update: {
+          concept_id?: string | null
+          concept_name?: string | null
           counterparty_account_id?: string | null
           document_number?: string | null
           exchange_rate?: number | null
@@ -7132,6 +7138,13 @@ export type Database = {
           voided_by?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "transactions_concept_id_fkey"
+            columns: ["concept_id"]
+            isOneToOne: false
+            referencedRelation: "transaction_concepts"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "transactions_counterparty_account_fkey"
             columns: ["dealer_id", "counterparty_account_id"]
@@ -7186,6 +7199,60 @@ export type Database = {
             columns: ["dealer_id"]
             isOneToOne: false
             referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      transaction_concepts: {
+        Row: {
+          account_id: string | null
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          direction: string
+          id: string
+          is_active: boolean
+          name: string
+          scope: string
+          updated_at: string
+        }
+        Insert: {
+          account_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          direction: string
+          id?: string
+          is_active?: boolean
+          name: string
+          scope: string
+          updated_at?: string
+        }
+        Update: {
+          account_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          direction?: string
+          id?: string
+          is_active?: boolean
+          name?: string
+          scope?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "transaction_concepts_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transaction_concepts_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounting_accounts"
             referencedColumns: ["id"]
           },
         ]

@@ -23,7 +23,8 @@ export function FormDialog({
   onSuccess,
   hiddenInputs = [],
   encType,
-  defaultOpen = false
+  defaultOpen = false,
+  onOpenChange
 }: {
   trigger: ReactNode;
   title: string;
@@ -35,6 +36,7 @@ export function FormDialog({
   hiddenInputs?: { name: string; value: string }[];
   encType?: "multipart/form-data";
   defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const { state, submit, pending } = useToastAction(action);
   const [open, setOpen] = useState(defaultOpen);
@@ -63,6 +65,7 @@ export function FormDialog({
   const handleOpenChange = (next: boolean) => {
     if (next) setErrorVisible(false);
     setOpen(next);
+    onOpenChange?.(next);
   };
 
   return (
