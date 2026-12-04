@@ -22,6 +22,24 @@ function validPeriod(period: string): boolean {
   return month >= 1 && month <= 12;
 }
 
+// Hora de República Dominicana (America/Santo_Domingo): UTC-4 todo el año, sin horario de verano.
+const DR_UTC_OFFSET_HOURS = 4;
+
+/**
+ * Límites del período 608 como instantes UTC, medidos en hora local de República Dominicana.
+ * Una anulación hecha a las 8:00 p. m. del último día del mes (00:00 UTC del día siguiente)
+ * pertenece a ese mes, no al siguiente. Devuelve [inicio, fin): inicio inclusivo, fin exclusivo.
+ */
+export function dgii608PeriodRange(period: string): { start: string; end: string } {
+  if (!validPeriod(period)) throw new Dgii608ValidationError(["El período debe tener formato AAAAMM válido."]);
+  const year = Number(period.slice(0, 4));
+  const month = Number(period.slice(4, 6));
+  return {
+    start: new Date(Date.UTC(year, month - 1, 1, DR_UTC_OFFSET_HOURS)).toISOString(),
+    end: new Date(Date.UTC(year, month, 1, DR_UTC_OFFSET_HOURS)).toISOString()
+  };
+}
+
 function dateField(value: string, label: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Dgii608ValidationError([`${label}: fecha inválida.`]);
   const [year, month, day] = value.split("-");

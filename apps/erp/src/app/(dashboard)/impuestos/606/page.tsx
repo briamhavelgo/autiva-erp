@@ -8,33 +8,60 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@autiva/ui/components";
 import { fmtMoney } from "@/lib/format";
 import { findPendingVehiclePurchases, type VehiclePurchaseOrderRow } from "@/lib/vehicle-purchase-606";
+import { parseListPeriod, RECENT_DOCUMENTS_LIMIT, recentListNotice, type ListPeriodRange } from "@/lib/document-list-period";
+import { readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 import { Ncf606Client } from "./606-client";
 
 const VEHICLE_PURCHASE_SELECT = "id, po_no, supplier_id, dealer_invoice_no, subtotal, itbis, total, currency, suppliers(name, rnc), purchase_order_items(vehicles(id, dealer_invoice_no, acquired_at, make, model, year, vin))";
 
-export default async function Ncf606Page() {
+const DOCUMENT_COLUMNS = "id, ncf, supplier_name, issue_date, currency, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip, ecf_status, record_status, source_mime, exchange_rate";
+
+async function readPeriodDocuments(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>, dealerId: string, range: ListPeriodRange) {
+  return readPaginatedRows((from, to) => supabase.from("supplier_tax_documents")
+    .select(DOCUMENT_COLUMNS)
+    .eq("dealer_id", dealerId)
+    .gte("issue_date", range.from)
+    .lt("issue_date", range.to)
+    .order("issue_date", { ascending: false })
+    .order("id", { ascending: true })
+    .range(from, to));
+}
+
+export default async function Ncf606Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const session = await requireActiveDealer();
   const dealerId = session.dealer?.id;
   if (!dealerId) redirect("/setup");
   if (!canEditModule(session.profile.role, "ncf")) redirect("/unauthorized");
   const supabase = await createSupabaseServerClient();
+  const listPeriod = parseListPeriod((await searchParams).period);
 
-  const { data: documents, error: documentsError } = await supabase.from("supplier_tax_documents")
-      .select("id, ncf, supplier_name, issue_date, currency, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip, ecf_status, record_status, source_mime, exchange_rate")
+  // Con período se leen todas las facturas emitidas ese mes; sin período, las más recientes y el total para avisar.
+  let documents: Awaited<ReturnType<typeof readPeriodDocuments>>;
+  let totalDocuments: number;
+  if (listPeriod) {
+    documents = await readPeriodDocuments(supabase, dealerId, listPeriod);
+    totalDocuments = documents.length;
+  } else {
+    const { data, count, error } = await supabase.from("supplier_tax_documents")
+      .select(DOCUMENT_COLUMNS, { count: "exact" })
       .eq("dealer_id", dealerId)
       .order("issue_date", { ascending: false })
-      .limit(100);
-  if (documentsError) throw new Error("No se pudieron cargar las facturas de proveedor.");
+      .order("id", { ascending: true })
+      .limit(RECENT_DOCUMENTS_LIMIT);
+    if (error) throw new Error("No se pudieron cargar las facturas de proveedor.");
+    documents = data ?? [];
+    totalDocuments = count ?? documents.length;
+  }
 
-  const ids = (documents ?? []).map((document) => document.id);
-  const { data: payments, error: paymentsError } = ids.length
-    ? await supabase.from("supplier_tax_document_payments")
-      .select("id, document_id, payment_id, paid_at, amount_paid, itbis_retained, isr_retained, record_status, void_reason")
-      .eq("dealer_id", dealerId)
-      .in("document_id", ids)
-      .order("paid_at", { ascending: false })
-    : { data: [], error: null };
-  if (paymentsError) throw new Error("No se pudieron cargar los pagos fiscales.");
+  const ids = documents.map((document) => document.id);
+  // Los identificadores van en la URL: se consultan por tandas para no pasar su límite de longitud.
+  const paymentGroups = await Promise.all(splitIntoChunks(ids, 100).map((chunk) => supabase.from("supplier_tax_document_payments")
+    .select("id, document_id, payment_id, paid_at, amount_paid, itbis_retained, isr_retained, record_status, void_reason")
+    .eq("dealer_id", dealerId)
+    .in("document_id", chunk)
+    .order("paid_at", { ascending: false })));
+  if (paymentGroups.some((group) => group.error)) throw new Error("No se pudieron cargar los pagos fiscales.");
+  const payments = paymentGroups.flatMap((group) => group.data ?? []).sort((a, b) => b.paid_at.localeCompare(a.paid_at));
 
   const { data: reports, error: reportsError } = await supabase.from("supplier_tax_606_reports")
     .select("id, period, format_version, sha256, record_count, generated_at, prevalidation_status, prevalidation_notes, prevalidated_at, submission_status, ofv_reference, submission_notes, submitted_at, receipt_file_path")
@@ -54,7 +81,7 @@ export default async function Ncf606Page() {
     activeDocumentsResult.data ?? []
   );
 
-  const currencies = new Map((documents ?? []).map((document) => [document.id, document.currency]));
+  const currencies = new Map(documents.map((document) => [document.id, document.currency]));
 
   return (
     <div className="space-y-5">
@@ -81,7 +108,9 @@ export default async function Ncf606Page() {
       ) : null}
       <Ncf606Client
         role={session.profile.role}
-        documents={(documents ?? []).map((document) => ({
+        listPeriod={listPeriod?.period ?? ""}
+        listNotice={listPeriod ? null : recentListNotice(documents.length, totalDocuments)}
+        documents={documents.map((document) => ({
           id: document.id,
           ncf: document.ncf,
           supplier_name: document.supplier_name,
@@ -95,7 +124,7 @@ export default async function Ncf606Page() {
           source_mime: document.source_mime,
           exchange_rate: Number(document.exchange_rate)
         }))}
-        payments={(payments ?? []).map((payment) => ({
+        payments={payments.map((payment) => ({
           id: payment.id,
           document_id: payment.document_id,
           payment_id: payment.payment_id,

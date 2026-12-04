@@ -24,6 +24,7 @@ import { fmtDate, fmtMoney } from "@/lib/format";
 import { receiptDestination, type ReceiptMethod } from "@/lib/receivable-receipt";
 import { BANK_TRANSFER_KINDS, ISR_RETENTION_TYPES, PAYMENT_FORMS } from "@/lib/supplier-payment";
 import { useToastAction } from "@/lib/use-toast-action";
+import type { TransactionConceptOption } from "./transaction-concepts";
 
 export interface SupplierTaxDocumentOption {
   id: string;
@@ -48,6 +49,45 @@ export interface AccountingAccountOption {
   id: string;
   code: string;
   name: string;
+}
+
+export function TransactionConceptSelect({
+  concepts,
+  accounts,
+  value,
+  onChange,
+  onCreate
+}: {
+  concepts: TransactionConceptOption[];
+  accounts: AccountingAccountOption[];
+  value: string;
+  onChange: (id: string) => void;
+  onCreate: () => void;
+}) {
+  const selected = concepts.find((concept) => concept.id === value);
+  const counterparty = selected?.account_id ? accounts.find((account) => account.id === selected.account_id) : null;
+
+  return (
+    <div className="grid gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <Label>Concepto contable</Label>
+        <Button type="button" variant="outline" size="sm" onClick={onCreate}>Nuevo concepto</Button>
+      </div>
+      <Select name="conceptId" value={value || "__none"} onValueChange={(id) => onChange(id === "__none" ? "" : id)}>
+        <SelectTrigger><SelectValue placeholder="Sin concepto" /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="__none">Sin concepto</SelectItem>
+          {concepts.map((concept) => <SelectItem key={concept.id} value={concept.id}>{concept.name}</SelectItem>)}
+          {!concepts.length ? <SelectEmpty>No hay conceptos compatibles.</SelectEmpty> : null}
+        </SelectContent>
+      </Select>
+      {selected ? (
+        <p className="text-xs text-muted-foreground">
+          Contrapartida: {counterparty ? `${counterparty.code} · ${counterparty.name}` : "Sin asiento"}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 export interface BranchOption {

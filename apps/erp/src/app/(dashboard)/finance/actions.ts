@@ -6,6 +6,7 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { createSupabaseServerClient } from "@autiva/database";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
+import { payableErrorMessage } from "@/lib/payable-edit";
 import { installmentSettlement } from "@/lib/receivable-installments";
 import { receiptDestination, receiptErrorMessage } from "@/lib/receivable-receipt";
 import { parseSupplierPayment, supplierPaymentErrorMessage } from "@/lib/supplier-payment";
@@ -126,7 +127,26 @@ export const createTransactionAction = withPermission("finance", async (formData
     currency = data.currency;
   }
 
-  const counterpartyAccountId = optionalAccountId(formData, "counterparty_account_id");
+  const conceptId = String(formData.get("conceptId") ?? "").trim();
+  let conceptAccountId: string | null = null;
+  if (conceptId) {
+    const { data: concept, error: conceptError } = await supabase
+      .from("transaction_concepts")
+      .select("id, dealer_id, name, scope, direction, is_active, account_id")
+      .eq("id", conceptId)
+      .eq("dealer_id", dealerId)
+      .eq("is_active", true)
+      .maybeSingle();
+    const scope = source.kind === "bank" ? "banco" : "caja";
+    const compatibleScope = concept?.scope === scope || (type === "expense" && concept?.scope === "gasto");
+    const compatibleDirection = concept?.direction === (type === "income" ? "entrada" : "salida");
+    if (conceptError || !concept || concept.dealer_id !== dealerId || !concept.is_active || !compatibleScope || !compatibleDirection) {
+      return { error: "El concepto seleccionado no es válido para este movimiento" };
+    }
+    conceptAccountId = concept.account_id;
+  }
+
+  const counterpartyAccountId = conceptId ? null : optionalAccountId(formData, "counterparty_account_id");
   const exchangeRate = Number(formData.get("exchange_rate") ?? 0) || null;
   const { data, error } = await supabase
     .from("transactions")
@@ -140,6 +160,7 @@ export const createTransactionAction = withPermission("finance", async (formData
       counterparty: String(formData.get("counterparty") ?? "").trim().slice(0, 120) || null,
       cost_center_id: String(formData.get("cost_center_id") ?? "") || null,
       counterparty_account_id: counterpartyAccountId,
+      ...(conceptId ? { concept_id: conceptId } : {}),
       document_number: String(formData.get("document_number") ?? "").trim().slice(0, 100) || null,
       reference: String(formData.get("reference") ?? "").trim().slice(0, 200) || null,
       exchange_rate: exchangeRate,
@@ -152,14 +173,23 @@ export const createTransactionAction = withPermission("finance", async (formData
     .single();
   if (error) return { error: error.message };
   await logAudit({ action: "create", entity: "transaction", entityId: data.id, dealerId });
-  if (counterpartyAccountId) {
-    const adminSupabase = createSupabaseAdminClient();
-    const { error: postingError } = await adminSupabase.rpc("post_manual_transaction", { p_transaction_id: data.id, p_counterparty_account_id: null });
-    if (postingError) return { error: `Movimiento guardado, pero no se pudo contabilizar: ${postingError.message}` };
-  }
   revalidatePath("/finance");
   if (source.kind === "cash") revalidatePath(`/finance/cash-boxes/${source.id}`);
-  return { success: "Movimiento registrado" };
+  if (conceptId ? conceptAccountId : counterpartyAccountId) {
+    const adminSupabase = createSupabaseAdminClient();
+    const { error: postingError } = await adminSupabase.rpc("post_manual_transaction", {
+      p_transaction_id: data.id,
+      p_counterparty_account_id: conceptId ? conceptAccountId : null
+    });
+    if (postingError) return {
+      success: `Movimiento guardado, pero no se pudo contabilizar: ${postingError.message}`,
+      transactionId: data.id,
+      posted: false
+    };
+  }
+  return conceptId
+    ? { success: "Movimiento registrado", transactionId: data.id, posted: Boolean(conceptAccountId) }
+    : { success: "Movimiento registrado" };
 });
 
 export const createCashBoxAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
@@ -473,6 +503,65 @@ export const createPayableAction = withPermission("finance", async (formData: Fo
   revalidatePath("/finance");
   return { success: "Cuenta por pagar registrada" };
 });
+
+const payableEditSchema = z.object({
+  payable_id: z.string().uuid(),
+  description: z.string().trim().min(1, "La descripción es obligatoria").max(300),
+  amount: z.coerce.number().positive("El monto debe ser mayor que cero").max(999_999_999_999.99),
+  currency: z.enum(["DOP", "USD"]),
+  due_date: z.string().refine((value) => value === "" || isValidDate(value), "La fecha de vencimiento no es válida"),
+  supplier_id: z.string().uuid().nullable()
+});
+
+export const updatePayableAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const rawSupplier = String(formData.get("supplier_id") ?? "").trim();
+  const parsed = payableEditSchema.safeParse({
+    payable_id: String(formData.get("payable_id") ?? ""),
+    description: String(formData.get("description") ?? ""),
+    amount: String(formData.get("amount") ?? ""),
+    currency: String(formData.get("currency") ?? "DOP"),
+    due_date: String(formData.get("due_date") ?? "").trim(),
+    supplier_id: rawSupplier && rawSupplier !== "__none" ? rawSupplier : null
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos incompletos" };
+  const edit = parsed.data;
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("update_payable", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_payable_id: edit.payable_id,
+    p_description: edit.description,
+    p_amount: edit.amount,
+    p_currency: edit.currency,
+    p_due_date: edit.due_date || null,
+    p_supplier_id: edit.supplier_id
+  });
+  if (error) return { error: payableErrorMessage(error) };
+  await logAudit({ action: "update", entity: "payable", entityId: edit.payable_id, meta: { event: "edit", amount: edit.amount, currency: edit.currency }, dealerId });
+  revalidatePath("/finance");
+  return { success: "Cuenta por pagar actualizada" };
+});
+
+export const cancelPayableAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const payableId = String(formData.get("payable_id") ?? "").trim();
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!z.string().uuid().safeParse(payableId).success) return { error: "Cuenta por pagar requerida" };
+  if (reason.length < 5) return { error: "Indica un motivo de al menos cinco caracteres" };
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("cancel_payable", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_payable_id: payableId,
+    p_reason: reason
+  });
+  if (error) return { error: payableErrorMessage(error) };
+  await logAudit({ action: "update", entity: "payable", entityId: payableId, meta: { event: "cancel", reason }, dealerId });
+  revalidatePath("/finance");
+  return { success: "Cuenta por pagar cancelada" };
+});
+
 
 export const registerSupplierPayablePaymentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
   const raw: Record<string, string> = {};

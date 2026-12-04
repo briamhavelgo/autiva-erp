@@ -3771,7 +3771,13 @@ export type Database = {
           enabled: boolean
           id: string
           ncf_type: Database["public"]["Enums"]["ncf_type"]
+          authorization_number: string | null
+          expires_at: string | null
           prefix: string
+          range_end: number | null
+          range_start: number | null
+          updated_at: string | null
+          updated_by: string | null
         }
         Insert: {
           branch_id?: string | null
@@ -3781,7 +3787,13 @@ export type Database = {
           enabled?: boolean
           id?: string
           ncf_type: Database["public"]["Enums"]["ncf_type"]
+          authorization_number?: string | null
+          expires_at?: string | null
           prefix?: string
+          range_end?: number | null
+          range_start?: number | null
+          updated_at?: string | null
+          updated_by?: string | null
         }
         Update: {
           branch_id?: string | null
@@ -3791,7 +3803,13 @@ export type Database = {
           enabled?: boolean
           id?: string
           ncf_type?: Database["public"]["Enums"]["ncf_type"]
+          authorization_number?: string | null
+          expires_at?: string | null
           prefix?: string
+          range_end?: number | null
+          range_start?: number | null
+          updated_at?: string | null
+          updated_by?: string | null
         }
         Relationships: [
           {
@@ -6796,6 +6814,44 @@ export type Database = {
           },
         ]
       }
+      supplier_bank_accounts: {
+        Row: {
+          account_number: string
+          account_type: string
+          bank_name: string
+          dealer_id: string
+          supplier_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          account_number: string
+          account_type?: string
+          bank_name: string
+          dealer_id: string
+          supplier_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          account_number?: string
+          account_type?: string
+          bank_name?: string
+          dealer_id?: string
+          supplier_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "supplier_bank_accounts_supplier_fkey"
+            columns: ["supplier_id", "dealer_id"]
+            isOneToOne: true
+            referencedRelation: "suppliers"
+            referencedColumns: ["id", "dealer_id"]
+          },
+        ]
+      }
       supplier_tax_documents: {
         Row: {
           amount_goods: number
@@ -6970,6 +7026,15 @@ export type Database = {
           is_dealer: boolean
           is_foreign: boolean
           name: string
+          contact_name: string | null
+          default_expense_type: number | null
+          document_type: string | null
+          is_active: boolean
+          isr_retention_type: number | null
+          itbis_retention_pct: number
+          payment_terms_days: number | null
+          phone_secondary: string | null
+          supplier_type: string
           phone: string | null
           rnc: string | null
         }
@@ -6984,6 +7049,15 @@ export type Database = {
           is_dealer?: boolean
           is_foreign?: boolean
           name: string
+          contact_name?: string | null
+          default_expense_type?: number | null
+          document_type?: string | null
+          is_active?: boolean
+          isr_retention_type?: number | null
+          itbis_retention_pct?: number
+          payment_terms_days?: number | null
+          phone_secondary?: string | null
+          supplier_type?: string
           phone?: string | null
           rnc?: string | null
         }
@@ -6998,6 +7072,15 @@ export type Database = {
           is_dealer?: boolean
           is_foreign?: boolean
           name?: string
+          contact_name?: string | null
+          default_expense_type?: number | null
+          document_type?: string | null
+          is_active?: boolean
+          isr_retention_type?: number | null
+          itbis_retention_pct?: number
+          payment_terms_days?: number | null
+          phone_secondary?: string | null
+          supplier_type?: string
           phone?: string | null
           rnc?: string | null
         }
@@ -7055,6 +7138,8 @@ export type Database = {
       }
       transactions: {
         Row: {
+          concept_id: string | null
+          concept_name: string | null
           counterparty_account_id: string | null
           document_number: string | null
           exchange_rate: number | null
@@ -7082,6 +7167,8 @@ export type Database = {
           voided_by: string | null
         }
         Insert: {
+          concept_id?: string | null
+          concept_name?: string | null
           counterparty_account_id?: string | null
           document_number?: string | null
           exchange_rate?: number | null
@@ -7109,6 +7196,8 @@ export type Database = {
           voided_by?: string | null
         }
         Update: {
+          concept_id?: string | null
+          concept_name?: string | null
           counterparty_account_id?: string | null
           document_number?: string | null
           exchange_rate?: number | null
@@ -7136,6 +7225,13 @@ export type Database = {
           voided_by?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "transactions_concept_id_fkey"
+            columns: ["concept_id"]
+            isOneToOne: false
+            referencedRelation: "transaction_concepts"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "transactions_counterparty_account_fkey"
             columns: ["dealer_id", "counterparty_account_id"]
@@ -7190,6 +7286,60 @@ export type Database = {
             columns: ["dealer_id"]
             isOneToOne: false
             referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      transaction_concepts: {
+        Row: {
+          account_id: string | null
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          direction: string
+          id: string
+          is_active: boolean
+          name: string
+          scope: string
+          updated_at: string
+        }
+        Insert: {
+          account_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          direction: string
+          id?: string
+          is_active?: boolean
+          name: string
+          scope: string
+          updated_at?: string
+        }
+        Update: {
+          account_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          direction?: string
+          id?: string
+          is_active?: boolean
+          name?: string
+          scope?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "transaction_concepts_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transaction_concepts_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounting_accounts"
             referencedColumns: ["id"]
           },
         ]
@@ -8218,6 +8368,18 @@ export type Database = {
         Returns: string
       }
       process_accounting_event: { Args: { p_outbox_id: string }; Returns: string | null }
+      recover_failed_accounting_events: {
+        Args: { p_dealer_id: string; p_limit?: number }
+        Returns: {
+          failed_at_start: number
+          attempted: number
+          recovered: number
+          still_failed: number
+          not_attempted_limit: number
+          skipped_concurrent: number
+          batch_limit: number
+        }[]
+      }
       retry_accounting_event: { Args: { p_outbox_id: string }; Returns: undefined }
       process_pending_accounting_events: { Args: { p_dealer_id: string; p_limit?: number }; Returns: number }
       import_accounting_opening: {
@@ -8460,6 +8622,19 @@ export type Database = {
         }
         Returns: string
       }
+      update_ncf_sequence: {
+        Args: {
+          p_authorization_number: string | null
+          p_dealer_id: string
+          p_enabled: boolean | null
+          p_expires_at: string | null
+          p_next_number: number | null
+          p_range_end: number | null
+          p_range_start: number | null
+          p_sequence_id: string
+        }
+        Returns: Json
+      }
       save_ecf_policy: {
         Args: { p_dealer_id: string; p_disable?: string[]; p_sequences: Json }
         Returns: Json
@@ -8674,6 +8849,23 @@ export type Database = {
       }
       void_supplier_payable_payment: {
         Args: { p_actor_id: string; p_dealer_id: string; p_payment_id: string; p_reason: string }
+        Returns: undefined
+      }
+      update_payable: {
+        Args: {
+          p_actor_id: string
+          p_amount: number
+          p_currency: Database["public"]["Enums"]["currency"]
+          p_dealer_id: string
+          p_description: string
+          p_due_date: string | null
+          p_payable_id: string
+          p_supplier_id: string | null
+        }
+        Returns: undefined
+      }
+      cancel_payable: {
+        Args: { p_actor_id: string; p_dealer_id: string; p_payable_id: string; p_reason: string }
         Returns: undefined
       }
       void_receivable_payment: {

@@ -10,7 +10,7 @@ export default async function FinancePage() {
   const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: accountingAccounts }, { data: payablePayments }, { data: paymentEvents }, { data: payableSettlementTotals, error: payableSettlementTotalsError }] = await Promise.all([
+  const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: accountingAccounts }, { data: payablePayments }, { data: paymentEvents }, { data: concepts }, { data: payableSettlementTotals, error: payableSettlementTotalsError }] = await Promise.all([
     supabase.from("bank_accounts").select("*").order("name"),
     supabase.from("transactions").select("*, bank_accounts(name), cash_boxes(name)").order("created_at", { ascending: false }).limit(100),
     supabase.from("cash_boxes").select("*, branches(name)").order("name"),
@@ -18,13 +18,14 @@ export default async function FinancePage() {
     supabase.from("amortizations").select("id, receivable_id, amount, paid_amount, status").order("due_date").order("created_at").order("id"),
     supabase.from("payables").select("*, suppliers(name)").order("created_at", { ascending: false }).limit(50),
     supabase.from("cost_centers").select("id, name").order("name"),
-    supabase.from("suppliers").select("id, name").order("name"),
+    supabase.from("suppliers").select("id, name").eq("is_active", true).order("name"),
     supabase.from("supplier_tax_documents").select("id, supplier_id, ncf, currency, exchange_rate").eq("record_status", "active").order("issue_date", { ascending: false }).limit(500),
     supabase.from("commissions").select("id, rate, amount, currency, status, created_at, sale_order_id, sale_orders(order_no), profiles!commissions_salesperson_id_fkey(full_name)").order("created_at", { ascending: false }).limit(500),
     supabase.from("branches").select("id, name, is_main").order("is_main", { ascending: false }),
     supabase.from("accounting_accounts").select("id, code, name").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true).eq("is_postable", true).order("code"),
     supabase.from("payments").select("id, payable_id, date, amount, currency, method, reference, bank_account_id, cash_box_id").not("payable_id", "is", null).eq("record_status", "active").order("created_at", { ascending: false }).limit(1000),
     supabase.from("supplier_tax_document_payments").select("payment_id, itbis_retained, isr_retained").eq("record_status", "active").not("payment_id", "is", null).limit(1000),
+    supabase.from("transaction_concepts").select("id, name, scope, direction, account_id").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true).order("name"),
     supabase.rpc("get_payable_settlement_totals")
   ]);
 
@@ -87,6 +88,11 @@ export default async function FinancePage() {
         role={session.profile.role}
          accounts={(accounts ?? []).map((a) => ({ id: a.id, name: a.name, holder_name: a.holder_name, account_type: a.account_type, account_no: a.account_no, currency: a.currency, balance: Number(a.balance), is_active: a.is_active, accounting_account_id: a.accounting_account_id }))}
         accountingAccounts={accountingAccounts ?? []}
+        concepts={(concepts ?? []).map((concept) => ({
+          ...concept,
+          scope: concept.scope as "banco" | "caja" | "gasto",
+          direction: concept.direction as "entrada" | "salida"
+        }))}
         txns={(txns ?? []).map((t) => ({
           id: t.id,
           date: t.date,
@@ -95,6 +101,7 @@ export default async function FinancePage() {
           source_kind: t.bank_accounts ? "bank" : t.cash_boxes ? "cash" : null,
           counterparty: t.counterparty,
           note: t.note,
+          concept_name: t.concept_name,
           amount: Number(t.amount),
           currency: t.currency,
           type: t.type,
@@ -164,6 +171,7 @@ export default async function FinancePage() {
             due_date: p.due_date,
             status: p.status,
             payment_id: randomUUID(),
+            supplier_tax_document_id: p.supplier_tax_document_id,
             taxDocuments: (taxDocuments ?? []).filter((document) => p.supplier_id !== null && document.supplier_id === p.supplier_id && document.currency === p.currency).map((document) => ({ id: document.id, ncf: document.ncf, currency: document.currency, exchange_rate: Number(document.exchange_rate) })),
             today
           };
