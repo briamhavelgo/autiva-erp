@@ -13,6 +13,7 @@ export type FinanceMovement = {
   counterparty: string | null;
   record_status: string;
   reconciled: boolean;
+  reconciliationConflict?: boolean;
 };
 
 export type FinanceMovementExportRow = {
@@ -27,7 +28,7 @@ export type FinanceMovementExportRow = {
   credit: number;
   balance: number;
   status: "Activo" | "Anulado";
-  reconciled: "Sí" | "No";
+  reconciled: "Sí" | "No" | "En conflicto";
 };
 
 function assertIsoDate(value: string): void {
@@ -82,7 +83,7 @@ export function buildFinanceMovementExport(input: {
         credit: movement.type === "income" ? cents / 100 : 0,
         balance: balanceCents / 100,
         status: movement.record_status === "active" ? "Activo" : "Anulado",
-        reconciled: movement.reconciled ? "Sí" : "No"
+        reconciled: movement.reconciliationConflict ? "En conflicto" : movement.reconciled ? "Sí" : "No"
       };
     });
   const currentBookCents = input.openingBalanceCents + [...input.priorMovements, ...input.movements]

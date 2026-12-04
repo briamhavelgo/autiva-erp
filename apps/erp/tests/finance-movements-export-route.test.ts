@@ -59,22 +59,38 @@ describe("finance monthly movement export route", () => {
       counterparty: "Cliente",
       record_status: "active"
     };
+    const duplicateLines = [
+      { id: "line-current", matched_transaction_id: "movement-1", status: "matched" },
+      { id: "line-history", matched_transaction_id: "movement-1", status: "matched" }
+    ];
+    let statementLineFilters: string[] = [];
+    let statementTransactionIds: string[] = [];
     const from = vi.fn((table: string) => {
+      const filters: string[] = [];
       const builder = {
         select: vi.fn(),
         eq: vi.fn(),
         order: vi.fn(),
         not: vi.fn(),
+        in: vi.fn(),
         maybeSingle: vi.fn().mockResolvedValue({ data: account, error: null }),
         range: vi.fn().mockResolvedValue({
-          data: table === "transactions" ? [movement] : [],
+          data: table === "transactions" ? [movement] : duplicateLines,
           error: null
         })
       };
       builder.select.mockReturnValue(builder);
-      builder.eq.mockReturnValue(builder);
+      builder.eq.mockImplementation((column: string) => {
+        filters.push(column);
+        if (table === "bank_statement_lines") statementLineFilters = filters;
+        return builder;
+      });
       builder.order.mockReturnValue(builder);
       builder.not.mockReturnValue(builder);
+      builder.in.mockImplementation((_column: string, values: string[]) => {
+        statementTransactionIds = values;
+        return builder;
+      });
       return builder;
     });
     createSupabaseServerClientMock.mockResolvedValue({ from });
@@ -92,12 +108,16 @@ describe("finance monthly movement export route", () => {
       const csv = new TextDecoder().decode(bytes.slice(3));
       expect(csv).toContain('"Fecha","Tipo","Número"');
       expect(csv).toContain('"2026-03-12","income","REC-1"');
+      expect(csv).toContain('"En conflicto"');
     } else {
       const workbook = XLSX.read(await response.arrayBuffer(), { type: "array" });
       const sheet = workbook.Sheets["Movimientos"]!;
       expect(XLSX.utils.sheet_to_json(sheet, { header: 1 })[0]).toContain("Fecha");
       expect(sheet["G2"]?.v).toBe(0);
       expect(sheet["H2"]?.v).toBe(25);
+      expect(sheet["K2"]?.v).toBe("En conflicto");
     }
+    expect(statementLineFilters).toEqual(["dealer_id"]);
+    expect(statementTransactionIds).toEqual(["movement-1"]);
   });
 });

@@ -2,7 +2,8 @@ import * as XLSX from "xlsx";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { canViewModule } from "@/lib/permissions";
-import { readPaginatedRows } from "@/lib/read-paginated-rows";
+import { classifyBankReconciliation } from "@/lib/bank-reconciliation-classification";
+import { readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 import {
   buildFinanceMovementExport,
   toFinanceMovementsCsv,
@@ -46,27 +47,35 @@ export async function GET(request: Request) {
     if (accountError) return privateResponse("No se pudo leer la cuenta", { status: 500 });
     if (!account) return privateResponse("Cuenta no encontrada", { status: 404 });
 
-    const [transactions, matchedLines] = await Promise.all([
-      readPaginatedRows((offset, end) => supabase.from("transactions")
-        .select("id,date,created_at,type,amount,document_number,reference,category,note,counterparty,record_status")
-        .eq("dealer_id", dealerId).eq("bank_account_id", accountId)
-        .order("date").order("created_at").order("id")
-        .range(offset, end), 1000, MAX_ROWS),
-      readPaginatedRows((offset, end) => supabase.from("bank_statement_lines")
-        .select("matched_transaction_id")
-        .eq("dealer_id", dealerId).eq("bank_account_id", accountId)
-        .eq("status", "matched")
-        .not("matched_transaction_id", "is", null)
-        .order("matched_transaction_id")
-        .range(offset, end), 1000, MAX_ROWS)
-    ]);
-    if (transactions.length > MAX_ROWS || matchedLines.length > MAX_ROWS) {
+    const transactions = await readPaginatedRows((offset, end) => supabase.from("transactions")
+      .select("id,date,created_at,type,amount,document_number,reference,category,note,counterparty,record_status")
+      .eq("dealer_id", dealerId).eq("bank_account_id", accountId)
+      .order("date").order("created_at").order("id")
+      .range(offset, end), 1000, MAX_ROWS);
+    if (transactions.length > MAX_ROWS) {
       return privateResponse("El historial de la cuenta supera el máximo de 10,000 filas", { status: 413 });
     }
-    const reconciledIds = new Set(matchedLines.map(({ matched_transaction_id }) => matched_transaction_id));
+    const matchedLineBatches = await Promise.all(splitIntoChunks(
+      transactions.map(({ id }) => id),
+      1000
+    ).map((transactionIds) => readPaginatedRows((offset, end) => supabase.from("bank_statement_lines")
+      .select("id,matched_transaction_id,status")
+      .eq("dealer_id", dealerId)
+      .in("matched_transaction_id", transactionIds)
+      .order("id")
+      .range(offset, end), 1000, MAX_ROWS)));
+    const matchedLines = matchedLineBatches.flat();
+    if (matchedLines.length > MAX_ROWS) {
+      return privateResponse("El historial de la cuenta supera el máximo de 10,000 filas", { status: 413 });
+    }
+    const classifications = classifyBankReconciliation(
+      transactions.map(({ id }) => id),
+      matchedLines
+    );
     const movements: FinanceMovement[] = transactions.map((transaction) => ({
       ...transaction,
-      reconciled: reconciledIds.has(transaction.id)
+      reconciled: classifications.get(transaction.id) === "conciliada",
+      reconciliationConflict: classifications.get(transaction.id) === "en conflicto"
     }));
     const { opening_balance_cents: openingBalanceCents, name } = account;
     const result = buildFinanceMovementExport({

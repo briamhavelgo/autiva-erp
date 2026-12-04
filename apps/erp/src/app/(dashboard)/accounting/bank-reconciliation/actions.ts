@@ -128,7 +128,9 @@ export const matchBankLineAction = withPermission("finance", async (formData: Fo
     })
     .eq("id", lineId)
     .eq("dealer_id", dealerId);
-  if (error) return { error: error.message };
+  if (error) {
+    return { error: error.code === "23505" ? "Ese movimiento ya está conciliado con otra línea del extracto" : error.message };
+  }
 
   await logAudit({
     action: "update",
@@ -171,6 +173,27 @@ export const discardBankLineAction = withPermission("finance", async (formData: 
   });
   revalidatePath("/accounting/bank-reconciliation");
   return { success: "Línea descartada con motivo registrado" };
+});
+
+export const resolveDuplicateBankStatementMatchAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+  const lineId = String(formData.get("line_id") ?? "").trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(lineId)) {
+    return { error: "Identificador de línea inválido" };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.rpc("resolve_duplicate_bank_statement_match", {
+    p_dealer_id: dealerId,
+    p_line_id: lineId
+  });
+  if (error) {
+    if (error.code === "55P03") return { error: "La línea está siendo procesada. Inténtalo de nuevo." };
+    if (error.code === "55000") return { error: "El grupo ya no tiene duplicados que resolver." };
+    return { error: "No se pudo resolver el duplicado. Inténtalo de nuevo." };
+  }
+
+  revalidatePath("/accounting/bank-reconciliation");
+  return { success: `Duplicado resuelto; ${data} ${data === 1 ? "línea liberada" : "líneas liberadas"}` };
 });
 
 export const reverseBankImportAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {

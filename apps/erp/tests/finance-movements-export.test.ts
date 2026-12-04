@@ -63,6 +63,23 @@ describe("finance monthly movement export", () => {
     expect(result.rows[2]?.reconciled).toBe("Sí");
   });
 
+  it("marks historical duplicate matches as conflicts without changing normal reconciliation labels", () => {
+    const result = buildFinanceMovementExport({
+      openingBalanceCents: 0,
+      from: "2026-03-01",
+      to: "2026-03-31",
+      priorMovements: [],
+      movements: [
+        movement({ id: "conflict", reconciled: false, reconciliationConflict: true }),
+        movement({ id: "matched", reconciled: true }),
+        movement({ id: "unmatched" })
+      ]
+    });
+
+    expect(result.rows.map(({ reconciled }) => reconciled)).toEqual(["En conflicto", "Sí", "No"]);
+    expect(toFinanceMovementsCsv(result.rows)).toContain('"En conflicto"');
+  });
+
   it("rejects invalid dates and non-monthly ranges", () => {
     expect(() => buildFinanceMovementExport({
       openingBalanceCents: 0, from: "2026-02-30", to: "2026-03-31", priorMovements: [], movements: []

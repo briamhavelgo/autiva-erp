@@ -4,10 +4,11 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
-import { readPaginatedRows } from "@/lib/read-paginated-rows";
+import { readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 import { suggestBankMatches, type SupportedCurrency } from "@/lib/bank-reconciliation";
 import { hasExceededRowLimit } from "@/lib/bank-reconciliation-pagination";
-import { canViewModule } from "@/lib/permissions";
+import { classifyBankReconciliation, summarizeBankReconciliation } from "@/lib/bank-reconciliation-classification";
+import { canEditModule, canViewModule } from "@/lib/permissions";
 import { BankReconciliationClient } from "./bank-reconciliation-client";
 
 const PAGE_SIZE = 25;
@@ -37,6 +38,7 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
   const session = await requireActiveDealer();
   if (!canViewModule(session.profile.role, "finance")) notFound();
+  const canEdit = canEditModule(session.profile.role, "finance");
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
   const { data: accounts } = await supabase
@@ -50,7 +52,7 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
   const selectedAccountId = selectedAccount?.id ?? "";
   const candidateEnd = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 3)).toISOString().slice(0, 10);
 
-  const [{ data: imports }, { data: lines, count: lineCount }, { data: latestStatementLine }, { count: reconciledCount }, transactions, matchedLines] =
+  const [{ data: imports }, { data: lines, count: lineCount }, { data: latestStatementLine }, transactions] =
     selectedAccountId
       ? await Promise.all([
           supabase.from("bank_statement_imports")
@@ -67,21 +69,14 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
             .eq("dealer_id", dealerId).eq("bank_account_id", selectedAccountId)
             .gte("posted_on", from).lte("posted_on", to).not("balance_cents", "is", null)
             .order("posted_on", { ascending: false }).order("line_no", { ascending: false }).limit(1).maybeSingle(),
-          supabase.from("bank_statement_lines").select("id", { count: "exact", head: true })
-            .eq("dealer_id", dealerId).eq("bank_account_id", selectedAccountId)
-            .gte("posted_on", from).lte("posted_on", to).eq("status", "matched"),
           readPaginatedRows((offset, end) => supabase.from("transactions")
             .select("id, bank_account_id, type, amount, currency, date, created_at, note, counterparty, record_status")
             .eq("dealer_id", dealerId).eq("bank_account_id", selectedAccountId).lte("date", candidateEnd)
-            .order("date").order("created_at").order("id").range(offset, end), 1000, MAX_ROWS),
-          readPaginatedRows((offset, end) => supabase.from("bank_statement_lines")
-            .select("matched_transaction_id").eq("dealer_id", dealerId).eq("bank_account_id", selectedAccountId)
-            .eq("status", "matched").not("matched_transaction_id", "is", null)
-            .order("matched_transaction_id").range(offset, end), 1000, MAX_ROWS)
+            .order("date").order("created_at").order("id").range(offset, end), 1000, MAX_ROWS)
         ])
-      : [{ data: [] }, { data: [], count: 0 }, { data: null }, { count: 0 }, [], []];
+      : [{ data: [] }, { data: [], count: 0 }, { data: null }, []];
 
-  if (hasExceededRowLimit([transactions.length, matchedLines.length], MAX_ROWS)) {
+  if (hasExceededRowLimit([transactions.length], MAX_ROWS)) {
     return (
       <div className="space-y-6">
         <PageHeader title="Conciliación bancaria" description="Importación idempotente de extractos CSV y conciliación asistida por cuenta bancaria" />
@@ -92,13 +87,62 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
     );
   }
 
+  const matchedLines: {
+    id: string;
+    matched_transaction_id: string | null;
+    status: string;
+    posted_on: string;
+    reference: string | null;
+    import_id: string;
+  }[] = [];
+  const transactionIdBatches = splitIntoChunks(transactions.map(({ id }) => id), 500);
+  for (const ids of transactionIdBatches) {
+    const remainingRows = MAX_ROWS - matchedLines.length;
+    const rows = await readPaginatedRows((offset, end) => supabase.from("bank_statement_lines")
+      .select("id, matched_transaction_id, status, posted_on, reference, import_id")
+      .eq("dealer_id", dealerId).in("matched_transaction_id", ids).eq("status", "matched")
+      .order("id").range(offset, end), 1000, Math.max(1, remainingRows));
+    matchedLines.push(...rows);
+    if (hasExceededRowLimit([matchedLines.length], MAX_ROWS)) break;
+  }
+  if (hasExceededRowLimit([matchedLines.length], MAX_ROWS)) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Conciliación bancaria" description="Importación idempotente de extractos CSV y conciliación asistida por cuenta bancaria" />
+        <p role="alert" className="text-destructive">
+          No se puede calcular el resumen: se alcanzó el límite de 100,000 filas y los datos podrían estar incompletos.
+        </p>
+      </div>
+    );
+  }
+
+  const classifications = classifyBankReconciliation(transactions.map(({ id }) => id), matchedLines);
   const matchedTransactionIds = new Set(matchedLines.map(({ matched_transaction_id }) => matched_transaction_id));
   const activeTransactions = transactions.filter((tx) => tx.record_status === "active");
   const closingBookBalance = (selectedAccount?.opening_balance_cents ?? 0)
     + activeTransactions.filter((tx) => tx.date <= to)
       .reduce((total, tx) => total + (tx.type === "income" ? 1 : -1) * Math.round(Number(tx.amount) * 100), 0);
   const monthlyTransactions = activeTransactions.filter((tx) => tx.date >= from && tx.date <= to);
-  const inTransit = monthlyTransactions.filter((tx) => !matchedTransactionIds.has(tx.id)).length;
+  const summaryCounts = summarizeBankReconciliation(monthlyTransactions.map(({ id }) => id), classifications);
+  const linesByTransactionId = new Map<string, typeof matchedLines>();
+  for (const line of matchedLines) {
+    if (!line.matched_transaction_id) continue;
+    const group = linesByTransactionId.get(line.matched_transaction_id) ?? [];
+    group.push(line);
+    linesByTransactionId.set(line.matched_transaction_id, group);
+  }
+  const conflictGroups = monthlyTransactions
+    .filter(({ id }) => classifications.get(id) === "en conflicto")
+    .map((tx) => ({
+      transactionId: tx.id,
+      transactionLabel: tx.note ?? tx.counterparty ?? "Transacción",
+      lines: (linesByTransactionId.get(tx.id) ?? []).map((line) => ({
+          id: line.id,
+          postedOn: line.posted_on,
+          reference: line.reference,
+          importId: line.import_id
+        }))
+    }));
   const candidates = transactions.filter((tx) =>
     tx.record_status === "active"
     && !matchedTransactionIds.has(tx.id)
@@ -139,10 +183,12 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
           closingBookBalance: closingBookBalance / 100,
           currentBookBalance: Number(selectedAccount?.balance ?? 0),
           statementBalance: latestStatementLine?.balance_cents == null ? null : latestStatementLine.balance_cents / 100,
-          inTransit,
-          reconciledCount: reconciledCount ?? 0,
+          inTransit: summaryCounts.inTransit,
+          reconciledCount: summaryCounts.reconciledCount,
+          conflictCount: summaryCounts.conflictCount,
           currency: selectedAccount?.currency ?? "DOP"
         }}
+        canEdit={canEdit}
         page={page}
         totalPages={totalPages}
         totalLines={lineCount ?? 0}
@@ -163,6 +209,7 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
             }))
           };
         })}
+        conflictGroups={conflictGroups}
       />
     </div>
   );
