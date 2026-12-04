@@ -59,8 +59,7 @@ export const updateSupplierProfileAction = withPermission("finance", async (form
     .from("suppliers")
     .update({
       name,
-      rnc: profile.document,
-      document_type: profile.documentType,
+      ...(!current.is_foreign ? { rnc: profile.document, document_type: profile.documentType } : {}),
       supplier_type: profile.supplierType,
       contact_name: profile.contactName,
       phone: profile.phone,
