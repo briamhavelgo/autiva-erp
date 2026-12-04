@@ -57,6 +57,7 @@ import {
   cloneJournalEntryAction,
   deleteJournalEntryAction,
   postJournalEntryAction,
+  recoverFailedAccountingEventsAction,
   reopenAccountingPeriodAction,
   retryAccountingEventAction,
   reverseJournalEntryAction,
@@ -89,6 +90,42 @@ describe("accounting actions", () => {
     const result = await createAccountingAccountAction({}, form({ code: "1100", name: "Caja", type: "other" }));
     expect(result).toEqual({ error: "Tipo de cuenta inválido" });
     expect(mocks.adminFrom).not.toHaveBeenCalled();
+  });
+
+  it("recupera el lote del dealer de sesión sin aceptar un dealer del formulario", async () => {
+    mocks.adminRpc.mockResolvedValue({
+      data: {
+        failed_at_start: 31,
+        attempted: 25,
+        recovered: 20,
+        still_failed: 11,
+        not_attempted_limit: 6,
+        skipped_concurrent: 0,
+        batch_limit: 25
+      },
+      error: null
+    });
+
+    const result = await recoverFailedAccountingEventsAction({}, form({ dealer_id: "dealer-ajeno" }));
+
+    expect(mocks.adminRpc).toHaveBeenCalledWith("recover_failed_accounting_events", {
+      p_dealer_id: "e6111111-1111-4111-8111-000000000001",
+      p_limit: 25
+    });
+    expect(result).toEqual({
+      success: expect.stringContaining("25 de 31"),
+      recovery: expect.objectContaining({ attempted: 25, recovered: 20, still_failed: 11 })
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/accounting");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/accounting/event-reconciliation");
+  });
+
+  it("no expone el error interno del RPC de recuperación", async () => {
+    mocks.adminRpc.mockResolvedValue({ data: null, error: { message: "db internals" } });
+
+    const result = await recoverFailedAccountingEventsAction({}, form());
+
+    expect(result).toEqual({ error: "No se pudo completar la recuperación. Inténtalo más tarde." });
   });
 
   it("rechaza una cuenta padre de otro dealer", async () => {
