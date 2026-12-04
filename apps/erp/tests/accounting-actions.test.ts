@@ -137,7 +137,7 @@ describe("accounting actions", () => {
 
   it("crea la cuenta con auditoría", async () => {
     const result = await createAccountingAccountAction({}, form({ code: "1100", name: "Caja", type: "asset" }));
-    expect(result).toEqual({ success: "Cuenta contable creada" });
+    expect(result).toEqual({ success: "Cuenta contable creada", account: { id: "created-1", code: "1100", name: "Caja" } });
     expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({ entity: "accounting_account", entityId: "created-1" }));
   });
 
@@ -270,7 +270,7 @@ describe("accounting actions", () => {
   it("crea un motivo contable", async () => {
     const result = await createJournalReasonAction({}, form({ name: "Ajuste de inventario" }));
 
-    expect(result).toEqual({ success: "Motivo creado" });
+    expect(result).toEqual({ success: "Motivo creado", reason: "Ajuste de inventario" });
     expect(mocks.adminFrom).toHaveBeenCalledWith("journal_reasons");
   });
 

@@ -5,6 +5,8 @@ import { ArrowRightLeft } from "lucide-react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
+import { NewAccountingAccountDialog } from "@/components/new-accounting-account-dialog";
+import { QuickCreateLabel } from "@/components/quick-create-label";
 import {
   closeCashBoxAction,
   openCashBoxAction,
@@ -24,6 +26,7 @@ import { fmtDate, fmtMoney } from "@/lib/format";
 import { receiptDestination, type ReceiptMethod } from "@/lib/receivable-receipt";
 import { receiptAmountSuggestion, receiptCashLimit } from "@/lib/receivable-payment-amount";
 import { BANK_TRANSFER_KINDS, ISR_RETENTION_TYPES, PAYMENT_FORMS } from "@/lib/supplier-payment";
+import { useQuickCreate } from "@/lib/use-quick-create";
 import { useToastAction } from "@/lib/use-toast-action";
 import type { TransactionConceptOption } from "./transaction-concepts";
 
@@ -604,20 +607,31 @@ export function AccountingAccountSelect({
   selectedId?: string | null;
   hint?: string;
 }) {
+  // Alta rápida (`docs/alta-rapida.md`): «＋ Nueva» crea la cuenta que falta y la deja seleccionada.
+  const quick = useQuickCreate(accounts);
+  const [value, setValue] = useState(selectedId ?? "__none");
   return (
     <div className="grid gap-2">
-      <Label>{label}</Label>
-      <Select name={name} defaultValue={selectedId ?? "__none"}>
+      <QuickCreateLabel onCreate={() => quick.setOpen(true)} createLabel="Nueva">{label}</QuickCreateLabel>
+      <Select name={name} value={value} onValueChange={setValue}>
         <SelectTrigger><SelectValue placeholder="Sin cuenta contable" /></SelectTrigger>
         <SelectContent>
           <SelectItem value="__none">Sin cuenta contable</SelectItem>
-          {accounts.map((account) => (
+          {quick.options.map((account) => (
             <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>
           ))}
-          {!accounts.length ? <SelectEmpty>No hay cuentas activas imputables.</SelectEmpty> : null}
+          {!quick.options.length ? <SelectEmpty>No hay cuentas activas imputables.</SelectEmpty> : null}
         </SelectContent>
       </Select>
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+      <NewAccountingAccountDialog
+        open={quick.open}
+        onOpenChange={quick.setOpen}
+        onCreated={(account) => {
+          quick.add(account);
+          setValue(account.id);
+        }}
+      />
     </div>
   );
 }
