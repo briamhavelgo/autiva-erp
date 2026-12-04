@@ -4,6 +4,7 @@ import { readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 import { VEHICLE_SOURCE_LABELS } from "@/lib/format";
 import { VEHICLE_TRACKING_LABELS } from "@/lib/vehicle-tracking";
 import { toCsv } from "@/lib/csv";
+import { PAYABLES_AGING_HEADERS, PAYABLES_STATEMENT_HEADERS } from "@/lib/payables-reports";
 
 type SupabaseClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 type AdminSupabaseClient = ReturnType<typeof createSupabaseAdminClient>;
@@ -15,6 +16,8 @@ export const OPERATIONAL_REPORTS = {
   "receivables-statement": { title: "Estado de cuenta", description: "Facturas, cuentas por cobrar, vencimientos y cobros en orden cronológico.", module: "finance", filename: "estado-de-cuenta.csv" },
   "receivables-receipts": { title: "Recibos y anticipos", description: "Pagos de CxC y anticipos de órdenes sin aplicar a una cuenta por cobrar.", module: "finance", filename: "recibos-anticipos.csv" },
   "receivables-by-client": { title: "Saldo por cliente", description: "Total, pagos aplicados y saldo por cliente y moneda.", module: "finance", filename: "saldo-por-cliente.csv" },
+  "payables-aging": { title: "Antigüedad de cuentas por pagar", description: "Saldo por proveedor y moneda según los días desde la fecha de cada cuenta por pagar. El saldo aplicado es el actual.", module: "finance", filename: "antiguedad-cuentas-por-pagar.csv" },
+  "payables-statement": { title: "Estado de cuenta del proveedor", description: "Cuentas por pagar, pagos y retenciones de un proveedor en orden cronológico, con el saldo corriente.", module: "finance", filename: "estado-de-cuenta-proveedor.csv" },
   inventory: { title: "Inventario propio", description: "Unidades propias y costos capitalizados validados.", module: "inventory", filename: "inventario-propio.csv" },
   consignments: { title: "Inventario en consignación", description: "Unidades de terceros, condiciones registradas y estado operativo.", module: "purchases", filename: "consignaciones.csv" },
   "cost-of-sales": { title: "Costo de venta", description: "Costo reconocido y margen almacenado por unidad; requiere lectura de finanzas.", module: "finance", filename: "costo-de-ventas.csv" },
@@ -32,6 +35,8 @@ export const OPERATIONAL_REPORT_HEADERS: Record<OperationalReport, readonly stri
   "receivables-statement": ["Fecha", "Tipo", "Cliente", "Factura", "CxC", "Vencimiento", "Método", "Moneda", "Importe", "Débito", "Crédito", "Saldo", "Estado", "Aplicación"],
   "receivables-receipts": ["Fecha", "Cliente", "Factura", "CxC", "Método", "Moneda", "Importe", "ITBIS retenido", "Estado", "Aplicación"],
   "receivables-by-client": ["Cliente", "Moneda", "Total", "Aplicado", "Saldo", "Documentos"],
+  "payables-aging": PAYABLES_AGING_HEADERS,
+  "payables-statement": PAYABLES_STATEMENT_HEADERS,
   inventory: ["VIN", "Stock", "Marca", "Modelo", "Origen", "Fecha de ingreso", "Ubicación", "Estado", "Moneda", "Compra (referencia)", "Costo validado DOP", "Validación", "Sucursal"],
   consignments: ["VIN", "Propietario", "Recepción", "Valor pactado", "Moneda pactada", "Precio", "Moneda precio", "Comisión", "Estado", "Saldo propietario"],
   "cost-of-sales": ["VIN", "Factura", "Orden", "Fecha", "Tipo", "Costo DOP", "Estado del costo", "Versión de política", "Margen DOP"],
@@ -54,6 +59,8 @@ export interface ReportFilters {
   ncf?: string;
   customer?: string;
   customerId?: string;
+  /** Proveedor: filtro de los reportes de cuentas por pagar. */
+  supplierId?: string;
   vin?: string;
   owner?: string;
   /** Dealer aliado y responsable: filtros de los reportes de reservas y referidos. */
@@ -351,12 +358,13 @@ export function parseReportFilters(params: Record<string, string | string[] | un
   const status = firstValue(params.status)?.slice(0, 40);
   const currency = firstValue(params.currency);
   const customerId = firstValue(params.customerId);
-  const uuid = (key: "alliedDealerId" | "responsibleId") => {
+  const uuid = (key: "alliedDealerId" | "responsibleId" | "supplierId") => {
     const value = firstValue(params[key]);
     return value && UUID_RE.test(value) ? value : undefined;
   };
   const alliedDealerId = uuid("alliedDealerId");
   const responsibleId = uuid("responsibleId");
+  const supplierId = uuid("supplierId");
   return {
     from: validDate(firstValue(params.from)),
     to: validDate(firstValue(params.to)),
@@ -368,6 +376,7 @@ export function parseReportFilters(params: Record<string, string | string[] | un
     ...(customerId && UUID_RE.test(customerId) ? { customerId } : {}),
     ...(text("vin") ? { vin: text("vin") } : {}),
     ...(text("owner") ? { owner: text("owner") } : {}),
+    ...(supplierId ? { supplierId } : {}),
     ...(alliedDealerId ? { alliedDealerId } : {}),
     ...(responsibleId ? { responsibleId } : {})
   };

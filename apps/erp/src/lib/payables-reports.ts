@@ -1,0 +1,309 @@
+import type { createSupabaseServerClient } from "@autiva/database";
+import { readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
+import { toCsv } from "@/lib/csv";
+
+type SupabaseClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
+
+/** Hora de República Dominicana (America/Santo_Domingo): UTC-4 todo el año, sin horario de verano. */
+const DR_UTC_OFFSET_MS = 4 * 3_600_000;
+
+export const PAYABLES_AGING_HEADERS = [
+  "Proveedor", "Moneda", "0-30 días", "31-60 días", "61-90 días", "Más de 90 días", "Vencido", "Total"
+] as const;
+
+export const PAYABLES_STATEMENT_HEADERS = [
+  "Fecha", "Tipo", "Proveedor", "Cuenta por pagar", "Concepto", "Vencimiento", "Método", "Moneda", "Cargo", "Abono", "Saldo"
+] as const;
+
+export interface PayableSource {
+  id: string;
+  supplier_id: string | null;
+  supplier: string | null;
+  description: string | null;
+  currency: string;
+  amount: number;
+  due_date: string | null;
+  /** Instante de creación (timestamptz); la antigüedad se cuenta desde su fecha local. */
+  created_at: string;
+}
+
+export interface PayablePaymentSource {
+  id: string;
+  payable_id: string;
+  date: string;
+  amount: number;
+  method: string;
+}
+
+export interface PayablesAgingRow {
+  id: string;
+  supplier: string;
+  currency: string;
+  age_0_30: number;
+  age_31_60: number;
+  age_61_90: number;
+  age_over_90: number;
+  /** Parte del saldo cuyo vencimiento ya pasó (informativa; ya está dentro de los tramos). */
+  overdue_amount: number;
+  balance_amount: number;
+}
+
+export type PayablesStatementRowType = "payable" | "payment" | "retention";
+
+export interface PayablesStatementRow {
+  id: string;
+  date: string;
+  type: PayablesStatementRowType;
+  supplier: string;
+  payable_id: string;
+  description: string;
+  due_date: string | null;
+  method: string;
+  currency: string;
+  /** Aumenta lo que se debe (la cuenta por pagar). */
+  debit_amount: number;
+  /** Disminuye lo que se debe (pago o retención aplicada). */
+  credit_amount: number;
+  balance_amount: number;
+}
+
+const NO_SUPPLIER = "Sin proveedor";
+
+function cents(value: number) {
+  return Math.round(value * 100);
+}
+
+function fromCents(value: number) {
+  return value / 100;
+}
+
+/** Fecha local dominicana (AAAA-MM-DD) de un instante. */
+export function drLocalDate(instant: string): string {
+  return new Date(Date.parse(instant) - DR_UTC_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+function daysBetween(from: string, to: string) {
+  return Math.floor((Date.parse(`${to}T00:00:00.000Z`) - Date.parse(`${from}T00:00:00.000Z`)) / 86_400_000);
+}
+
+/**
+ * Antigüedad de saldos por proveedor y moneda. La antigüedad se cuenta desde la fecha de la cuenta por pagar.
+ * `settledById` es lo aplicado hasta hoy (pagos más retenciones): el esquema no conserva saldos históricos,
+ * así que el corte es siempre el día de la consulta.
+ */
+export function groupPayablesAging(
+  payables: readonly PayableSource[],
+  settledById: ReadonlyMap<string, number>,
+  asOf: string
+): PayablesAgingRow[] {
+  const groups = new Map<string, PayablesAgingRow>();
+
+  for (const payable of payables) {
+    const balance = cents(payable.amount) - cents(settledById.get(payable.id) ?? 0);
+    if (balance <= 0) continue;
+
+    const key = `${payable.supplier_id ?? `unlinked:${payable.id}`}:${payable.currency}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        id: key,
+        supplier: payable.supplier ?? NO_SUPPLIER,
+        currency: payable.currency,
+        age_0_30: 0,
+        age_31_60: 0,
+        age_61_90: 0,
+        age_over_90: 0,
+        overdue_amount: 0,
+        balance_amount: 0
+      };
+      groups.set(key, group);
+    }
+
+    // Una cuenta de fecha futura (error de captura) cuenta como reciente en vez de salirse del reporte.
+    const daysOld = Math.max(daysBetween(drLocalDate(payable.created_at), asOf), 0);
+    const bucket = daysOld <= 30 ? "age_0_30" : daysOld <= 60 ? "age_31_60" : daysOld <= 90 ? "age_61_90" : "age_over_90";
+    group[bucket] = fromCents(cents(group[bucket]) + balance);
+    if (payable.due_date && payable.due_date < asOf) group.overdue_amount = fromCents(cents(group.overdue_amount) + balance);
+    group.balance_amount = fromCents(cents(group.balance_amount) + balance);
+  }
+
+  return [...groups.values()].sort(
+    (a, b) => a.supplier.localeCompare(b.supplier, "es") || a.currency.localeCompare(b.currency)
+  );
+}
+
+const TYPE_ORDER: Record<PayablesStatementRowType, number> = { payable: 0, payment: 1, retention: 2 };
+
+/**
+ * Estado de cuenta de un proveedor: cada cuenta por pagar aumenta el saldo y cada pago lo reduce.
+ * Las retenciones (ITBIS/ISR) que se aplican junto a un pago no se detallan —el detalle fiscal es
+ * restringido—, pero su efecto aparece como una línea de «retenciones» para que el saldo cuadre con
+ * el total aplicado. El saldo corre por moneda.
+ */
+export function buildPayablesStatementRows(input: {
+  payables: readonly PayableSource[];
+  payments: readonly PayablePaymentSource[];
+  settledById: ReadonlyMap<string, number>;
+}): PayablesStatementRow[] {
+  const payableById = new Map(input.payables.map((payable) => [payable.id, payable]));
+  const paymentsByPayable = new Map<string, PayablePaymentSource[]>();
+  for (const payment of input.payments) {
+    if (!payableById.has(payment.payable_id)) continue;
+    const list = paymentsByPayable.get(payment.payable_id) ?? [];
+    list.push(payment);
+    paymentsByPayable.set(payment.payable_id, list);
+  }
+
+  type Event = Omit<PayablesStatementRow, "balance_amount">;
+  const events: Event[] = [];
+  for (const payable of input.payables) {
+    const base = {
+      supplier: payable.supplier ?? NO_SUPPLIER,
+      payable_id: payable.id,
+      description: payable.description ?? "",
+      due_date: payable.due_date,
+      currency: payable.currency
+    };
+    events.push({
+      ...base, id: `payable:${payable.id}`, date: drLocalDate(payable.created_at), type: "payable",
+      method: "", debit_amount: payable.amount, credit_amount: 0
+    });
+
+    const payments = paymentsByPayable.get(payable.id) ?? [];
+    let paidCents = 0;
+    for (const payment of payments) {
+      paidCents += cents(payment.amount);
+      events.push({
+        ...base, id: `payment:${payment.id}`, date: payment.date, type: "payment",
+        method: payment.method, debit_amount: 0, credit_amount: payment.amount
+      });
+    }
+
+    const retained = cents(input.settledById.get(payable.id) ?? 0) - paidCents;
+    if (retained > 0) {
+      const lastPayment = payments.reduce((latest, payment) => (payment.date > latest ? payment.date : latest), "");
+      events.push({
+        ...base, id: `retention:${payable.id}`, date: lastPayment || drLocalDate(payable.created_at), type: "retention",
+        method: "", debit_amount: 0, credit_amount: fromCents(retained)
+      });
+    }
+  }
+
+  events.sort((a, b) => a.date.localeCompare(b.date) || TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || a.id.localeCompare(b.id));
+
+  const running = new Map<string, number>();
+  return events.map((event) => {
+    const next = (running.get(event.currency) ?? 0) + cents(event.debit_amount) - cents(event.credit_amount);
+    running.set(event.currency, next);
+    return { ...event, balance_amount: fromCents(next) };
+  });
+}
+
+export function toPayablesAgingCsv(rows: readonly PayablesAgingRow[]): string {
+  return toCsv(
+    PAYABLES_AGING_HEADERS,
+    rows.map((row) => [row.supplier, row.currency, row.age_0_30, row.age_31_60, row.age_61_90, row.age_over_90, row.overdue_amount, row.balance_amount])
+  );
+}
+
+export const PAYABLES_STATEMENT_TYPE_LABELS: Record<PayablesStatementRowType, string> = {
+  payable: "Cuenta por pagar",
+  payment: "Pago",
+  retention: "Retenciones aplicadas"
+};
+
+export function toPayablesStatementCsv(rows: readonly PayablesStatementRow[]): string {
+  return toCsv(
+    PAYABLES_STATEMENT_HEADERS,
+    rows.map((row) => [
+      row.date, PAYABLES_STATEMENT_TYPE_LABELS[row.type], row.supplier, row.payable_id, row.description, row.due_date ?? "",
+      row.method, row.currency, row.debit_amount, row.credit_amount, row.balance_amount
+    ])
+  );
+}
+
+export interface PayablesReportFilters {
+  supplierId?: string;
+  currency?: "DOP" | "USD";
+}
+
+async function readRows<T>(readPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
+  return readPaginatedRows(readPage);
+}
+
+export async function fetchPayablesSupplierOptions(supabase: SupabaseClient, dealerId: string): Promise<Array<{ id: string; name: string }>> {
+  return readRows((from, to) => supabase.from("suppliers")
+    .select("id, name")
+    .eq("dealer_id", dealerId)
+    .order("name", { ascending: true })
+    .order("id", { ascending: true })
+    .range(from, to));
+}
+
+async function fetchPayableSources(supabase: SupabaseClient, dealerId: string, filters: PayablesReportFilters): Promise<PayableSource[]> {
+  const rows = await readRows((from, to) => {
+    let query = supabase.from("payables")
+      .select("id, supplier_id, description, currency, amount, due_date, created_at, suppliers(name)")
+      .eq("dealer_id", dealerId)
+      .neq("status", "cancelled")
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true });
+    if (filters.supplierId) query = query.eq("supplier_id", filters.supplierId);
+    if (filters.currency) query = query.eq("currency", filters.currency);
+    return query.range(from, to);
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    supplier_id: row.supplier_id,
+    supplier: row.suppliers?.name ?? null,
+    description: row.description,
+    currency: row.currency,
+    amount: Number(row.amount),
+    due_date: row.due_date,
+    created_at: row.created_at
+  }));
+}
+
+/** Total aplicado por cuenta por pagar (pagos más retenciones) sin exponer el detalle fiscal. */
+async function fetchSettledTotals(supabase: SupabaseClient): Promise<Map<string, number>> {
+  const { data, error } = await supabase.rpc("get_payable_settlement_totals");
+  if (error) throw new Error("No se pudieron leer los totales aplicados a las cuentas por pagar.");
+  return new Map((data ?? []).map((row) => [row.payable_id, Number(row.settled_amount)]));
+}
+
+export async function fetchPayablesAgingReport(
+  supabase: SupabaseClient,
+  dealerId: string,
+  filters: PayablesReportFilters,
+  asOf = drLocalDate(new Date().toISOString())
+): Promise<PayablesAgingRow[]> {
+  const [payables, settledById] = await Promise.all([fetchPayableSources(supabase, dealerId, filters), fetchSettledTotals(supabase)]);
+  return groupPayablesAging(payables, settledById, asOf);
+}
+
+export async function fetchPayablesStatementReport(
+  supabase: SupabaseClient,
+  dealerId: string,
+  filters: PayablesReportFilters
+): Promise<PayablesStatementRow[]> {
+  const [payables, settledById] = await Promise.all([fetchPayableSources(supabase, dealerId, filters), fetchSettledTotals(supabase)]);
+  const payableIds = payables.map((payable) => payable.id);
+  const paymentGroups = await Promise.all(splitIntoChunks(payableIds, 500).map((ids) => readRows((from, to) => supabase.from("payments")
+    .select("id, payable_id, date, amount, method")
+    .eq("dealer_id", dealerId)
+    .eq("record_status", "active")
+    .in("payable_id", ids)
+    .order("date", { ascending: true })
+    .order("id", { ascending: true })
+    .range(from, to))));
+  const payments: PayablePaymentSource[] = paymentGroups.flat()
+    .filter((row): row is typeof row & { payable_id: string } => row.payable_id !== null)
+    .map((row) => ({
+      id: row.id,
+      payable_id: row.payable_id,
+      date: row.date,
+      amount: Number(row.amount),
+      method: row.method
+    }));
+  return buildPayablesStatementRows({ payables, payments, settledById });
+}
