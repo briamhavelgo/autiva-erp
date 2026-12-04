@@ -199,10 +199,9 @@ select is(
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"ca110000-0000-4000-8000-000000000102","role":"authenticated"}', true);
 select set_config('request.jwt.claim.sub', 'ca110000-0000-4000-8000-000000000102', true);
-select is(
-  public.propose_transaction_concept_account('ca110000-0000-4000-8000-000000000301', 'ca110000-0000-4000-8000-000000000202') is not null,
-  true,
-  'finance can create a pending proposal'
+select throws_ok(
+  $$select public.propose_transaction_concept_account('ca110000-0000-4000-8000-000000000301', 'ca110000-0000-4000-8000-000000000202')$$,
+  '23505', null, 'a second pending proposal for the same concept is rejected'
 );
 select is(
   (select status from public.transaction_concept_proposals where concept_id = 'ca110000-0000-4000-8000-000000000301'),
@@ -413,7 +412,7 @@ select is(
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"ca110000-0000-4000-8000-000000000102","role":"authenticated"}', true);
 select set_config('request.jwt.claim.sub', 'ca110000-0000-4000-8000-000000000102', true);
-select public.propose_transaction_concept_account('ca110000-0000-4000-8000-000000000302', 'ca110000-0000-4000-8000-000000000201');
+select public.propose_transaction_concept_account('ca110000-0000-4000-8000-000000000302', 'ca110000-0000-4000-8000-000000000202');
 reset role;
 update public.transaction_concepts set is_active = false
 where id = 'ca110000-0000-4000-8000-000000000302';
