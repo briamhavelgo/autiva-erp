@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(42);
+select plan(44);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -283,6 +283,22 @@ select is(
   (select count(*) from public.accounting_posting_rules),
   2::bigint,
   'a dealer member reads its own rules'
+);
+
+-- Kept last so the count assertions above still assume the two original rules.
+-- Uses the still-active finance session (user ...901) and account ...101.
+select lives_ok(
+  $$select public.save_accounting_posting_rules(
+    'd9111111-1111-4111-8111-000000000001',
+    '[{"event_type":"sale_credit","role":"fees_payable","account_id":"d9111111-1111-4111-8111-000000000101"}]'::jsonb)$$,
+  'finance can save a fees_payable posting rule'
+);
+select is(
+  (select count(*) from public.accounting_posting_rules
+   where dealer_id = 'd9111111-1111-4111-8111-000000000001'
+     and event_type = 'sale_credit' and role = 'fees_payable'),
+  1::bigint,
+  'the fees_payable rule is persisted'
 );
 
 select * from finish();

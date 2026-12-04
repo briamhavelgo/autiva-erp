@@ -12,7 +12,7 @@ export default async function NewExpenseInvoicePage() {
   if (!canEditModule(session.profile.role, "finance") || !canEditModule(session.profile.role, "ncf")) redirect("/unauthorized");
   const supabase = await createSupabaseServerClient();
 
-  const [suppliersResult, accountsResult] = await Promise.all([
+  const [suppliersResult, accountsResult, banksResult, boxesResult] = await Promise.all([
     supabase.from("suppliers").select("id, name, rnc, document_type, payment_terms_days, default_expense_type, itbis_retention_pct, isr_retention_type").eq("dealer_id", dealerId).eq("is_active", true).order("name").limit(500),
     supabase
       .from("accounting_accounts")
@@ -22,9 +22,11 @@ export default async function NewExpenseInvoicePage() {
       .eq("is_active", true)
       .eq("is_postable", true)
       .order("code")
-      .limit(500)
+      .limit(500),
+    supabase.from("bank_accounts").select("id, name, currency").eq("dealer_id", dealerId).eq("is_active", true).order("name"),
+    supabase.from("cash_boxes").select("id, name, currency").eq("dealer_id", dealerId).eq("is_active", true).not("open_at", "is", null).is("closed_at", null).order("name")
   ]);
-  if (suppliersResult.error || accountsResult.error) throw new Error("No se pudieron cargar proveedores y cuentas de gasto.");
+  if (suppliersResult.error || accountsResult.error || banksResult.error || boxesResult.error) throw new Error("No se pudieron cargar proveedores, cuentas de gasto, bancos y cajas.");
 
   return (
     <div className="space-y-6">
@@ -37,7 +39,7 @@ export default async function NewExpenseInvoicePage() {
       <SupplierTaxDocumentForm
         suppliers={suppliersResult.data ?? []}
         purchaseOrders={[]}
-        expense={{ accounts: accountsResult.data ?? [] }}
+        expense={{ accounts: accountsResult.data ?? [], bankAccounts: banksResult.data ?? [], cashBoxes: boxesResult.data ?? [] }}
       />
     </div>
   );

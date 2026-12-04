@@ -6,7 +6,8 @@ import { type ActionResult } from "./use-toast-action";
 
 export function withPermission(
   module: Module,
-  action: (formData: FormData, dealerId: string, userId: string) => Promise<ActionResult>
+  action: (formData: FormData, dealerId: string, userId: string) => Promise<ActionResult>,
+  options?: { roles: string[]; allowSuperadmin?: boolean }
 ) {
   return async (_prev: ActionResult, formData: FormData): Promise<ActionResult> => {
     const dealerId = await currentDealerId();
@@ -54,7 +55,14 @@ export function withPermission(
       };
     }
 
-    if (!canEditModule(profile.role, module)) {
+    let permitted = options
+      ? options.roles.includes(profile.role)
+      : canEditModule(profile.role, module);
+    if (!permitted && options?.allowSuperadmin) {
+      const { data: isSuperadmin } = await supabase.rpc("is_superadmin");
+      permitted = Boolean(isSuperadmin);
+    }
+    if (!permitted) {
       logEvent("warn", "action_denied", { module, dealerId, userId: user.user.id, role: profile.role, reason: "missing_permission" });
       return { error: "Acceso denegado. No tienes permisos para este módulo." };
     }
