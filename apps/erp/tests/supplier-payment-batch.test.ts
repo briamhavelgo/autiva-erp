@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { batchPaymentId } from "@/lib/supplier-payment-batch-ids";
-import { batchTotals, buildBatchRpcLines, MAX_BATCH_LINES, parseSupplierPaymentBatch } from "@/lib/supplier-payment-batch";
+import { batchTotals, buildBatchRpcLines, groupSupplierPayments, MAX_BATCH_LINES, parseSupplierPaymentBatch, type SupplierPaymentView } from "@/lib/supplier-payment-batch";
 import { supplierPaymentErrorMessage } from "@/lib/supplier-payment";
 
 const BATCH = "11111111-1111-4111-8111-111111111111";
@@ -165,5 +165,39 @@ describe("supplierPaymentErrorMessage (lotes)", () => {
     expect(supplierPaymentErrorMessage({ message: "This payment belongs to a payment batch; void the whole batch" })).toMatch(/anula el lote completo/);
     expect(supplierPaymentErrorMessage({ message: "Payment batch is not active for this dealer" })).toBe("El pago ya estaba anulado o no existe");
     expect(supplierPaymentErrorMessage({ message: "The cash box does not have enough balance for this payment" })).toBe("La caja no tiene saldo suficiente para este pago");
+  });
+});
+
+describe("groupSupplierPayments", () => {
+  const pay = (overrides: Partial<SupplierPaymentView> & Pick<SupplierPaymentView, "id">): SupplierPaymentView => ({
+    payableId: `payable-${overrides.id}`,
+    payableLabel: "Factura",
+    date: "2026-12-01",
+    amount: 100,
+    currency: "DOP",
+    method: "transfer",
+    reference: null,
+    batchId: null,
+    ...overrides
+  });
+
+  it("agrupa por lote, suma el total y deja aparte los pagos sueltos", () => {
+    const result = groupSupplierPayments([
+      pay({ id: "a", batchId: "L1", amount: 500.1, payableLabel: "Zeta", reference: "CHQ-1", date: "2026-12-03" }),
+      pay({ id: "b", batchId: "L1", amount: 250.2, payableLabel: "Alfa", reference: "CHQ-1", date: "2026-12-03" }),
+      pay({ id: "c", amount: 75 }),
+      pay({ id: "d", batchId: "L2", amount: 40, date: "2026-12-05" })
+    ]);
+
+    expect(result.batches.map((batch) => [batch.id, batch.total, batch.payments.length])).toEqual([["L2", 40, 1], ["L1", 750.3, 2]]);
+    expect(result.batches[1]?.payments.map((payment) => payment.payableLabel)).toEqual(["Alfa", "Zeta"]);
+    expect(result.batches[1]).toMatchObject({ date: "2026-12-03", method: "transfer", reference: "CHQ-1", currency: "DOP" });
+    expect(result.singles.map((payment) => payment.id)).toEqual(["c"]);
+  });
+
+  it("ordena lo más reciente primero y tolera una lista vacía", () => {
+    const result = groupSupplierPayments([pay({ id: "old", date: "2026-11-01" }), pay({ id: "new", date: "2026-12-09" })]);
+    expect(result.singles.map((payment) => payment.id)).toEqual(["new", "old"]);
+    expect(groupSupplierPayments([])).toEqual({ batches: [], singles: [] });
   });
 });

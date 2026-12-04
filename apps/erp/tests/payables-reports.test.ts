@@ -193,6 +193,38 @@ describe("buildPayablesStatementRows", () => {
     expect(rows.map((row) => row.type)).toEqual(["payable"]);
   });
 
+  it("deja juntos los pagos de un mismo lote y los identifica con su código y referencia", () => {
+    const batch = "abcdef12-0000-4000-8000-000000000001";
+    const rows = buildPayablesStatementRows({
+      payables: [payable({ id: "p1", amount: 500 }), payable({ id: "p2", amount: 300 }), payable({ id: "p3", amount: 200 })],
+      payments: [
+        payment({ id: "z1", payable_id: "p1", date: "2026-12-10", amount: 500, reference: "CHQ-77", batch_id: batch }),
+        payment({ id: "a1", payable_id: "p3", date: "2026-12-10", amount: 50 }),
+        payment({ id: "m1", payable_id: "p2", date: "2026-12-10", amount: 300, reference: "CHQ-77", batch_id: batch })
+      ],
+      settledById: new Map([["p1", 500], ["p2", 300], ["p3", 50]])
+    });
+
+    const payments = rows.filter((row) => row.type === "payment");
+    expect(payments.map((row) => row.id)).toEqual(["payment:a1", "payment:m1", "payment:z1"]);
+    expect(payments[1]).toMatchObject({ batch: "ABCDEF12", reference: "CHQ-77" });
+    expect(payments[2]).toMatchObject({ batch: "ABCDEF12", reference: "CHQ-77" });
+    expect(payments[0]).toMatchObject({ batch: "", reference: "" });
+    expect(rows.at(-1)?.balance_amount).toBe(150);
+  });
+
+  it("exporta la referencia y el lote al final del CSV", () => {
+    const csv = toPayablesStatementCsv(buildPayablesStatementRows({
+      payables: [payable({ id: "p1", amount: 100 })],
+      payments: [payment({ id: "x1", payable_id: "p1", amount: 100, reference: "TRF-9", batch_id: "abcdef12-0000-4000-8000-000000000001" })],
+      settledById: new Map([["p1", 100]])
+    }));
+    const [header, , paymentLine] = csv.split("\r\n");
+
+    expect(header).toMatch(/"Saldo","Referencia","Pago en lote"$/);
+    expect(paymentLine).toMatch(/"TRF-9","ABCDEF12"$/);
+  });
+
   it("exporta el CSV con los tipos en español", () => {
     const csv = toPayablesStatementCsv(buildPayablesStatementRows({
       payables: [payable({ id: "p1", amount: 100, description: "Compra de piezas" })],

@@ -709,6 +709,7 @@ export const registerSupplierBatchPaymentAction = withPermission("finance", asyn
   });
   revalidatePath("/finance");
   revalidatePath("/finance/expenses");
+  revalidatePath("/finance/suppliers/[id]", "page");
   revalidatePath("/impuestos/606");
   return { success: `Pago registrado: ${batch.lines.length} facturas por ${total.toFixed(2)} ${currency}` };
 });
@@ -733,6 +734,7 @@ export const voidSupplierBatchAction = withPermission("finance", async (formData
   await logAudit({ action: "status_change", entity: "supplier_payment_batch", entityId: batchId, meta: { record_status: "voided", reason }, dealerId });
   revalidatePath("/finance");
   revalidatePath("/finance/expenses");
+  revalidatePath("/finance/suppliers/[id]", "page");
   revalidatePath("/impuestos/606");
   return { success: "Pago anulado: cada factura recupera su saldo y el dinero vuelve al banco o a la caja" };
 });

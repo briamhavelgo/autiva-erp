@@ -213,3 +213,57 @@ export function batchTotals(lines: { amount: number; itbisRetained: number; isrR
   }
   return { paid: paid / 100, retained: retained / 100, settled: (paid + retained) / 100, count: lines.length };
 }
+
+export interface SupplierPaymentView {
+  id: string;
+  payableId: string;
+  /** Descripción de la cuenta por pagar que salda este pago. */
+  payableLabel: string;
+  date: string;
+  amount: number;
+  currency: string;
+  method: string;
+  reference: string | null;
+  batchId: string | null;
+}
+
+export interface SupplierBatchView {
+  id: string;
+  date: string;
+  currency: string;
+  method: string;
+  reference: string | null;
+  /** Dinero que salió de la cuenta o la caja: la suma de los pagos activos del lote. */
+  total: number;
+  payments: SupplierPaymentView[];
+}
+
+/**
+ * Separa los pagos activos de un proveedor en pagos de varias facturas (agrupados por lote) y pagos sueltos. Un lote es de
+ * un solo proveedor, así que la suma de sus pagos activos es el total que salió del banco o la caja. Lo más reciente va primero.
+ */
+export function groupSupplierPayments(payments: readonly SupplierPaymentView[]): { batches: SupplierBatchView[]; singles: SupplierPaymentView[] } {
+  const byBatch = new Map<string, SupplierPaymentView[]>();
+  const singles: SupplierPaymentView[] = [];
+  for (const payment of payments) {
+    if (!payment.batchId) {
+      singles.push(payment);
+      continue;
+    }
+    byBatch.set(payment.batchId, [...(byBatch.get(payment.batchId) ?? []), payment]);
+  }
+  const newestFirst = (a: { date: string; id: string }, b: { date: string; id: string }) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id);
+  const batches = [...byBatch.entries()].map(([id, items]) => {
+    const first = items[0]!;
+    return {
+      id,
+      date: first.date,
+      currency: first.currency,
+      method: first.method,
+      reference: first.reference,
+      total: batchTotals(items.map((item) => ({ amount: item.amount, itbisRetained: 0, isrRetained: 0 }))).paid,
+      payments: [...items].sort((a, b) => a.payableLabel.localeCompare(b.payableLabel, "es") || a.id.localeCompare(b.id))
+    };
+  });
+  return { batches: batches.sort(newestFirst), singles: [...singles].sort(newestFirst) };
+}

@@ -204,7 +204,7 @@ export default async function OperationalReportPage({
         <Link className="underline underline-offset-2" href="/finance" key="payable">CxP · {row.payable_id.slice(0, 8)}</Link>,
         row.description || "—", row.due_date ? fmtDate(row.due_date) : "—", row.method || "—", row.currency,
         row.debit_amount ? money(row.debit_amount, row.currency) : "—", row.credit_amount ? money(row.credit_amount, row.currency) : "—",
-        money(row.balance_amount, row.currency)
+        money(row.balance_amount, row.currency), row.reference || "—", row.batch || "—"
       ] }));
       break;
     }
@@ -437,7 +437,7 @@ export default async function OperationalReportPage({
           {report === "receivables-statement" ? <p className="mt-3 text-xs text-muted-foreground">Los vencimientos son informativos; el saldo cambia por CxC y recibos activos con vínculo a receivable_id. Los anticipos no aplicados no reducen el saldo.</p> : null}
           {needsSupplier ? <p className="mt-3 text-sm text-muted-foreground">Selecciona un proveedor para consultar su estado de cuenta.</p> : null}
           {report === "payables-aging" ? <p className="mt-3 text-xs text-muted-foreground">La antigüedad se cuenta desde la fecha de cada cuenta por pagar hasta hoy. El saldo descuenta lo aplicado a la fecha de consulta (pagos y retenciones); el esquema no conserva saldos históricos. «Vencido» es la parte del saldo cuya fecha de vencimiento ya pasó y ya está incluida en los tramos. No incluye cuentas canceladas ni anticipos o notas de proveedor.</p> : null}
-          {report === "payables-statement" ? <p className="mt-3 text-xs text-muted-foreground">Cada cuenta por pagar es un cargo y cada pago activo un abono; los pagos anulados no aparecen. «Retenciones aplicadas» agrupa el ITBIS/ISR retenido que se aplicó junto a un pago. El saldo corre por moneda.</p> : null}
+          {report === "payables-statement" ? <p className="mt-3 text-xs text-muted-foreground">Cada cuenta por pagar es un cargo y cada pago activo un abono; los pagos anulados no aparecen. «Retenciones aplicadas» agrupa el ITBIS/ISR retenido que se aplicó junto a un pago. Cuando varias facturas se pagaron con un solo pago, cada una conserva su abono y comparten el código de «Pago en lote». El saldo corre por moneda.</p> : null}
           {report === "receivables-receipts" ? <p className="mt-3 text-xs text-muted-foreground">Los anticipos se identifican como pagos ligados a una orden con CxC, pero sin receivable_id.</p> : null}
            {report === "receivables-by-client" ? <p className="mt-3 text-xs text-muted-foreground">Se presenta una fila por cliente y moneda para no sumar importes de monedas distintas.</p> : null}
           {report === "dealer-reservations" ? <p className="mt-3 text-xs text-muted-foreground">Las fechas filtran por el día en que se reservó. Una reserva cuenta como vencida cuando pasó su plazo sin venta en curso, y como vendida cuando la venta al dealer quedó facturada.</p> : null}
