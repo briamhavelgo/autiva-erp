@@ -9,7 +9,7 @@ export default async function FinancePage() {
   const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: accountingAccounts }, { data: payablePayments }, { data: paymentEvents }, { data: payableSettlementTotals, error: payableSettlementTotalsError }] = await Promise.all([
+  const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: accountingAccounts }, { data: payablePayments }, { data: paymentEvents }, { data: concepts }, { data: payableSettlementTotals, error: payableSettlementTotalsError }] = await Promise.all([
     supabase.from("bank_accounts").select("*").order("name"),
     supabase.from("transactions").select("*, bank_accounts(name), cash_boxes(name)").order("created_at", { ascending: false }).limit(100),
     supabase.from("cash_boxes").select("*, branches(name)").order("name"),
@@ -24,6 +24,7 @@ export default async function FinancePage() {
     supabase.from("accounting_accounts").select("id, code, name").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true).eq("is_postable", true).order("code"),
     supabase.from("payments").select("id, payable_id, date, amount, currency, method, reference, bank_account_id, cash_box_id").not("payable_id", "is", null).eq("record_status", "active").order("created_at", { ascending: false }).limit(1000),
     supabase.from("supplier_tax_document_payments").select("payment_id, itbis_retained, isr_retained").eq("record_status", "active").not("payment_id", "is", null).limit(1000),
+    supabase.from("transaction_concepts").select("id, name, scope, direction, account_id").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true).order("name"),
     supabase.rpc("get_payable_settlement_totals")
   ]);
 
@@ -80,6 +81,11 @@ export default async function FinancePage() {
         role={session.profile.role}
          accounts={(accounts ?? []).map((a) => ({ id: a.id, name: a.name, holder_name: a.holder_name, account_type: a.account_type, account_no: a.account_no, currency: a.currency, balance: Number(a.balance), is_active: a.is_active, accounting_account_id: a.accounting_account_id }))}
         accountingAccounts={accountingAccounts ?? []}
+        concepts={(concepts ?? []).map((concept) => ({
+          ...concept,
+          scope: concept.scope as "banco" | "caja" | "gasto",
+          direction: concept.direction as "entrada" | "salida"
+        }))}
         txns={(txns ?? []).map((t) => ({
           id: t.id,
           date: t.date,
@@ -88,6 +94,7 @@ export default async function FinancePage() {
           source_kind: t.bank_accounts ? "bank" : t.cash_boxes ? "cash" : null,
           counterparty: t.counterparty,
           note: t.note,
+          concept_name: t.concept_name,
           amount: Number(t.amount),
           currency: t.currency,
           type: t.type,

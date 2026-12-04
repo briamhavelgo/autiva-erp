@@ -1,0 +1,44 @@
+import { notFound } from "next/navigation";
+import { requireActiveDealer } from "@autiva/auth";
+import { createSupabaseServerClient } from "@autiva/database";
+import { PageHeader } from "@/components/page-header";
+import { canViewModule } from "@/lib/permissions";
+import { TransactionConceptsClient } from "./concepts-client";
+
+export default async function TransactionConceptsPage() {
+  const session = await requireActiveDealer();
+  if (!canViewModule(session.profile.role, "finance")) notFound();
+
+  const dealerId = session.profile.dealer_id!;
+  const supabase = await createSupabaseServerClient();
+  const [{ data: concepts, error }, { data: accounts, error: accountsError }] = await Promise.all([
+    supabase
+      .from("transaction_concepts")
+      .select("id, name, scope, direction, account_id, is_active")
+      .eq("dealer_id", dealerId)
+      .order("name"),
+    supabase
+      .from("accounting_accounts")
+      .select("id, code, name")
+      .eq("dealer_id", dealerId)
+      .eq("is_active", true)
+      .eq("is_postable", true)
+      .order("code")
+  ]);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Conceptos contables"
+        description="Clasifica entradas y salidas de bancos, cajas y gastos; la cuenta contable es opcional."
+      />
+      {error ? <p role="alert" className="text-sm text-destructive">No se pudieron cargar los conceptos: {error.message}</p> : null}
+      {accountsError ? <p role="alert" className="text-sm text-destructive">No se pudieron cargar las cuentas imputables: {accountsError.message}</p> : null}
+      <TransactionConceptsClient
+        role={session.profile.role}
+        concepts={concepts ?? []}
+        accounts={accounts ?? []}
+      />
+    </div>
+  );
+}
