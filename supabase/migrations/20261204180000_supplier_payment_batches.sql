@@ -500,8 +500,13 @@ begin
 
   perform public.assert_finance_actor(p_dealer_id, p_actor_id);
 
+  -- Serializar por clave evita que dos primeras solicitudes compitan por el INSERT del mismo lote.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_batch_id::text, 0));
   -- Reintento con la misma clave: devuelve el lote ya registrado si los datos coinciden.
-  select * into v_batch from public.supplier_payment_batches b where b.id = p_batch_id;
+  select * into v_batch
+  from public.supplier_payment_batches b
+  where b.id = p_batch_id
+  for update;
   if found then
     if v_batch.dealer_id is distinct from p_dealer_id
       or v_batch.record_status <> 'active'
@@ -510,16 +515,50 @@ begin
       or v_batch.total_amount is distinct from v_total
       or v_batch.bank_account_id is distinct from p_bank_account_id
       or v_batch.cash_box_id is distinct from p_cash_box_id
+      or v_batch.note is distinct from p_note
+      or v_batch.reference is distinct from v_reference
       or (select count(*) from public.payments p
           where p.payment_batch_id = p_batch_id and p.record_status = 'active') <> v_count
       or exists (
         select 1 from jsonb_array_elements(p_lines) l
         where not exists (
           select 1 from public.payments p
+          join public.payables py on py.id = p.payable_id and py.dealer_id = p.dealer_id
           where p.payment_batch_id = p_batch_id and p.record_status = 'active'
+            and p.dealer_id = p_dealer_id
             and p.id = (l->>'payment_id')::uuid
             and p.payable_id = (l->>'payable_id')::uuid
             and p.amount = (l->>'amount')::numeric
+            and p.currency = v_batch.currency
+            and p.method = p_method
+            and p.date = p_payment_date
+            and p.note is not distinct from p_note
+            and p.bank_account_id is not distinct from p_bank_account_id
+            and p.cash_box_id is not distinct from p_cash_box_id
+            and p.reference is not distinct from v_reference
+            and p.exchange_rate is not distinct from
+              case when p.currency = 'USD' then nullif(l->>'exchange_rate', '')::numeric else null end
+            and py.supplier_id is not distinct from v_batch.supplier_id
+            and py.currency = v_batch.currency
+            and (select count(*) from public.supplier_tax_document_payments e where e.payment_id = p.id)
+              = case when nullif(l->>'document_id', '') is null then 0 else 1 end
+            and (
+              nullif(l->>'document_id', '') is null
+              or exists (
+                select 1 from public.supplier_tax_document_payments e
+                where e.payment_id = p.id
+                  and e.dealer_id = p_dealer_id
+                  and e.document_id = (l->>'document_id')::uuid
+                  and e.paid_at = p_payment_date
+                  and e.amount_paid = (l->>'amount')::numeric
+                  and e.payment_form = nullif(l->>'payment_form', '')::smallint
+                  and e.exchange_rate = nullif(l->>'exchange_rate', '')::numeric
+                  and e.itbis_retained = coalesce(nullif(l->>'itbis_retained', '')::numeric, 0)
+                  and e.isr_retention_type is not distinct from nullif(l->>'isr_retention_type', '')::smallint
+                  and e.isr_retained = coalesce(nullif(l->>'isr_retained', '')::numeric, 0)
+                  and e.record_status = 'active'
+              )
+            )
         )
       )
     then
