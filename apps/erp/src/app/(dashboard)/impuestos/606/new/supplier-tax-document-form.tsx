@@ -183,7 +183,7 @@ export function SupplierTaxDocumentForm({
             </Select>
           </div>
           <div className="grid gap-2">
-            <HelpLabel htmlFor="supplier-document" help="Se cifra al guardarse. Para B17, DGII requiere usar el documento del emisor en el 606.">RNC o cédula del proveedor</HelpLabel>
+            <HelpLabel htmlFor="supplier-document" help="Se cifra al guardarse. El B17 no se registra aquí: se emite desde el expediente 609.">RNC o cédula del proveedor</HelpLabel>
             <Input id="supplier-document" name="supplier_document" inputMode="numeric" placeholder="Sin guiones" value={supplierDocument} onChange={(event) => setSupplierDocument(event.target.value)} />
           </div>
           <div className="grid gap-2">
