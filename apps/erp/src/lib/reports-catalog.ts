@@ -1,6 +1,6 @@
 import { canViewModule, type Module } from "@/lib/permissions";
 
-export type ReportCategoryId = "sales" | "receivables" | "inventory" | "profitability";
+export type ReportCategoryId = "sales" | "receivables" | "payables" | "inventory" | "profitability";
 
 export interface ReportCatalogItem {
   id: string;
@@ -31,6 +31,11 @@ export const REPORT_CATEGORIES: readonly ReportCategoryMeta[] = [
     id: "receivables",
     label: "Cuentas por cobrar",
     description: "Saldos, antigüedad, estados de cuenta y recibos de clientes."
+  },
+  {
+    id: "payables",
+    label: "Cuentas por pagar",
+    description: "Antigüedad de saldos y estado de cuenta de proveedores."
   },
   {
     id: "inventory",
@@ -107,6 +112,22 @@ export const REPORTS_CATALOG: readonly ReportCatalogItem[] = [
     title: "Saldo por cliente",
     description: "Total, pagos aplicados y saldo por cliente y moneda.",
     category: "receivables",
+    module: "finance"
+  },
+  {
+    id: "payables-aging",
+    href: "/reports/payables-aging",
+    title: "Antigüedad de cuentas por pagar",
+    description: "Saldo por proveedor y moneda en tramos de 0-30, 31-60, 61-90 y más de 90 días.",
+    category: "payables",
+    module: "finance"
+  },
+  {
+    id: "payables-statement",
+    href: "/reports/payables-statement",
+    title: "Estado de cuenta del proveedor",
+    description: "Cuentas por pagar, pagos y retenciones de un proveedor con el saldo corriente.",
+    category: "payables",
     module: "finance"
   },
   {

@@ -1,0 +1,207 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildPayablesStatementRows,
+  drLocalDate,
+  groupPayablesAging,
+  toPayablesAgingCsv,
+  toPayablesStatementCsv,
+  type PayablePaymentSource,
+  type PayableSource
+} from "@/lib/payables-reports";
+
+function payable(overrides: Partial<PayableSource> & Pick<PayableSource, "id">): PayableSource {
+  return {
+    supplier_id: "s1",
+    supplier: "Repuestos del Caribe",
+    description: null,
+    currency: "DOP",
+    amount: 1000,
+    due_date: null,
+    created_at: "2026-12-01T15:00:00.000Z",
+    ...overrides
+  };
+}
+
+describe("drLocalDate", () => {
+  it("usa la fecha de República Dominicana (UTC-4), no la de UTC", () => {
+    // 1 dic 2026 02:00 UTC = 30 nov 2026 22:00 en Santo Domingo.
+    expect(drLocalDate("2026-12-01T02:00:00.000Z")).toBe("2026-11-30");
+    expect(drLocalDate("2026-12-01T04:00:00.000Z")).toBe("2026-12-01");
+  });
+});
+
+describe("groupPayablesAging", () => {
+  const asOf = "2026-12-31";
+
+  it("reparte el saldo en los tramos de 0-30, 31-60, 61-90 y más de 90 días", () => {
+    const rows = groupPayablesAging(
+      [
+        payable({ id: "a", created_at: "2026-12-20T15:00:00.000Z", amount: 100 }),
+        payable({ id: "b", created_at: "2026-11-15T15:00:00.000Z", amount: 200 }),
+        payable({ id: "c", created_at: "2026-10-15T15:00:00.000Z", amount: 300 }),
+        payable({ id: "d", created_at: "2026-08-01T15:00:00.000Z", amount: 400 })
+      ],
+      new Map(),
+      asOf
+    );
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ age_0_30: 100, age_31_60: 200, age_61_90: 300, age_over_90: 400, balance_amount: 1000 });
+  });
+
+  it("cuenta 30 días como el último día del primer tramo y 31 como el primero del segundo", () => {
+    const [row] = groupPayablesAging(
+      [
+        payable({ id: "a", created_at: "2026-12-01T15:00:00.000Z", amount: 10 }),
+        payable({ id: "b", created_at: "2026-11-30T15:00:00.000Z", amount: 20 })
+      ],
+      new Map(),
+      asOf
+    );
+
+    expect(row).toMatchObject({ age_0_30: 10, age_31_60: 20 });
+  });
+
+  it("descuenta lo aplicado (pagos y retenciones) y omite las cuentas saldadas", () => {
+    const rows = groupPayablesAging(
+      [
+        payable({ id: "a", amount: 1000 }),
+        payable({ id: "b", amount: 500 }),
+        payable({ id: "c", amount: 700 })
+      ],
+      new Map([["a", 400.5], ["b", 500], ["c", 800]]),
+      asOf
+    );
+
+    expect(rows[0]?.balance_amount).toBe(599.5);
+  });
+
+  it("no mezcla monedas ni proveedores y agrupa las cuentas sin proveedor por separado", () => {
+    const rows = groupPayablesAging(
+      [
+        payable({ id: "a", supplier_id: "s1", supplier: "Zeta", currency: "DOP", amount: 100 }),
+        payable({ id: "b", supplier_id: "s1", supplier: "Zeta", currency: "USD", amount: 50 }),
+        payable({ id: "c", supplier_id: "s2", supplier: "Alfa", currency: "DOP", amount: 25 }),
+        payable({ id: "d", supplier_id: null, supplier: null, currency: "DOP", amount: 10 })
+      ],
+      new Map(),
+      asOf
+    );
+
+    expect(rows.map((row) => `${row.supplier}/${row.currency}`)).toEqual(["Alfa/DOP", "Sin proveedor/DOP", "Zeta/DOP", "Zeta/USD"]);
+  });
+
+  it("informa la parte vencida sin sacarla de los tramos", () => {
+    const [row] = groupPayablesAging(
+      [
+        payable({ id: "a", amount: 100, due_date: "2026-12-30" }),
+        payable({ id: "b", amount: 200, due_date: "2026-12-31" }),
+        payable({ id: "c", amount: 300, due_date: null })
+      ],
+      new Map(),
+      asOf
+    );
+
+    expect(row?.overdue_amount).toBe(100);
+    expect(row?.balance_amount).toBe(600);
+  });
+
+  it("no pierde centavos al sumar importes decimales", () => {
+    const [row] = groupPayablesAging(
+      [payable({ id: "a", amount: 0.1 }), payable({ id: "b", amount: 0.2 })],
+      new Map(),
+      asOf
+    );
+
+    expect(row?.balance_amount).toBe(0.3);
+  });
+
+  it("deja una cuenta con fecha futura en el tramo más reciente", () => {
+    const [row] = groupPayablesAging([payable({ id: "a", created_at: "2027-01-10T15:00:00.000Z", amount: 80 })], new Map(), asOf);
+
+    expect(row?.age_0_30).toBe(80);
+  });
+
+  it("exporta el CSV con el encabezado y los totales", () => {
+    const csv = toPayablesAgingCsv(groupPayablesAging([payable({ id: "a", amount: 100 })], new Map(), asOf));
+
+    expect(csv.split("\r\n")[0]).toBe('"Proveedor","Moneda","0-30 días","31-60 días","61-90 días","Más de 90 días","Vencido","Total"');
+    expect(csv.split("\r\n")[1]).toBe('"Repuestos del Caribe","DOP","100","0","0","0","0","100"');
+  });
+});
+
+describe("buildPayablesStatementRows", () => {
+  const payment = (overrides: Partial<PayablePaymentSource> & Pick<PayablePaymentSource, "id" | "payable_id">): PayablePaymentSource => ({
+    date: "2026-12-10",
+    amount: 100,
+    method: "transfer",
+    ...overrides
+  });
+
+  it("ordena por fecha y corre el saldo: la cuenta suma y cada pago resta", () => {
+    const rows = buildPayablesStatementRows({
+      payables: [payable({ id: "p1", amount: 1000, created_at: "2026-12-01T15:00:00.000Z" })],
+      payments: [payment({ id: "x2", payable_id: "p1", date: "2026-12-15", amount: 300 }), payment({ id: "x1", payable_id: "p1", date: "2026-12-10", amount: 200 })],
+      settledById: new Map([["p1", 500]])
+    });
+
+    expect(rows.map((row) => [row.type, row.balance_amount])).toEqual([["payable", 1000], ["payment", 800], ["payment", 500]]);
+    expect(rows[1]?.method).toBe("transfer");
+  });
+
+  it("muestra las retenciones como una línea para que el saldo cuadre con lo aplicado", () => {
+    const rows = buildPayablesStatementRows({
+      payables: [payable({ id: "p1", amount: 1000 })],
+      payments: [payment({ id: "x1", payable_id: "p1", date: "2026-12-10", amount: 900 })],
+      settledById: new Map([["p1", 1000]])
+    });
+
+    expect(rows.map((row) => row.type)).toEqual(["payable", "payment", "retention"]);
+    expect(rows[2]).toMatchObject({ credit_amount: 100, balance_amount: 0, date: "2026-12-10" });
+  });
+
+  it("no inventa retenciones cuando lo aplicado coincide con los pagos", () => {
+    const rows = buildPayablesStatementRows({
+      payables: [payable({ id: "p1", amount: 1000 })],
+      payments: [payment({ id: "x1", payable_id: "p1", amount: 400 })],
+      settledById: new Map([["p1", 400]])
+    });
+
+    expect(rows.map((row) => row.type)).toEqual(["payable", "payment"]);
+  });
+
+  it("lleva el saldo por moneda sin mezclarlas", () => {
+    const rows = buildPayablesStatementRows({
+      payables: [
+        payable({ id: "p1", currency: "DOP", amount: 1000, created_at: "2026-12-01T15:00:00.000Z" }),
+        payable({ id: "p2", currency: "USD", amount: 50, created_at: "2026-12-02T15:00:00.000Z" })
+      ],
+      payments: [payment({ id: "x1", payable_id: "p1", date: "2026-12-03", amount: 100 })],
+      settledById: new Map([["p1", 100]])
+    });
+
+    expect(rows.map((row) => `${row.currency}:${row.balance_amount}`)).toEqual(["DOP:1000", "USD:50", "DOP:900"]);
+  });
+
+  it("ignora pagos de cuentas que no son del proveedor consultado", () => {
+    const rows = buildPayablesStatementRows({
+      payables: [payable({ id: "p1" })],
+      payments: [payment({ id: "x1", payable_id: "otra" })],
+      settledById: new Map()
+    });
+
+    expect(rows.map((row) => row.type)).toEqual(["payable"]);
+  });
+
+  it("exporta el CSV con los tipos en español", () => {
+    const csv = toPayablesStatementCsv(buildPayablesStatementRows({
+      payables: [payable({ id: "p1", amount: 100, description: "Compra de piezas" })],
+      payments: [],
+      settledById: new Map()
+    }));
+
+    expect(csv.split("\r\n")[0]).toContain('"Fecha","Tipo","Proveedor"');
+    expect(csv.split("\r\n")[1]).toContain('"Cuenta por pagar"');
+    expect(csv.split("\r\n")[1]).toContain('"Compra de piezas"');
+  });
+});

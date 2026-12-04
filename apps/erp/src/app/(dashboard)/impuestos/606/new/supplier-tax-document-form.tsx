@@ -9,6 +9,8 @@ import { NewSupplierDialog } from "@/components/new-supplier-dialog";
 import { useToastAction } from "@/lib/use-toast-action";
 import { fmtMoney } from "@/lib/format";
 import { PAYMENT_TERMS } from "@/lib/expense-invoices";
+import { supplierProposal } from "@/lib/supplier-profile";
+import { QUICK_PAYMENT_METHODS } from "@/lib/supplier-payment";
 import type { PendingVehiclePurchase, VehiclePurchasePrefill } from "@/lib/vehicle-purchase-606";
 import { createSupplierTaxDocumentAction } from "../actions";
 
@@ -36,6 +38,17 @@ const PAYMENT_FORMS = [
   [7, "Mixto"]
 ] as const;
 
+interface SupplierOption {
+  id: string;
+  name: string;
+  rnc: string | null;
+  /** Datos de la ficha del proveedor: se proponen en la factura y se pueden cambiar. */
+  payment_terms_days?: number | null;
+  default_expense_type?: number | null;
+  itbis_retention_pct?: number;
+  isr_retention_type?: number | null;
+}
+
 export function SupplierTaxDocumentForm({
   suppliers,
   purchaseOrders,
@@ -43,12 +56,16 @@ export function SupplierTaxDocumentForm({
   pendingPurchases = [],
   expense = null
 }: {
-  suppliers: { id: string; name: string; rnc: string | null }[];
+  suppliers: SupplierOption[];
   purchaseOrders: { id: string; po_no: string }[];
   prefill?: VehiclePurchasePrefill | null;
   pendingPurchases?: PendingVehiclePurchase[];
   /** Modo «factura de gasto» (Finanzas): pide la cuenta de gasto y la condición de pago, y la base crea la cuenta por pagar. */
-  expense?: { accounts: { id: string; code: string; name: string }[] } | null;
+  expense?: {
+    accounts: { id: string; code: string; name: string }[];
+    bankAccounts: { id: string; name: string; currency: string }[];
+    cashBoxes: { id: string; name: string; currency: string }[];
+  } | null;
 }) {
   const router = useRouter();
   const { state, submit, pending } = useToastAction(createSupplierTaxDocumentAction);
@@ -58,9 +75,45 @@ export function SupplierTaxDocumentForm({
   const [supplierDocumentType, setSupplierDocumentType] = useState("1");
   const [supplierDocument, setSupplierDocument] = useState(prefill?.supplierDocument ?? "");
   const [supplierDialogOpen, setSupplierDialogOpen] = useState(false);
-  const [createdSuppliers, setCreatedSuppliers] = useState<{ id: string; name: string; rnc: string | null }[]>([]);
+  const [createdSuppliers, setCreatedSuppliers] = useState<SupplierOption[]>([]);
   const selectableSuppliers = [...suppliers, ...createdSuppliers.filter((created) => !suppliers.some((supplier) => supplier.id === created.id))];
+
+  // Al elegir un proveedor, su ficha llena nombre y documento y propone el tipo de gasto y la condición de pago.
+  // Todo se puede cambiar en la factura.
+  const selectSupplier = (id: string) => {
+    setSupplierId(id);
+    const supplier = selectableSuppliers.find((item) => item.id === id);
+    if (!supplier) {
+      setProposalNote(null);
+      return;
+    }
+    setSupplierName(supplier.name);
+    const digits = (supplier.rnc ?? "").replace(/\D/g, "");
+    if (digits) {
+      setSupplierDocument(digits);
+      setSupplierDocumentType(digits.length === 11 ? "2" : "1");
+    }
+    const proposal = supplierProposal({
+      paymentTermsDays: supplier.payment_terms_days ?? null,
+      defaultExpenseType: supplier.default_expense_type ?? null,
+      itbisRetentionPct: supplier.itbis_retention_pct ?? 0,
+      isrRetentionType: supplier.isr_retention_type ?? null
+    });
+    const applied: string[] = [];
+    if (proposal.expenseType) {
+      setExpenseType(proposal.expenseType);
+      applied.push("el tipo de gasto");
+    }
+    if (expense && proposal.paymentTerms) {
+      setPaymentTerms(proposal.paymentTerms);
+      applied.push("la condición de pago");
+    }
+    setProposalNote(applied.length ? `Se propuso ${applied.join(" y ")} de la ficha del proveedor; puedes cambiarlo.` : null);
+  };
   const [paymentTerms, setPaymentTerms] = useState("30");
+  const [expenseType, setExpenseType] = useState(String(prefill?.expenseType ?? 2));
+  const [proposalNote, setProposalNote] = useState<string | null>(null);
+  const [payMethod, setPayMethod] = useState("transfer");
 
   useEffect(() => {
     if (state.success) router.replace(expense ? "/finance/expenses" : "/impuestos/606");
@@ -103,7 +156,7 @@ export function SupplierTaxDocumentForm({
             <HelpLabel help={expense ? "Proveedor al que se le debe la factura. Sin proveedor no se puede registrar el pago." : "Vincula la factura con un proveedor ya registrado. El nombre fiscal se guarda como snapshot."}>
               {expense ? "Proveedor *" : "Proveedor (opcional)"}
             </HelpLabel>
-            <Select name="supplier_id" value={supplierId} onValueChange={setSupplierId}>
+            <Select name="supplier_id" value={supplierId} onValueChange={selectSupplier}>
               <SelectTrigger><SelectValue placeholder={expense ? "Elige el proveedor" : "Sin proveedor vinculado"} /></SelectTrigger>
               <SelectContent>
                 {expense ? null : <SelectItem value="__none">Sin proveedor vinculado</SelectItem>}
@@ -113,6 +166,7 @@ export function SupplierTaxDocumentForm({
             <Button type="button" variant="link" size="sm" className="h-auto justify-start p-0" onClick={() => setSupplierDialogOpen(true)}>
               ¿No está en la lista? Crear un proveedor
             </Button>
+            {proposalNote ? <p className="text-xs text-muted-foreground">{proposalNote}</p> : null}
           </div>
           <div className="grid gap-2">
             <HelpLabel htmlFor="supplier-name" help="Nombre o razón social exactamente como aparece en la factura.">Nombre del proveedor *</HelpLabel>
@@ -146,7 +200,7 @@ export function SupplierTaxDocumentForm({
           </div>
           <div className="grid gap-2">
             <HelpLabel help="Clasifica la compra según las categorías oficiales del formato 606.">Tipo de bienes y servicios *</HelpLabel>
-            <Select name="expense_type" defaultValue={String(prefill?.expenseType ?? 2)}>
+            <Select name="expense_type" value={expenseType} onValueChange={setExpenseType}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 {EXPENSE_TYPES.map(([value, label]) => <SelectItem key={value} value={String(value)}>{String(value).padStart(2, "0")} · {label}</SelectItem>)}
@@ -257,6 +311,57 @@ export function SupplierTaxDocumentForm({
                 </SelectContent>
               </Select>
             </div>
+            {paymentTerms === "cash" ? (
+              <div className="grid gap-3 rounded-md border bg-muted/30 p-3 md:col-span-2">
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input type="checkbox" name="pay_now" value="1" defaultChecked className="h-4 w-4 rounded border-primary" />
+                  Pagarla ahora (queda pagada al registrarla)
+                </label>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div className="grid gap-2">
+                    <HelpLabel help="De dónde sale el dinero. El pago baja el saldo del banco o de la caja y deja un solo asiento.">Cómo se paga *</HelpLabel>
+                    <Select name="pay_method" value={payMethod} onValueChange={setPayMethod}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {QUICK_PAYMENT_METHODS.map((method) => <SelectItem key={method.value} value={method.value}>{method.label}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {payMethod === "cash" ? (
+                    <div className="grid gap-2">
+                      <HelpLabel help="Solo aparecen las cajas abiertas.">Caja *</HelpLabel>
+                      <Select name="pay_cash_box_id">
+                        <SelectTrigger><SelectValue placeholder="Elige la caja" /></SelectTrigger>
+                        <SelectContent>
+                          {expense.cashBoxes.length
+                            ? expense.cashBoxes.map((box) => <SelectItem key={box.id} value={box.id}>{box.name} ({box.currency})</SelectItem>)
+                            : <SelectItem value="__none" disabled>No hay cajas abiertas</SelectItem>}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="grid gap-2">
+                        <HelpLabel help="La cuenta debe estar en la misma moneda de la factura.">Cuenta bancaria *</HelpLabel>
+                        <Select name="pay_bank_account_id">
+                          <SelectTrigger><SelectValue placeholder="Elige la cuenta" /></SelectTrigger>
+                          <SelectContent>
+                            {expense.bankAccounts.length
+                              ? expense.bankAccounts.map((bank) => <SelectItem key={bank.id} value={bank.id}>{bank.name} ({bank.currency})</SelectItem>)
+                              : <SelectItem value="__none" disabled>No hay cuentas bancarias activas</SelectItem>}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="grid gap-2 md:col-span-2">
+                        <HelpLabel htmlFor="pay-reference" help="Número del cheque o de la transferencia.">Nº de cheque o referencia</HelpLabel>
+                        <Input id="pay-reference" name="pay_reference" maxLength={80} autoComplete="off" />
+                      </div>
+                    </>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground">Sin retenciones: si la factura lleva retención, déjala a crédito y regístrala al pagar desde Por pagar.</p>
+              </div>
+            ) : null}
             {paymentTerms === "custom" ? (
               <div className="grid gap-2">
                 <HelpLabel htmlFor="due-date" help="Fecha límite para pagar la factura.">Vence *</HelpLabel>

@@ -4,6 +4,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { canViewModule } from "@/lib/permissions";
 import { fetchDealerReservationsReport, fetchReferralsReport, toDealerReservationsCsv, toReferralsCsv } from "@/lib/alliance-reports";
+import { fetchPayablesAgingReport, fetchPayablesStatementReport, toPayablesAgingCsv, toPayablesStatementCsv } from "@/lib/payables-reports";
 import {
   fetchConsignmentsReport,
   fetchCostOfSalesReport,
@@ -50,6 +51,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (report === "receivables-statement" && !filters.customerId) {
     return NextResponse.json({ error: "Selecciona un cliente para exportar su estado de cuenta." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
   }
+  if (report === "payables-statement" && !filters.supplierId) {
+    return NextResponse.json({ error: "Selecciona un proveedor para exportar su estado de cuenta." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
+  }
   let csv: string;
   if (report === "vehicle-history" && !filters.vin) {
     csv = toVehicleHistoryCsv([]);
@@ -62,7 +66,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       case "receivables-statement": csv = toReceivablesStatementCsv(await fetchReceivablesStatementReport(supabase, session.dealer.id, filters)); break;
       case "receivables-receipts": csv = toReceivablesReceiptsCsv(await fetchReceivablesReceiptsReport(supabase, session.dealer.id, filters)); break;
       case "receivables-by-client": csv = toReceivablesByClientCsv(await fetchReceivablesByClientReport(supabase, session.dealer.id, filters)); break;
-      case "inventory": csv = toOwnInventoryCsv(await fetchOwnInventoryReport(supabase, createSupabaseAdminClient(), session.dealer.id, filters)); break;
+      case "payables-aging": csv = toPayablesAgingCsv(await fetchPayablesAgingReport(supabase, session.dealer.id, filters)); break;
+      case "payables-statement": csv = toPayablesStatementCsv(await fetchPayablesStatementReport(supabase, session.dealer.id, filters)); break;
+      case "inventory": csv =toOwnInventoryCsv(await fetchOwnInventoryReport(supabase, createSupabaseAdminClient(), session.dealer.id, filters)); break;
       case "consignments": csv = toConsignmentCsv(await fetchConsignmentsReport(supabase, session.dealer.id, filters)); break;
       case "cost-of-sales": csv = toCostOfSalesCsv(await fetchCostOfSalesReport(supabase, session.dealer.id, filters)); break;
       case "vehicle-history": csv = toVehicleHistoryCsv(await fetchVehicleHistoryReport(supabase, createSupabaseAdminClient(), session.dealer.id, filters)); break;
