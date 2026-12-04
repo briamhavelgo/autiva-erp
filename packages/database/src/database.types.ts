@@ -3950,66 +3950,88 @@ export type Database = {
       }
       payments: {
         Row: {
+          amortization_id: string | null
           amount: number
           bank_account_id: string | null
+          cash_box_id: string | null
           created_at: string
           created_by: string | null
           currency: Database["public"]["Enums"]["currency"]
           date: string
           dealer_id: string
           id: string
+          exchange_rate: number | null
           itbis_retained: number
           method: string
           note: string | null
+          reference: string | null
           payable_id: string | null
           receivable_id: string | null
           sale_order_id: string | null
+          transaction_id: string | null
           record_status: string
           void_reason: string | null
           voided_at: string | null
           voided_by: string | null
         }
         Insert: {
+          amortization_id?: string | null
           amount?: number
           bank_account_id?: string | null
+          cash_box_id?: string | null
           created_at?: string
           created_by?: string | null
           currency?: Database["public"]["Enums"]["currency"]
           date?: string
           dealer_id: string
           id?: string
+          exchange_rate?: number | null
           itbis_retained?: number
           method?: string
           note?: string | null
+          reference?: string | null
           payable_id?: string | null
           receivable_id?: string | null
           sale_order_id?: string | null
+          transaction_id?: string | null
           record_status?: string
           void_reason?: string | null
           voided_at?: string | null
           voided_by?: string | null
         }
         Update: {
+          amortization_id?: string | null
           amount?: number
           bank_account_id?: string | null
+          cash_box_id?: string | null
           created_at?: string
           created_by?: string | null
           currency?: Database["public"]["Enums"]["currency"]
           date?: string
           dealer_id?: string
           id?: string
+          exchange_rate?: number | null
           itbis_retained?: number
           method?: string
           note?: string | null
+          reference?: string | null
           payable_id?: string | null
           receivable_id?: string | null
           sale_order_id?: string | null
+          transaction_id?: string | null
           record_status?: string
           void_reason?: string | null
           voided_at?: string | null
           voided_by?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "payments_amortization_id_fkey"
+            columns: ["amortization_id"]
+            isOneToOne: false
+            referencedRelation: "amortizations"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "payments_bank_account_id_fkey"
             columns: ["bank_account_id"]
@@ -6792,6 +6814,44 @@ export type Database = {
           },
         ]
       }
+      supplier_bank_accounts: {
+        Row: {
+          account_number: string
+          account_type: string
+          bank_name: string
+          dealer_id: string
+          supplier_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          account_number: string
+          account_type?: string
+          bank_name: string
+          dealer_id: string
+          supplier_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          account_number?: string
+          account_type?: string
+          bank_name?: string
+          dealer_id?: string
+          supplier_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "supplier_bank_accounts_supplier_fkey"
+            columns: ["supplier_id", "dealer_id"]
+            isOneToOne: true
+            referencedRelation: "suppliers"
+            referencedColumns: ["id", "dealer_id"]
+          },
+        ]
+      }
       supplier_tax_documents: {
         Row: {
           amount_goods: number
@@ -6966,6 +7026,15 @@ export type Database = {
           is_dealer: boolean
           is_foreign: boolean
           name: string
+          contact_name: string | null
+          default_expense_type: number | null
+          document_type: string | null
+          is_active: boolean
+          isr_retention_type: number | null
+          itbis_retention_pct: number
+          payment_terms_days: number | null
+          phone_secondary: string | null
+          supplier_type: string
           phone: string | null
           rnc: string | null
         }
@@ -6980,6 +7049,15 @@ export type Database = {
           is_dealer?: boolean
           is_foreign?: boolean
           name: string
+          contact_name?: string | null
+          default_expense_type?: number | null
+          document_type?: string | null
+          is_active?: boolean
+          isr_retention_type?: number | null
+          itbis_retention_pct?: number
+          payment_terms_days?: number | null
+          phone_secondary?: string | null
+          supplier_type?: string
           phone?: string | null
           rnc?: string | null
         }
@@ -6994,6 +7072,15 @@ export type Database = {
           is_dealer?: boolean
           is_foreign?: boolean
           name?: string
+          contact_name?: string | null
+          default_expense_type?: number | null
+          document_type?: string | null
+          is_active?: boolean
+          isr_retention_type?: number | null
+          itbis_retention_pct?: number
+          payment_terms_days?: number | null
+          phone_secondary?: string | null
+          supplier_type?: string
           phone?: string | null
           rnc?: string | null
         }
@@ -8593,6 +8680,7 @@ export type Database = {
           p_actor_id: string
           p_amortization_id: string | null
           p_amount: number
+          p_bank_account_id?: string | null
           p_cash_box_id?: string | null
           p_dealer_id: string
           p_itbis_retained: number
@@ -8601,6 +8689,7 @@ export type Database = {
           p_payment_date: string
           p_payment_id: string
           p_receivable_id: string
+          p_reference?: string | null
         }
         Returns: string
       }
@@ -8700,6 +8789,7 @@ export type Database = {
         Args: {
           p_actor_id: string
           p_amount: number
+          p_bank_account_id?: string | null
           p_cash_box_id?: string | null
           p_dealer_id: string
           p_document_id: string | null
@@ -8713,6 +8803,7 @@ export type Database = {
           p_payment_date: string
           p_payment_form: number | null
           p_payment_id: string
+          p_reference?: string | null
         }
         Returns: string
       }
@@ -8775,6 +8866,10 @@ export type Database = {
       }
       cancel_payable: {
         Args: { p_actor_id: string; p_dealer_id: string; p_payable_id: string; p_reason: string }
+        Returns: undefined
+      }
+      void_receivable_payment: {
+        Args: { p_actor_id: string; p_dealer_id: string; p_payment_id: string; p_reason: string }
         Returns: undefined
       }
     }

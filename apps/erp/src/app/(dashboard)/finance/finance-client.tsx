@@ -18,6 +18,7 @@ import type { ActionResult } from "@/lib/use-toast-action";
 import {
   CashBoxQuickActions,
   CommissionPayButton,
+  PayablePaymentsDialog,
   RecordPayablePayment,
   ReceiptDialog,
   TransferDialog,
@@ -27,8 +28,10 @@ import {
   AccountingAccountSelect,
   TransactionConceptSelect,
   type AccountingAccountOption,
+  type BankAccountOption,
   type BranchOption,
   type CashBoxOption,
+  type PayablePaymentRow,
   type SupplierTaxDocumentOption,
   type TransferOption
 } from "./finance-forms";
@@ -108,6 +111,9 @@ export interface CommissionRow {
 
 export interface PayableRow {
   id: string;
+  /** Factura 606 enlazada (factura de gasto), si la cuenta por pagar nació de una. */
+  linked_document_id: string | null;
+  payments: PayablePaymentRow[];
   description: string | null;
   supplier: string | null;
   supplier_id: string | null;
@@ -328,7 +334,7 @@ const boxColumns = (role: string): Column<BoxRow>[] => [
   }
 ];
 
-const receivableColumns = (role: string, cashBoxes: CashBoxOption[], today: string): Column<ReceivableRow>[] => [
+const receivableColumns = (role: string, cashBoxes: CashBoxOption[], bankAccounts: BankAccountOption[], today: string): Column<ReceivableRow>[] => [
   { key: "customer", header: "Cliente", sortValue: (r) => r.customer ?? "", cell: (r) => <span className="font-medium">{r.customer ?? "Consumidor final"}</span> },
   {
     key: "order_no",
@@ -370,6 +376,7 @@ const receivableColumns = (role: string, cashBoxes: CashBoxOption[], today: stri
             remaining={r.remaining}
             today={today}
             cashBoxes={cashBoxes}
+            bankAccounts={bankAccounts}
           />
         </RoleGate>
       ) : (
@@ -423,7 +430,7 @@ const commissionColumns = (role: string): Column<CommissionRow>[] => [
   }
 ];
 
-const payableColumns = (role: string, cashBoxes: CashBoxOption[], suppliers: { id: string; name: string }[]): Column<PayableRow>[] => [
+const payableColumns = (role: string, cashBoxes: CashBoxOption[], bankAccounts: BankAccountOption[], suppliers: { id: string; name: string }[]): Column<PayableRow>[] => [
   { key: "description", header: "Descripción", cell: (p) => <span className="max-w-[260px] truncate">{p.description}</span> },
   { key: "supplier", header: "Proveedor", cell: (p) => <span className="text-muted-foreground">{p.supplier ?? "-"}</span> },
   { key: "amount", header: "Monto", className: "text-right", sortValue: (p) => p.amount, cell: (p) => fmtMoney(p.amount, p.currency) },
@@ -447,22 +454,27 @@ const payableColumns = (role: string, cashBoxes: CashBoxOption[], suppliers: { i
     key: "action",
     header: "Acción",
     cell: (p) => {
-      if (p.status === "cancelled") return <span className="text-xs text-muted-foreground">Cancelada</span>;
-      if (p.status === "paid" || p.remaining <= 0) return <span className="text-xs text-muted-foreground">Pagado</span>;
+      const isOpen = p.status !== "paid" && p.status !== "cancelled" && p.remaining > 0;
       const editability = payableEditability({ status: p.status, paid: p.paid, supplierTaxDocumentId: p.supplier_tax_document_id });
       return (
         <RoleGate role={role} module="finance">
           <div className="flex flex-wrap items-center gap-1">
-            <RecordPayablePayment
-              payableId={p.id}
-              paymentId={p.payment_id}
-              currency={p.currency}
-              remaining={p.remaining}
-              today={p.today}
-              documents={p.taxDocuments}
-              cashBoxes={cashBoxes}
-            />
-            {editability.editable ? (
+            {isOpen ? (
+              <RecordPayablePayment
+                payableId={p.id}
+                paymentId={p.payment_id}
+                currency={p.currency}
+                remaining={p.remaining}
+                today={p.today}
+                documents={p.taxDocuments}
+                cashBoxes={cashBoxes}
+                bankAccounts={bankAccounts}
+                linkedDocumentId={p.linked_document_id}
+              />
+            ) : (
+              <span className="text-xs text-muted-foreground">{p.status === "cancelled" ? "Cancelada" : "Pagado"}</span>
+            )}
+            {isOpen && editability.editable ? (
               <>
                 <EditPayableDialog
                   payable={{ id: p.id, description: p.description, amount: p.amount, currency: p.currency, due_date: p.due_date, supplier_id: p.supplier_id }}
@@ -470,6 +482,9 @@ const payableColumns = (role: string, cashBoxes: CashBoxOption[], suppliers: { i
                 />
                 <CancelPayableDialog payableId={p.id} />
               </>
+            ) : null}
+            {p.payments.length > 0 ? (
+              <PayablePaymentsDialog payments={p.payments} remainingLabel={`Pendiente ${fmtMoney(p.remaining, p.currency)}`} />
             ) : null}
           </div>
         </RoleGate>
@@ -491,6 +506,7 @@ export function FinanceClient({
   supplierOptions,
   branches,
   cashBoxOptions,
+  bankAccountOptions,
   transferOptions,
   today,
   role
@@ -507,6 +523,7 @@ export function FinanceClient({
   supplierOptions: { id: string; name: string }[];
   branches: BranchOption[];
   cashBoxOptions: CashBoxOption[];
+  bankAccountOptions: BankAccountOption[];
   transferOptions: TransferOption[];
   today: string;
   role: string;
@@ -767,7 +784,7 @@ export function FinanceClient({
       <TabsContent value="receivables" className="space-y-4">
         <DataTable
           data={receivables}
-          columns={receivableColumns(role, cashBoxOptions, today)}
+          columns={receivableColumns(role, cashBoxOptions, bankAccountOptions, today)}
           emptyTitle="Sin cuentas por cobrar"
           pageSize={10}
         />
@@ -776,13 +793,14 @@ export function FinanceClient({
       <TabsContent value="payables" className="space-y-4">
         <DataTable
           data={payables}
-          columns={payableColumns(role, cashBoxOptions, selectableSuppliers)}
+          columns={payableColumns(role, cashBoxOptions, bankAccountOptions, selectableSuppliers)}
           searchKeys={["description", "supplier"]}
           emptyTitle="Sin cuentas por pagar"
           pageSize={10}
           toolbar={
             <div className="flex flex-wrap items-center gap-2">
             <Button asChild variant="outline"><Link href="/finance/expenses">Facturas de gasto</Link></Button>
+            <Button asChild variant="outline"><Link href="/finance/suppliers">Proveedores</Link></Button>
             <RoleGate role={role} module="finance">
               <FormDialog
                 title="Nueva cuenta por pagar"
