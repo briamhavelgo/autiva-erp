@@ -1,9 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
+import { NewAccountingAccountDialog } from "@/components/new-accounting-account-dialog";
+import { QuickCreateLabel } from "@/components/quick-create-label";
 import { Badge, Button, Input, Label } from "@autiva/ui/components";
 import { canEditModule } from "@/lib/permissions";
+import { useQuickCreate } from "@/lib/use-quick-create";
 import { createTransactionConceptAction, updateTransactionConceptAction } from "./actions";
 
 interface TransactionConcept {
@@ -31,6 +35,9 @@ function ConceptFields({
   concept?: TransactionConcept;
   accounts: AccountOption[];
 }) {
+  // Alta rápida (`docs/alta-rapida.md`): la cuenta que falta se crea desde el concepto y queda seleccionada.
+  const quick = useQuickCreate(accounts);
+  const [accountId, setAccountId] = useState(accounts.some((account) => account.id === concept?.account_id) ? concept?.account_id ?? "__none" : "__none");
   return (
     <div className="grid gap-3">
       <div className="grid gap-2">
@@ -50,11 +57,19 @@ function ConceptFields({
         </select>
       </div>
       <div className="grid gap-2">
-        <Label htmlFor={`concept-account-${concept?.id ?? "new"}`}>Cuenta imputable (opcional)</Label>
-        <select id={`concept-account-${concept?.id ?? "new"}`} name="accountId" defaultValue={accounts.some((account) => account.id === concept?.account_id) ? concept?.account_id ?? "__none" : "__none"} className="h-9 rounded-md border bg-background px-3 text-sm">
+        <QuickCreateLabel htmlFor={`concept-account-${concept?.id ?? "new"}`} createLabel="Nueva" onCreate={() => quick.setOpen(true)}>Cuenta imputable (opcional)</QuickCreateLabel>
+        <select id={`concept-account-${concept?.id ?? "new"}`} name="accountId" value={accountId} onChange={(event) => setAccountId(event.target.value)} className="h-9 rounded-md border bg-background px-3 text-sm">
           <option value="__none">Sin cuenta</option>
-          {accounts.map((account) => <option key={account.id} value={account.id}>{account.code} · {account.name}</option>)}
+          {quick.options.map((account) => <option key={account.id} value={account.id}>{account.code} · {account.name}</option>)}
         </select>
+        <NewAccountingAccountDialog
+          open={quick.open}
+          onOpenChange={quick.setOpen}
+          onCreated={(account) => {
+            quick.add(account);
+            setAccountId(account.id);
+          }}
+        />
       </div>
       {concept ? (
         <div className="grid gap-2">
