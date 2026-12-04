@@ -135,7 +135,7 @@ export default async function OperationalReportPage({
       const data = await fetchReceivablesAgingReport(supabase, session.profile.dealer_id!, filters);
       headers = [...OPERATIONAL_REPORT_HEADERS["receivables-aging"]];
       rows = data.map((row) => ({ id: row.id, cells: [
-        row.customer, row.currency, money(row.age_0_30, row.currency), money(row.age_31_60, row.currency),
+        row.customer, row.currency, money(row.age_current, row.currency), money(row.age_1_30, row.currency), money(row.age_31_60, row.currency),
         money(row.age_61_90, row.currency), money(row.age_over_90, row.currency), money(row.balance_amount, row.currency)
       ] }));
       break;
@@ -384,7 +384,7 @@ export default async function OperationalReportPage({
           {report === "sales" ? <p className="mt-3 text-xs text-muted-foreground">El desglose de cargos solo se muestra cuando quedó guardado en la factura.</p> : null}
           {report === "inventory" ? <p className="mt-3 text-xs text-muted-foreground">El precio de compra es solo una referencia; el costo usa componentes capitalizados y validados. Los costos abiertos quedan pendientes.</p> : null}
           {report === "consignments" ? <p className="mt-3 text-xs text-muted-foreground">El saldo del propietario se deja sin determinar porque no hay un saldo de liquidación persistido en esta fuente.</p> : null}
-          {report === "receivables-aging" ? <p className="mt-3 text-xs text-muted-foreground">La antigüedad se cuenta desde el inicio de la CxC. El saldo usa aplicaciones actuales de amortizaciones; el esquema no conserva saldos históricos al corte.</p> : null}
+          {report === "receivables-aging" ? <p className="mt-3 text-xs text-muted-foreground">La antigüedad se cuenta desde el vencimiento de cada cuota: «Por vencer» son las cuotas que vencen en la fecha de corte o después. El saldo usa aplicaciones actuales de las cuotas; el esquema no conserva saldos históricos al corte. Lo que no está cubierto por cuotas se mide desde el inicio de la CxC.</p> : null}
           {report === "receivables-statement" ? <p className="mt-3 text-xs text-muted-foreground">Los vencimientos son informativos; el saldo cambia por CxC y recibos activos con vínculo a receivable_id. Los anticipos no aplicados no reducen el saldo.</p> : null}
           {report === "receivables-receipts" ? <p className="mt-3 text-xs text-muted-foreground">Los anticipos se identifican como pagos ligados a una orden con CxC, pero sin receivable_id.</p> : null}
            {report === "receivables-by-client" ? <p className="mt-3 text-xs text-muted-foreground">Se presenta una fila por cliente y moneda para no sumar importes de monedas distintas.</p> : null}

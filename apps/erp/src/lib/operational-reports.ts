@@ -11,7 +11,7 @@ type AdminSupabaseClient = ReturnType<typeof createSupabaseAdminClient>;
 export const OPERATIONAL_REPORTS = {
   sales: { title: "Ventas", description: "Facturas emitidas y sus datos comerciales.", module: "sales", filename: "ventas.csv" },
   receivables: { title: "Cuentas por cobrar", description: "Saldo y vencimientos según el auxiliar de cuentas por cobrar.", module: "finance", filename: "cuentas-por-cobrar.csv" },
-  "receivables-aging": { title: "Antigüedad de saldos", description: "Antigüedad desde el inicio de cada CxC; el saldo aplicado es actual. No calcula mora ni intereses.", module: "finance", filename: "antiguedad-saldos.csv" },
+  "receivables-aging": { title: "Antigüedad de saldos", description: "Saldo pendiente por cuota según los días transcurridos desde su vencimiento; lo aplicado es actual. No calcula mora ni intereses.", module: "finance", filename: "antiguedad-saldos.csv" },
   "receivables-statement": { title: "Estado de cuenta", description: "Facturas, cuentas por cobrar, vencimientos y cobros en orden cronológico.", module: "finance", filename: "estado-de-cuenta.csv" },
   "receivables-receipts": { title: "Recibos y anticipos", description: "Pagos de CxC y anticipos de órdenes sin aplicar a una cuenta por cobrar.", module: "finance", filename: "recibos-anticipos.csv" },
   "receivables-by-client": { title: "Saldo por cliente", description: "Total, pagos aplicados y saldo por cliente y moneda.", module: "finance", filename: "saldo-por-cliente.csv" },
@@ -28,7 +28,7 @@ export type OperationalReport = keyof typeof OPERATIONAL_REPORTS;
 export const OPERATIONAL_REPORT_HEADERS: Record<OperationalReport, readonly string[]> = {
   sales: ["Fecha", "NCF", "Factura", "Orden", "VIN", "Cliente", "Origen", "Modalidad", "Vendedor", "Moneda", "Neto", "Cargos", "ITBIS", "Total", "Estado"],
   receivables: ["Cliente", "Factura", "Deudor", "Fecha", "Vencimiento", "Moneda", "Total", "Aplicado", "Saldo", "Días de mora"],
-  "receivables-aging": ["Cliente", "Moneda", "0-30 días", "31-60 días", "61-90 días", "Más de 90 días", "Total"],
+  "receivables-aging": ["Cliente", "Moneda", "Por vencer", "1-30 días", "31-60 días", "61-90 días", "Más de 90 días", "Total"],
   "receivables-statement": ["Fecha", "Tipo", "Cliente", "Factura", "CxC", "Vencimiento", "Método", "Moneda", "Importe", "Débito", "Crédito", "Saldo", "Estado", "Aplicación"],
   "receivables-receipts": ["Fecha", "Cliente", "Factura", "CxC", "Método", "Moneda", "Importe", "ITBIS retenido", "Estado", "Aplicación"],
   "receivables-by-client": ["Cliente", "Moneda", "Total", "Aplicado", "Saldo", "Documentos"],
@@ -132,7 +132,8 @@ export interface ReceivablesAgingRow {
   id: string;
   customer: string;
   currency: string;
-  age_0_30: number;
+  age_current: number;
+  age_1_30: number;
   age_31_60: number;
   age_61_90: number;
   age_over_90: number;
@@ -256,7 +257,7 @@ export function toReceivablesCsv(rows: ReceivablesReportRow[]): string {
 export function toReceivablesAgingCsv(rows: ReceivablesAgingRow[]): string {
   return toCsv(
     OPERATIONAL_REPORT_HEADERS["receivables-aging"],
-    rows.map((row) => [row.customer, row.currency, row.age_0_30, row.age_31_60, row.age_61_90, row.age_over_90, row.balance_amount])
+    rows.map((row) => [row.customer, row.currency, row.age_current, row.age_1_30, row.age_31_60, row.age_61_90, row.age_over_90, row.balance_amount])
   );
 }
 
@@ -397,12 +398,34 @@ function receivableGroupId(receivable: ReceivableReportSource) {
   return receivable.customer_id ?? `unlinked:${receivable.id}`;
 }
 
+type AgingBucket = "age_current" | "age_1_30" | "age_31_60" | "age_61_90" | "age_over_90";
+
+function agingBucket(daysPastDue: number): AgingBucket {
+  if (daysPastDue <= 0) return "age_current";
+  if (daysPastDue <= 30) return "age_1_30";
+  if (daysPastDue <= 60) return "age_31_60";
+  if (daysPastDue <= 90) return "age_61_90";
+  return "age_over_90";
+}
+
+/**
+ * Antigüedad de saldos contada desde el vencimiento de cada cuota: cada cuota pendiente
+ * aporta su saldo (monto - aplicado) al tramo que le corresponde por días vencidos al corte.
+ * Lo que la CxC debe y no está cubierto por cuotas (por ejemplo, una CxC sin plan de cuotas)
+ * se mide desde el inicio de la CxC porque no tiene otra fecha de vencimiento.
+ */
 export function groupReceivablesAging(
   receivables: readonly ReceivableReportSource[],
-  amortizations: readonly Pick<ReceivableAmortizationSource, "receivable_id" | "paid_amount">[],
+  amortizations: readonly Pick<ReceivableAmortizationSource, "receivable_id" | "paid_amount" | "due_date" | "amount" | "status">[],
   asOf: string
 ): ReceivablesAgingRow[] {
   const appliedById = appliedByReceivable(amortizations);
+  const installmentsById = new Map<string, typeof amortizations[number][]>();
+  for (const amortization of amortizations) {
+    const list = installmentsById.get(amortization.receivable_id) ?? [];
+    list.push(amortization);
+    installmentsById.set(amortization.receivable_id, list);
+  }
   const cutoff = Date.parse(`${asOf}T00:00:00.000Z`);
   const groups = new Map<string, ReceivablesAgingRow>();
 
@@ -414,7 +437,6 @@ export function groupReceivablesAging(
     const balance = total - applied;
     if (balance === 0) continue;
 
-    const daysOld = Math.floor((cutoff - started) / 86_400_000);
     const key = `${receivableGroupId(receivable)}:${receivable.currency}`;
     let group = groups.get(key);
     if (!group) {
@@ -422,7 +444,8 @@ export function groupReceivablesAging(
         id: key,
         customer: receivable.customer,
         currency: receivable.currency,
-        age_0_30: 0,
+        age_current: 0,
+        age_1_30: 0,
         age_31_60: 0,
         age_61_90: 0,
         age_over_90: 0,
@@ -433,16 +456,31 @@ export function groupReceivablesAging(
       groups.set(key, group);
     }
 
-    if (daysOld <= 30) group.age_0_30 = fromCents(moneyCents(group.age_0_30) + balance);
-    else if (daysOld <= 60) group.age_31_60 = fromCents(moneyCents(group.age_31_60) + balance);
-    else if (daysOld <= 90) group.age_61_90 = fromCents(moneyCents(group.age_61_90) + balance);
-    else group.age_over_90 = fromCents(moneyCents(group.age_over_90) + balance);
+    const add = (bucket: AgingBucket, cents: number) => {
+      group[bucket] = fromCents(moneyCents(group[bucket]) + cents);
+      group.balance_amount = fromCents(moneyCents(group.balance_amount) + cents);
+    };
+
+    let covered = 0;
+    for (const installment of installmentsById.get(receivable.id) ?? []) {
+      if (installment.status !== "pending" && installment.status !== "overdue") continue;
+      const remaining = moneyCents(installment.amount) - moneyCents(installment.paid_amount);
+      if (remaining <= 0) continue;
+      const due = Date.parse(`${installment.due_date}T00:00:00.000Z`);
+      if (!Number.isFinite(due)) continue;
+      add(agingBucket(Math.floor((cutoff - due) / 86_400_000)), remaining);
+      covered += remaining;
+    }
+    const uncovered = balance - covered;
+    if (uncovered > 0) add(agingBucket(Math.floor((cutoff - started) / 86_400_000)), uncovered);
+
     group.total_amount = fromCents(moneyCents(group.total_amount) + total);
     group.applied_amount = fromCents(moneyCents(group.applied_amount) + applied);
-    group.balance_amount = fromCents(moneyCents(group.balance_amount) + balance);
   }
 
-  return [...groups.values()].sort((left, right) => left.customer.localeCompare(right.customer) || left.currency.localeCompare(right.currency));
+  return [...groups.values()]
+    .filter((group) => group.balance_amount !== 0)
+    .sort((left, right) => left.customer.localeCompare(right.customer) || left.currency.localeCompare(right.currency));
 }
 
 export function summarizeReceivablesByClient(
