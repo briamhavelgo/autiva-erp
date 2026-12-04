@@ -3967,6 +3967,7 @@ export type Database = {
           reference: string | null
           payable_id: string | null
           receivable_id: string | null
+          receipt_id: string | null
           sale_order_id: string | null
           transaction_id: string | null
           record_status: string
@@ -3992,6 +3993,7 @@ export type Database = {
           reference?: string | null
           payable_id?: string | null
           receivable_id?: string | null
+          receipt_id?: string | null
           sale_order_id?: string | null
           transaction_id?: string | null
           record_status?: string
@@ -4017,6 +4019,7 @@ export type Database = {
           reference?: string | null
           payable_id?: string | null
           receivable_id?: string | null
+          receipt_id?: string | null
           sale_order_id?: string | null
           transaction_id?: string | null
           record_status?: string
@@ -8870,6 +8873,24 @@ export type Database = {
       }
       cancel_payable: {
         Args: { p_actor_id: string; p_dealer_id: string; p_payable_id: string; p_reason: string }
+        Returns: undefined
+      }
+      record_receivable_receipt: {
+        Args: {
+          p_actor_id: string
+          p_amortization_id: string | null
+          p_dealer_id: string
+          p_itbis_retained: number
+          p_lines: Json
+          p_note: string | null
+          p_payment_date: string
+          p_receipt_id: string
+          p_receivable_id: string
+        }
+        Returns: string
+      }
+      void_receivable_receipt: {
+        Args: { p_actor_id: string; p_dealer_id: string; p_receipt_id: string; p_reason: string }
         Returns: undefined
       }
       void_receivable_payment: {
