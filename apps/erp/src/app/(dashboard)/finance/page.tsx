@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
+import { installmentSettlement } from "@/lib/receivable-installments";
 import { FinanceClient } from "./finance-client";
 import type { PayablePaymentRow } from "./finance-forms";
 
@@ -14,7 +15,7 @@ export default async function FinancePage() {
     supabase.from("transactions").select("*, bank_accounts(name), cash_boxes(name)").order("created_at", { ascending: false }).limit(100),
     supabase.from("cash_boxes").select("*, branches(name)").order("name"),
     supabase.from("receivables").select("*, sale_orders(order_no, sale_currency), customers(full_name)").order("created_at", { ascending: false }).limit(50),
-    supabase.from("amortizations").select("receivable_id, amount, paid_amount, status").order("due_date"),
+    supabase.from("amortizations").select("id, receivable_id, amount, paid_amount, status").order("due_date").order("created_at").order("id"),
     supabase.from("payables").select("*, suppliers(name)").order("created_at", { ascending: false }).limit(50),
     supabase.from("cost_centers").select("id, name").order("name"),
     supabase.from("suppliers").select("id, name").order("name"),
@@ -69,8 +70,14 @@ export default async function FinancePage() {
   const bankAccountOptions = (accounts ?? []).filter((a) => a.is_active).map((a) => ({ id: a.id, name: a.name, currency: a.currency }));
 
   const paidByReceivable = new Map<string, number>();
+  // La primera cuota cobrable es a la que se aplica un cobro: el monto propuesto sale de su saldo, no del de toda la CxC.
+  const nextInstallmentByReceivable = new Map<string, { id: string; remaining: number }>();
   for (const am of amortizations ?? []) {
     paidByReceivable.set(am.receivable_id, (paidByReceivable.get(am.receivable_id) ?? 0) + (am.paid_amount ?? 0));
+    const installmentRemaining = Math.round((Number(am.amount) - Number(am.paid_amount ?? 0)) * 100) / 100;
+    if (!nextInstallmentByReceivable.has(am.receivable_id) && installmentSettlement(am.status, installmentRemaining) === "collectible") {
+      nextInstallmentByReceivable.set(am.receivable_id, { id: am.id, remaining: installmentRemaining });
+    }
   }
 
   return (
@@ -124,6 +131,8 @@ export default async function FinancePage() {
             paid,
             remaining: Math.round((Number(r.total) - paid) * 100) / 100,
             next_due_date: r.next_due_date,
+            next_installment_id: nextInstallmentByReceivable.get(r.id)?.id ?? null,
+            next_installment_remaining: nextInstallmentByReceivable.get(r.id)?.remaining ?? 0,
             status: r.status,
             payment_id: randomUUID()
           };

@@ -86,6 +86,9 @@ export interface ReceivableRow {
   paid: number;
   remaining: number;
   next_due_date: string | null;
+  /** Cuota a la que se aplica el próximo cobro y lo que le falta por cobrar. */
+  next_installment_id: string | null;
+  next_installment_remaining: number;
   status: string;
   payment_id: string;
 }
@@ -358,13 +361,14 @@ const receivableColumns = (role: string, cashBoxes: CashBoxOption[], bankAccount
     key: "action",
     header: "Cobrar",
     cell: (r) =>
-      r.status !== "paid" && r.status !== "cancelled" && r.remaining > 0 ? (
+      r.status !== "paid" && r.status !== "cancelled" && r.remaining > 0 && r.next_installment_id ? (
         <RoleGate role={role} module="finance">
           <ReceiptDialog
             receivableId={r.id}
+            amortizationId={r.next_installment_id}
             paymentId={r.payment_id}
             currency={r.currency}
-            remaining={r.remaining}
+            remaining={r.next_installment_remaining}
             today={today}
             cashBoxes={cashBoxes}
             bankAccounts={bankAccounts}
