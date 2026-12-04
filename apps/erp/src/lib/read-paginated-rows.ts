@@ -30,3 +30,19 @@ export async function readPaginatedRows<T>(
   }
   return rows;
 }
+
+/**
+ * Lee hasta `cap` filas por páginas (PostgREST corta cada respuesta en 1000) y avisa si había más. Lee una fila de
+ * más para saber si hubo recorte sin contarlas todas.
+ */
+export async function readCappedRows<T>(
+  readPage: (from: number, to: number) => PromiseLike<PageResponse<T>>,
+  cap: number,
+  pageSize = 1000
+): Promise<{ data: T[]; truncated: boolean }> {
+  const rows = await readPaginatedRows(readPage, Math.min(pageSize, cap + 1), cap);
+  return rows.length > cap ? { data: rows.slice(0, cap), truncated: true } : { data: rows, truncated: false };
+}
+
+/** Tope de filas de cada listado de Finanzas (movimientos, cuentas por cobrar y por pagar). */
+export const FINANCE_LIST_CAP = 1000;

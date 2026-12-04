@@ -90,7 +90,7 @@ select is(
 select is((select count(*) from public.payments where receipt_id = 'c8b0b0b0-0000-4000-8000-000000000501'), 3::bigint, 'el recibo tiene sus tres líneas');
 select is((select sum(amount) from public.payments where receipt_id = 'c8b0b0b0-0000-4000-8000-000000000501'), 270.00::numeric, 'las líneas suman lo recibido');
 select is((select paid_amount from public.amortizations where id = 'c8b0b0b0-0000-4000-8000-000000000311'), 270::numeric, 'la cuota acumula el recibo completo');
-select is((select status from public.amortizations where id = 'c8b0b0b0-0000-4000-8000-000000000311'), 'pending', 'la cuota con 270 de 300 sigue pendiente');
+select is((select status from public.amortizations where id = 'c8b0b0b0-0000-4000-8000-000000000311'), 'overdue', 'la cuota con 270 de 300 sigue sin saldar y, como su fecha ya pasó, queda vencida');
 select is((select count(distinct amortization_id) from public.payments where receipt_id = 'c8b0b0b0-0000-4000-8000-000000000501'), 1::bigint, 'todas las líneas se aplican a la misma cuota');
 select is((select count(*) from public.payments where receipt_id = 'c8b0b0b0-0000-4000-8000-000000000501' and transaction_id is not null), 3::bigint, 'cada línea queda enlazada a su movimiento');
 select is((select balance from public.bank_accounts where id = 'c8b0b0b0-0000-4000-8000-000000000201'), 1170.00::numeric, 'el banco recibe la transferencia y el cheque');
@@ -230,7 +230,7 @@ select lives_ok(
 select is((select count(*) from public.payments where receipt_id = 'c8b0b0b0-0000-4000-8000-000000000501' and record_status = 'voided'), 3::bigint, 'las tres líneas quedan anuladas');
 select is((select count(*) from public.payments where receipt_id = 'c8b0b0b0-0000-4000-8000-000000000502' and record_status = 'active'), 1::bigint, 'los demás recibos no se tocan');
 select is((select paid_amount from public.amortizations where id = 'c8b0b0b0-0000-4000-8000-000000000311'), 30::numeric, 'la cuota recupera lo del recibo anulado');
-select is((select status from public.amortizations where id = 'c8b0b0b0-0000-4000-8000-000000000311'), 'pending', 'y vuelve a quedar pendiente');
+select is((select status from public.amortizations where id = 'c8b0b0b0-0000-4000-8000-000000000311'), 'overdue', 'y vuelve a quedar sin saldar (vencida, por su fecha)');
 select is((select balance from public.bank_accounts where id = 'c8b0b0b0-0000-4000-8000-000000000201'), 1100.00::numeric, 'el dinero sale del banco');
 select is((select balance from public.cash_boxes where id = 'c8b0b0b0-0000-4000-8000-000000000211'), 220.00::numeric, 'y de la caja');
 select is((select count(distinct payment_id) from lineas where receipt_id = 'c8b0b0b0-0000-4000-8000-000000000501' and source_type = 'payment_collection:reversal'), 3::bigint, 'el asiento de cada línea se reversa');

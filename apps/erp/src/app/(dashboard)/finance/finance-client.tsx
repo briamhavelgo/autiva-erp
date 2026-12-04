@@ -497,6 +497,16 @@ const payableColumns = (role: string, cashBoxes: CashBoxOption[], bankAccounts: 
   }
 ];
 
+/** Aviso cuando un listado trae más filas que el tope: se muestran las más recientes. */
+function ListCapNotice({ truncated, cap, noun, hint }: { truncated: boolean; cap: number; noun: string; hint?: string }) {
+  if (!truncated) return null;
+  return (
+    <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+      Se muestran los {cap.toLocaleString("es-DO")} {noun} más recientes. Los anteriores no aparecen en esta lista.{hint ? ` ${hint}` : ""}
+    </p>
+  );
+}
+
 export function FinanceClient({
   accounts,
   txns,
@@ -513,7 +523,9 @@ export function FinanceClient({
   bankAccountOptions,
   transferOptions,
   today,
-  role
+  role,
+  truncated,
+  listCap
 }: {
   accounts: AccountRow[];
   txns: TxnRow[];
@@ -531,6 +543,9 @@ export function FinanceClient({
   transferOptions: TransferOption[];
   today: string;
   role: string;
+  /** Listados que traen más filas que el tope: solo se cargan las más recientes. */
+  truncated: { transactions: boolean; receivables: boolean; payables: boolean };
+  listCap: number;
 }) {
   const [commissionFilter, setCommissionFilter] = useState<"pending" | "paid" | "all">("pending");
   const [onlyUnposted, setOnlyUnposted] = useState(false);
@@ -612,6 +627,7 @@ export function FinanceClient({
       </TabsContent>
 
       <TabsContent value="transactions" className="space-y-4">
+        <ListCapNotice truncated={truncated.transactions} cap={listCap} noun="movimientos" />
         {movementNotice ? <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{movementNotice}</p> : null}
         <DataTable
           data={visibleTransactions}
@@ -786,6 +802,7 @@ export function FinanceClient({
       </TabsContent>
 
       <TabsContent value="receivables" className="space-y-4">
+        <ListCapNotice truncated={truncated.receivables} cap={listCap} noun="cuentas por cobrar" hint="Consúltalas en Reportes › Cuentas por cobrar." />
         <DataTable
           data={receivables}
           columns={receivableColumns(role, cashBoxOptions, bankAccountOptions, today)}
@@ -795,6 +812,7 @@ export function FinanceClient({
       </TabsContent>
 
       <TabsContent value="payables" className="space-y-4">
+        <ListCapNotice truncated={truncated.payables} cap={listCap} noun="cuentas por pagar" hint="Consúltalas en Reportes › Cuentas por pagar." />
         <DataTable
           data={payables}
           columns={payableColumns(role, cashBoxOptions, bankAccountOptions, selectableSuppliers)}

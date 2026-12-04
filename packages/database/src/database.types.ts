@@ -8893,6 +8893,10 @@ export type Database = {
         Args: { p_actor_id: string; p_dealer_id: string; p_receipt_id: string; p_reason: string }
         Returns: undefined
       }
+      refresh_receivable_overdue: {
+        Args: { p_dealer_id?: string | null; p_receivable_id?: string | null; p_as_of?: string | null }
+        Returns: Json
+      }
       void_receivable_payment: {
         Args: { p_actor_id: string; p_dealer_id: string; p_payment_id: string; p_reason: string }
         Returns: undefined

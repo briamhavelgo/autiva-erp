@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
+import { FINANCE_LIST_CAP, readCappedRows } from "@/lib/read-paginated-rows";
 import { installmentSettlement } from "@/lib/receivable-installments";
 import { FinanceClient } from "./finance-client";
 import type { PayablePaymentRow } from "./finance-forms";
@@ -10,13 +11,14 @@ export default async function FinancePage() {
   const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: accountingAccounts }, { data: payablePayments }, { data: paymentEvents }, { data: concepts }, { data: payableSettlementTotals, error: payableSettlementTotalsError }] = await Promise.all([
+  const [{ data: accounts }, { data: txns, truncated: txnsTruncated }, { data: boxes }, { data: receivables, truncated: receivablesTruncated }, { data: amortizations }, { data: payables, truncated: payablesTruncated }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: accountingAccounts }, { data: payablePayments }, { data: paymentEvents }, { data: concepts }, { data: payableSettlementTotals, error: payableSettlementTotalsError }] = await Promise.all([
     supabase.from("bank_accounts").select("*").order("name"),
-    supabase.from("transactions").select("*, bank_accounts(name), cash_boxes(name)").order("created_at", { ascending: false }).limit(100),
+    readCappedRows((from, to) => supabase.from("transactions").select("*, bank_accounts(name), cash_boxes(name)").order("created_at", { ascending: false }).order("id").range(from, to), FINANCE_LIST_CAP),
     supabase.from("cash_boxes").select("*, branches(name)").order("name"),
-    supabase.from("receivables").select("*, sale_orders(order_no, sale_currency), customers(full_name)").order("created_at", { ascending: false }).limit(50),
-    supabase.from("amortizations").select("id, receivable_id, amount, paid_amount, status").order("due_date").order("created_at").order("id"),
-    supabase.from("payables").select("*, suppliers(name)").order("created_at", { ascending: false }).limit(50),
+    readCappedRows((from, to) => supabase.from("receivables").select("*, sale_orders(order_no, sale_currency), customers(full_name)").order("created_at", { ascending: false }).order("id").range(from, to), FINANCE_LIST_CAP),
+    // Todas las cuotas, por páginas: PostgREST corta cada respuesta en 1000 filas y los saldos de las cuentas saldrían incompletos.
+    readCappedRows((from, to) => supabase.from("amortizations").select("id, receivable_id, amount, paid_amount, status").order("due_date").order("created_at").order("id").range(from, to), 20_000),
+    readCappedRows((from, to) => supabase.from("payables").select("*, suppliers(name)").order("created_at", { ascending: false }).order("id").range(from, to), FINANCE_LIST_CAP),
     supabase.from("cost_centers").select("id, name").order("name"),
     supabase.from("suppliers").select("id, name").eq("is_active", true).order("name"),
     supabase.from("supplier_tax_documents").select("id, supplier_id, ncf, currency, exchange_rate").eq("record_status", "active").order("issue_date", { ascending: false }).limit(500),
@@ -182,6 +184,8 @@ export default async function FinancePage() {
         cashBoxOptions={cashBoxOptions}
         bankAccountOptions={bankAccountOptions}
         transferOptions={transferOptions}
+        truncated={{ transactions: txnsTruncated, receivables: receivablesTruncated, payables: payablesTruncated }}
+        listCap={FINANCE_LIST_CAP}
         today={today}
       />
     </div>

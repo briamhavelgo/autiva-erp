@@ -20,6 +20,7 @@ type Query = {
   select: (...args: unknown[]) => Query;
   eq: (column: string, value: unknown) => Query;
   neq: (column: string, value: unknown) => Query;
+  in: (column: string, values: unknown) => Query;
   is: (column: string, value: unknown) => Query;
   not: (column: string, operator: string, value: unknown) => Query;
   gte: (column: string, value: unknown) => Query;
@@ -43,6 +44,7 @@ function createQuery(result: QueryResult, agreementsFilters: Array<[string, unkn
     select: () => query,
     eq: filter,
     neq: filter,
+    in: filter,
     is: filter,
     not: () => query,
     gte: filter,
@@ -122,6 +124,35 @@ describe("GET /api/cron/notifications CRM agreements", () => {
     expect(response.status).toBe(200);
     expect(rpcMock).toHaveBeenCalledWith("expire_vehicle_reservations");
     expect((await response.json()).reservationsExpired).toBe(3);
+  });
+
+  it("marca las cuotas y cuentas vencidas de cada dealer y reporta cuántas", async () => {
+    rpcMock.mockImplementation(async (name: string) =>
+      name === "refresh_receivable_overdue"
+        ? { data: { installments_marked: 4, receivables_defaulted: 2 }, error: null }
+        : { data: 0, error: null });
+
+    const response = await GET(new Request("http://localhost/api/cron/notifications", {
+      headers: { authorization: "Bearer test-secret" }
+    }) as never);
+
+    expect(response.status).toBe(200);
+    expect(rpcMock).toHaveBeenCalledWith("refresh_receivable_overdue", { p_dealer_id: "dealer-1" });
+    const body = await response.json();
+    expect(body.overdueInstallmentsMarked).toBe(4);
+    expect(body.receivablesDefaulted).toBe(2);
+  });
+
+  it("si falla el proceso de vencidas, el cron termina igual", async () => {
+    rpcMock.mockImplementation(async (name: string) =>
+      name === "refresh_receivable_overdue" ? { data: null, error: { message: "boom" } } : { data: 0, error: null });
+
+    const response = await GET(new Request("http://localhost/api/cron/notifications", {
+      headers: { authorization: "Bearer test-secret" }
+    }) as never);
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).overdueInstallmentsMarked).toBe(0);
   });
 
   it("si falla el cierre de reservas, el cron termina igual y lo deja en el log", async () => {

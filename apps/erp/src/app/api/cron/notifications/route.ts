@@ -64,7 +64,7 @@ async function collectDailyAlerts(
       .from("amortizations")
       .select("amount, paid_amount, receivable_id")
       .eq("dealer_id", dealer.id)
-      .eq("status", "pending")
+      .in("status", ["pending", "overdue"])
       .lt("due_date", today)
   ]);
 
@@ -291,6 +291,27 @@ async function collectDailyAlerts(
   }), ...crmAlerts];
 }
 
+// Marca las cuotas vencidas y las cuentas por cobrar vencidas de cada dealer (hora de República Dominicana). Un fallo
+// en un dealer no detiene a los demás ni a las alertas: la próxima corrida lo recalcula.
+async function refreshOverdueReceivables(admin: ReturnType<typeof createSupabaseAdminClient>, dealers: DealerRow[]) {
+  const totals = { installmentsMarked: 0, receivablesDefaulted: 0 };
+  for (const dealer of dealers) {
+    try {
+      const { data, error } = await admin.rpc("refresh_receivable_overdue", { p_dealer_id: dealer.id });
+      if (error) throw new Error(error.message);
+      const result = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
+      totals.installmentsMarked += Number(result.installments_marked ?? 0) || 0;
+      totals.receivablesDefaulted += Number(result.receivables_defaulted ?? 0) || 0;
+    } catch (overdueError) {
+      logEvent("error", "receivable_overdue_refresh_failed", {
+        dealerId: dealer.id,
+        message: overdueError instanceof Error ? overdueError.message : "unknown"
+      });
+    }
+  }
+  return totals;
+}
+
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
   if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
@@ -309,6 +330,8 @@ export async function GET(request: NextRequest) {
     logEvent("error", "notification_cron_failed", { stage: "dealers", message: error.message });
     return NextResponse.json({ error: "No se pudieron leer los concesionarios" }, { status: 500 });
   }
+
+  const overdue = await refreshOverdueReceivables(admin, (dealers ?? []) as DealerRow[]);
 
   let created = 0;
   let emails = 0;
@@ -415,6 +438,7 @@ export async function GET(request: NextRequest) {
   }
 
   return NextResponse.json({
-    date, period, dealers: dealers?.length ?? 0, alerts: created, emails, skipped, claimAttachmentsPurged, reservationsExpired
+    date, period, dealers: dealers?.length ?? 0, alerts: created, emails, skipped, claimAttachmentsPurged, reservationsExpired,
+    overdueInstallmentsMarked: overdue.installmentsMarked, receivablesDefaulted: overdue.receivablesDefaulted
   });
 }
