@@ -127,7 +127,7 @@ export default async function ExpenseInvoicesPage({ searchParams }: { searchPara
             {view.rows.length ? view.rows.map((invoice) => (
               <TableRow key={invoice.id}>
                 <TableCell>{fmtDate(invoice.issueDate)}</TableCell>
-                <TableCell>{invoice.supplierName}</TableCell>
+                <TableCell>{invoice.supplierId ? <Link href={`/finance/suppliers/${invoice.supplierId}`} className="underline-offset-4 hover:underline">{invoice.supplierName}</Link> : invoice.supplierName}</TableCell>
                 <TableCell className="font-mono text-xs">{invoice.ncf}</TableCell>
                 <TableCell>{invoice.account ?? "-"}</TableCell>
                 <TableCell className="text-right">{fmtMoney(invoice.amount, invoice.currency)}</TableCell>
