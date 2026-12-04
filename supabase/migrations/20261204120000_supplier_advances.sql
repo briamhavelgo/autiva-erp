@@ -154,7 +154,7 @@ as $function$
   end
 $function$;
 
--- Disparador de payments: copia de `enqueue_payment_accounting_event` de 20261202160000; solo agrega el pago con método «advance».
+-- Disparador de payments: copia de `enqueue_payment_accounting_event` de 20261203130000; solo agrega el pago con método «advance».
 create or replace function public.enqueue_payment_accounting_event()
 returns trigger
 language plpgsql
@@ -200,7 +200,8 @@ begin
       ),
       new.currency,
       case when new.currency = 'DOP' then 1 else v_exchange_rate end,
-      jsonb_build_object('receivable_id', new.receivable_id, 'method', new.method),
+      jsonb_build_object('receivable_id', new.receivable_id, 'method', new.method)
+        || public.payment_account_overrides(new.dealer_id, v_settlement, new.bank_account_id, new.cash_box_id),
       v_order_id, v_invoice_id, v_vehicle_id, v_customer_id
     );
     perform public.process_accounting_event(v_event);

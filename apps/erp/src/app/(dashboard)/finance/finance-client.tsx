@@ -330,7 +330,7 @@ const boxColumns = (role: string): Column<BoxRow>[] => [
   }
 ];
 
-const receivableColumns = (role: string, cashBoxes: CashBoxOption[], today: string): Column<ReceivableRow>[] => [
+const receivableColumns = (role: string, cashBoxes: CashBoxOption[], bankAccounts: BankAccountOption[], today: string): Column<ReceivableRow>[] => [
   { key: "customer", header: "Cliente", sortValue: (r) => r.customer ?? "", cell: (r) => <span className="font-medium">{r.customer ?? "Consumidor final"}</span> },
   {
     key: "order_no",
@@ -372,6 +372,7 @@ const receivableColumns = (role: string, cashBoxes: CashBoxOption[], today: stri
             remaining={r.remaining}
             today={today}
             cashBoxes={cashBoxes}
+            bankAccounts={bankAccounts}
           />
         </RoleGate>
       ) : (
@@ -768,7 +769,7 @@ export function FinanceClient({
       <TabsContent value="receivables" className="space-y-4">
         <DataTable
           data={receivables}
-          columns={receivableColumns(role, cashBoxOptions, today)}
+          columns={receivableColumns(role, cashBoxOptions, bankAccountOptions, today)}
           emptyTitle="Sin cuentas por cobrar"
           pageSize={10}
         />
@@ -784,6 +785,7 @@ export function FinanceClient({
           toolbar={
             <div className="flex flex-wrap items-center gap-2">
             <Button asChild variant="outline"><Link href="/finance/expenses">Facturas de gasto</Link></Button>
+            <Button asChild variant="outline"><Link href="/finance/suppliers">Proveedores</Link></Button>
             <RoleGate role={role} module="finance">
               <FormDialog
                 title="Nueva cuenta por pagar"

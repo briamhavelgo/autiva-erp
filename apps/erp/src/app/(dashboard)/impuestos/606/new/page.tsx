@@ -22,7 +22,7 @@ export default async function NewSupplierTaxDocumentPage({ searchParams }: { sea
   const supabase = await createSupabaseServerClient();
 
   const [suppliersResult, ordersResult, vehicleOrdersResult, documentsResult] = await Promise.all([
-    supabase.from("suppliers").select("id, name, rnc").eq("dealer_id", dealerId).order("name").limit(500),
+    supabase.from("suppliers").select("id, name, rnc, document_type, payment_terms_days, default_expense_type, itbis_retention_pct, isr_retention_type").eq("dealer_id", dealerId).eq("is_active", true).order("name").limit(500),
     supabase.from("purchase_orders").select("id, po_no").eq("dealer_id", dealerId).order("created_at", { ascending: false }).limit(100),
     // `vehicles.dealer_invoice_no` no tiene SELECT para `authenticated` (la tabla usa permisos por columna): con el cliente de
     // sesión esta consulta falla y la página no carga. Se lee con el cliente de servidor, igual que la lista del 606, después de

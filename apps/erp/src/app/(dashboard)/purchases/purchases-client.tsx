@@ -84,12 +84,15 @@ export interface SupplierRow {
   is_dealer: boolean;
   is_foreign: boolean;
   country_code: string | null;
+  /** Un proveedor inactivo no se ofrece en órdenes nuevas; el de una orden existente se conserva. */
+  is_active: boolean;
 }
 
 const supplierType = (s: SupplierRow) => (s.is_dealer ? "Dealer o Concesionario" : s.is_auction ? "Subasta" : "Directo");
 
 function PurchaseOrderFields({ order, suppliers }: { order?: OrderRow; suppliers: SupplierRow[] }) {
   const prefix = order ? `po-${order.id}` : "po-new";
+  const offeredSuppliers = suppliers.filter((s) => s.is_active || s.id === order?.supplier_id);
   return (
     <div className="space-y-3">
       <div className="grid gap-2">
@@ -97,7 +100,7 @@ function PurchaseOrderFields({ order, suppliers }: { order?: OrderRow; suppliers
         <Select name="supplier_id" defaultValue={order?.supplier_id ?? ""} required>
           <SelectTrigger id={`${prefix}-supplier`} aria-label="Proveedor de la orden"><SelectValue placeholder="Selecciona" /></SelectTrigger>
           <SelectContent>
-            {suppliers.length ? suppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>) : <SelectEmpty>Registra un proveedor antes de crear la orden.</SelectEmpty>}
+            {offeredSuppliers.length ? offeredSuppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>) : <SelectEmpty>Registra un proveedor antes de crear la orden.</SelectEmpty>}
           </SelectContent>
         </Select>
       </div>
