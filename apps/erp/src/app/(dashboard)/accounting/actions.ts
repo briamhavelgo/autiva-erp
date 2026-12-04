@@ -11,6 +11,7 @@ import {
   type AccountingImportIssue
 } from "@/lib/accounting-imports";
 import { withPermission } from "@/lib/server-action";
+import { formatRecoveryResult, isAccountingRecoveryResult, type AccountingRecoveryResult } from "@/lib/accounting-recovery";
 
 const ACCOUNT_TYPES = ["asset", "liability", "equity", "income", "expense"] as const;
 const CURRENCIES = ["DOP", "USD"] as const;
@@ -495,6 +496,45 @@ export const retryAccountingEventAction = withPermission("finance", async (formD
   await logAudit({ action: "create", entity: "journal_entry", entityId: entryId, meta: { from_event: eventId }, dealerId });
   revalidatePath("/accounting");
   return { success: "Evento contabilizado" };
+});
+
+export const recoverFailedAccountingEventsAction = withPermission("finance", async (_formData: FormData, dealerId: string, userId: string) => {
+  let result: AccountingRecoveryResult;
+  try {
+    const response = await createSupabaseAdminClient().rpc("recover_failed_accounting_events", {
+      p_dealer_id: dealerId,
+      p_limit: 25
+    });
+    if (response.error || !isAccountingRecoveryResult(response.data)) {
+      return { error: "No se pudo completar la recuperación. Inténtalo más tarde." };
+    }
+    result = response.data;
+  } catch {
+    return { error: "No se pudo completar la recuperación. Inténtalo más tarde." };
+  }
+
+  await logAudit({
+    action: "update",
+    entity: "accounting_event_recovery",
+    meta: {
+      failed_at_start: result.failed_at_start,
+      attempted: result.attempted,
+      recovered: result.recovered,
+      still_failed: result.still_failed,
+      not_attempted_limit: result.not_attempted_limit,
+      skipped_concurrent: result.skipped_concurrent,
+      batch_limit: result.batch_limit
+    },
+    dealerId,
+    actorId: userId
+  });
+  revalidatePath("/accounting");
+  revalidatePath("/accounting/event-reconciliation");
+
+  const message = formatRecoveryResult(result);
+  return result.recovered === 0 && result.attempted > 0
+    ? { error: message, recovery: result }
+    : { success: message, recovery: result };
 });
 
 export const reverseJournalEntryAction = withPermission("finance", async (formData: FormData, dealerId: string) => {

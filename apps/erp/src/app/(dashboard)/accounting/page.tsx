@@ -14,7 +14,7 @@ export default async function AccountingPage() {
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: accounts }, { data: periods }, { data: entries }, { data: postingRules }, { data: accountingEvents }, { data: activeProfile }, { data: reconciliationRows }, { data: journalReasons }] = await Promise.all([
+  const [{ data: accounts }, { data: periods }, { data: entries }, { data: postingRules }, { data: accountingEvents }, { data: activeProfile }, { data: reconciliationRows }, { data: journalReasons }, { count: failedAccountingEventsCount }] = await Promise.all([
     supabase.from("accounting_accounts").select("id, code, name, type, parent_id, is_active, is_postable").eq("dealer_id", dealerId).order("code"),
     supabase.from("accounting_periods").select("id, name, starts_on, ends_on, status").eq("dealer_id", dealerId).order("starts_on", { ascending: false }),
     supabase
@@ -24,10 +24,11 @@ export default async function AccountingPage() {
       .order("entry_no", { ascending: false })
       .limit(100),
     supabase.from("accounting_posting_rules").select("id, event_type, role, side, account_id").eq("dealer_id", dealerId).order("event_type").order("role"),
-    supabase.from("accounting_event_outbox").select("id, event_type, source_type, source_id, status, attempts, last_error, created_at").eq("dealer_id", dealerId).order("created_at", { ascending: false }).limit(50),
+    supabase.from("accounting_event_outbox").select("id, event_type, source_type, source_id, status, attempts, created_at").eq("dealer_id", dealerId).order("created_at", { ascending: false }).limit(50),
     supabase.from("dealer_accounting_profiles").select("version, framework_name, effective_from").eq("dealer_id", dealerId).eq("status", "active").maybeSingle(),
     supabase.rpc("get_accounting_event_reconciliation", {}),
-    supabase.from("journal_reasons").select("name").eq("dealer_id", dealerId).order("name")
+    supabase.from("journal_reasons").select("name").eq("dealer_id", dealerId).order("name"),
+    supabase.from("accounting_event_outbox").select("id", { count: "exact", head: true }).eq("dealer_id", dealerId).eq("status", "failed")
   ]);
 
   const entryIds = (entries ?? []).map((entry) => entry.id);
@@ -87,6 +88,7 @@ export default async function AccountingPage() {
       <div className="mb-4 flex flex-wrap gap-2">
         <Button asChild variant="outline" size="sm"><Link href="/accounting/settings">Configuración contable</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/catalog">Importar catálogo contable</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/concepts">Conceptos contables</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/imports">Importar apertura y auxiliares</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/journal">Libro diario</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/ledger">Libro mayor</Link></Button>
@@ -107,6 +109,8 @@ export default async function AccountingPage() {
         periods={periods ?? []}
         postingRules={postingRules ?? []}
         accountingEvents={accountingEvents ?? []}
+        failedAccountingEventsCount={failedAccountingEventsCount}
+        role={session.profile.role}
         reasons={(journalReasons ?? []).map((reason) => reason.name)}
         reconciliationRows={(reconciliationRows ?? []).slice(0, 50)}
         entries={(entries ?? []).map((entry) => {

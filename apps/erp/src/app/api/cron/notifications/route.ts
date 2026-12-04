@@ -176,6 +176,13 @@ async function collectDailyAlerts(
     reports.push({ label: "609", exists: (report609.count ?? 0) > 0 });
   }
 
+  // Series NCF tradicionales (B01, B02, B14, B15): avisan cuando quedan pocos números o falta poco para el vencimiento.
+  const { data: fiscalSeries } = await admin
+    .from("ncf_sequences")
+    .select("id, ncf_type, prefix, current, enabled, range_start, range_end, expires_at, authorization_number")
+    .eq("dealer_id", dealer.id)
+    .eq("enabled", true);
+
   const [{ data: ecfSequences }, { data: b17Sequence }] = await Promise.all([
     admin
       .from("ecf_sequences")
@@ -269,7 +276,18 @@ async function collectDailyAlerts(
     lowStock: { available: available ?? 0, threshold },
     aged: { count: aged ?? 0, days: agedDays },
     missingFiscal: reports.filter((report) => !report.exists).map((report) => report.label),
-    ecf
+    ecf,
+    fiscalSeries: (fiscalSeries ?? []).map((row) => ({
+      id: row.id,
+      ncfType: row.ncf_type,
+      prefix: row.prefix,
+      current: row.current,
+      enabled: row.enabled,
+      rangeStart: row.range_start,
+      rangeEnd: row.range_end,
+      expiresAt: row.expires_at,
+      authorizationNumber: row.authorization_number
+    }))
   }), ...crmAlerts];
 }
 
