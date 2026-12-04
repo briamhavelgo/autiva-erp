@@ -53,7 +53,7 @@ select ok(not has_table_privilege('anon', 'public.supplier_tax_606_reports', 'se
 select ok(not has_table_privilege('authenticated', 'public.supplier_tax_606_reports', 'insert,update,delete'), 'report mutations stay in checked server actions');
 select ok((select not public from storage.buckets where id = 'tax-documents'), '606 report artifacts use the private tax bucket');
 select ok((select allowed_mime_types @> array['text/plain'] from storage.buckets where id = 'tax-documents'), 'private tax bucket accepts 606 TXT artifacts');
-select ok(not has_function_privilege('authenticated', 'public.record_supplier_payable_payment(uuid, uuid, uuid, uuid, numeric, date, text, text, uuid, smallint, numeric, numeric, smallint, numeric, uuid)', 'execute'), 'authenticated users cannot call the service payment RPC directly');
+select ok(not has_function_privilege('authenticated', 'public.record_supplier_payable_payment(uuid, uuid, uuid, uuid, numeric, date, text, text, uuid, smallint, numeric, numeric, smallint, numeric, uuid, uuid, text)', 'execute'), 'authenticated users cannot call the service payment RPC directly');
 select ok(not has_function_privilege('authenticated', 'public.void_supplier_payable_payment(uuid, uuid, uuid, text)', 'execute'), 'authenticated users cannot call the service void RPC directly');
 
 set local role authenticated;

@@ -17,7 +17,7 @@ export default async function ReceivableDetailPage({ params }: { params: Promise
     .maybeSingle();
   if (!receivable) notFound();
 
-  const [{ data: amortizations }, { data: payments }, { data: cashBoxes }] = await Promise.all([
+  const [{ data: amortizations }, { data: payments }, { data: cashBoxes }, { data: bankAccounts }] = await Promise.all([
     supabase
       .from("amortizations")
       .select("id, due_date, amount, paid_amount, itbis_retained, status")
@@ -25,19 +25,25 @@ export default async function ReceivableDetailPage({ params }: { params: Promise
       .order("due_date"),
     supabase
       .from("payments")
-      .select("id, date, created_at, amount, itbis_retained, method, note, profiles!payments_created_by_fkey(full_name)")
+      .select("id, date, created_at, amount, itbis_retained, method, note, reference, amortization_id, bank_account_id, cash_box_id, profiles!payments_created_by_fkey(full_name)")
       .eq("receivable_id", id)
       .eq("record_status", "active")
       .order("created_at", { ascending: false }),
     supabase
       .from("cash_boxes")
       .select("id, name, currency, is_active, open_at, closed_at")
+      .order("name"),
+    supabase
+      .from("bank_accounts")
+      .select("id, name, currency, is_active")
       .order("name")
   ]);
 
   const paid = (amortizations ?? []).reduce((sum, a) => sum + Number(a.paid_amount ?? 0), 0);
   const total = Number(receivable.total);
   const today = new Date().toISOString().slice(0, 10);
+  const cashBoxNames = new Map((cashBoxes ?? []).map((box) => [box.id, box.name]));
+  const bankNames = new Map((bankAccounts ?? []).map((bank) => [bank.id, bank.name]));
 
   return (
     <div>
@@ -82,11 +88,18 @@ export default async function ReceivableDetailPage({ params }: { params: Promise
           itbisRetained: Number(p.itbis_retained ?? 0),
           method: p.method,
           note: p.note,
-          createdBy: p.profiles?.full_name ?? null
+          createdBy: p.profiles?.full_name ?? null,
+          reference: p.reference ?? null,
+          destination:
+            (p.bank_account_id ? bankNames.get(p.bank_account_id) : p.cash_box_id ? cashBoxNames.get(p.cash_box_id) : null) ?? null,
+          canVoid: p.amortization_id !== null
         }))}
         cashBoxes={(cashBoxes ?? [])
           .filter((box) => box.is_active && box.open_at && !box.closed_at)
           .map((box) => ({ id: box.id, name: box.name, currency: box.currency }))}
+        bankAccounts={(bankAccounts ?? [])
+          .filter((bank) => bank.is_active)
+          .map((bank) => ({ id: bank.id, name: bank.name, currency: bank.currency }))}
         today={today}
       />
     </div>
