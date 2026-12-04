@@ -136,6 +136,7 @@ export default async function FinancePage() {
             due_date: p.due_date,
             status: p.status,
             payment_id: randomUUID(),
+            supplier_tax_document_id: p.supplier_tax_document_id,
             taxDocuments: (taxDocuments ?? []).filter((document) => p.supplier_id !== null && document.supplier_id === p.supplier_id && document.currency === p.currency).map((document) => ({ id: document.id, ncf: document.ncf, currency: document.currency, exchange_rate: Number(document.exchange_rate) })),
             today
           };

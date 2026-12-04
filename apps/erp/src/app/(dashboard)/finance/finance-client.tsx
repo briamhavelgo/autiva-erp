@@ -10,6 +10,8 @@ import { StatusBadge } from "@/components/status-badge";
 import { RoleGate } from "@/components/role-gate";
 import { HelpLabel } from "@/components/help-label";
 import { PAYABLE_STATUS_LABELS, PAYABLE_STATUS_VARIANTS, payableStatusKey } from "@/lib/expense-invoices";
+import { payableEditability } from "@/lib/payable-edit";
+import { CancelPayableDialog, EditPayableDialog } from "./payable-edit-dialogs";
 import { NewSupplierDialog } from "@/components/new-supplier-dialog";
 import { fmtMoney, fmtMoneyDecimal, fmtDate } from "@/lib/format";
 import type { ActionResult } from "@/lib/use-toast-action";
@@ -116,6 +118,8 @@ export interface PayableRow {
   due_date: string | null;
   status: string;
   payment_id: string;
+  /** Factura 606 de la que nació la cuenta; null si se registró a mano. */
+  supplier_tax_document_id: string | null;
   taxDocuments: SupplierTaxDocumentOption[];
   today: string;
 }
@@ -419,7 +423,7 @@ const commissionColumns = (role: string): Column<CommissionRow>[] => [
   }
 ];
 
-const payableColumns = (role: string, cashBoxes: CashBoxOption[]): Column<PayableRow>[] => [
+const payableColumns = (role: string, cashBoxes: CashBoxOption[], suppliers: { id: string; name: string }[]): Column<PayableRow>[] => [
   { key: "description", header: "Descripción", cell: (p) => <span className="max-w-[260px] truncate">{p.description}</span> },
   { key: "supplier", header: "Proveedor", cell: (p) => <span className="text-muted-foreground">{p.supplier ?? "-"}</span> },
   { key: "amount", header: "Monto", className: "text-right", sortValue: (p) => p.amount, cell: (p) => fmtMoney(p.amount, p.currency) },
@@ -442,22 +446,35 @@ const payableColumns = (role: string, cashBoxes: CashBoxOption[]): Column<Payabl
   {
     key: "action",
     header: "Acción",
-    cell: (p) =>
-      p.status !== "paid" && p.status !== "cancelled" && p.remaining > 0 ? (
+    cell: (p) => {
+      if (p.status === "cancelled") return <span className="text-xs text-muted-foreground">Cancelada</span>;
+      if (p.status === "paid" || p.remaining <= 0) return <span className="text-xs text-muted-foreground">Pagado</span>;
+      const editability = payableEditability({ status: p.status, paid: p.paid, supplierTaxDocumentId: p.supplier_tax_document_id });
+      return (
         <RoleGate role={role} module="finance">
-          <RecordPayablePayment
-            payableId={p.id}
-            paymentId={p.payment_id}
-            currency={p.currency}
-            remaining={p.remaining}
-            today={p.today}
-            documents={p.taxDocuments}
-            cashBoxes={cashBoxes}
-          />
+          <div className="flex flex-wrap items-center gap-1">
+            <RecordPayablePayment
+              payableId={p.id}
+              paymentId={p.payment_id}
+              currency={p.currency}
+              remaining={p.remaining}
+              today={p.today}
+              documents={p.taxDocuments}
+              cashBoxes={cashBoxes}
+            />
+            {editability.editable ? (
+              <>
+                <EditPayableDialog
+                  payable={{ id: p.id, description: p.description, amount: p.amount, currency: p.currency, due_date: p.due_date, supplier_id: p.supplier_id }}
+                  suppliers={suppliers}
+                />
+                <CancelPayableDialog payableId={p.id} />
+              </>
+            ) : null}
+          </div>
         </RoleGate>
-      ) : (
-        <span className="text-xs text-muted-foreground">Pagado</span>
-      )
+      );
+    }
   }
 ];
 
@@ -759,7 +776,7 @@ export function FinanceClient({
       <TabsContent value="payables" className="space-y-4">
         <DataTable
           data={payables}
-          columns={payableColumns(role, cashBoxOptions)}
+          columns={payableColumns(role, cashBoxOptions, selectableSuppliers)}
           searchKeys={["description", "supplier"]}
           emptyTitle="Sin cuentas por pagar"
           pageSize={10}
