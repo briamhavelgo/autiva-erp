@@ -88,6 +88,7 @@ export const SOURCE_TYPE_LABELS: Record<string, string> = {
   invoice_cost: "Costo de venta",
   payment_collection: "Cobro",
   payment_supplier: "Pago a suplidor",
+  supplier_advance: "Anticipo a suplidor",
   supplier_tax_document: "Compra a suplidor",
   supplier_tax_payment: "Pago de compra",
   commission_accrued: "Comisión causada",
