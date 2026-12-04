@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(10);
+select plan(11);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -91,6 +91,30 @@ select throws_ok(
   '42501', 'Not authorized to resolve bank statement matches',
   'finance actor cannot repair a different dealer'
 );
+select set_config('autiva.test.bank_state_before', (
+  select jsonb_build_object(
+    'balance', b.balance,
+    'amount', t.amount,
+    'journal_entries', (
+      select count(*) from public.journal_entries e
+      where e.dealer_id = t.dealer_id and e.source_type = 'manual_transaction' and e.source_id = t.id
+    ),
+    'journal_lines', (
+      select count(*) from public.journal_lines jl
+      join public.journal_entries e on e.dealer_id = jl.dealer_id and e.id = jl.entry_id
+      where e.dealer_id = t.dealer_id and e.source_type = 'manual_transaction' and e.source_id = t.id
+    )
+  )::text
+  from public.bank_accounts b
+  join public.transactions t on t.bank_account_id = b.id
+  where b.id = 'd1650000-0000-4000-8000-000000000101'
+    and t.id = 'd1650000-0000-4000-8000-000000000201'
+), true);
+select is(
+  (current_setting('autiva.test.bank_state_before')::jsonb)->'balance',
+  '150.00'::jsonb,
+  'the transaction insert trigger has already added 25 to the opening 125 before the repair RPC'
+);
 select is(
   public.resolve_duplicate_bank_statement_match(
     'd1650000-0000-4000-8000-000000000001', 'd1650000-0000-4000-8000-000000000401'
@@ -133,10 +157,25 @@ select is(
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"d1650000-0000-4000-8000-000000000011","role":"authenticated"}', true);
 select is(
-  (select balance from public.bank_accounts where id = 'd1650000-0000-4000-8000-000000000101')
-  + (select amount from public.transactions where id = 'd1650000-0000-4000-8000-000000000201'),
-  150.00::numeric,
-  'repair does not modify the bank balance or transaction'
+  (select jsonb_build_object(
+    'balance', b.balance,
+    'amount', t.amount,
+    'journal_entries', (
+      select count(*) from public.journal_entries e
+      where e.dealer_id = t.dealer_id and e.source_type = 'manual_transaction' and e.source_id = t.id
+    ),
+    'journal_lines', (
+      select count(*) from public.journal_lines jl
+      join public.journal_entries e on e.dealer_id = jl.dealer_id and e.id = jl.entry_id
+      where e.dealer_id = t.dealer_id and e.source_type = 'manual_transaction' and e.source_id = t.id
+    )
+  )
+  from public.bank_accounts b
+  join public.transactions t on t.bank_account_id = b.id
+  where b.id = 'd1650000-0000-4000-8000-000000000101'
+    and t.id = 'd1650000-0000-4000-8000-000000000201'),
+  current_setting('autiva.test.bank_state_before')::jsonb,
+  'repair leaves the pre-RPC bank balance, transaction amount, and accounting entries unchanged'
 );
 select is(
   (select count(*)::int from public.bank_statement_lines

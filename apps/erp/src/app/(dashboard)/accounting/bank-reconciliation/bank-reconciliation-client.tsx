@@ -8,6 +8,7 @@ import {
   discardBankLineAction,
   importBankStatementAction,
   matchBankLineAction,
+  resolveDuplicateBankStatementMatchAction,
   reverseBankImportAction
 } from "./actions";
 
@@ -41,6 +42,12 @@ interface LineRow {
   candidates: Array<{ id: string; date: string; note: string | null; amountCents: number }>;
 }
 
+interface ConflictGroup {
+  transactionId: string;
+  transactionLabel: string;
+  lines: Array<{ id: string; postedOn: string; reference: string | null; importId: string }>;
+}
+
 const STATUS_LABELS: Record<string, string> = {
   imported: "Importada",
   reversed: "Revertida",
@@ -62,7 +69,9 @@ export function BankReconciliationClient({
   previousHref,
   nextHref,
   imports,
-  lines
+  lines,
+  conflictGroups,
+  canEdit
 }: {
   accounts: BankAccountOption[];
   selectedAccountId: string;
@@ -75,6 +84,7 @@ export function BankReconciliationClient({
     statementBalance: number | null;
     inTransit: number;
     reconciledCount: number;
+    conflictCount: number;
     currency: string;
   };
   page: number;
@@ -84,11 +94,14 @@ export function BankReconciliationClient({
   nextHref?: string;
   imports: ImportRow[];
   lines: LineRow[];
+  conflictGroups: ConflictGroup[];
+  canEdit: boolean;
 }) {
   const importAction = useToastAction(importBankStatementAction);
   const matchAction = useToastAction(matchBankLineAction);
   const discardAction = useToastAction(discardBankLineAction);
   const reverseAction = useToastAction(reverseBankImportAction);
+  const resolveConflictAction = useToastAction(resolveDuplicateBankStatementMatchAction);
   const exportUrl = (format: "csv" | "xlsx") =>
     `/api/finance/movements/export?bank_account_id=${encodeURIComponent(selectedAccountId)}&from=${exportFrom}&to=${exportTo}&format=${format}`;
 
@@ -115,13 +128,53 @@ export function BankReconciliationClient({
         </CardContent>
       </Card>
 
-      <section aria-label="Resumen del mes" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <section aria-label="Resumen del mes" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Saldo al {exportTo}</p><p className="font-semibold">{fmtMoney(summary.closingBookBalance, summary.currency)}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Saldo actual</p><p className="font-semibold">{fmtMoney(summary.currentBookBalance, summary.currency)}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Según extracto</p><p className="font-semibold">{summary.statementBalance == null ? "—" : fmtMoney(summary.statementBalance, summary.currency)}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">En tránsito</p><p className="font-semibold">{summary.inTransit}</p></CardContent></Card>
-        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Líneas conciliadas</p><p className="font-semibold">{summary.reconciledCount}</p></CardContent></Card>
+        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Transacciones conciliadas</p><p className="font-semibold">{summary.reconciledCount}</p></CardContent></Card>
+        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">En conflicto</p><p className="font-semibold">{summary.conflictCount}</p></CardContent></Card>
       </section>
+
+      {conflictGroups.length > 0 ? (
+        <Card>
+          <CardHeader><CardTitle>Vínculos bancarios en conflicto</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            {conflictGroups.map((group) => (
+              <div key={group.transactionId} className="space-y-2 rounded-lg border p-3 text-sm">
+                <p className="font-medium">{group.transactionLabel}</p>
+                {canEdit ? (
+                  <>
+                    <p className="text-muted-foreground">Selecciona qué línea conservar vinculada:</p>
+                    <form action={resolveConflictAction.submit} className="space-y-2">
+                      {group.lines.map((line) => (
+                        <label key={line.id} className="flex items-start gap-2 rounded-md border p-2">
+                          <input type="radio" name="line_id" value={line.id} required className="mt-1" />
+                          <span>
+                            {line.postedOn} · Ref: {line.reference ?? "—"}
+                            <span className="block text-xs text-muted-foreground">Importación {line.importId.slice(0, 8)}</span>
+                          </span>
+                        </label>
+                      ))}
+                      <p role="status" className="text-muted-foreground">
+                        Al conservar este vínculo, las demás líneas del grupo volverán a pendiente.
+                      </p>
+                      <Button type="submit" size="sm" disabled={resolveConflictAction.pending}>
+                        {resolveConflictAction.pending ? "Resolviendo…" : "Conservar vínculo seleccionado"}
+                      </Button>
+                    </form>
+                  </>
+                ) : (
+                  <p role="status" className="text-muted-foreground">
+                    Solo lectura: solicita a un usuario con permisos de finanzas que resuelva el conflicto.
+                  </p>
+                )}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader><CardTitle>Importar extracto bancario (CSV)</CardTitle></CardHeader>

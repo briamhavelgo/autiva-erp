@@ -8010,6 +8010,10 @@ export type Database = {
         Args: { p_expires_on: string; p_reservation_id: string }
         Returns: undefined
       }
+      resolve_duplicate_bank_statement_match: {
+        Args: { p_dealer_id: string; p_line_id: string }
+        Returns: number
+      }
       reassign_warehouse_part_vin: {
         Args: { p_part_id: string; p_reason?: string; p_vin: string }
         Returns: string
