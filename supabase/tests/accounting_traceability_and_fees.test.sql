@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(13);
+select plan(14);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -28,12 +28,39 @@ values
   ('c1111111-1111-4111-8111-000000000108', 'c1111111-1111-4111-8111-000000000001', '2350', 'Consignación por pagar', 'liability'),
   ('c1111111-1111-4111-8111-000000000109', 'c1111111-1111-4111-8111-000000000001', '4150', 'Comisión consignación', 'income');
 
+set local role service_role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select lives_ok(
+  $$select public.save_accounting_posting_rules(
+    'c1111111-1111-4111-8111-000000000001',
+    '[
+      {"event_type":"sale_credit","role":"accounts_receivable","account_id":"c1111111-1111-4111-8111-000000000101"},
+      {"event_type":"sale_credit","role":"sales_revenue","account_id":"c1111111-1111-4111-8111-000000000105"},
+      {"event_type":"sale_credit","role":"tax_payable","account_id":"c1111111-1111-4111-8111-000000000103"},
+      {"event_type":"sale_credit","role":"fees_payable","account_id":"c1111111-1111-4111-8111-000000000104"}
+    ]'::jsonb)$$,
+  'service role saves the sale rules including fees_payable through the RPC'
+);
+reset role;
+
+-- Keep unrelated posting assertions runnable on the pre-fix schema after the
+-- RPC regression above records its expected pgTAP failure.
+insert into public.accounting_posting_rules (dealer_id, event_type, role, account_id)
+select 'c1111111-1111-4111-8111-000000000001', 'sale_credit', rule.role, rule.account_id
+from (values
+  ('accounts_receivable', 'c1111111-1111-4111-8111-000000000101'::uuid),
+  ('sales_revenue', 'c1111111-1111-4111-8111-000000000105'::uuid),
+  ('tax_payable', 'c1111111-1111-4111-8111-000000000103'::uuid),
+  ('fees_payable', 'c1111111-1111-4111-8111-000000000104'::uuid)
+) as rule(role, account_id)
+where not exists (
+  select 1 from public.accounting_posting_rules
+  where dealer_id = 'c1111111-1111-4111-8111-000000000001'
+    and event_type = 'sale_credit' and role = 'fees_payable'
+);
+
 insert into public.accounting_posting_rules (dealer_id, event_type, role, account_id)
 values
-  ('c1111111-1111-4111-8111-000000000001', 'sale_credit', 'accounts_receivable', 'c1111111-1111-4111-8111-000000000101'),
-  ('c1111111-1111-4111-8111-000000000001', 'sale_credit', 'sales_revenue', 'c1111111-1111-4111-8111-000000000105'),
-  ('c1111111-1111-4111-8111-000000000001', 'sale_credit', 'tax_payable', 'c1111111-1111-4111-8111-000000000103'),
-  ('c1111111-1111-4111-8111-000000000001', 'sale_credit', 'fees_payable', 'c1111111-1111-4111-8111-000000000104'),
   ('c1111111-1111-4111-8111-000000000001', 'cost_of_sale', 'cost_of_sales', 'c1111111-1111-4111-8111-000000000106'),
   ('c1111111-1111-4111-8111-000000000001', 'cost_of_sale', 'inventory', 'c1111111-1111-4111-8111-000000000102'),
   ('c1111111-1111-4111-8111-000000000001', 'customer_collection', 'bank', 'c1111111-1111-4111-8111-000000000107'),
