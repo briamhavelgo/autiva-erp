@@ -17,6 +17,9 @@ import {
 } from "@/lib/referrals";
 import { RESERVATION_STATUSES, RESERVATION_STATUS_LABELS } from "@/lib/vehicle-reservations";
 import {
+  fetchPayablesAgingReport, fetchPayablesStatementReport, fetchPayablesSupplierOptions, PAYABLES_STATEMENT_TYPE_LABELS
+} from "@/lib/payables-reports";
+import {
   buildReportExportHref,
   fetchConsignmentsReport,
   fetchCostOfSalesReport,
@@ -45,6 +48,8 @@ const STATUS_OPTIONS: Record<OperationalReport, StatusOption[]> = {
   "receivables-statement": [],
   "receivables-receipts": [["active", "Activo"], ["voided", "Anulado"]],
   "receivables-by-client": [["active", "Activa"], ["defaulted", "Vencida"], ["paid", "Pagada"], ["cancelled", "Cerrada"]],
+  "payables-aging": [],
+  "payables-statement": [],
   inventory: Object.entries(VEHICLE_STATUS_LABELS),
   consignments: Object.entries(CONSIGNMENT_STATUS_LABELS),
   "cost-of-sales": [["validated", "Validado"], ["pending", "Pendiente"]],
@@ -66,8 +71,10 @@ const CUSTOMER_FILTER_REPORTS = new Set<OperationalReport>([
   "receivables-aging", "receivables-statement", "receivables-receipts", "receivables-by-client"
 ]);
 const CURRENCY_FILTER_REPORTS = new Set<OperationalReport>([
-  "receivables", "receivables-aging", "receivables-statement", "receivables-receipts", "receivables-by-client"
+  "receivables", "receivables-aging", "receivables-statement", "receivables-receipts", "receivables-by-client",
+  "payables-aging", "payables-statement"
 ]);
+const SUPPLIER_FILTER_REPORTS = new Set<OperationalReport>(["payables-aging", "payables-statement"]);
 /** Reportes con filtro por dealer aliado y por responsable. */
 const ALLIANCE_REPORTS = new Set<OperationalReport>(["dealer-reservations", "referrals"]);
 
@@ -94,8 +101,10 @@ export default async function OperationalReportPage({
   const filters = parseReportFilters(await searchParams);
   const exportHref = buildReportExportHref(`/api/reports/${report}`, filters);
   const noVinHistory = report === "vehicle-history" && !filters.vin;
-  const showDateRange = report !== "receivables-aging" && report !== "receivables-statement";
+  const showDateRange = !["receivables-aging", "receivables-statement", "payables-aging", "payables-statement"].includes(report);
+  const needsSupplier = report === "payables-statement" && !filters.supplierId;
   let customerOptions: Array<{ id: string; full_name: string }> = [];
+  let supplierOptions: Array<{ id: string; name: string }> = [];
   let allianceOptions: Awaited<ReturnType<typeof fetchAllianceFilterOptions>> = { alliedDealers: [], responsibles: [] };
   let summary: ReportSummaryItem[] = [];
   let headers: string[] = noVinHistory ? [...OPERATIONAL_REPORT_HEADERS["vehicle-history"]] : [];
@@ -105,6 +114,9 @@ export default async function OperationalReportPage({
     const supabase = await createSupabaseServerClient();
     if (CUSTOMER_FILTER_REPORTS.has(report)) {
       customerOptions = await fetchReceivablesCustomerOptions(supabase, session.profile.dealer_id!);
+    }
+    if (SUPPLIER_FILTER_REPORTS.has(report)) {
+      supplierOptions = await fetchPayablesSupplierOptions(supabase, session.profile.dealer_id!);
     }
     if (ALLIANCE_REPORTS.has(report)) {
       allianceOptions = await fetchAllianceFilterOptions(supabase, session.profile.dealer_id!);
@@ -135,7 +147,7 @@ export default async function OperationalReportPage({
       const data = await fetchReceivablesAgingReport(supabase, session.profile.dealer_id!, filters);
       headers = [...OPERATIONAL_REPORT_HEADERS["receivables-aging"]];
       rows = data.map((row) => ({ id: row.id, cells: [
-        row.customer, row.currency, money(row.age_0_30, row.currency), money(row.age_31_60, row.currency),
+        row.customer, row.currency, money(row.age_current, row.currency), money(row.age_1_30, row.currency), money(row.age_31_60, row.currency),
         money(row.age_61_90, row.currency), money(row.age_over_90, row.currency), money(row.balance_amount, row.currency)
       ] }));
       break;
@@ -170,6 +182,29 @@ export default async function OperationalReportPage({
       rows = data.map((row) => ({ id: row.id, cells: [
         row.customer, row.currency, money(row.total_amount, row.currency), money(row.applied_amount, row.currency),
         money(row.balance_amount, row.currency), row.document_count
+      ] }));
+      break;
+    }
+    case "payables-aging": {
+      const data = await fetchPayablesAgingReport(supabase, session.profile.dealer_id!, filters);
+      headers = [...OPERATIONAL_REPORT_HEADERS["payables-aging"]];
+      rows = data.map((row) => ({ id: row.id, cells: [
+        row.supplier, row.currency, money(row.age_0_30, row.currency), money(row.age_31_60, row.currency),
+        money(row.age_61_90, row.currency), money(row.age_over_90, row.currency), money(row.overdue_amount, row.currency),
+        money(row.balance_amount, row.currency)
+      ] }));
+      break;
+    }
+    case "payables-statement": {
+      headers = [...OPERATIONAL_REPORT_HEADERS["payables-statement"]];
+      if (!filters.supplierId) break;
+      const data = await fetchPayablesStatementReport(supabase, session.profile.dealer_id!, filters);
+      rows = data.map((row) => ({ id: row.id, cells: [
+        fmtDate(row.date), PAYABLES_STATEMENT_TYPE_LABELS[row.type], row.supplier,
+        <Link className="underline underline-offset-2" href="/finance" key="payable">CxP · {row.payable_id.slice(0, 8)}</Link>,
+        row.description || "—", row.due_date ? fmtDate(row.due_date) : "—", row.method || "—", row.currency,
+        row.debit_amount ? money(row.debit_amount, row.currency) : "—", row.credit_amount ? money(row.credit_amount, row.currency) : "—",
+        money(row.balance_amount, row.currency)
       ] }));
       break;
     }
@@ -287,6 +322,18 @@ export default async function OperationalReportPage({
                 </Select>
               </div>
             ) : null}
+            {SUPPLIER_FILTER_REPORTS.has(report) ? (
+              <div className="space-y-1">
+                <Label htmlFor="supplierId">Proveedor{report === "payables-statement" ? " *" : ""}</Label>
+                <Select name="supplierId" defaultValue={filters.supplierId ?? "all"} required={report === "payables-statement"}>
+                  <SelectTrigger id="supplierId"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{report === "payables-statement" ? "Selecciona un proveedor" : "Todos los proveedores"}</SelectItem>
+                    {supplierOptions.map((supplier) => <SelectItem key={supplier.id} value={supplier.id}>{supplier.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
             {CURRENCY_FILTER_REPORTS.has(report) ? (
               <div className="space-y-1">
                 <Label htmlFor="currency">Moneda</Label>
@@ -342,7 +389,9 @@ export default async function OperationalReportPage({
             ))}
             <div className="flex items-end gap-2">
               <Button type="submit" size="sm">Filtrar</Button>
-              {report === "receivables-statement" && !filters.customerId ? (
+              {needsSupplier ? (
+                <Button size="sm" variant="outline" disabled>Selecciona un proveedor</Button>
+              ) : report === "receivables-statement" && !filters.customerId ? (
                 <Button size="sm" variant="outline" disabled>Selecciona un cliente</Button>
               ) : (
                 <Button asChild size="sm" variant="outline"><Link href={exportHref}>Exportar CSV</Link></Button>
@@ -384,8 +433,11 @@ export default async function OperationalReportPage({
           {report === "sales" ? <p className="mt-3 text-xs text-muted-foreground">El desglose de cargos solo se muestra cuando quedó guardado en la factura.</p> : null}
           {report === "inventory" ? <p className="mt-3 text-xs text-muted-foreground">El precio de compra es solo una referencia; el costo usa componentes capitalizados y validados. Los costos abiertos quedan pendientes.</p> : null}
           {report === "consignments" ? <p className="mt-3 text-xs text-muted-foreground">El saldo del propietario se deja sin determinar porque no hay un saldo de liquidación persistido en esta fuente.</p> : null}
-          {report === "receivables-aging" ? <p className="mt-3 text-xs text-muted-foreground">La antigüedad se cuenta desde el inicio de la CxC. El saldo usa aplicaciones actuales de amortizaciones; el esquema no conserva saldos históricos al corte.</p> : null}
+          {report === "receivables-aging" ? <p className="mt-3 text-xs text-muted-foreground">La antigüedad se cuenta desde el vencimiento de cada cuota: «Por vencer» son las cuotas que vencen en la fecha de corte o después. El saldo usa aplicaciones actuales de las cuotas; el esquema no conserva saldos históricos al corte. Lo que no está cubierto por cuotas se mide desde el inicio de la CxC.</p> : null}
           {report === "receivables-statement" ? <p className="mt-3 text-xs text-muted-foreground">Los vencimientos son informativos; el saldo cambia por CxC y recibos activos con vínculo a receivable_id. Los anticipos no aplicados no reducen el saldo.</p> : null}
+          {needsSupplier ? <p className="mt-3 text-sm text-muted-foreground">Selecciona un proveedor para consultar su estado de cuenta.</p> : null}
+          {report === "payables-aging" ? <p className="mt-3 text-xs text-muted-foreground">La antigüedad se cuenta desde la fecha de cada cuenta por pagar hasta hoy. El saldo descuenta lo aplicado a la fecha de consulta (pagos y retenciones); el esquema no conserva saldos históricos. «Vencido» es la parte del saldo cuya fecha de vencimiento ya pasó y ya está incluida en los tramos. No incluye cuentas canceladas ni anticipos o notas de proveedor.</p> : null}
+          {report === "payables-statement" ? <p className="mt-3 text-xs text-muted-foreground">Cada cuenta por pagar es un cargo y cada pago activo un abono; los pagos anulados no aparecen. «Retenciones aplicadas» agrupa el ITBIS/ISR retenido que se aplicó junto a un pago. El saldo corre por moneda.</p> : null}
           {report === "receivables-receipts" ? <p className="mt-3 text-xs text-muted-foreground">Los anticipos se identifican como pagos ligados a una orden con CxC, pero sin receivable_id.</p> : null}
            {report === "receivables-by-client" ? <p className="mt-3 text-xs text-muted-foreground">Se presenta una fila por cliente y moneda para no sumar importes de monedas distintas.</p> : null}
           {report === "dealer-reservations" ? <p className="mt-3 text-xs text-muted-foreground">Las fechas filtran por el día en que se reservó. Una reserva cuenta como vencida cuando pasó su plazo sin venta en curso, y como vendida cuando la venta al dealer quedó facturada.</p> : null}

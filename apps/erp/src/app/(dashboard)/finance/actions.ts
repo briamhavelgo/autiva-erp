@@ -7,6 +7,8 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { installmentSettlement } from "@/lib/receivable-installments";
+import { receiptDestination, receiptErrorMessage } from "@/lib/receivable-receipt";
+import { parseSupplierPayment, supplierPaymentErrorMessage } from "@/lib/supplier-payment";
 import { parseTransactionSource } from "@/lib/transaction-source";
 
 function isValidDate(value: string) {
@@ -124,7 +126,26 @@ export const createTransactionAction = withPermission("finance", async (formData
     currency = data.currency;
   }
 
-  const counterpartyAccountId = optionalAccountId(formData, "counterparty_account_id");
+  const conceptId = String(formData.get("conceptId") ?? "").trim();
+  let conceptAccountId: string | null = null;
+  if (conceptId) {
+    const { data: concept, error: conceptError } = await supabase
+      .from("transaction_concepts")
+      .select("id, dealer_id, name, scope, direction, is_active, account_id")
+      .eq("id", conceptId)
+      .eq("dealer_id", dealerId)
+      .eq("is_active", true)
+      .maybeSingle();
+    const scope = source.kind === "bank" ? "banco" : "caja";
+    const compatibleScope = concept?.scope === scope || (type === "expense" && concept?.scope === "gasto");
+    const compatibleDirection = concept?.direction === (type === "income" ? "entrada" : "salida");
+    if (conceptError || !concept || concept.dealer_id !== dealerId || !concept.is_active || !compatibleScope || !compatibleDirection) {
+      return { error: "El concepto seleccionado no es válido para este movimiento" };
+    }
+    conceptAccountId = concept.account_id;
+  }
+
+  const counterpartyAccountId = conceptId ? null : optionalAccountId(formData, "counterparty_account_id");
   const exchangeRate = Number(formData.get("exchange_rate") ?? 0) || null;
   const { data, error } = await supabase
     .from("transactions")
@@ -138,6 +159,7 @@ export const createTransactionAction = withPermission("finance", async (formData
       counterparty: String(formData.get("counterparty") ?? "").trim().slice(0, 120) || null,
       cost_center_id: String(formData.get("cost_center_id") ?? "") || null,
       counterparty_account_id: counterpartyAccountId,
+      ...(conceptId ? { concept_id: conceptId } : {}),
       document_number: String(formData.get("document_number") ?? "").trim().slice(0, 100) || null,
       reference: String(formData.get("reference") ?? "").trim().slice(0, 200) || null,
       exchange_rate: exchangeRate,
@@ -150,14 +172,23 @@ export const createTransactionAction = withPermission("finance", async (formData
     .single();
   if (error) return { error: error.message };
   await logAudit({ action: "create", entity: "transaction", entityId: data.id, dealerId });
-  if (counterpartyAccountId) {
-    const adminSupabase = createSupabaseAdminClient();
-    const { error: postingError } = await adminSupabase.rpc("post_manual_transaction", { p_transaction_id: data.id, p_counterparty_account_id: null });
-    if (postingError) return { error: `Movimiento guardado, pero no se pudo contabilizar: ${postingError.message}` };
-  }
   revalidatePath("/finance");
   if (source.kind === "cash") revalidatePath(`/finance/cash-boxes/${source.id}`);
-  return { success: "Movimiento registrado" };
+  if (conceptId ? conceptAccountId : counterpartyAccountId) {
+    const adminSupabase = createSupabaseAdminClient();
+    const { error: postingError } = await adminSupabase.rpc("post_manual_transaction", {
+      p_transaction_id: data.id,
+      p_counterparty_account_id: conceptId ? conceptAccountId : null
+    });
+    if (postingError) return {
+      success: `Movimiento guardado, pero no se pudo contabilizar: ${postingError.message}`,
+      transactionId: data.id,
+      posted: false
+    };
+  }
+  return conceptId
+    ? { success: "Movimiento registrado", transactionId: data.id, posted: Boolean(conceptAccountId) }
+    : { success: "Movimiento registrado" };
 });
 
 export const createCashBoxAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
@@ -472,97 +503,87 @@ export const createPayableAction = withPermission("finance", async (formData: Fo
   return { success: "Cuenta por pagar registrada" };
 });
 
-const supplierPaymentSchema = z.object({
-  payment_id: z.string().uuid(),
-  payable_id: z.string().uuid(),
-  document_id: z.string().uuid().nullable(),
-  cash_box_id: z.string().uuid().nullable(),
-  paid_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  amount: z.number().finite().positive(),
-  payment_form: z.number().int().min(1).max(7),
-  exchange_rate: z.number().finite().nonnegative(),
-  itbis_retained: z.number().finite().nonnegative(),
-  isr_retention_type: z.number().int().min(1).max(9).nullable(),
-  isr_retained: z.number().finite().nonnegative(),
-  note: z.string().trim().max(500).nullable()
-});
-
-const paymentMethodByForm: Record<number, string> = {
-  1: "cash",
-  2: "transfer",
-  3: "card",
-  4: "credit",
-  5: "barter",
-  6: "credit_note",
-  7: "mixed"
-};
-
 export const registerSupplierPayablePaymentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
-  const readText = (name: string) => {
-    const value = formData.get(name);
-    return typeof value === "string" ? value.trim() : "";
-  };
-  const readAmount = (name: string) => {
-    const value = readText(name);
-    return value === "" ? 0 : Number(value);
-  };
-  const rawDocumentId = readText("document_id");
-  const parsed = supplierPaymentSchema.safeParse({
-    payment_id: readText("payment_id"),
-    payable_id: readText("payable_id"),
-    document_id: !rawDocumentId || rawDocumentId === "__none" ? null : rawDocumentId,
-    cash_box_id: readText("cash_box_id") || null,
-    paid_at: readText("paid_at"),
-    amount: readAmount("amount"),
-    payment_form: Number(readText("payment_form")),
-    exchange_rate: readAmount("exchange_rate"),
-    itbis_retained: readAmount("itbis_retained"),
-    isr_retention_type: readText("isr_retention_type") ? Number(readText("isr_retention_type")) : null,
-    isr_retained: readAmount("isr_retained"),
-    note: readText("note") || null
-  });
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos de pago inválidos" };
-  const payment = parsed.data;
-  const paidDate = new Date(`${payment.paid_at}T00:00:00.000Z`);
-  if (Number.isNaN(paidDate.getTime()) || paidDate.toISOString().slice(0, 10) !== payment.paid_at) return { error: "La fecha de pago no es válida" };
-  if (payment.isr_retained > 0 && payment.isr_retention_type === null) return { error: "Selecciona el tipo de retención ISR" };
-  if (payment.document_id && payment.exchange_rate <= 0) return { error: "Indica una tasa de cambio válida para el documento 606" };
-  if (!payment.document_id && (payment.itbis_retained > 0 || payment.isr_retained > 0)) return { error: "Vincula una factura 606 para registrar retenciones" };
-  if (payment.payment_form === 1 && !payment.cash_box_id) return { error: "Selecciona la caja de donde sale el efectivo" };
-  const cashBoxId = payment.payment_form === 1 ? payment.cash_box_id : null;
+  const raw: Record<string, string> = {};
+  for (const [key, value] of formData.entries()) if (typeof value === "string") raw[key] = value;
 
   const supabase = await createSupabaseServerClient();
   const { data: payable, error: payableError } = await supabase.from("payables")
-    .select("id, status")
-    .eq("id", payment.payable_id)
+    .select("id, status, currency")
+    .eq("id", String(raw.payable_id ?? ""))
     .eq("dealer_id", dealerId)
     .maybeSingle();
   if (payableError || !payable || payable.status !== "open") return { error: "La cuenta por pagar no está disponible" };
+
+  const parsed = parseSupplierPayment(raw, payable.currency);
+  if (!parsed.ok) return { error: parsed.error };
+  const payment = parsed.data;
 
   const adminSupabase = createSupabaseAdminClient();
   const { error } = await adminSupabase.rpc("record_supplier_payable_payment", {
     p_dealer_id: dealerId,
     p_actor_id: userId,
-    p_payment_id: payment.payment_id,
-    p_payable_id: payment.payable_id,
+    p_payment_id: payment.paymentId,
+    p_payable_id: payment.payableId,
     p_amount: payment.amount,
-    p_payment_date: payment.paid_at,
-    p_method: paymentMethodByForm[payment.payment_form] ?? "cash",
+    p_payment_date: payment.paidAt,
+    p_method: payment.method,
     p_note: payment.note,
-    p_document_id: payment.document_id,
-    p_payment_form: payment.document_id ? payment.payment_form : null,
-    p_exchange_rate: payment.document_id ? payment.exchange_rate : null,
-    p_itbis_retained: payment.itbis_retained,
-    p_isr_retention_type: payment.document_id ? payment.isr_retention_type : null,
-    p_isr_retained: payment.isr_retained,
-    p_cash_box_id: cashBoxId
+    p_document_id: payment.documentId,
+    p_payment_form: payment.documentId ? payment.paymentForm : null,
+    // Con factura 606 la tasa es la del documento; sin ella, solo un pago en dólares la lleva.
+    p_exchange_rate: payment.documentId || payable.currency === "USD" ? payment.exchangeRate : null,
+    p_itbis_retained: payment.itbisRetained,
+    p_isr_retention_type: payment.documentId ? payment.isrRetentionType : null,
+    p_isr_retained: payment.isrRetained,
+    p_cash_box_id: payment.cashBoxId,
+    p_bank_account_id: payment.bankAccountId,
+    p_reference: payment.reference
   });
-  if (error) return { error: error.message };
+  if (error) return { error: supplierPaymentErrorMessage(error) };
 
-  await logAudit({ action: "create", entity: "supplier_payable_payment", entityId: payment.payment_id, meta: { payable_id: payment.payable_id, document_id: payment.document_id, amount: payment.amount }, dealerId });
+  await logAudit({
+    action: "create",
+    entity: "supplier_payable_payment",
+    entityId: payment.paymentId,
+    meta: {
+      payable_id: payment.payableId,
+      document_id: payment.documentId,
+      amount: payment.amount,
+      method: payment.method,
+      bank_account_id: payment.bankAccountId,
+      cash_box_id: payment.cashBoxId
+    },
+    dealerId
+  });
   revalidatePath("/finance");
+  revalidatePath("/finance/expenses");
   revalidatePath("/impuestos/606");
   return { success: "Pago registrado y conciliado con la cuenta por pagar" };
+});
+
+// Anula un pago a proveedor, con o sin factura 606: devuelve el saldo a la cuenta por pagar, anula el movimiento del banco o
+// de la caja (el dinero vuelve) y reversa el asiento.
+export const voidSupplierPaymentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const paymentId = String(formData.get("payment_id") ?? "").trim();
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!z.string().uuid().safeParse(paymentId).success) return { error: "Pago no encontrado" };
+  if (reason.length < 5) return { error: "Indica un motivo de al menos cinco caracteres" };
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("void_supplier_payable_payment", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_payment_id: paymentId,
+    p_reason: reason
+  });
+  if (error) return { error: supplierPaymentErrorMessage(error) };
+
+  await logAudit({ action: "status_change", entity: "supplier_payable_payment", entityId: paymentId, meta: { record_status: "voided", reason }, dealerId });
+  revalidatePath("/finance");
+  revalidatePath("/finance/expenses");
+  revalidatePath("/impuestos/606");
+  return { success: "Pago anulado: el saldo vuelve a la cuenta por pagar y el dinero al banco o a la caja" };
 });
 
 const receiptSchema = z.object({
@@ -570,6 +591,8 @@ const receiptSchema = z.object({
   receivable_id: z.string().uuid(),
   amortization_id: z.string().uuid().nullable(),
   cash_box_id: z.string().uuid().nullable(),
+  bank_account_id: z.string().uuid().nullable(),
+  reference: z.string().trim().max(80).nullable(),
   paid_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   amount: z.number().finite().positive(),
   itbis_retained: z.number().finite().nonnegative(),
@@ -592,6 +615,8 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
     receivable_id: readText("receivable_id"),
     amortization_id: !rawAmortizationId || rawAmortizationId === "__oldest" ? null : rawAmortizationId,
     cash_box_id: readText("cash_box_id") || null,
+    bank_account_id: readText("bank_account_id") || null,
+    reference: readText("reference") || null,
     paid_at: readText("paid_at") || new Date().toISOString().slice(0, 10),
     amount: readAmount("amount"),
     itbis_retained: readAmount("itbis_retained"),
@@ -602,8 +627,12 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
   const receipt = parsed.data;
   const paidDate = new Date(`${receipt.paid_at}T00:00:00.000Z`);
   if (Number.isNaN(paidDate.getTime()) || paidDate.toISOString().slice(0, 10) !== receipt.paid_at) return { error: "La fecha del cobro no es válida" };
-  if (receipt.method === "cash" && !receipt.cash_box_id) return { error: "Selecciona la caja donde entra el efectivo" };
-  const cashBoxId = receipt.method === "cash" ? receipt.cash_box_id : null;
+  const destination = receiptDestination(receipt.method);
+  if (destination === "cash_box" && !receipt.cash_box_id) return { error: "Selecciona la caja donde entra el efectivo" };
+  if (destination === "bank_account" && !receipt.bank_account_id) return { error: "Selecciona la cuenta bancaria donde entra el cobro" };
+  const cashBoxId = destination === "cash_box" ? receipt.cash_box_id : null;
+  const bankAccountId = destination === "bank_account" ? receipt.bank_account_id : null;
+  const reference = destination === "bank_account" ? receipt.reference : null;
 
   const supabase = await createSupabaseServerClient();
   const { data: receivable, error: receivableError } = await supabase
@@ -645,15 +674,42 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
     p_method: receipt.method,
     p_payment_date: receipt.paid_at,
     p_note: receipt.note,
-    p_cash_box_id: cashBoxId
+    p_cash_box_id: cashBoxId,
+    p_bank_account_id: bankAccountId,
+    p_reference: reference
   });
-  if (error) return { error: error.message };
+  if (error) return { error: receiptErrorMessage(error) };
 
-  await logAudit({ action: "create", entity: "receivable_payment", entityId: receipt.payment_id, meta: { receivable_id: receipt.receivable_id, amortization_id: receipt.amortization_id, amount: receipt.amount, itbis_retained: receipt.itbis_retained }, dealerId });
+  await logAudit({ action: "create", entity: "receivable_payment", entityId: receipt.payment_id, meta: { receivable_id: receipt.receivable_id, amortization_id: receipt.amortization_id, amount: receipt.amount, itbis_retained: receipt.itbis_retained, method: receipt.method, cash_box_id: cashBoxId, bank_account_id: bankAccountId }, dealerId });
   revalidatePath("/finance");
   revalidatePath(`/finance/receivables/${receipt.receivable_id}`);
   revalidatePath("/impuestos/declaraciones");
   return { success: "Cobro registrado" };
+});
+
+// Anula un cobro de una cuenta por cobrar: devuelve el saldo a la cuota, anula el movimiento del banco o de la caja
+// (el dinero sale) y reversa el asiento. Solo los cobros que registran su cuota se pueden anular.
+export const voidReceiptAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const paymentId = String(formData.get("payment_id") ?? "").trim();
+  const receivableId = String(formData.get("receivable_id") ?? "").trim();
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!z.string().uuid().safeParse(paymentId).success) return { error: "Cobro no encontrado" };
+  if (reason.length < 5) return { error: "Indica un motivo de al menos cinco caracteres" };
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("void_receivable_payment", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_payment_id: paymentId,
+    p_reason: reason
+  });
+  if (error) return { error: receiptErrorMessage(error, "No se pudo anular el cobro") };
+
+  await logAudit({ action: "status_change", entity: "receivable_payment", entityId: paymentId, meta: { record_status: "voided", reason }, dealerId });
+  revalidatePath("/finance");
+  if (z.string().uuid().safeParse(receivableId).success) revalidatePath(`/finance/receivables/${receivableId}`);
+  revalidatePath("/impuestos/declaraciones");
+  return { success: "Cobro anulado: el saldo vuelve a la cuota y el dinero sale del banco o de la caja" };
 });
 
 export const payCommissionAction = withPermission("finance", async (formData: FormData, dealerId: string) => {

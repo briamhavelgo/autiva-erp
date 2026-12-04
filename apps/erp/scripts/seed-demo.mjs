@@ -702,7 +702,8 @@ async function main() {
     p_note: "Fees Copart pagados completos.",
     p_document_id: null,
     p_payment_form: null,
-    p_exchange_rate: null,
+    // Los pagos en dólares sin factura 606 llevan su tasa: el asiento la usa.
+    p_exchange_rate: 58.5,
     p_itbis_retained: 0,
     p_isr_retention_type: null,
     p_isr_retained: 0
@@ -718,7 +719,8 @@ async function main() {
     p_note: "Anticipo a proveedor extranjero (pendiente de registro 609).",
     p_document_id: null,
     p_payment_form: null,
-    p_exchange_rate: null,
+    // Los pagos en dólares sin factura 606 llevan su tasa: el asiento la usa.
+    p_exchange_rate: 58.5,
     p_itbis_retained: 0,
     p_isr_retention_type: null,
     p_isr_retained: 0
@@ -736,7 +738,8 @@ async function main() {
     p_note: "Servicio de logística con retención de ISR (registrado en el 609).",
     p_document_id: null,
     p_payment_form: null,
-    p_exchange_rate: null,
+    // Los pagos en dólares sin factura 606 llevan su tasa: el asiento la usa.
+    p_exchange_rate: 58.5,
     p_itbis_retained: 0,
     p_isr_retention_type: null,
     p_isr_retained: 0
