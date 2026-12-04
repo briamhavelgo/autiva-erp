@@ -206,6 +206,26 @@ describe("buildPosting", () => {
     ]);
   });
 
+  it("entrega un anticipo a un proveedor y luego lo aplica a su cuenta por pagar", () => {
+    const delivered = buildPosting(
+      { type: "supplier_advance", currency: "DOP", settlement: "bank" },
+      { supplier_advance: "600", bank: "600" }
+    );
+    const applied = buildPosting(
+      { type: "supplier_advance_application", currency: "DOP" },
+      { accounts_payable: "400", supplier_advance: "400" }
+    );
+
+    expect(sides(delivered)).toEqual([
+      { role: "supplier_advance", debit: "600.00", credit: "0.00" },
+      { role: "bank", debit: "0.00", credit: "600.00" }
+    ]);
+    expect(sides(applied)).toEqual([
+      { role: "accounts_payable", debit: "400.00", credit: "0.00" },
+      { role: "supplier_advance", debit: "0.00", credit: "400.00" }
+    ]);
+  });
+
   it("separa el interés del ingreso por venta", () => {
     const lines = buildPosting(
       { type: "interest_income", currency: "DOP" },

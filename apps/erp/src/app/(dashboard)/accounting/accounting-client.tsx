@@ -108,7 +108,8 @@ interface AccountingEvent {
 const EVENT_TYPES = [
   "sale_credit", "sale_cash", "cost_of_sale", "purchase_credit",
   "supplier_payment_withholding", "customer_collection", "consignment_sale",
-  "commission_accrued", "commission_paid", "interest_income", "transfer", "credit_note"
+  "commission_accrued", "commission_paid", "interest_income", "transfer", "credit_note",
+  "supplier_advance", "supplier_advance_application"
 ];
 
 const ROLE_LABELS: Record<string, string> = {
@@ -127,7 +128,8 @@ const ROLE_LABELS: Record<string, string> = {
   commission_expense: "Gasto por comisión",
   commission_payable: "Comisión por pagar",
   withholding_payable: "Retenciones por pagar",
-  interest_income: "Ingreso por interés"
+  interest_income: "Ingreso por interés",
+  supplier_advance: "Anticipos a proveedores"
 };
 
 interface JournalLineDraft {

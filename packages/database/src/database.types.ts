@@ -3950,6 +3950,7 @@ export type Database = {
       }
       payments: {
         Row: {
+          advance_id: string | null
           amount: number
           bank_account_id: string | null
           cash_box_id: string | null
@@ -3998,6 +3999,7 @@ export type Database = {
           voided_by?: string | null
         }
         Update: {
+          advance_id?: string | null
           amount?: number
           bank_account_id?: string | null
           cash_box_id?: string | null
@@ -4022,6 +4024,13 @@ export type Database = {
           voided_by?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "payments_advance_id_fkey"
+            columns: ["advance_id"]
+            isOneToOne: false
+            referencedRelation: "supplier_advances"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "payments_bank_account_id_fkey"
             columns: ["bank_account_id"]
@@ -5910,6 +5919,7 @@ export type Database = {
           sort_order: number
         }
         Insert: {
+          advance_id?: string | null
           amount: number
           base_amount: number
           classification_status?: string
@@ -6711,6 +6721,108 @@ export type Database = {
             columns: ["submitted_by"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      supplier_advances: {
+        Row: {
+          advance_date: string
+          amount: number
+          bank_account_id: string | null
+          cash_box_id: string | null
+          created_at: string
+          created_by: string | null
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          exchange_rate: number | null
+          id: string
+          method: string
+          note: string | null
+          record_status: string
+          reference: string | null
+          supplier_id: string
+          transaction_id: string | null
+          void_reason: string | null
+          voided_at: string | null
+          voided_by: string | null
+        }
+        Insert: {
+          advance_date: string
+          amount: number
+          bank_account_id?: string | null
+          cash_box_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          exchange_rate?: number | null
+          id?: string
+          method: string
+          note?: string | null
+          record_status?: string
+          reference?: string | null
+          supplier_id: string
+          transaction_id?: string | null
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
+        }
+        Update: {
+          advance_date?: string
+          amount?: number
+          bank_account_id?: string | null
+          cash_box_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          exchange_rate?: number | null
+          id?: string
+          method?: string
+          note?: string | null
+          record_status?: string
+          reference?: string | null
+          supplier_id?: string
+          transaction_id?: string | null
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "supplier_advances_bank_account_id_fkey"
+            columns: ["bank_account_id"]
+            isOneToOne: false
+            referencedRelation: "bank_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "supplier_advances_cash_box_id_fkey"
+            columns: ["cash_box_id"]
+            isOneToOne: false
+            referencedRelation: "cash_boxes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "supplier_advances_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "supplier_advances_supplier_fkey"
+            columns: ["supplier_id", "dealer_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
+            referencedColumns: ["id", "dealer_id"]
+          },
+          {
+            foreignKeyName: "supplier_advances_transaction_id_fkey"
+            columns: ["transaction_id"]
+            isOneToOne: false
+            referencedRelation: "transactions"
             referencedColumns: ["id"]
           },
         ]
@@ -8706,6 +8818,40 @@ export type Database = {
       }
       cancel_sale_order_with_agreements: {
         Args: { p_order_id: string; p_reason: string }
+        Returns: undefined
+      }
+      apply_supplier_advance: {
+        Args: {
+          p_actor_id: string
+          p_advance_id: string
+          p_amount: number
+          p_applied_on: string
+          p_dealer_id: string
+          p_note: string | null
+          p_payable_id: string
+          p_payment_id: string
+        }
+        Returns: string
+      }
+      record_supplier_advance: {
+        Args: {
+          p_actor_id: string
+          p_advance_date: string
+          p_advance_id: string
+          p_amount: number
+          p_bank_account_id?: string | null
+          p_cash_box_id?: string | null
+          p_dealer_id: string
+          p_exchange_rate: number | null
+          p_method: string
+          p_note: string | null
+          p_reference?: string | null
+          p_supplier_id: string
+        }
+        Returns: string
+      }
+      void_supplier_advance: {
+        Args: { p_actor_id: string; p_advance_id: string; p_dealer_id: string; p_reason: string }
         Returns: undefined
       }
       record_supplier_payable_payment: {
