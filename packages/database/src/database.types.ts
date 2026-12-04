@@ -8281,6 +8281,18 @@ export type Database = {
         Returns: string
       }
       process_accounting_event: { Args: { p_outbox_id: string }; Returns: string | null }
+      recover_failed_accounting_events: {
+        Args: { p_dealer_id: string; p_limit?: number }
+        Returns: {
+          failed_at_start: number
+          attempted: number
+          recovered: number
+          still_failed: number
+          not_attempted_limit: number
+          skipped_concurrent: number
+          batch_limit: number
+        }[]
+      }
       retry_accounting_event: { Args: { p_outbox_id: string }; Returns: undefined }
       process_pending_accounting_events: { Args: { p_dealer_id: string; p_limit?: number }; Returns: number }
       import_accounting_opening: {
