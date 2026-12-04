@@ -4,7 +4,7 @@ import { requireActiveDealer, logAudit } from "@autiva/auth";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { createSupabaseServerClient } from "@autiva/database";
 import { canEditModule } from "@/lib/permissions";
-import { buildDgii608Text, Dgii608ValidationError, type Dgii608Cancellation } from "@/lib/dgii-608";
+import { buildDgii608Text, dgii608PeriodRange, Dgii608ValidationError, type Dgii608Cancellation } from "@/lib/dgii-608";
 import { readPaginatedRows } from "@/lib/read-paginated-rows";
 
 export const runtime = "nodejs";
@@ -38,10 +38,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Genera una vista previa válida antes de descargar el TXT 608." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
   }
 
-  const startDate = `${period.slice(0, 4)}-${period.slice(4, 6)}-01`;
-  const endDate = new Date(Date.UTC(Number(period.slice(0, 4)), Number(period.slice(4, 6)), 1)).toISOString().slice(0, 10);
-  const startStamp = `${startDate}T00:00:00.000Z`;
-  const endStamp = `${endDate}T00:00:00.000Z`;
+  const { start: startStamp, end: endStamp } = dgii608PeriodRange(period);
 
   const supabase = await createSupabaseServerClient();
   const { data: issuer, error: issuerError } = await supabase.from("dealers").select("issuer_document").eq("id", dealerId).maybeSingle();
