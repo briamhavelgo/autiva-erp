@@ -123,7 +123,8 @@ export default async function PurchasesPage() {
            is_auction: s.is_auction,
            is_dealer: s.is_dealer,
            is_foreign: s.is_foreign,
-           country_code: s.country_code
+           country_code: s.country_code,
+           is_active: s.is_active
         }))}
         vehicleOptions={vehicleOptions}
         cashBoxes={(cashBoxes ?? []).filter((b) => "open_at" in b && b.open_at && !b.closed_at).map((b) => ({ id: b.id, name: b.name, currency: b.currency }))}
