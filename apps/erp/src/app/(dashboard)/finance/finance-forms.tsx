@@ -22,6 +22,7 @@ import {
 } from "./actions";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { receiptDestination, type ReceiptMethod } from "@/lib/receivable-receipt";
+import { receiptAmountSuggestion, receiptCashLimit } from "@/lib/receivable-payment-amount";
 import { BANK_TRANSFER_KINDS, ISR_RETENTION_TYPES, PAYMENT_FORMS } from "@/lib/supplier-payment";
 import { useToastAction } from "@/lib/use-toast-action";
 import type { TransactionConceptOption } from "./transaction-concepts";
@@ -320,10 +321,14 @@ export function ReceiptDialog({
   bankAccounts: BankAccountOption[];
 }) {
   const [method, setMethod] = useState<ReceiptMethod>("cash");
+  const [itbisRetained, setItbisRetained] = useState("0");
+  const [amount, setAmount] = useState(remaining.toFixed(2));
+  const [amountEdited, setAmountEdited] = useState(false);
   const eligibleBoxes = cashBoxes.filter((box) => box.currency === currency);
   const eligibleBanks = bankAccounts.filter((bank) => bank.currency === currency);
   const destination = receiptDestination(method);
   const fieldId = amortizationId ?? receivableId;
+  const cashLimit = receiptCashLimit(remaining, Number(itbisRetained));
 
   return (
     <FormDialog
@@ -342,11 +347,36 @@ export function ReceiptDialog({
         <div className="grid grid-cols-2 gap-3">
           <div className="grid gap-2">
             <Label htmlFor={`receipt-amount-${fieldId}`}>Monto recibido ({currency}) *</Label>
-            <Input id={`receipt-amount-${fieldId}`} name="amount" type="number" min="0.01" max={remaining} step="0.01" defaultValue={remaining.toFixed(2)} required />
+            <Input
+              id={`receipt-amount-${fieldId}`}
+              name="amount"
+              type="number"
+              min="0.01"
+              max={cashLimit}
+              step="0.01"
+              value={amount}
+              onChange={(event) => {
+                setAmountEdited(true);
+                setAmount(event.target.value);
+              }}
+              required
+            />
           </div>
           <div className="grid gap-2">
             <Label htmlFor={`receipt-itbis-${fieldId}`}>ITBIS retenido</Label>
-            <Input id={`receipt-itbis-${fieldId}`} name="itbis_retained" type="number" min="0" step="0.01" defaultValue="0" />
+            <Input
+              id={`receipt-itbis-${fieldId}`}
+              name="itbis_retained"
+              type="number"
+              min="0"
+              step="0.01"
+              value={itbisRetained}
+              onChange={(event) => {
+                const retained = event.target.value;
+                setItbisRetained(retained);
+                setAmount(receiptAmountSuggestion(remaining, Number(retained), amount, amountEdited));
+              }}
+            />
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3">
@@ -401,7 +431,10 @@ export function ReceiptDialog({
           <Label htmlFor={`receipt-note-${fieldId}`}>Nota</Label>
           <Input id={`receipt-note-${fieldId}`} name="note" maxLength={500} />
         </div>
-        <p className="text-xs text-muted-foreground">El monto recibido más el ITBIS retenido no puede superar el saldo de la cuota.</p>
+        <p className="text-xs text-muted-foreground">
+          Disponible para recibir: {fmtMoney(cashLimit, currency)}. El monto recibido más el ITBIS retenido no puede superar el saldo de la cuota.
+          {amountEdited && Number(amount) > cashLimit ? " Ajusta el monto recibido al disponible." : ""}
+        </p>
       </div>
     </FormDialog>
   );

@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(5);
+select plan(7);
 
 insert into public.dealers (id, name, slug, status) values
   ('c8b0b0b0-0000-4000-8000-000000000001', 'Fecha pago A', 'fecha-pago-a', 'active'),
@@ -79,7 +79,7 @@ select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 select public.record_receivable_payment(
   'c8b0b0b0-0000-4000-8000-000000000001', 'c8b0b0b0-0000-4000-8000-000000000010',
   'c8b0b0b0-0000-4000-8000-000000000401', 'c8b0b0b0-0000-4000-8000-000000000301',
-  'c8b0b0b0-0000-4000-8000-000000000311'::uuid, 150, 0, 'transfer', '2026-10-02', 'Abono',
+  'c8b0b0b0-0000-4000-8000-000000000311'::uuid, 140, 10, 'transfer', '2026-10-02', 'Abono',
   null::uuid, 'c8b0b0b0-0000-4000-8000-000000000201', 'TRF-1'
 );
 select is(
@@ -87,18 +87,38 @@ select is(
   null::timestamptz,
   'un abono que no completa la cuota no le pone fecha de pago'
 );
+select is(
+  coalesce((
+    select sum(a.itbis_retained)
+    from public.amortizations a
+    where a.dealer_id = 'c8b0b0b0-0000-4000-8000-000000000001'
+      and a.paid_at >= '2026-10-01' and a.paid_at < '2026-11-01'
+  ), 0::numeric),
+  0::numeric,
+  'el ITBIS retenido de un abono parcial no entra al IT-1 de octubre'
+);
 
--- El pago que completa la cuota se registra hoy, pero con fecha del 30 de octubre.
+-- El pago que completa la cuota ocurre en noviembre; la retención acumulada entra en ese período.
 select public.record_receivable_payment(
   'c8b0b0b0-0000-4000-8000-000000000001', 'c8b0b0b0-0000-4000-8000-000000000010',
   'c8b0b0b0-0000-4000-8000-000000000402', 'c8b0b0b0-0000-4000-8000-000000000301',
-  'c8b0b0b0-0000-4000-8000-000000000311'::uuid, 50, 0, 'transfer', '2026-10-30', 'Resto',
+  'c8b0b0b0-0000-4000-8000-000000000311'::uuid, 40, 10, 'transfer', '2026-11-01', 'Resto',
   null::uuid, 'c8b0b0b0-0000-4000-8000-000000000201', 'TRF-2'
 );
 select is(
   (select (paid_at at time zone 'America/Santo_Domingo')::date from public.amortizations where id = 'c8b0b0b0-0000-4000-8000-000000000311'),
-  '2026-10-30'::date,
-  'la fecha de pago de la cuota es la fecha del cobro, no el momento del registro'
+  '2026-11-01'::date,
+  'la fecha de pago de la cuota es la fecha del cobro en República Dominicana'
+);
+select is(
+  coalesce((
+    select sum(a.itbis_retained)
+    from public.amortizations a
+    where a.dealer_id = 'c8b0b0b0-0000-4000-8000-000000000001'
+      and a.paid_at >= '2026-11-01' and a.paid_at < '2026-12-01'
+  ), 0::numeric),
+  20::numeric,
+  'al completar la cuota, el IT-1 de noviembre incluye el retenido acumulado'
 );
 
 -- Cobro del último día del mes: también cae en ese mes al leerlo en UTC (período del IT-1).
