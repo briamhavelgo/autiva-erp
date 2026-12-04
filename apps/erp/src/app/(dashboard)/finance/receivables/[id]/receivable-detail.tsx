@@ -7,7 +7,7 @@ import { RoleGate } from "@/components/role-gate";
 import { StatusBadge } from "@/components/status-badge";
 import { fmtDate, fmtMoneyDecimal } from "@/lib/format";
 import { installmentSettlement } from "@/lib/receivable-installments";
-import { ReceiptDialog, type CashBoxOption } from "../../finance-forms";
+import { ReceiptDialog, VoidReceiptDialog, type BankAccountOption, type CashBoxOption } from "../../finance-forms";
 
 export interface ReceivableDetailData {
   id: string;
@@ -47,6 +47,11 @@ export interface ReceiptRow {
   method: string;
   note: string | null;
   createdBy: string | null;
+  reference: string | null;
+  /** Banco o caja donde entró el dinero; null en cobros anteriores. */
+  destination: string | null;
+  /** Solo los cobros que registran su cuota se pueden anular. */
+  canVoid: boolean;
 }
 
 const METHOD_LABELS: Record<string, string> = {
@@ -57,7 +62,7 @@ const METHOD_LABELS: Record<string, string> = {
   other: "Otro"
 };
 
-const installmentColumns = (role: string, receivableId: string, currency: string, today: string, cashBoxes: CashBoxOption[]): Column<InstallmentRow>[] => [
+const installmentColumns = (role: string, receivableId: string, currency: string, today: string, cashBoxes: CashBoxOption[], bankAccounts: BankAccountOption[]): Column<InstallmentRow>[] => [
   { key: "dueDate", header: "Vence", sortValue: (a) => a.dueDate, cell: (a) => fmtDate(a.dueDate) },
   { key: "amount", header: "Cuota", className: "text-right", sortValue: (a) => a.amount, cell: (a) => fmtMoneyDecimal(a.amount, currency) },
   { key: "paid", header: "Pagado", className: "text-right", sortValue: (a) => a.paid, cell: (a) => <span className="text-success">{fmtMoneyDecimal(a.paid, currency)}</span> },
@@ -91,6 +96,7 @@ const installmentColumns = (role: string, receivableId: string, currency: string
             remaining={a.remaining}
             today={today}
             cashBoxes={cashBoxes}
+            bankAccounts={bankAccounts}
           />
         </RoleGate>
       ) : <span className="text-xs text-muted-foreground">{settlement === "adjusted" ? "Ajustada" : settlement === "paid" ? "Saldada" : "No cobrable"}</span>;
@@ -98,14 +104,31 @@ const installmentColumns = (role: string, receivableId: string, currency: string
   }
 ];
 
-const receiptColumns = (currency: string): Column<ReceiptRow>[] => [
+const receiptColumns = (role: string, receivableId: string, currency: string): Column<ReceiptRow>[] => [
   { key: "date", header: "Fecha del cobro", sortValue: (r) => r.date, cell: (r) => fmtDate(r.date) },
   { key: "amount", header: "Recibido", className: "text-right", sortValue: (r) => r.amount, cell: (r) => <span className="text-success">{fmtMoneyDecimal(r.amount, currency)}</span> },
   { key: "itbisRetained", header: "ITBIS retenido", className: "text-right", cell: (r) => (r.itbisRetained > 0 ? fmtMoneyDecimal(r.itbisRetained, currency) : "-") },
   { key: "method", header: "Método", sortValue: (r) => r.method, cell: (r) => METHOD_LABELS[r.method] ?? r.method },
+  {
+    key: "destination",
+    header: "Entró a",
+    cell: (r) => [r.destination, r.reference].filter(Boolean).join(" · ") || "-"
+  },
   { key: "note", header: "Nota", cell: (r) => <span className="max-w-[220px] truncate text-muted-foreground">{r.note ?? "-"}</span> },
   { key: "createdBy", header: "Registrado por", cell: (r) => r.createdBy ?? "-" },
-  { key: "createdAt", header: "Registrado", sortValue: (r) => r.createdAt, cell: (r) => <span className="whitespace-nowrap text-xs">{fmtDate(r.createdAt)}</span> }
+  { key: "createdAt", header: "Registrado", sortValue: (r) => r.createdAt, cell: (r) => <span className="whitespace-nowrap text-xs">{fmtDate(r.createdAt)}</span> },
+  {
+    key: "void",
+    header: "Anular",
+    cell: (r) =>
+      r.canVoid ? (
+        <RoleGate role={role} module="finance">
+          <VoidReceiptDialog paymentId={r.id} receivableId={receivableId} />
+        </RoleGate>
+      ) : (
+        <span className="text-xs text-muted-foreground">No anulable</span>
+      )
+  }
 ];
 
 export function ReceivableDetail({
@@ -114,6 +137,7 @@ export function ReceivableDetail({
   amortizations,
   payments,
   cashBoxes,
+  bankAccounts,
   today
 }: {
   role: string;
@@ -121,6 +145,7 @@ export function ReceivableDetail({
   amortizations: InstallmentRow[];
   payments: ReceiptRow[];
   cashBoxes: CashBoxOption[];
+  bankAccounts: BankAccountOption[];
   today: string;
 }) {
   return (
@@ -170,7 +195,7 @@ export function ReceivableDetail({
         <h2 className="text-sm font-semibold">Cuotas</h2>
         <DataTable
           data={amortizations}
-          columns={installmentColumns(role, receivable.id, receivable.currency, today, cashBoxes)}
+          columns={installmentColumns(role, receivable.id, receivable.currency, today, cashBoxes, bankAccounts)}
           emptyTitle="Sin cuotas registradas"
           pageSize={12}
         />
@@ -180,7 +205,7 @@ export function ReceivableDetail({
         <h2 className="text-sm font-semibold">Historial de pagos</h2>
         <DataTable
           data={payments}
-          columns={receiptColumns(receivable.currency)}
+          columns={receiptColumns(role, receivable.id, receivable.currency)}
           emptyTitle="Sin cobros registrados"
           pageSize={10}
         />
