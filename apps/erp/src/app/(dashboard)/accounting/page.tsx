@@ -88,6 +88,7 @@ export default async function AccountingPage() {
       <div className="mb-4 flex flex-wrap gap-2">
         <Button asChild variant="outline" size="sm"><Link href="/accounting/settings">Configuración contable</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/catalog">Importar catálogo contable</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/concepts">Conceptos contables</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/imports">Importar apertura y auxiliares</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/journal">Libro diario</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/ledger">Libro mayor</Link></Button>

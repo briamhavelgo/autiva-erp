@@ -9,7 +9,10 @@ import { FormDialog } from "@/components/form-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { RoleGate } from "@/components/role-gate";
 import { HelpLabel } from "@/components/help-label";
+import { PAYABLE_STATUS_LABELS, PAYABLE_STATUS_VARIANTS, payableStatusKey } from "@/lib/expense-invoices";
+import { NewSupplierDialog } from "@/components/new-supplier-dialog";
 import { fmtMoney, fmtMoneyDecimal, fmtDate } from "@/lib/format";
+import type { ActionResult } from "@/lib/use-toast-action";
 import {
   CashBoxQuickActions,
   CommissionPayButton,
@@ -20,6 +23,7 @@ import {
   VoidTransferButton,
   PostTransactionButton,
   AccountingAccountSelect,
+  TransactionConceptSelect,
   type AccountingAccountOption,
   type BranchOption,
   type CashBoxOption,
@@ -27,6 +31,8 @@ import {
   type TransferOption
 } from "./finance-forms";
 import { createBankAccountAction, createCashBoxAction, createPayableAction, createTransactionAction, updateBankAccountAction } from "./actions";
+import { NewTransactionConceptDialog } from "./new-transaction-concept-dialog";
+import { compatibleTransactionConcepts, shouldPreselectConcept, type TransactionConceptOption } from "./transaction-concepts";
 
 export interface AccountRow {
   id: string;
@@ -48,6 +54,7 @@ export interface TxnRow {
   source_kind: "bank" | "cash" | null;
   counterparty: string | null;
   note: string | null;
+  concept_name: string | null;
   amount: number;
   currency: string;
   type: string;
@@ -209,7 +216,7 @@ const txnColumns = (role: string, accountingAccounts: AccountingAccountOption[],
     )
   },
   { key: "counterparty", header: "Beneficiario", hideOnMobile: true, cell: (t) => <span className="text-muted-foreground">{t.counterparty ?? "-"}</span> },
-  { key: "note", header: "Concepto", cell: (t) => <span className="max-w-[240px] truncate text-muted-foreground">{t.note || "-"}</span> },
+  { key: "note", header: "Concepto", cell: (t) => <span className="flex max-w-[240px] flex-col truncate text-muted-foreground"><span>{t.note || "-"}</span>{t.concept_name ? <span className="text-[11px]">Catálogo: {t.concept_name}</span> : null}</span> },
   {
     key: "journal",
     header: "Asiento",
@@ -425,9 +432,9 @@ const payableColumns = (role: string, cashBoxes: CashBoxOption[]): Column<Payabl
     sortValue: (p) => p.status,
     cell: (p) => (
       <StatusBadge
-        value={p.status}
-        variants={{ paid: "success", pending: "warning" }}
-        labels={{ paid: "Pagada", pending: "Pendiente" }}
+        value={payableStatusKey(p.status, p.paid)}
+        variants={PAYABLE_STATUS_VARIANTS}
+        labels={PAYABLE_STATUS_LABELS}
         fallback="outline"
       />
     )
@@ -436,7 +443,7 @@ const payableColumns = (role: string, cashBoxes: CashBoxOption[]): Column<Payabl
     key: "action",
     header: "Acción",
     cell: (p) =>
-      p.status !== "paid" && p.remaining > 0 ? (
+      p.status !== "paid" && p.status !== "cancelled" && p.remaining > 0 ? (
         <RoleGate role={role} module="finance">
           <RecordPayablePayment
             payableId={p.id}
@@ -462,6 +469,7 @@ export function FinanceClient({
   payables,
   commissions,
   accountingAccounts,
+  concepts: initialConcepts,
   costCenters,
   supplierOptions,
   branches,
@@ -477,6 +485,7 @@ export function FinanceClient({
   payables: PayableRow[];
   commissions: CommissionRow[];
   accountingAccounts: AccountingAccountOption[];
+  concepts: TransactionConceptOption[];
   costCenters: { id: string; name: string }[];
   supplierOptions: { id: string; name: string }[];
   branches: BranchOption[];
@@ -487,12 +496,50 @@ export function FinanceClient({
 }) {
   const [commissionFilter, setCommissionFilter] = useState<"pending" | "paid" | "all">("pending");
   const [onlyUnposted, setOnlyUnposted] = useState(false);
+  const [concepts, setConcepts] = useState(initialConcepts);
+  const [movementSource, setMovementSource] = useState("");
+  const [movementType, setMovementType] = useState<"income" | "expense">("income");
+  const [selectedConceptId, setSelectedConceptId] = useState("");
+  const [conceptDialogOpen, setConceptDialogOpen] = useState(false);
+  const [movementNotice, setMovementNotice] = useState("");
+  const compatibleConcepts = compatibleTransactionConcepts(
+    concepts,
+    movementSource.startsWith("bank:") ? "bank" : movementSource.startsWith("cash:") ? "cash" : "",
+    movementType
+  );
+  const createMovement = async (previous: ActionResult, formData: FormData): Promise<ActionResult> => {
+    const result = await createTransactionAction(previous, formData) as ActionResult & { transactionId?: string; posted?: boolean };
+    if (result.success && result.transactionId) {
+      const posted = result.posted === true;
+      setMovementNotice(posted
+        ? `Movimiento ${result.transactionId} guardado y contabilizado.`
+        : `Movimiento ${result.transactionId} guardado, pero quedó sin asiento. No es necesario volver a registrarlo.`);
+      if (!posted) {
+        return {
+          ...result,
+          success: result.success.includes("no se pudo contabilizar")
+            ? `Movimiento guardado sin asiento (${result.transactionId}). No es necesario volver a registrarlo.`
+            : `Movimiento guardado como Sin asiento (${result.transactionId}). No es necesario volver a registrarlo.`
+        };
+      }
+    }
+    return result;
+  };
   const visibleCommissions = commissionFilter === "all" ? commissions : commissions.filter((c) => c.status === commissionFilter);
+  // «Nuevo proveedor» se monta fuera del formulario de la cuenta por pagar (ver NewSupplierDialog).
+  const [supplierDialogOpen, setSupplierDialogOpen] = useState(false);
+  const [createdSuppliers, setCreatedSuppliers] = useState<{ id: string; name: string }[]>([]);
+  const [payableSupplierId, setPayableSupplierId] = useState("");
+  const selectableSuppliers = [
+    ...supplierOptions,
+    ...createdSuppliers.filter((created) => !supplierOptions.some((supplier) => supplier.id === created.id))
+  ];
   const visibleTransactions = onlyUnposted
     ? txns.filter((transaction) => transaction.record_status !== "voided" && ["legacy", "manual", "audit_adjustment"].includes(transaction.origin_type) && !transaction.has_journal_entry)
     : txns;
 
   return (
+    <>
     <Tabs defaultValue="accounts">
       <TabsList className="h-auto w-full flex-wrap justify-start gap-1">
         <TabsTrigger value="accounts">Bancos</TabsTrigger>
@@ -527,6 +574,7 @@ export function FinanceClient({
       </TabsContent>
 
       <TabsContent value="transactions" className="space-y-4">
+        {movementNotice ? <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{movementNotice}</p> : null}
         <DataTable
           data={visibleTransactions}
           columns={txnColumns(role, accountingAccounts, onlyUnposted)}
@@ -548,14 +596,18 @@ export function FinanceClient({
                 <FormDialog
                   title="Nuevo movimiento"
                   description="Registra un ingreso o egreso en una cuenta bancaria o caja."
-                  action={createTransactionAction}
+                  action={createMovement}
                   submitLabel="Registrar movimiento"
+                  onOpenChange={(open) => { if (open) setMovementNotice(""); }}
                   trigger={<Button><Plus /> Nuevo movimiento</Button>}
                 >
                   <div className="space-y-3">
                     <div className="grid gap-2">
                       <HelpLabel help="Cuenta bancaria o caja afectada. Las cajas deben estar abiertas.">Cuenta o caja *</HelpLabel>
-                      <Select name="source" required>
+                      <Select name="source" value={movementSource} onValueChange={(value) => {
+                        setMovementSource(value);
+                        if (!compatibleTransactionConcepts(concepts, value.startsWith("bank:") ? "bank" : value.startsWith("cash:") ? "cash" : "", movementType).some((concept) => concept.id === selectedConceptId)) setSelectedConceptId("");
+                      }} required>
                         <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
                         <SelectContent>
                           {transferOptions.length ? transferOptions.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>) : <SelectEmpty>Crea una cuenta o abre una caja antes de registrar movimientos.</SelectEmpty>}
@@ -565,7 +617,11 @@ export function FinanceClient({
                     <div className="grid grid-cols-2 gap-3">
                       <div className="grid gap-2">
                         <HelpLabel help="Ingreso: entra dinero. Egreso: sale dinero.">Tipo *</HelpLabel>
-                        <Select name="type" defaultValue="income">
+                        <Select name="type" value={movementType} onValueChange={(value) => {
+                          const type = value as "income" | "expense";
+                          setMovementType(type);
+                          if (!compatibleTransactionConcepts(concepts, movementSource.startsWith("bank:") ? "bank" : movementSource.startsWith("cash:") ? "cash" : "", type).some((concept) => concept.id === selectedConceptId)) setSelectedConceptId("");
+                        }}>
                           <SelectTrigger><SelectValue /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="income">Ingreso (entrada)</SelectItem>
@@ -601,13 +657,32 @@ export function FinanceClient({
                       <HelpLabel htmlFor="tx-note" help="Descripción breve que permite identificar el motivo del movimiento.">Concepto</HelpLabel>
                       <Input id="tx-note" name="note" maxLength={500} />
                     </div>
-                    <AccountingAccountSelect name="counterparty_account_id" label="Contrapartida contable" accounts={accountingAccounts} hint="Opcional. Si queda vacía, el movimiento se guardará como «Sin asiento»." />
+                    <TransactionConceptSelect
+                      concepts={compatibleConcepts}
+                      accounts={accountingAccounts}
+                      value={selectedConceptId}
+                      onChange={setSelectedConceptId}
+                      onCreate={() => setConceptDialogOpen(true)}
+                    />
+                    {!selectedConceptId ? <AccountingAccountSelect name="counterparty_account_id" label="Contrapartida contable" accounts={accountingAccounts} hint="Opcional. Si queda vacía, el movimiento se guardará como «Sin asiento»." /> : null}
                     <div className="grid grid-cols-2 gap-3">
                       <div className="grid gap-2"><HelpLabel htmlFor="tx-document-number" help="Número de factura, recibo u otro documento de respaldo.">Número de documento</HelpLabel><Input id="tx-document-number" name="document_number" maxLength={100} /></div>
                       <div className="grid gap-2"><HelpLabel htmlFor="tx-reference" help="Referencia bancaria u otro identificador externo.">Referencia</HelpLabel><Input id="tx-reference" name="reference" maxLength={200} /></div>
                     </div>
                   </div>
                 </FormDialog>
+                <NewTransactionConceptDialog
+                  open={conceptDialogOpen}
+                  onOpenChange={setConceptDialogOpen}
+                  defaultScope={movementType === "expense" ? "gasto" : movementSource.startsWith("cash:") ? "caja" : "banco"}
+                  defaultDirection={movementType === "income" ? "entrada" : "salida"}
+                  accounts={accountingAccounts}
+                  onCreated={(concept) => {
+                    setConcepts((current) => [...current.filter((item) => item.id !== concept.id), concept]);
+                    const source = movementSource.startsWith("bank:") ? "bank" : movementSource.startsWith("cash:") ? "cash" : "";
+                    if (shouldPreselectConcept(concept, source, movementType)) setSelectedConceptId(concept.id);
+                  }}
+                />
                 <TransferDialog options={transferOptions} today={today} />
               </div>
             </RoleGate>
@@ -689,11 +764,14 @@ export function FinanceClient({
           emptyTitle="Sin cuentas por pagar"
           pageSize={10}
           toolbar={
+            <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline"><Link href="/finance/expenses">Facturas de gasto</Link></Button>
             <RoleGate role={role} module="finance">
               <FormDialog
                 title="Nueva cuenta por pagar"
                 action={createPayableAction}
                 submitLabel="Registrar cuenta"
+                onSuccess={() => setPayableSupplierId("")}
                 trigger={<Button><Plus /> Nueva cuenta por pagar</Button>}
               >
                 <div className="space-y-3">
@@ -723,12 +801,15 @@ export function FinanceClient({
                   </div>
                   <div className="grid gap-2">
                      <HelpLabel help="Proveedor al que se le debe el monto. Es opcional para gastos sin proveedor asociado.">Proveedor</HelpLabel>
-                    <Select name="supplier_id">
+                    <Select name="supplier_id" value={payableSupplierId} onValueChange={setPayableSupplierId}>
                       <SelectTrigger><SelectValue placeholder="Ninguno" /></SelectTrigger>
                       <SelectContent>
-                        {supplierOptions.length ? supplierOptions.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>) : <SelectEmpty>No hay proveedores registrados.</SelectEmpty>}
+                        {selectableSuppliers.length ? selectableSuppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>) : <SelectEmpty>No hay proveedores registrados.</SelectEmpty>}
                       </SelectContent>
                     </Select>
+                    <Button type="button" variant="link" size="sm" className="h-auto justify-start p-0" onClick={() => setSupplierDialogOpen(true)}>
+                      ¿No está en la lista? Crear un proveedor
+                    </Button>
                   </div>
                   <div className="flex items-start gap-2 rounded-md border p-3">
                     <input id="pa-609" name="is_609_reportable" type="checkbox" className="mt-0.5 h-4 w-4 rounded border-primary" />
@@ -739,6 +820,7 @@ export function FinanceClient({
                 </div>
               </FormDialog>
             </RoleGate>
+            </div>
           }
         />
       </TabsContent>
@@ -764,5 +846,14 @@ export function FinanceClient({
         />
       </TabsContent>
     </Tabs>
+    <NewSupplierDialog
+      open={supplierDialogOpen}
+      onOpenChange={setSupplierDialogOpen}
+      onSelected={(supplier) => {
+        setCreatedSuppliers((current) => (current.some((c) => c.id === supplier.id) ? current : [...current, { id: supplier.id, name: supplier.name }]));
+        setPayableSupplierId(supplier.id);
+      }}
+    />
+    </>
   );
 }
