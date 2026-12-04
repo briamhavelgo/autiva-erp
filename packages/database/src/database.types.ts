@@ -8855,6 +8855,23 @@ export type Database = {
         Args: { p_actor_id: string; p_dealer_id: string; p_payment_id: string; p_reason: string }
         Returns: undefined
       }
+      update_payable: {
+        Args: {
+          p_actor_id: string
+          p_amount: number
+          p_currency: Database["public"]["Enums"]["currency"]
+          p_dealer_id: string
+          p_description: string
+          p_due_date: string | null
+          p_payable_id: string
+          p_supplier_id: string | null
+        }
+        Returns: undefined
+      }
+      cancel_payable: {
+        Args: { p_actor_id: string; p_dealer_id: string; p_payable_id: string; p_reason: string }
+        Returns: undefined
+      }
       void_receivable_payment: {
         Args: { p_actor_id: string; p_dealer_id: string; p_payment_id: string; p_reason: string }
         Returns: undefined
