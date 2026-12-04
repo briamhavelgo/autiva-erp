@@ -83,12 +83,18 @@ export function Ncf606Client({
   documents,
   payments,
   reports,
-  role
+  role,
+  listPeriod,
+  listNotice
 }: {
   documents: SupplierTaxDocumentRow[];
   payments: SupplierTaxPaymentRow[];
   reports: SupplierTax606ReportRow[];
   role: string;
+  /** Mes (AAAA-MM) por el que se filtra la lista de facturas; vacío = las más recientes. */
+  listPeriod: string;
+  /** Aviso cuando la lista de recientes no muestra todas las facturas. */
+  listNotice: string | null;
 }) {
   const router = useRouter();
   const [period, setPeriod] = useState("");
@@ -300,13 +306,24 @@ export function Ncf606Client({
           </article>
         )) : <p className="text-sm text-muted-foreground">Todavía no hay TXT generados para este concesionario.</p>}
       </section>
+      <section className="space-y-2">
+        <form method="get" className="flex flex-wrap items-end gap-2">
+          <div className="grid gap-1">
+            <Label htmlFor="list-period">Facturas emitidas en</Label>
+            <Input id="list-period" name="period" type="month" defaultValue={listPeriod} required />
+          </div>
+          <Button type="submit" size="sm" variant="outline">Filtrar</Button>
+          {listPeriod ? <Button asChild size="sm" variant="ghost"><Link href="/impuestos/606">Ver las más recientes</Link></Button> : null}
+        </form>
+        {listNotice ? <p className="text-xs text-warning" role="status">{listNotice}</p> : null}
+      </section>
       <DataTable
         data={documents}
         columns={columns}
         searchKeys={["ncf", "supplier_name"]}
         searchPlaceholder="Buscar proveedor o NCF…"
-        emptyTitle="Sin facturas de proveedor"
-        emptyDescription="Registra comprobantes recibidos y sus datos fiscales antes de generar el 606."
+        emptyTitle={listPeriod ? "Sin facturas en ese período" : "Sin facturas de proveedor"}
+        emptyDescription={listPeriod ? "No hay comprobantes con fecha de emisión en el mes elegido." : "Registra comprobantes recibidos y sus datos fiscales antes de generar el 606."}
         pageSize={10}
       />
     </div>
