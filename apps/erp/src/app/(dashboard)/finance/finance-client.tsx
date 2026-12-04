@@ -9,6 +9,8 @@ import { FormDialog } from "@/components/form-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { RoleGate } from "@/components/role-gate";
 import { HelpLabel } from "@/components/help-label";
+import { PAYABLE_STATUS_LABELS, PAYABLE_STATUS_VARIANTS, payableStatusKey } from "@/lib/expense-invoices";
+import { NewSupplierDialog } from "@/components/new-supplier-dialog";
 import { fmtMoney, fmtMoneyDecimal, fmtDate } from "@/lib/format";
 import type { ActionResult } from "@/lib/use-toast-action";
 import {
@@ -430,9 +432,9 @@ const payableColumns = (role: string, cashBoxes: CashBoxOption[]): Column<Payabl
     sortValue: (p) => p.status,
     cell: (p) => (
       <StatusBadge
-        value={p.status}
-        variants={{ paid: "success", pending: "warning" }}
-        labels={{ paid: "Pagada", pending: "Pendiente" }}
+        value={payableStatusKey(p.status, p.paid)}
+        variants={PAYABLE_STATUS_VARIANTS}
+        labels={PAYABLE_STATUS_LABELS}
         fallback="outline"
       />
     )
@@ -441,7 +443,7 @@ const payableColumns = (role: string, cashBoxes: CashBoxOption[]): Column<Payabl
     key: "action",
     header: "Acción",
     cell: (p) =>
-      p.status !== "paid" && p.remaining > 0 ? (
+      p.status !== "paid" && p.status !== "cancelled" && p.remaining > 0 ? (
         <RoleGate role={role} module="finance">
           <RecordPayablePayment
             payableId={p.id}
@@ -524,11 +526,20 @@ export function FinanceClient({
     return result;
   };
   const visibleCommissions = commissionFilter === "all" ? commissions : commissions.filter((c) => c.status === commissionFilter);
+  // «Nuevo proveedor» se monta fuera del formulario de la cuenta por pagar (ver NewSupplierDialog).
+  const [supplierDialogOpen, setSupplierDialogOpen] = useState(false);
+  const [createdSuppliers, setCreatedSuppliers] = useState<{ id: string; name: string }[]>([]);
+  const [payableSupplierId, setPayableSupplierId] = useState("");
+  const selectableSuppliers = [
+    ...supplierOptions,
+    ...createdSuppliers.filter((created) => !supplierOptions.some((supplier) => supplier.id === created.id))
+  ];
   const visibleTransactions = onlyUnposted
     ? txns.filter((transaction) => transaction.record_status !== "voided" && ["legacy", "manual", "audit_adjustment"].includes(transaction.origin_type) && !transaction.has_journal_entry)
     : txns;
 
   return (
+    <>
     <Tabs defaultValue="accounts">
       <TabsList className="h-auto w-full flex-wrap justify-start gap-1">
         <TabsTrigger value="accounts">Bancos</TabsTrigger>
@@ -753,11 +764,14 @@ export function FinanceClient({
           emptyTitle="Sin cuentas por pagar"
           pageSize={10}
           toolbar={
+            <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline"><Link href="/finance/expenses">Facturas de gasto</Link></Button>
             <RoleGate role={role} module="finance">
               <FormDialog
                 title="Nueva cuenta por pagar"
                 action={createPayableAction}
                 submitLabel="Registrar cuenta"
+                onSuccess={() => setPayableSupplierId("")}
                 trigger={<Button><Plus /> Nueva cuenta por pagar</Button>}
               >
                 <div className="space-y-3">
@@ -787,12 +801,15 @@ export function FinanceClient({
                   </div>
                   <div className="grid gap-2">
                      <HelpLabel help="Proveedor al que se le debe el monto. Es opcional para gastos sin proveedor asociado.">Proveedor</HelpLabel>
-                    <Select name="supplier_id">
+                    <Select name="supplier_id" value={payableSupplierId} onValueChange={setPayableSupplierId}>
                       <SelectTrigger><SelectValue placeholder="Ninguno" /></SelectTrigger>
                       <SelectContent>
-                        {supplierOptions.length ? supplierOptions.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>) : <SelectEmpty>No hay proveedores registrados.</SelectEmpty>}
+                        {selectableSuppliers.length ? selectableSuppliers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>) : <SelectEmpty>No hay proveedores registrados.</SelectEmpty>}
                       </SelectContent>
                     </Select>
+                    <Button type="button" variant="link" size="sm" className="h-auto justify-start p-0" onClick={() => setSupplierDialogOpen(true)}>
+                      ¿No está en la lista? Crear un proveedor
+                    </Button>
                   </div>
                   <div className="flex items-start gap-2 rounded-md border p-3">
                     <input id="pa-609" name="is_609_reportable" type="checkbox" className="mt-0.5 h-4 w-4 rounded border-primary" />
@@ -803,6 +820,7 @@ export function FinanceClient({
                 </div>
               </FormDialog>
             </RoleGate>
+            </div>
           }
         />
       </TabsContent>
@@ -828,5 +846,14 @@ export function FinanceClient({
         />
       </TabsContent>
     </Tabs>
+    <NewSupplierDialog
+      open={supplierDialogOpen}
+      onOpenChange={setSupplierDialogOpen}
+      onSelected={(supplier) => {
+        setCreatedSuppliers((current) => (current.some((c) => c.id === supplier.id) ? current : [...current, { id: supplier.id, name: supplier.name }]));
+        setPayableSupplierId(supplier.id);
+      }}
+    />
+    </>
   );
 }

@@ -20,7 +20,7 @@ export default async function Ncf606Page() {
   const supabase = await createSupabaseServerClient();
 
   const { data: documents, error: documentsError } = await supabase.from("supplier_tax_documents")
-      .select("id, ncf, supplier_name, issue_date, currency, amount_goods, amount_services, itbis_facturado, ecf_status, record_status, source_mime, exchange_rate")
+      .select("id, ncf, supplier_name, issue_date, currency, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip, ecf_status, record_status, source_mime, exchange_rate")
       .eq("dealer_id", dealerId)
       .order("issue_date", { ascending: false })
       .limit(100);
@@ -87,7 +87,9 @@ export default async function Ncf606Page() {
           supplier_name: document.supplier_name,
           issue_date: document.issue_date,
           currency: document.currency,
-          total: Number(document.amount_goods) + Number(document.amount_services) + Number(document.itbis_facturado),
+          // Total de la factura: es el mismo importe de su cuenta por pagar y de su asiento.
+          total: Number(document.amount_goods) + Number(document.amount_services) + Number(document.itbis_facturado)
+            + Number(document.isc) + Number(document.other_taxes) + Number(document.legal_tip),
           ecf_status: document.ecf_status,
           record_status: document.record_status,
           source_mime: document.source_mime,
