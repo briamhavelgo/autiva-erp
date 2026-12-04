@@ -9,11 +9,14 @@ export default async function FiscalSeriesPage() {
   const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
 
-  const { data: sequences, error } = await supabase
-    .from("ncf_sequences")
-    .select("id, ncf_type, prefix, current, enabled, range_start, range_end, expires_at, authorization_number")
-    .eq("dealer_id", session.profile.dealer_id!)
-    .order("ncf_type");
+  const [{ data: sequences, error }, { data: isSuperadmin }] = await Promise.all([
+    supabase
+      .from("ncf_sequences")
+      .select("id, ncf_type, prefix, current, enabled, range_start, range_end, expires_at, authorization_number")
+      .eq("dealer_id", session.profile.dealer_id!)
+      .order("ncf_type"),
+    supabase.rpc("is_superadmin")
+  ]);
   if (error) throw new Error("No se pudo cargar la serie fiscal.");
 
   const today = santoDomingoDate();
@@ -42,7 +45,7 @@ export default async function FiscalSeriesPage() {
         backHref="/impuestos"
         backLabel="Impuestos"
       />
-      <FiscalSeriesClient rows={rows} canEdit={canEditFiscalSeries(session.profile.role)} />
+      <FiscalSeriesClient rows={rows} canEdit={canEditFiscalSeries(session.profile.role, Boolean(isSuperadmin))} />
     </div>
   );
 }

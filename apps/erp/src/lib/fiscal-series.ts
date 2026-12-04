@@ -87,8 +87,8 @@ export function fiscalSeriesView(row: FiscalSeriesRow, today: string): FiscalSer
 }
 
 /** Propietario y administración cambian la serie; el resto la ve. La base lo vuelve a comprobar. */
-export function canEditFiscalSeries(role: string | null | undefined): boolean {
-  return role === "owner" || role === "admin";
+export function canEditFiscalSeries(role: string | null | undefined, isSuperadmin = false): boolean {
+  return isSuperadmin || role === "owner" || role === "admin";
 }
 
 // ---------------------------------------------------------------------------
@@ -211,7 +211,7 @@ export function parseFiscalSeriesForm(raw: Record<string, string>): FiscalSeries
 /** Los mensajes de la base ya están en español: se muestran tal cual salvo la falta de permiso. */
 export function fiscalSeriesErrorMessage(error: { code?: string | null; message?: string | null } | null | undefined): string {
   if (!error) return "No se pudo actualizar la serie fiscal";
-  if (error.code === "42501") return "Solo el propietario o administración pueden cambiar la serie fiscal";
+  if (error.code === "42501") return "Solo el propietario, administración o SuperAdmin pueden cambiar la serie fiscal";
   if (error.code === "22023" || error.code === "P0002") return error.message ?? "No se pudo actualizar la serie fiscal";
   return "No se pudo actualizar la serie fiscal";
 }

@@ -93,6 +93,15 @@ describe("canEditFiscalSeries", () => {
     expect(canEditFiscalSeries("admin")).toBe(true);
     for (const role of ["manager", "finance", "sales", "viewer", null, undefined]) expect(canEditFiscalSeries(role)).toBe(false);
   });
+
+  it("permite al superadmin aunque su rol de dealer no sea owner o admin", () => {
+    expect(canEditFiscalSeries("manager", true)).toBe(true);
+    expect(canEditFiscalSeries("finance", true)).toBe(true);
+    expect(canEditFiscalSeries("viewer", true)).toBe(true);
+    expect(canEditFiscalSeries("manager", false)).toBe(false);
+    expect(canEditFiscalSeries("finance", false)).toBe(false);
+    expect(canEditFiscalSeries("viewer", false)).toBe(false);
+  });
 });
 
 describe("buildFiscalSeriesAlerts", () => {
@@ -183,7 +192,7 @@ describe("parseFiscalSeriesForm", () => {
 describe("fiscalSeriesErrorMessage", () => {
   it("muestra el mensaje de la base cuando es una validación y explica la falta de permiso", () => {
     expect(fiscalSeriesErrorMessage({ code: "22023", message: "El vencimiento no puede ser una fecha pasada" })).toBe("El vencimiento no puede ser una fecha pasada");
-    expect(fiscalSeriesErrorMessage({ code: "42501", message: "x" })).toContain("Solo el propietario o administración");
+    expect(fiscalSeriesErrorMessage({ code: "42501", message: "x" })).toContain("Solo el propietario, administración o SuperAdmin");
     expect(fiscalSeriesErrorMessage({ code: "XX000", message: "detalle interno" })).toBe("No se pudo actualizar la serie fiscal");
     expect(fiscalSeriesErrorMessage(null)).toBe("No se pudo actualizar la serie fiscal");
   });

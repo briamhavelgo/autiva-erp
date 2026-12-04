@@ -108,7 +108,7 @@ export function FiscalSeriesClient({ rows, canEdit }: { rows: FiscalSeriesView[]
     <div className="space-y-3">
       <DataTable data={rows} columns={columns(canEdit)} emptyTitle="Sin secuencias NCF" pageSize={10} />
       {canEdit ? null : (
-        <p className="text-xs text-muted-foreground">Solo el propietario o administración pueden cambiar la serie fiscal.</p>
+        <p className="text-xs text-muted-foreground">Solo el propietario, administración o SuperAdmin pueden cambiar la serie fiscal.</p>
       )}
     </div>
   );
