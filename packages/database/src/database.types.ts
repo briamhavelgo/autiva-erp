@@ -3952,18 +3952,22 @@ export type Database = {
         Row: {
           amount: number
           bank_account_id: string | null
+          cash_box_id: string | null
           created_at: string
           created_by: string | null
           currency: Database["public"]["Enums"]["currency"]
           date: string
           dealer_id: string
           id: string
+          exchange_rate: number | null
           itbis_retained: number
           method: string
           note: string | null
+          reference: string | null
           payable_id: string | null
           receivable_id: string | null
           sale_order_id: string | null
+          transaction_id: string | null
           record_status: string
           void_reason: string | null
           voided_at: string | null
@@ -3972,18 +3976,22 @@ export type Database = {
         Insert: {
           amount?: number
           bank_account_id?: string | null
+          cash_box_id?: string | null
           created_at?: string
           created_by?: string | null
           currency?: Database["public"]["Enums"]["currency"]
           date?: string
           dealer_id: string
           id?: string
+          exchange_rate?: number | null
           itbis_retained?: number
           method?: string
           note?: string | null
+          reference?: string | null
           payable_id?: string | null
           receivable_id?: string | null
           sale_order_id?: string | null
+          transaction_id?: string | null
           record_status?: string
           void_reason?: string | null
           voided_at?: string | null
@@ -3992,18 +4000,22 @@ export type Database = {
         Update: {
           amount?: number
           bank_account_id?: string | null
+          cash_box_id?: string | null
           created_at?: string
           created_by?: string | null
           currency?: Database["public"]["Enums"]["currency"]
           date?: string
           dealer_id?: string
           id?: string
+          exchange_rate?: number | null
           itbis_retained?: number
           method?: string
           note?: string | null
+          reference?: string | null
           payable_id?: string | null
           receivable_id?: string | null
           sale_order_id?: string | null
+          transaction_id?: string | null
           record_status?: string
           void_reason?: string | null
           voided_at?: string | null
@@ -8700,6 +8712,7 @@ export type Database = {
         Args: {
           p_actor_id: string
           p_amount: number
+          p_bank_account_id?: string | null
           p_cash_box_id?: string | null
           p_dealer_id: string
           p_document_id: string | null
@@ -8713,6 +8726,7 @@ export type Database = {
           p_payment_date: string
           p_payment_form: number | null
           p_payment_id: string
+          p_reference?: string | null
         }
         Returns: string
       }
