@@ -5,6 +5,8 @@ import { PageHeader } from "@/components/page-header";
 import { installmentSettlement } from "@/lib/receivable-installments";
 import { FinanceClient } from "./finance-client";
 import type { PayablePaymentRow } from "./finance-forms";
+import type { SupplierAdvanceRow } from "./supplier-advances-section";
+import { advanceAvailable, advanceStatus } from "@/lib/supplier-advance";
 
 export default async function FinancePage() {
   const session = await requireActiveDealer();
@@ -30,6 +32,40 @@ export default async function FinancePage() {
   ]);
 
   if (payableSettlementTotalsError) throw new Error("No se pudieron leer los totales aplicados a las cuentas por pagar.");
+  const [{ data: advanceRows }, { data: advanceApplications }] = await Promise.all([
+    supabase.from("supplier_advances")
+      .select("id, supplier_id, advance_date, amount, currency, method, reference, note, record_status, void_reason, suppliers!supplier_advances_supplier_fkey(name), bank_accounts(name), cash_boxes(name)")
+      .order("advance_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(200),
+    supabase.from("payments").select("advance_id, amount").not("advance_id", "is", null).eq("record_status", "active").limit(5000)
+  ]);
+  const appliedByAdvance = new Map<string, number>();
+  for (const application of advanceApplications ?? []) {
+    if (!application.advance_id) continue;
+    appliedByAdvance.set(application.advance_id, Math.round(((appliedByAdvance.get(application.advance_id) ?? 0) + Number(application.amount)) * 100) / 100);
+  }
+  const advances: SupplierAdvanceRow[] = (advanceRows ?? []).map((advance) => {
+    const amount = Number(advance.amount);
+    const applied = appliedByAdvance.get(advance.id) ?? 0;
+    return {
+      id: advance.id,
+      supplier_id: advance.supplier_id,
+      supplier: advance.suppliers?.name ?? null,
+      date: advance.advance_date,
+      amount,
+      applied,
+      available: advance.record_status === "voided" ? 0 : advanceAvailable(amount, applied),
+      currency: advance.currency,
+      method: advance.method,
+      reference: advance.reference,
+      source: advance.bank_accounts?.name ?? advance.cash_boxes?.name ?? null,
+      note: advance.note,
+      void_reason: advance.void_reason,
+      status: advanceStatus({ amount, applied, recordStatus: advance.record_status }),
+      application_id: randomUUID()
+    };
+  });
   const movementIds = (txns ?? []).flatMap((transaction) => ["legacy", "manual", "audit_adjustment"].includes(transaction.origin_type) ? [transaction.id] : []);
   const transferIds = [...new Set((txns ?? []).flatMap((transaction) => transaction.transfer_group_id ? [transaction.transfer_group_id] : []))];
   const sourceIds = [...movementIds, ...transferIds];
@@ -176,6 +212,8 @@ export default async function FinancePage() {
             today
           };
         })}
+        advances={advances}
+        newAdvanceId={randomUUID()}
         costCenters={costCenterOptions}
         supplierOptions={supplierOptions}
         branches={(branches ?? []).map((b) => ({ id: b.id, name: b.name, is_main: b.is_main }))}
