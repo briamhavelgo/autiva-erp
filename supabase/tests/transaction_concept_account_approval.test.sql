@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(56);
+select plan(58);
 
 insert into public.dealers (id, name, slug, status)
 values

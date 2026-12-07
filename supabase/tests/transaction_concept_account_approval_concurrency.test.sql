@@ -281,9 +281,10 @@ begin
       'the committed revocation remains inactive');
 
     -- Then approval wins while holding its locks; the waiting revocation cannot revert its account.
-    update public.transaction_concept_approvers a
-    set is_active = true
-    where a.dealer_id = i.dealer_id and a.profile_id = i.viewer_id;
+    perform dblink_exec('tca_revoke', format(
+      'update public.transaction_concept_approvers set is_active = true where dealer_id = %L and profile_id = %L',
+      i.dealer_id, i.viewer_id
+    ));
     perform pg_temp.tca_check(14,
       dblink_exec('tca_approve', 'begin') = 'BEGIN', 'second approval transaction starts');
     v_ok := dblink_send_query('tca_approve', format(
