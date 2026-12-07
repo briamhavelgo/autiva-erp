@@ -368,7 +368,14 @@ begin
   end;
 
   begin
+    delete from public.transaction_concept_proposals where dealer_id = (select dealer_id from tca_ids);
+    delete from public.transaction_concept_approvers where dealer_id = (select dealer_id from tca_ids);
+    delete from public.transaction_concepts where dealer_id = (select dealer_id from tca_ids);
+    delete from public.accounting_accounts where dealer_id = (select dealer_id from tca_ids);
+    set local session_replication_role = replica;
+    delete from public.lead_stages where dealer_id = (select dealer_id from tca_ids);
     delete from public.dealers where id = (select dealer_id from tca_ids);
+    set local session_replication_role = origin;
   exception
   when query_canceled then
     get stacked diagnostics v_sqlstate = returned_sqlstate, v_message = message_text;
