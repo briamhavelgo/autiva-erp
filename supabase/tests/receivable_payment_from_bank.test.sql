@@ -204,7 +204,7 @@ select is(
 );
 select is((select status::text from public.receivables where id = 'c7b0b0b0-0000-4000-8000-000000000302'), 'paid', 'la cuenta por cobrar queda saldada');
 select void_receivable_payment('c7b0b0b0-0000-4000-8000-000000000001', 'c7b0b0b0-0000-4000-8000-000000000010', 'c7b0b0b0-0000-4000-8000-000000000404', 'Error de cuenta');
-select is((select status::text from public.receivables where id = 'c7b0b0b0-0000-4000-8000-000000000302'), 'active', 'al anular el cobro la cuenta por cobrar vuelve a estar activa');
+select is((select status::text from public.receivables where id = 'c7b0b0b0-0000-4000-8000-000000000302'), 'defaulted', 'al anular el cobro la cuenta por cobrar se reabre y queda vencida: su cuota ya pasó');
 select is((select next_due_date from public.receivables where id = 'c7b0b0b0-0000-4000-8000-000000000302'), '2026-10-15'::date, 'y recupera su próxima fecha de vencimiento');
 
 -- Un cobro anterior, sin cuota registrada, no se puede anular desde la aplicación

@@ -16,6 +16,7 @@ import {
 } from "@/lib/crm-reminders";
 import { certificateValidTo, type EcfReadinessInput } from "@/lib/ecf-readiness";
 import { purgeOrphanClaimAttachments } from "@/lib/claim-attachments-cleanup";
+import { CXC_STRICT_MAX_ROWS, readPaginatedRows } from "@/lib/read-paginated-rows";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,35 +50,32 @@ function periodBounds(period: string): { start: string; end: string } {
   return { start, end };
 }
 
-async function collectDailyAlerts(
-  admin: ReturnType<typeof createSupabaseAdminClient>,
-  dealer: DealerRow,
-  date: string,
-  period: string
-): Promise<(DailyAlert | CrmReminder)[]> {
-  const today = date;
-  const { start, end } = periodBounds(period);
-
-  const [{ data: receivables }, { data: overdueRows }] = await Promise.all([
-    admin.from("receivables").select("id, currency, status").eq("dealer_id", dealer.id).neq("status", "paid"),
-    admin
-      .from("amortizations")
-      .select("amount, paid_amount, receivable_id")
-      .eq("dealer_id", dealer.id)
-      .eq("status", "pending")
-      .lt("due_date", today)
-  ]);
-
-  const currencyByReceivable = new Map((receivables ?? []).map((row) => [row.id, row.currency as string]));
+function aggregateOverdueByCurrency(
+  receivables: Array<{ id: string; currency: string | null }>,
+  overdueRows: Array<{ receivable_id: string; amount: number; paid_amount: number | null }>
+): Array<{ currency: string; count: number; amount: number }> {
+  const currencyByReceivable = new Map(receivables.map((row) => [row.id, row.currency as string]));
   const overdueByCurrency = new Map<string, { count: number; amount: number }>();
-  for (const row of overdueRows ?? []) {
+  for (const row of overdueRows) {
     const currency = currencyByReceivable.get(row.receivable_id);
     if (!currency) continue;
     const current = overdueByCurrency.get(currency) ?? { count: 0, amount: 0 };
     current.count += 1;
-    current.amount += Math.max(0, Number(row.amount) - Number(row.paid_amount));
+    current.amount += Math.max(0, Number(row.amount) - Number(row.paid_amount ?? 0));
     overdueByCurrency.set(currency, current);
   }
+  return [...overdueByCurrency.entries()].map(([currency, value]) => ({ currency, ...value }));
+}
+
+async function collectDailyAlerts(
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+  dealer: DealerRow,
+  date: string,
+  period: string,
+  overdue: Array<{ currency: string; count: number; amount: number }>
+): Promise<(DailyAlert | CrmReminder)[]> {
+  const today = date;
+  const { start, end } = periodBounds(period);
 
   const threshold = numberSetting(dealer.settings, "low_stock_threshold", 3);
   const agedDays = numberSetting(dealer.settings, "aged_days", 60);
@@ -272,7 +270,7 @@ async function collectDailyAlerts(
   return [...buildDailyAlerts({
     date,
     period,
-    overdue: [...overdueByCurrency.entries()].map(([currency, value]) => ({ currency, ...value })),
+    overdue,
     lowStock: { available: available ?? 0, threshold },
     aged: { count: aged ?? 0, days: agedDays },
     missingFiscal: reports.filter((report) => !report.exists).map((report) => report.label),
@@ -289,6 +287,51 @@ async function collectDailyAlerts(
       authorizationNumber: row.authorization_number
     }))
   }), ...crmAlerts];
+}
+
+async function refreshDealerOverdueReceivables(
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+  dealer: DealerRow,
+  date: string
+) {
+  const [receivables, overdueRows] = await Promise.all([
+    readPaginatedRows(
+      (from, to) =>
+        admin
+          .from("receivables")
+          .select("id, currency, status")
+          .eq("dealer_id", dealer.id)
+          .in("status", ["active", "defaulted"])
+          .order("id")
+          .range(from, to),
+      1000,
+      CXC_STRICT_MAX_ROWS,
+      { failOnIncomplete: true }
+    ),
+    readPaginatedRows(
+      (from, to) =>
+        admin
+          .from("amortizations")
+          .select("id, amount, paid_amount, receivable_id")
+          .eq("dealer_id", dealer.id)
+          .in("status", ["pending", "overdue"])
+          .lt("due_date", date)
+          .order("id")
+          .range(from, to),
+      1000,
+      CXC_STRICT_MAX_ROWS,
+      { failOnIncomplete: true }
+    )
+  ]);
+
+  const { data, error } = await admin.rpc("refresh_receivable_overdue", { p_dealer_id: dealer.id });
+  if (error) throw new Error(error.message);
+  const result = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
+  return {
+    installmentsMarked: Number(result.installments_marked ?? 0) || 0,
+    receivablesDefaulted: Number(result.receivables_defaulted ?? 0) || 0,
+    overdue: aggregateOverdueByCurrency(receivables, overdueRows)
+  };
 }
 
 export async function GET(request: NextRequest) {
@@ -310,13 +353,30 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "No se pudieron leer los concesionarios" }, { status: 500 });
   }
 
+  let overdueInstallmentsMarked = 0;
+  let receivablesDefaulted = 0;
+  let cxcFailures = 0;
   let created = 0;
   let emails = 0;
   let skipped = 0;
 
   for (const dealer of (dealers ?? []) as DealerRow[]) {
     try {
-      const alerts = await collectDailyAlerts(admin, dealer, date, period);
+      let overdueAlerts: Array<{ currency: string; count: number; amount: number }> = [];
+      try {
+        const refreshed = await refreshDealerOverdueReceivables(admin, dealer, date);
+        overdueInstallmentsMarked += refreshed.installmentsMarked;
+        receivablesDefaulted += refreshed.receivablesDefaulted;
+        overdueAlerts = refreshed.overdue;
+      } catch (overdueError) {
+        cxcFailures += 1;
+        logEvent("error", "receivable_overdue_refresh_failed", {
+          dealerId: dealer.id,
+          message: overdueError instanceof Error ? overdueError.message : "unknown"
+        });
+      }
+
+      const alerts = await collectDailyAlerts(admin, dealer, date, period, overdueAlerts);
       if (alerts.length > 0) {
         const { error: alertError } = await admin.from("notifications").upsert(
           alerts.map((alert) => ({
@@ -415,6 +475,7 @@ export async function GET(request: NextRequest) {
   }
 
   return NextResponse.json({
-    date, period, dealers: dealers?.length ?? 0, alerts: created, emails, skipped, claimAttachmentsPurged, reservationsExpired
+    date, period, dealers: dealers?.length ?? 0, alerts: created, emails, skipped, claimAttachmentsPurged, reservationsExpired,
+    overdueInstallmentsMarked, receivablesDefaulted, cxcFailures
   });
 }

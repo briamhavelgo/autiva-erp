@@ -137,7 +137,7 @@ describe("accounting actions", () => {
 
   it("crea la cuenta con auditoría", async () => {
     const result = await createAccountingAccountAction({}, form({ code: "1100", name: "Caja", type: "asset" }));
-    expect(result).toEqual({ success: "Cuenta contable creada" });
+    expect(result).toEqual({ success: "Cuenta contable creada", account: { id: "created-1", code: "1100", name: "Caja" } });
     expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({ entity: "accounting_account", entityId: "created-1" }));
   });
 
@@ -270,7 +270,7 @@ describe("accounting actions", () => {
   it("crea un motivo contable", async () => {
     const result = await createJournalReasonAction({}, form({ name: "Ajuste de inventario" }));
 
-    expect(result).toEqual({ success: "Motivo creado" });
+    expect(result).toEqual({ success: "Motivo creado", reason: "Ajuste de inventario" });
     expect(mocks.adminFrom).toHaveBeenCalledWith("journal_reasons");
   });
 
@@ -314,5 +314,204 @@ describe("accounting actions", () => {
 
     expect(result).toEqual({ error: "Evento no encontrado" });
     expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("no lee ni procesa cuando falta permiso financiero", async () => {
+    mocks.permissionAllowed = false;
+
+    const { retryDocumentAccountingEventAction } = await import("@/app/(dashboard)/accounting/actions");
+    const result = await retryDocumentAccountingEventAction({}, form({
+      event_id: "event-a", source_type: "invoice_revenue", source_id: "invoice-a"
+    }));
+
+    expect(result).toEqual({ error: "Acceso denegado. No tienes permisos para este módulo." });
+    expect(mocks.serverFrom).not.toHaveBeenCalled();
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("no procesa un evento de otro dealer u origen", async () => {
+    mocks.serverFrom.mockImplementation((table: string) => {
+      expect(table).toBe("accounting_event_outbox");
+      const query = {
+        select: vi.fn(() => query),
+        eq: vi.fn(() => query),
+        maybeSingle: vi.fn(async () => ({ data: null, error: null }))
+      };
+      return query;
+    });
+
+    const { retryDocumentAccountingEventAction } = await import("@/app/(dashboard)/accounting/actions");
+    const result = await retryDocumentAccountingEventAction({}, form({
+      event_id: "event-a", source_type: "invoice_revenue", source_id: "invoice-foreign"
+    }));
+
+    expect(result).toEqual({ error: "Evento no encontrado para este origen." });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("reintenta solo el evento failed exacto y no expone last_error previo", async () => {
+    mocks.serverFrom.mockImplementation((table: string) => {
+      const query = {
+        select: vi.fn(() => query),
+        eq: vi.fn(() => query),
+        maybeSingle: vi.fn(async () => ({
+          data: table === "accounting_event_outbox"
+            ? { id: "event-a", event_type: "source_reversal", status: "failed", source_type: "invoice_revenue", source_id: "invoice-a" }
+            : table === "invoices" ? { id: "invoice-a" } : null,
+          error: null
+        }))
+      };
+      return query;
+    });
+    mocks.adminRpc.mockRejectedValue(new Error("SQL private details"));
+    mocks.adminFrom.mockImplementation(() => ({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({
+            eq: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({ data: { status: "failed", last_error: "No hay reglas contables para el evento sale_credit." }, error: null })
+              })
+            })
+          })
+        })
+      })
+    }));
+
+    const { retryDocumentAccountingEventAction } = await import("@/app/(dashboard)/accounting/actions");
+    const result = await retryDocumentAccountingEventAction({}, form({
+      event_id: "event-a", source_type: "invoice_revenue", source_id: "invoice-a", event_type: "sale_credit"
+    }));
+
+    expect(result).toEqual({ error: "Falta configurar una regla contable para este tipo de evento." });
+    expect(mocks.adminRpc).toHaveBeenCalledWith("process_accounting_event", { p_outbox_id: "event-a" });
+    expect(JSON.stringify(result)).not.toContain("SQL");
+    expect(JSON.stringify(result)).not.toContain("OLD");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/invoices/invoice-a");
+  });
+
+  it("trata un source_reversal procesado sin asiento como no-op terminal, sin auditar creación", async () => {
+    mocks.serverFrom.mockImplementation((table: string) => {
+      const query = {
+        select: vi.fn(() => query),
+        eq: vi.fn(() => query),
+        maybeSingle: vi.fn(async () => ({
+          data: table === "accounting_event_outbox"
+            ? { id: "event-reversal", event_type: "source_reversal", status: "failed", source_type: "invoice_revenue", source_id: "invoice-a" }
+            : table === "invoices" ? { id: "invoice-a" } : null,
+          error: null
+        }))
+      };
+      return query;
+    });
+    mocks.adminRpc.mockResolvedValue({ data: null, error: null });
+    mocks.adminFrom.mockImplementation(() => ({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({
+            eq: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({ data: { status: "processed", processed_entry_id: null, last_error: null }, error: null })
+              })
+            })
+          })
+        })
+      })
+    }));
+
+    const { retryDocumentAccountingEventAction } = await import("@/app/(dashboard)/accounting/actions");
+    const result = await retryDocumentAccountingEventAction({}, form({
+      event_id: "event-reversal", source_type: "invoice_revenue", source_id: "invoice-a"
+    }));
+
+    expect(result).toEqual({ success: "Sin asiento que reversar" });
+    expect(result).not.toHaveProperty("error");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/invoices/invoice-a");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/accounting");
+    expect(mocks.logAudit).not.toHaveBeenCalled();
+  });
+  it("relee el pago y la cuenta CxC del tenant tras retry para revalidar la ruta propia", async () => {
+    const rows: Record<string, unknown> = {
+      accounting_event_outbox: { id: "event-payment", event_type: "customer_collection", status: "failed", source_type: "payment_collection", source_id: "payment-a" },
+      payments: { id: "payment-a", receivable_id: "receivable-a" },
+      receivables: { id: "receivable-a" }
+    };
+    const filters: Array<[string, string, unknown]> = [];
+    mocks.serverFrom.mockImplementation((table: string) => {
+      const query = {
+        select: vi.fn(() => query),
+        eq: vi.fn((column: string, value: unknown) => { filters.push([table, column, value]); return query; }),
+        maybeSingle: vi.fn(async () => ({ data: rows[table] ?? null, error: null }))
+      };
+      return query;
+    });
+    mocks.adminRpc.mockResolvedValue({ data: "entry-payment", error: null });
+    mocks.adminFrom.mockImplementation(() => tableMock(() => ({ data: { status: "processed", last_error: null, processed_entry_id: "entry-payment" }, error: null })));
+
+    const { retryDocumentAccountingEventAction } = await import("@/app/(dashboard)/accounting/actions");
+    const result = await retryDocumentAccountingEventAction({}, form({
+      event_id: "event-payment", source_type: "payment_collection", source_id: "payment-a", return_path: "/invoices/arbitrary-id"
+    }));
+
+    expect(result).toEqual({ success: "Evento contabilizado" });
+    expect(filters).toContainEqual(["payments", "dealer_id", "e6111111-1111-4111-8111-000000000001"]);
+    expect(filters).toContainEqual(["receivables", "dealer_id", "e6111111-1111-4111-8111-000000000001"]);
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/finance/receivables/receivable-a");
+    expect(mocks.revalidatePath).not.toHaveBeenCalledWith("/invoices/arbitrary-id");
+  });
+
+  it("resuelve el detalle 606 por documento del dealer y no admite ruta arbitraria", async () => {
+    const rows: Record<string, unknown> = {
+      accounting_event_outbox: { id: "event-document", event_type: "purchase_credit", status: "failed", source_type: "supplier_tax_document", source_id: "document-a" },
+      supplier_tax_documents: { id: "document-a" }
+    };
+    const filters: Array<[string, string, unknown]> = [];
+    mocks.serverFrom.mockImplementation((table: string) => {
+      const query = {
+        select: vi.fn(() => query),
+        eq: vi.fn((column: string, value: unknown) => { filters.push([table, column, value]); return query; }),
+        maybeSingle: vi.fn(async () => ({ data: rows[table] ?? null, error: null }))
+      };
+      return query;
+    });
+    mocks.adminRpc.mockResolvedValue({ data: "entry-document", error: null });
+
+    const { retryDocumentAccountingEventAction } = await import("@/app/(dashboard)/accounting/actions");
+    await retryDocumentAccountingEventAction({}, form({
+      event_id: "event-document", source_type: "supplier_tax_document", source_id: "document-a", return_path: "/finance/expenses/forged"
+    }));
+
+    expect(filters).toContainEqual(["supplier_tax_documents", "dealer_id", "e6111111-1111-4111-8111-000000000001"]);
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/finance/expenses/document-a");
+    expect(mocks.revalidatePath).not.toHaveBeenCalledWith("/finance/expenses/forged");
+  });
+
+  it("resuelve el pago suplidor por payment.id y verifica pago y payable en el dealer", async () => {
+    const rows: Record<string, unknown> = {
+      accounting_event_outbox: { id: "event-supplier-payment", event_type: "supplier_payment_withholding", status: "failed", source_type: "payment_supplier", source_id: "supplier-payment-a" },
+      payments: { id: "supplier-payment-a", payable_id: "payable-a" },
+      payables: { id: "payable-a" }
+    };
+    const filters: Array<[string, string, unknown]> = [];
+    mocks.serverFrom.mockImplementation((table: string) => {
+      const query = {
+        select: vi.fn(() => query),
+        eq: vi.fn((column: string, value: unknown) => { filters.push([table, column, value]); return query; }),
+        maybeSingle: vi.fn(async () => ({ data: rows[table] ?? null, error: null }))
+      };
+      return query;
+    });
+    mocks.adminRpc.mockResolvedValue({ data: "entry-supplier-payment", error: null });
+    mocks.adminFrom.mockImplementation(() => tableMock(() => ({ data: { status: "processed", processed_entry_id: "entry-supplier-payment" }, error: null })));
+
+    const { retryDocumentAccountingEventAction } = await import("@/app/(dashboard)/accounting/actions");
+    await retryDocumentAccountingEventAction({}, form({
+      event_id: "event-supplier-payment", source_type: "payment_supplier", source_id: "supplier-payment-a"
+    }));
+
+    expect(filters).toContainEqual(["payments", "dealer_id", "e6111111-1111-4111-8111-000000000001"]);
+    expect(filters).toContainEqual(["payables", "dealer_id", "e6111111-1111-4111-8111-000000000001"]);
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/finance/payables/supplier-payment-a");
+    expect(mocks.revalidatePath).not.toHaveBeenCalledWith("/finance/payables/payable-a");
   });
 });

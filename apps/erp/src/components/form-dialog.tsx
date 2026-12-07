@@ -24,7 +24,8 @@ export function FormDialog({
   hiddenInputs = [],
   encType,
   defaultOpen = false,
-  onOpenChange
+  onOpenChange,
+  contentClassName = "sm:max-w-md"
 }: {
   trigger: ReactNode;
   title: string;
@@ -37,6 +38,8 @@ export function FormDialog({
   encType?: "multipart/form-data";
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Ancho del diálogo en pantallas grandes; por defecto el de un formulario corto. */
+  contentClassName?: string;
 }) {
   const { state, submit, pending } = useToastAction(action);
   const [open, setOpen] = useState(defaultOpen);
@@ -71,7 +74,7 @@ export function FormDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+      <DialogContent className={`max-h-[calc(100dvh-2rem)] overflow-y-auto ${contentClassName}`}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description ? <DialogDescription>{description}</DialogDescription> : null}
