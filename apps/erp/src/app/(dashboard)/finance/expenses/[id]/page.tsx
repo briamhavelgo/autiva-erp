@@ -56,6 +56,8 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
   if (totalsResult.error) throw new Error("No se pudieron leer los totales aplicados a las cuentas por pagar.");
 
   const amount = payable ? Number(payable.amount) : 0;
+  const invoiceTotal = Number(document.amount_goods) + Number(document.amount_services) +
+    Number(document.itbis_facturado) + Number(document.isc) + Number(document.other_taxes) + Number(document.legal_tip);
   const settled = payable ? Number((totalsResult.data ?? []).find((row) => row.payable_id === payable.id)?.settled_amount ?? 0) : 0;
   const status = payable
     ? expenseInvoiceStatus({ recordStatus: document.record_status, payableStatus: payable.status, amount, settled })
@@ -83,7 +85,7 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
             <Field label="Vence">{payable?.due_date ? fmtDate(payable.due_date) : "-"}</Field>
             <Field label="Tipo de bienes y servicios">{String(document.expense_type).padStart(2, "0")} · {EXPENSE_TYPE_LABELS[document.expense_type] ?? ""}</Field>
             <Field label="Cuenta de gasto">{expenseAccount ?? "-"}</Field>
-            <Field label="Total de la factura">{payable ? fmtMoney(amount, currency) : "-"}</Field>
+            <Field label="Total de la factura">{payable ? fmtMoney(amount, currency) : fmtMoney(invoiceTotal, currency)}</Field>
             <Field label="Aplicado">{payable ? fmtMoney(settled, currency) : "-"}</Field>
             <Field label="Pendiente">{status === "voided" || !payable ? "-" : fmtMoney(Math.max(amount - settled, 0), currency)}</Field>
             <Field label="Moneda">{currency}</Field>

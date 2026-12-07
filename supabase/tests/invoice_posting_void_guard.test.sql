@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 create extension if not exists dblink with schema extensions;
 
-select plan(65);
+select plan(112);
 
 select ok(has_function_privilege('service_role',
   'public.cancel_invoice_transaction(uuid, uuid, uuid, smallint, text)', 'execute'),
@@ -33,7 +33,6 @@ select ok(not has_function_privilege('service_role',
 select ok(not has_function_privilege('service_role',
   'public.void_receivable_payment_unlocked(uuid, uuid, uuid, text)', 'execute'),
   'collection unlocked implementation is not an exposed RPC');
-
 create temp table iv_ids as
 select
   gen_random_uuid() as dealer_id,
@@ -47,17 +46,27 @@ select
   gen_random_uuid() as supplier_payable_id,
   gen_random_uuid() as supplier_document_id,
   gen_random_uuid() as actor_id,
-  gen_random_uuid() as supplier_id,
-  gen_random_uuid() as payable_account_id,
-  gen_random_uuid() as bank_account_id,
-  gen_random_uuid() as bank_account_account_id,
-  gen_random_uuid() as supplier_advance_account_id,
+   gen_random_uuid() as supplier_id,
+    gen_random_uuid() as payable_account_id,
+    gen_random_uuid() as bank_account_id,
+    gen_random_uuid() as bank_account_account_id,
+    gen_random_uuid() as transfer_bank_account_id,
+    gen_random_uuid() as transfer_cash_box_id,
+   gen_random_uuid() as supplier_advance_account_id,
   gen_random_uuid() as advance_id,
   gen_random_uuid() as advance_payable_id,
   gen_random_uuid() as advance_application_payment_id,
   gen_random_uuid() as race_payable_id,
   gen_random_uuid() as race_existing_payment_id,
-  gen_random_uuid() as race_new_payment_id;
+  gen_random_uuid() as race_new_payment_id,
+  gen_random_uuid() as receivable_id,
+  gen_random_uuid() as amortization_id,
+  gen_random_uuid() as test_receipt_id,
+  gen_random_uuid() as test_receipt_payment_id,
+  gen_random_uuid() as test_direct_payment_id,
+  gen_random_uuid() as test_new_payment_id,
+  gen_random_uuid() as test_new_receipt_id,
+  gen_random_uuid() as test_new_receipt_payment_id;
 
 insert into public.dealers (id, name, slug, status)
 select dealer_id, 'Invoice post void race', 'ipv-' || dealer_id::text, 'active' from iv_ids;
@@ -98,6 +107,12 @@ insert into public.suppliers (id, dealer_id, name)
 select supplier_id, dealer_id, 'Race supplier' from iv_ids;
 insert into public.bank_accounts (id, dealer_id, name, currency, balance, accounting_account_id, is_active)
 select bank_account_id, dealer_id, 'Race bank', 'DOP', 10000, bank_account_account_id, true from iv_ids;
+insert into public.bank_accounts (id, dealer_id, name, currency, balance, accounting_account_id, is_active)
+select transfer_bank_account_id, dealer_id, 'V3 transfer bank', 'DOP', 1000, bank_account_account_id, true
+from iv_ids;
+insert into public.cash_boxes (id, dealer_id, name, currency, balance, opening_balance, open_at, accounting_account_id)
+select transfer_cash_box_id, dealer_id, 'Race transfer cash', 'DOP', 0, 0, now(), supplier_advance_account_id
+from iv_ids;
 insert into public.payables (id, dealer_id, supplier_id, amount, currency, status)
 select supplier_payable_id, dealer_id, supplier_id, 100, 'DOP'::public.currency, 'open'::public.payable_status from iv_ids
 union all select advance_payable_id, dealer_id, supplier_id, 1000, 'DOP'::public.currency, 'open'::public.payable_status from iv_ids
@@ -472,6 +487,228 @@ select is(
   'new payment remains posted after the raced void'
 );
 
+-- The fixture is committed before the remote sessions use it.
+insert into public.receivables (id, dealer_id, description, principal, interest, total, currency, status, start_date, term_months, next_due_date)
+select receivable_id, dealer_id, 'Lock order', 1000, 0, 1000, 'DOP', 'active', current_date, 1, current_date from iv_ids;
+insert into public.amortizations (id, dealer_id, receivable_id, due_date, amount, currency, status)
+select amortization_id, dealer_id, receivable_id, current_date, 1000, 'DOP', 'pending' from iv_ids;
+insert into public.accounting_posting_rules (dealer_id, event_type, role, account_id)
+select dealer_id, 'customer_collection', 'bank', bank_account_account_id from iv_ids
+union all select dealer_id, 'customer_collection', 'accounts_receivable', ar_id from iv_ids;
+create temp table iv_cxc_bank_baseline as
+select b.id as bank_account_id, b.balance
+from public.bank_accounts b join iv_ids i on i.bank_account_id = b.id;
+select public.record_receivable_receipt(
+  dealer_id, actor_id, test_receipt_id, receivable_id, amortization_id, current_date, null, 0,
+  jsonb_build_array(jsonb_build_object('payment_id', test_receipt_payment_id, 'method', 'transfer',
+    'amount', 10, 'bank_account_id', bank_account_id, 'reference', 'LOCK-FIXTURE')))
+from iv_ids;
+insert into public.payments (id, dealer_id, receivable_id, amortization_id, amount, method, date)
+select test_direct_payment_id, dealer_id, receivable_id, amortization_id, 10, 'cash', current_date from iv_ids;
+
+-- A failed NOWAIT is contained by a savepoint, so A always releases its lock.
+create function pg_temp.iv_receivable_nowait(p_id uuid) returns boolean language plpgsql as $$
+begin
+  perform dblink_exec('iv_cancel_first', 'savepoint row_probe');
+  begin
+    perform t.id from dblink('iv_cancel_first', format(
+      'select id from public.receivables where id = %L for update nowait', p_id)) as t(id uuid);
+    return true;
+  exception when others then
+    perform dblink_exec('iv_cancel_first', 'rollback to savepoint row_probe');
+    return false;
+  end;
+end $$;
+
+create function pg_temp.iv_bank_nowait(p_id uuid) returns boolean language plpgsql as $$
+begin
+  perform dblink_exec('iv_cancel_first', 'savepoint bank_probe');
+  begin
+    perform t.id from dblink('iv_cancel_first', format(
+      'select id from public.bank_accounts where id = %L for update nowait', p_id)) as t(id uuid);
+    return true;
+  exception when others then
+    perform dblink_exec('iv_cancel_first', 'rollback to savepoint bank_probe');
+    return false;
+  end;
+end $$;
+
+-- B's statement timeout also bounds the drain on failure.
+select dblink_exec('iv_post_first', 'set statement_timeout = ''10s''');
+create function pg_temp.iv_check_receivable_lock(p_query text, p_label text)
+returns setof text language plpgsql as $$
+declare v_dealer uuid; v_receivable uuid; v_bank uuid; v_wait boolean; v_probe boolean; v_bank_probe boolean;
+begin
+  select dealer_id, receivable_id, bank_account_id into v_dealer, v_receivable, v_bank from iv_ids;
+  perform dblink_exec('iv_cancel_first', 'begin');
+  perform t.locked from dblink('iv_cancel_first', format(
+    'select pg_advisory_xact_lock(hashtextextended(%L::text || '':posting'', 0))::text', v_dealer
+  )) as t(locked text);
+  perform dblink_send_query('iv_post_first', p_query);
+  v_wait := pg_temp.iv_wait_for_advisory('iv_post_first', v_dealer);
+  v_probe := pg_temp.iv_receivable_nowait(v_receivable);
+  v_bank_probe := pg_temp.iv_bank_nowait(v_bank);
+  perform dblink_exec('iv_cancel_first', 'commit');
+  return next ok(v_wait, p_label || ': waits for dealer posting advisory lock');
+  return next ok(v_probe, p_label || ': receivable remains lockable NOWAIT');
+  return next ok(v_bank_probe, p_label || ': bank account remains lockable NOWAIT');
+  return next ok((select count(*) = 1 from dblink_get_result('iv_post_first', false) as t(result text)),
+    p_label || ': completes after lock release');
+  return next is(pg_temp.iv_drain('iv_post_first'), 0, p_label || ': async result drained');
+end $$;
+
+select * from pg_temp.iv_check_receivable_lock(
+  (select format(
+    'select public.record_receivable_receipt(%L::uuid,%L::uuid,%L::uuid,%L::uuid,%L::uuid,current_date,null,0,%L::jsonb)::text',
+    dealer_id, actor_id, test_new_receipt_id, receivable_id, amortization_id,
+    jsonb_build_array(jsonb_build_object('payment_id', test_new_receipt_payment_id, 'method', 'transfer',
+      'amount', 10, 'bank_account_id', bank_account_id, 'reference', 'LOCK-NEW'))) from iv_ids),
+  'register receipt');
+select is(
+  (select p.record_status from public.payments p join iv_ids i on p.id = i.test_new_receipt_payment_id),
+  'active',
+  'receipt wrapper creates an active transfer payment'
+);
+select is(
+  (select b.balance from public.bank_accounts b join iv_ids i on b.id = i.bank_account_id
+   join iv_cxc_bank_baseline baseline on baseline.bank_account_id = b.id),
+  (select balance + 20 from iv_cxc_bank_baseline),
+  'receipt transfer updates the bank balance'
+);
+select * from pg_temp.iv_check_receivable_lock(
+  (select format('select public.void_receivable_receipt(%L::uuid,%L::uuid,%L::uuid,%L)::text',
+    dealer_id, actor_id, test_receipt_id, 'Lock race void') from iv_ids),
+  'void receipt');
+select is(
+  (select p.record_status from public.payments p join iv_ids i on p.id = i.test_receipt_payment_id),
+  'voided',
+  'receipt wrapper voids its transfer payment'
+);
+select is(
+  (select b.balance from public.bank_accounts b join iv_ids i on b.id = i.bank_account_id
+   join iv_cxc_bank_baseline baseline on baseline.bank_account_id = b.id),
+  (select balance + 10 from iv_cxc_bank_baseline),
+  'receipt void reverses the bank balance'
+);
+select * from pg_temp.iv_check_receivable_lock(
+  (select format('select public.void_receivable_payment(%L::uuid,%L::uuid,%L::uuid,%L)::text',
+    dealer_id, actor_id, test_direct_payment_id, 'Lock race void') from iv_ids),
+  'void direct payment');
+select is(
+  (select p.record_status from public.payments p join iv_ids i on p.id = i.test_direct_payment_id),
+  'voided',
+  'direct payment wrapper voids the cash payment'
+);
+select is(
+  (select b.balance from public.bank_accounts b join iv_ids i on b.id = i.bank_account_id
+   join iv_cxc_bank_baseline baseline on baseline.bank_account_id = b.id),
+  (select balance + 10 from iv_cxc_bank_baseline),
+  'cash payment void leaves the bank balance unchanged'
+);
+
+insert into public.accounting_posting_rules (dealer_id, event_type, role, account_id)
+select dealer_id, 'transfer', 'bank', bank_account_account_id from iv_ids
+union all select dealer_id, 'transfer', 'cash', supplier_advance_account_id from iv_ids;
+
+-- Exercise the real internal transfer RPC while A retains the dealer posting lock.
+select is(dblink_exec('iv_cancel_first', 'begin'), 'BEGIN', 'transfer-lock session A begins');
+select is(
+  (select t.result from iv_ids i, dblink('iv_cancel_first', format(
+    'select pg_advisory_xact_lock(hashtextextended(%L::text || '':posting'', 0))::text',
+    i.dealer_id
+  )) as t(result text)),
+  ''::text,
+  'transfer-lock session A retains the posting advisory lock'
+);
+select is(dblink_exec('iv_post_first', 'begin'), 'BEGIN', 'transfer-lock session B begins');
+select is(
+  (select dblink_send_query('iv_post_first', format(
+    'select public.transfer_funds(%L::uuid, %L::uuid, %L::uuid, null, null, %L::uuid, 25::numeric, current_date, %L::text, 1::numeric)::text',
+    i.dealer_id, i.actor_id, i.transfer_bank_account_id, i.transfer_cash_box_id, 'V3-TRANSFER'
+  )) from iv_ids i),
+  1,
+  'real transfer_funds RPC is dispatched asynchronously'
+);
+select ok(pg_temp.iv_wait_for_advisory('iv_post_first', (select dealer_id from iv_ids)),
+  'transfer_funds waits for the dealer posting advisory lock');
+select ok(pg_temp.iv_bank_nowait((select transfer_bank_account_id from iv_ids)),
+  'bank row remains NOWAIT-lockable while transfer_funds waits');
+select is(dblink_exec('iv_cancel_first', 'commit'), 'COMMIT', 'transfer posting lock is released');
+select is(
+  (select t.result from dblink_get_result('iv_post_first') as t(result text)),
+  ''::text,
+  'real transfer_funds RPC returns successfully'
+);
+select is(pg_temp.iv_drain('iv_post_first'), 0, 'transfer_funds dblink results are drained');
+select is(dblink_exec('iv_post_first', 'commit'), 'COMMIT', 'transfer_funds commits after posting lock release');
+select is(
+  (select count(*) from public.transactions t join iv_ids i using (dealer_id)
+   where t.note = 'V3-TRANSFER' and t.origin_type = 'transfer_leg' and t.record_status = 'active'),
+  2::bigint,
+  'transfer_funds creates both real transfer legs'
+);
+select is(
+  (select b.balance from public.bank_accounts b join iv_ids i on b.id = i.transfer_bank_account_id),
+  975::numeric,
+  'real transfer_funds debits the bank balance'
+);
+select is(
+  (select c.balance from public.cash_boxes c join iv_ids i on c.id = i.transfer_cash_box_id),
+  25::numeric,
+  'real transfer_funds credits the cash balance'
+);
+
+-- Void the exact persisted transfer group through the real void_transfer RPC.
+select is(dblink_exec('iv_cancel_first', 'begin'), 'BEGIN', 'void-transfer session A begins');
+select is(
+  (select t.result from iv_ids i, dblink('iv_cancel_first', format(
+    'select pg_advisory_xact_lock(hashtextextended(%L::text || '':posting'', 0))::text',
+    i.dealer_id
+  )) as t(result text)),
+  ''::text,
+  'void-transfer session A retains the posting advisory lock'
+);
+select is(dblink_exec('iv_post_first', 'begin'), 'BEGIN', 'void-transfer session B begins');
+select is(
+  (select dblink_send_query('iv_post_first', format(
+    'select public.void_transfer(%L::uuid, %L::uuid, %L::uuid, %L::text)::text',
+    i.dealer_id, i.actor_id,
+    (select t.transfer_group_id from public.transactions t
+     where t.dealer_id = i.dealer_id and t.note = 'V3-TRANSFER' limit 1),
+    'V3 transfer void'
+  )) from iv_ids i),
+  1,
+  'real void_transfer RPC is dispatched asynchronously'
+);
+select ok(pg_temp.iv_wait_for_advisory('iv_post_first', (select dealer_id from iv_ids)),
+  'void_transfer waits for the dealer posting advisory lock');
+select ok(pg_temp.iv_bank_nowait((select transfer_bank_account_id from iv_ids)),
+  'bank row remains NOWAIT-lockable while void_transfer waits');
+select is(dblink_exec('iv_cancel_first', 'commit'), 'COMMIT', 'void-transfer posting lock is released');
+select is(
+  (select t.result from dblink_get_result('iv_post_first') as t(result text)),
+  ''::text,
+  'real void_transfer RPC returns successfully'
+);
+select is(pg_temp.iv_drain('iv_post_first'), 0, 'void_transfer dblink results are drained');
+select is(dblink_exec('iv_post_first', 'commit'), 'COMMIT', 'void_transfer commits after posting lock release');
+select is(
+  (select count(*) from public.transactions t join iv_ids i using (dealer_id)
+   where t.note = 'V3-TRANSFER' and t.origin_type = 'transfer_leg' and t.record_status = 'voided'),
+  2::bigint,
+  'void_transfer voids both real transfer legs'
+);
+select is(
+  (select b.balance from public.bank_accounts b join iv_ids i on b.id = i.transfer_bank_account_id),
+  1000::numeric,
+  'void_transfer restores the bank balance'
+);
+select is(
+  (select c.balance from public.cash_boxes c join iv_ids i on c.id = i.transfer_cash_box_id),
+  0::numeric,
+  'void_transfer restores the cash balance'
+);
+
 select dblink_disconnect('iv_cancel_first');
 select dblink_disconnect('iv_post_first');
 -- Only this fixture's cascade bypasses immutable-row guards; named triggers are
@@ -490,6 +727,7 @@ delete from public.accounting_posting_rules where dealer_id = (select dealer_id 
 delete from public.payments where dealer_id = (select dealer_id from iv_ids);
 delete from public.supplier_advances where dealer_id = (select dealer_id from iv_ids);
 delete from public.transactions where dealer_id = (select dealer_id from iv_ids);
+delete from public.cash_boxes where dealer_id = (select dealer_id from iv_ids);
 delete from public.bank_accounts where dealer_id = (select dealer_id from iv_ids);
 delete from public.accounting_accounts where dealer_id = (select dealer_id from iv_ids);
 delete from public.dealers where id = (select dealer_id from iv_ids);

@@ -25,7 +25,7 @@ vi.mock("@autiva/ui/components", () => ({
 }));
 vi.mock("@/components/page-header", () => ({ PageHeader: () => null }));
 vi.mock("@/components/status-badge", () => ({ StatusBadge: () => null }));
-vi.mock("@/lib/format", () => ({ fmtDate: () => "", formatCedula: (v: string) => v, formatCurrencyLabel: () => "", formatPhoneList: (v: string) => v, formatRnc: (v: string) => v, fmtMoney: () => "", fmtMoneyDecimal: () => "" }));
+vi.mock("@/lib/format", () => ({ fmtDate: () => "", formatCedula: (v: string) => v, formatCurrencyLabel: () => "", formatPhoneList: (v: string) => v, formatRnc: (v: string) => v, fmtMoney: (amount: number) => String(amount), fmtMoneyDecimal: () => "" }));
 vi.mock("@/lib/expense-invoices", () => ({ EXPENSE_STATUS_LABELS: {}, EXPENSE_STATUS_VARIANTS: {}, expenseInvoiceStatus: () => "paid" }));
 vi.mock("@/lib/fiscal-document", () => ({ NCF_DESCRIPTORS: {}, resolveCustomer: () => ({ full_name: "Cliente" }), resolveIssuer: () => ({ name: "Dealer" }) }));
 vi.mock("@/lib/dgii-608-types", () => ({ CANCELLATION_TYPE_LABELS: {} }));
@@ -198,7 +198,8 @@ describe("diario en detalles de documentos", () => {
     configureDb({
       supplier_tax_documents: {
         id: "document-without-payable", ncf: "B0100000001", supplier_name: "Proveedor independiente",
-        issue_date: "2026-01-01", expense_type: 2, currency: "DOP", record_status: "active",
+        issue_date: "2026-01-01", expense_type: 2, currency: "DOP", amount_goods: 250, amount_services: 0,
+        itbis_facturado: 25, isc: 0, other_taxes: 0, legal_tip: 0, record_status: "active",
         payables: []
       }
     });
@@ -211,6 +212,7 @@ describe("diario en detalles de documentos", () => {
       journalHref: "/accounting/journal"
     });
     expect(treeText(result)).toContain("Comprobante fiscal");
+    expect(treeText(result)).toContain("275");
     expect(hrefs(result)).toContain("/impuestos/606");
     expect(hrefs(result)).not.toContain("/finance");
     expect(queryFilters).toContainEqual(["supplier_tax_documents", "id", "document-without-payable"]);

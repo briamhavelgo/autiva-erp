@@ -155,6 +155,28 @@ describe("consultas del diario y mayor", () => {
     ]);
   });
 
+  it("conserva el importe original y la conversi├│n base ya registrada para una l├¡nea en moneda extranjera", async () => {
+    const supabase = fakeSupabase({
+      journal_entries: [
+        { id: "entry-usd", dealer_id: "dealer-a", source_type: "invoice_revenue", source_id: "invoice-usd", entry_date: "2026-12-01", description: "Factura USD", status: "posted", reversal_of: null }
+      ],
+      journal_lines: [
+        { id: "line-usd", dealer_id: "dealer-a", entry_id: "entry-usd", account_id: "cash", debit: 100, credit: 0, currency: "USD", base_debit: 5800, base_credit: 0, memo: null, accounting_accounts: { code: "1101", name: "Caja" } }
+      ]
+    });
+
+    const result = await fetchJournalEntriesForSources(supabase as never, "dealer-a", [
+      { sourceType: "invoice_revenue", sourceId: "invoice-usd" }
+    ]);
+
+    expect(result[0]?.entries[0]?.lines[0]).toMatchObject({
+      currency: "USD",
+      debitCents: 580000,
+      originalDebitCents: 10000,
+      originalCreditCents: 0
+    });
+  });
+
   it("fetchJournalEntriesForSources asocia el reverso por reversal_of", async () => {
     const supabase = fakeSupabase({
       journal_entries: [
