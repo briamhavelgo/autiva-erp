@@ -3967,6 +3967,7 @@ export type Database = {
           note: string | null
           reference: string | null
           payable_id: string | null
+          payment_batch_id: string | null
           receivable_id: string | null
           sale_order_id: string | null
           transaction_id: string | null
@@ -3992,6 +3993,7 @@ export type Database = {
           note?: string | null
           reference?: string | null
           payable_id?: string | null
+          payment_batch_id?: string | null
           receivable_id?: string | null
           sale_order_id?: string | null
           transaction_id?: string | null
@@ -4018,6 +4020,7 @@ export type Database = {
           note?: string | null
           reference?: string | null
           payable_id?: string | null
+          payment_batch_id?: string | null
           receivable_id?: string | null
           sale_order_id?: string | null
           transaction_id?: string | null
@@ -4089,6 +4092,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payments_payment_batch_fkey"
+            columns: ["payment_batch_id", "dealer_id"]
+            isOneToOne: false
+            referencedRelation: "supplier_payment_batches"
+            referencedColumns: ["id", "dealer_id"]
           },
         ]
       }
@@ -6926,6 +6936,119 @@ export type Database = {
           },
         ]
       }
+      supplier_payment_batches: {
+        Row: {
+          bank_account_id: string | null
+          cash_box_id: string | null
+          created_at: string
+          created_by: string | null
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          id: string
+          method: string
+          note: string | null
+          payment_date: string
+          record_status: string
+          reference: string | null
+          supplier_id: string
+          total_amount: number
+          transaction_id: string | null
+          void_reason: string | null
+          voided_at: string | null
+          voided_by: string | null
+        }
+        Insert: {
+          bank_account_id?: string | null
+          cash_box_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          id: string
+          method: string
+          note?: string | null
+          payment_date: string
+          record_status?: string
+          reference?: string | null
+          supplier_id: string
+          total_amount: number
+          transaction_id?: string | null
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
+        }
+        Update: {
+          bank_account_id?: string | null
+          cash_box_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: Database["public"]["Enums"]["currency"]
+          dealer_id?: string
+          id?: string
+          method?: string
+          note?: string | null
+          payment_date?: string
+          record_status?: string
+          reference?: string | null
+          supplier_id?: string
+          total_amount?: number
+          transaction_id?: string | null
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "supplier_payment_batches_bank_account_id_fkey"
+            columns: ["bank_account_id"]
+            isOneToOne: false
+            referencedRelation: "bank_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "supplier_payment_batches_cash_box_id_fkey"
+            columns: ["cash_box_id"]
+            isOneToOne: false
+            referencedRelation: "cash_boxes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "supplier_payment_batches_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "supplier_payment_batches_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "supplier_payment_batches_supplier_id_dealer_id_fkey"
+            columns: ["supplier_id", "dealer_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
+            referencedColumns: ["id", "dealer_id"]
+          },
+          {
+            foreignKeyName: "supplier_payment_batches_transaction_id_fkey"
+            columns: ["transaction_id"]
+            isOneToOne: false
+            referencedRelation: "transactions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "supplier_payment_batches_voided_by_fkey"
+            columns: ["voided_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       supplier_bank_accounts: {
         Row: {
           account_number: string
@@ -8995,6 +9118,25 @@ export type Database = {
           p_reason: string
           p_transaction_id: string
         }
+        Returns: undefined
+      }
+      record_supplier_batch_payment: {
+        Args: {
+          p_actor_id: string
+          p_bank_account_id?: string | null
+          p_batch_id: string
+          p_cash_box_id?: string | null
+          p_dealer_id: string
+          p_lines: Json
+          p_method: string
+          p_note: string | null
+          p_payment_date: string
+          p_reference?: string | null
+        }
+        Returns: string
+      }
+      void_supplier_payment_batch: {
+        Args: { p_actor_id: string; p_batch_id: string; p_dealer_id: string; p_reason: string }
         Returns: undefined
       }
       void_supplier_payable_payment: {
