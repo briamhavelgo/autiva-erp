@@ -7385,7 +7385,9 @@ export type Database = {
           concept_id: string | null
           concept_name: string | null
           counterparty_account_id: string | null
+          document_kind: string
           document_number: string | null
+          ncf: string | null
           exchange_rate: number | null
           origin_type: string
           reference: string | null
@@ -7414,7 +7416,9 @@ export type Database = {
           concept_id?: string | null
           concept_name?: string | null
           counterparty_account_id?: string | null
+          document_kind?: string
           document_number?: string | null
+          ncf?: string | null
           exchange_rate?: number | null
           origin_type?: string
           reference?: string | null
@@ -7443,7 +7447,9 @@ export type Database = {
           concept_id?: string | null
           concept_name?: string | null
           counterparty_account_id?: string | null
+          document_kind?: string
           document_number?: string | null
+          ncf?: string | null
           exchange_rate?: number | null
           origin_type?: string
           reference?: string | null
@@ -9116,6 +9122,23 @@ export type Database = {
         Returns: undefined
       }
       post_manual_transaction: { Args: { p_counterparty_account_id: string | null; p_transaction_id: string }; Returns: string }
+      create_bank_charge_credit_from_line: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_line_id: string
+          p_concept_id?: string | null
+          p_counterparty?: string | null
+          p_ncf?: string | null
+          p_note?: string | null
+        }
+        Returns: {
+          transaction_id: string
+          posted: boolean
+          document_kind: string
+          type: string
+        }
+      }
       void_transfer: { Args: { p_actor_id: string; p_dealer_id: string; p_group_id: string; p_reason: string }; Returns: undefined }
       transfer_funds: {
         Args: {

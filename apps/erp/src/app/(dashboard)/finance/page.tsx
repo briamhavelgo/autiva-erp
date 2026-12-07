@@ -217,6 +217,8 @@ export default async function FinancePage() {
           amount: Number(t.amount),
           currency: t.currency,
           type: t.type,
+          document_kind: t.document_kind,
+          ncf: t.ncf,
           record_status: t.record_status,
           void_reason: t.void_reason,
           origin_type: t.origin_type,

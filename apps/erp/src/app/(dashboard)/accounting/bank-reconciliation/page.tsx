@@ -41,12 +41,21 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
   const canEdit = canEditModule(session.profile.role, "finance");
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
-  const { data: accounts } = await supabase
-    .from("bank_accounts")
-    .select("id, name, currency, balance, opening_balance_cents")
-    .eq("dealer_id", dealerId)
-    .eq("is_active", true)
-    .order("name");
+  const [{ data: accounts }, { data: concepts }] = await Promise.all([
+    supabase
+      .from("bank_accounts")
+      .select("id, name, currency, balance, opening_balance_cents")
+      .eq("dealer_id", dealerId)
+      .eq("is_active", true)
+      .order("name"),
+    supabase
+      .from("transaction_concepts")
+      .select("id, name, scope, direction, account_id")
+      .eq("dealer_id", dealerId)
+      .eq("is_active", true)
+      .in("scope", ["banco", "ambos"])
+      .order("name")
+  ]);
   const accountList = accounts ?? [];
   const selectedAccount = accountList.find((account) => account.id === params.bank_account_id) ?? accountList[0];
   const selectedAccountId = selectedAccount?.id ?? "";
@@ -210,6 +219,12 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
           };
         })}
         conflictGroups={conflictGroups}
+        concepts={(concepts ?? []).map((concept) => ({
+          id: concept.id,
+          name: concept.name,
+          direction: concept.direction,
+          hasAccount: Boolean(concept.account_id)
+        }))}
       />
     </div>
   );

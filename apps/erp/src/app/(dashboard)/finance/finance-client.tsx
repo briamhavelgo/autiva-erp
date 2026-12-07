@@ -66,6 +66,8 @@ export interface TxnRow {
   amount: number;
   currency: string;
   type: string;
+  document_kind?: string;
+  ncf?: string | null;
   record_status: string;
   void_reason: string | null;
   origin_type: string;
@@ -252,14 +254,17 @@ const txnColumns = (role: string, accountingAccounts: AccountingAccountOption[],
   {
     key: "type",
     header: "Tipo",
-    sortValue: (t) => t.type,
+    sortValue: (t) => t.document_kind ?? t.type,
     cell: (t) => (
-      <StatusBadge
-        value={t.type}
-        variants={{ income: "success", expense: "destructive" }}
-        labels={{ income: "Ingreso", expense: "Egreso" }}
-        fallback="outline"
-      />
+      <div className="flex flex-wrap items-center gap-1">
+        <StatusBadge
+          value={t.document_kind && t.document_kind !== "standard" ? t.document_kind : t.type}
+          variants={{ income: "success", expense: "destructive", bank_credit: "success", bank_charge: "destructive" }}
+          labels={{ income: "Ingreso", expense: "Egreso", bank_credit: "Crédito bancario", bank_charge: "Cargo bancario" }}
+          fallback="outline"
+        />
+        {t.ncf ? <span className="font-mono text-[11px] text-muted-foreground">{t.ncf}</span> : null}
+      </div>
     )
   },
   {
@@ -291,6 +296,9 @@ const txnColumns = (role: string, accountingAccounts: AccountingAccountOption[],
         ) : (
           <VoidTransactionButton transactionId={t.id} />
         )}
+        <Button asChild size="sm" variant="ghost">
+          <Link href={`/finance/movements/${t.id}`}>Detalle</Link>
+        </Button>
       </RoleGate>
     )
   }
@@ -570,6 +578,7 @@ export function FinanceClient({
   const [onlyUnposted, setOnlyUnposted] = useState(false);
   const [concepts, setConcepts] = useState(initialConcepts);
   const [movementSource, setMovementSource] = useState("");
+  const [movementDocumentKind, setMovementDocumentKind] = useState<"standard" | "bank_charge" | "bank_credit">("standard");
   const [movementType, setMovementType] = useState<"income" | "expense">("income");
   const [selectedConceptId, setSelectedConceptId] = useState("");
   const [conceptDialogOpen, setConceptDialogOpen] = useState(false);
@@ -679,6 +688,9 @@ export function FinanceClient({
                       <HelpLabel help="Cuenta bancaria o caja afectada. Las cajas deben estar abiertas.">Cuenta o caja *</HelpLabel>
                       <Select name="source" value={movementSource} onValueChange={(value) => {
                         setMovementSource(value);
+                        if (!value.startsWith("bank:") && movementDocumentKind !== "standard") {
+                          setMovementDocumentKind("standard");
+                        }
                         if (!compatibleTransactionConcepts(concepts, value.startsWith("bank:") ? "bank" : value.startsWith("cash:") ? "cash" : "", movementType).some((concept) => concept.id === selectedConceptId)) setSelectedConceptId("");
                       }} required>
                         <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
@@ -687,6 +699,35 @@ export function FinanceClient({
                         </SelectContent>
                       </Select>
                     </div>
+                    {movementSource.startsWith("bank:") ? (
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="grid gap-2">
+                          <HelpLabel help="Usa Cargo o Crédito bancario para comisiones, intereses o notas de débito/crédito del banco.">Clase de movimiento</HelpLabel>
+                          <Select
+                            name="document_kind"
+                            value={movementDocumentKind}
+                            onValueChange={(value) => {
+                              const kind = value as "standard" | "bank_charge" | "bank_credit";
+                              setMovementDocumentKind(kind);
+                              const nextType = kind === "bank_charge" ? "expense" : kind === "bank_credit" ? "income" : movementType;
+                              setMovementType(nextType);
+                              if (!compatibleTransactionConcepts(concepts, "bank", nextType).some((concept) => concept.id === selectedConceptId)) setSelectedConceptId("");
+                            }}
+                          >
+                            <SelectTrigger><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="standard">Movimiento estándar</SelectItem>
+                              <SelectItem value="bank_charge">Cargo bancario (egreso)</SelectItem>
+                              <SelectItem value="bank_credit">Crédito bancario (ingreso)</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="grid gap-2">
+                          <HelpLabel htmlFor="tx-ncf" help="NCF opcional del comprobante emitido o recibido del banco.">NCF (opcional)</HelpLabel>
+                          <Input id="tx-ncf" name="ncf" placeholder="Ej. B0100000001" maxLength={30} />
+                        </div>
+                      </div>
+                    ) : <input type="hidden" name="document_kind" value="standard" />}
                     <div className="grid grid-cols-2 gap-3">
                       <div className="grid gap-2">
                         <HelpLabel help="Ingreso: entra dinero. Egreso: sale dinero.">Tipo *</HelpLabel>

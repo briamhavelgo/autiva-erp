@@ -117,4 +117,22 @@ describe("finance monthly movement export", () => {
     });
     expect(toFinanceMovementsCsv(unsafe.rows)).toContain("'=SUM(A1:A2)");
   });
+
+  it("identifica cargos y créditos bancarios y usa NCF cuando no hay document_number", () => {
+    const result = buildFinanceMovementExport({
+      openingBalanceCents: 0,
+      from: "2026-03-01",
+      to: "2026-03-31",
+      priorMovements: [],
+      movements: [
+        movement({ id: "chg", type: "expense", document_kind: "bank_charge", ncf: "B0100000010", amount: 50 }),
+        movement({ id: "crd", type: "income", document_kind: "bank_credit", ncf: null, amount: 75 })
+      ]
+    });
+
+    expect(result.rows.map(({ type, number, debit, credit }) => ({ type, number, debit, credit }))).toEqual([
+      { type: "Cargo bancario", number: "B0100000010", debit: 50, credit: 0 },
+      { type: "Crédito bancario", number: "", debit: 0, credit: 75 }
+    ]);
+  });
 });
