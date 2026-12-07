@@ -160,10 +160,10 @@ select ok(pg_temp.rl_wait_until_blocked('rl1_b'), 'recibo mixto espera T5a sin i
 -- A completa `transfer_funds` (banco -> caja) tomando cash_id (T5b) y confirma
 select is(
   (select dblink_exec('rl1_a', format(
-    'select public.transfer_funds(%L, %L, %L, null, null, %L, 200, ''2026-10-02'', ''T1'', 1)',
+    'do $do$ begin perform public.transfer_funds(%L, %L, %L, null, null, %L, 200, ''2026-10-02'', ''T1'', 1); end $do$',
     i.dealer_id, i.actor_id, i.bank_id, i.cash_id
   )) from rl_ids i),
-  'SELECT 1',
+  'DO',
   'transferencia banco->caja completa sin deadlock'
 );
 select is(dblink_exec('rl1_a', 'commit'), 'COMMIT', 'sesión A confirma');
@@ -334,10 +334,10 @@ select dblink_exec('rl5_b', 'set request.jwt.claims = ''{"role":"service_role"}'
 
 select is(
   (select dblink_exec('rl5_a', format(
-    'select public.void_receivable_receipt(%L, %L, %L, ''Anular conc 1'')',
+    'do $do$ begin perform public.void_receivable_receipt(%L, %L, %L, ''Anular conc 1''); end $do$',
     i.dealer_id, i.actor_id, i.receipt_1_id
   )) from rl_ids i),
-  'SELECT 1',
+  'DO',
   'sesión A anula recibo 1 sin confirmar'
 );
 select dblink_send_query('rl5_b', (select format(
@@ -376,10 +376,10 @@ select dblink_exec('rl6_b', 'set request.jwt.claims = ''{"role":"service_role"}'
 
 select is(
   (select dblink_exec('rl6_a', format(
-    'select public.void_receivable_payment(%L, %L, %L, ''Anular legacy'')',
+    'do $do$ begin perform public.void_receivable_payment(%L, %L, %L, ''Anular legacy''); end $do$',
     i.dealer_id, i.actor_id, i.pay_legacy_id
   )) from rl_ids i),
-  'SELECT 1',
+  'DO',
   'sesión A anula cobro legacy sin confirmar'
 );
 select dblink_send_query('rl6_b', (select format(
