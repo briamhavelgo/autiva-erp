@@ -10,6 +10,8 @@ import { payableErrorMessage } from "@/lib/payable-edit";
 import { installmentSettlement } from "@/lib/receivable-installments";
 import { receiptDestination, receiptErrorMessage } from "@/lib/receivable-receipt";
 import { parseSupplierPayment, supplierPaymentErrorMessage } from "@/lib/supplier-payment";
+import { batchPaymentId } from "@/lib/supplier-payment-batch-ids";
+import { batchTotals, buildBatchRpcLines, parseSupplierPaymentBatch } from "@/lib/supplier-payment-batch";
 import { parseTransactionSource } from "@/lib/transaction-source";
 import { advanceErrorMessage, parseAdvanceApplication, parseSupplierAdvance } from "@/lib/supplier-advance";
 
@@ -645,6 +647,120 @@ export const voidSupplierPaymentAction = withPermission("finance", async (formDa
   revalidatePath("/finance/expenses");
   revalidatePath("/impuestos/606");
   return { success: "Pago anulado: el saldo vuelve a la cuenta por pagar" };
+});
+
+// Paga varias facturas de un proveedor con un solo pago: un pago por factura (con sus retenciones y 606) y un solo
+// movimiento del banco o la caja por el total. Todo o nada; reintentar el mismo envío no duplica nada.
+export const registerSupplierBatchPaymentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const raw: Record<string, string> = {};
+  for (const [key, value] of formData.entries()) if (typeof value === "string") raw[key] = value;
+
+  const parsed = parseSupplierPaymentBatch(raw);
+  if (!parsed.ok) return { error: parsed.error, notWritten: true };
+  const batch = parsed.data;
+
+  const supabase = await createSupabaseServerClient();
+  const { data: existingBatch, error: batchReadError } = await supabase.from("supplier_payment_batches")
+    .select("id")
+    .eq("dealer_id", dealerId)
+    .eq("id", batch.batchId)
+    .maybeSingle();
+  if (batchReadError) return { error: "No se pudo verificar el intento previo. Intenta de nuevo", notWritten: true };
+  const { data: payables, error: payablesError } = await supabase.from("payables")
+    .select("id, currency, supplier_id")
+    .in("id", batch.lines.map((line) => line.payableId))
+    .eq("dealer_id", dealerId);
+  if (payablesError || !payables || payables.length !== batch.lines.length) {
+    return { error: "Alguna cuenta por pagar ya no está disponible. Actualiza la pantalla e intenta de nuevo", notWritten: true };
+  }
+  if (new Set(payables.map((payable) => payable.supplier_id)).size !== 1 || !payables[0]?.supplier_id) {
+    return { error: "Todas las facturas de un pago deben ser del mismo proveedor", notWritten: true };
+  }
+  if (new Set(payables.map((payable) => payable.currency)).size !== 1) {
+    return { error: "Todas las facturas de un pago deben estar en la misma moneda", notWritten: true };
+  }
+  const currency = payables[0].currency;
+
+  const built = buildBatchRpcLines(batch, currency, (payableId) => batchPaymentId(batch.batchId, payableId));
+  if (!built.ok) return { error: built.error, notWritten: true };
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("record_supplier_batch_payment", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_batch_id: batch.batchId,
+    p_payment_date: batch.paidAt,
+    p_method: batch.method,
+    p_note: batch.note,
+    p_lines: built.lines,
+    p_cash_box_id: batch.cashBoxId,
+    p_bank_account_id: batch.bankAccountId,
+    p_reference: batch.reference
+  });
+  if (error) return { error: supplierPaymentErrorMessage(error) };
+
+  const total = batchTotals(batch.lines).paid;
+  if (!existingBatch) {
+    await logAudit({
+      action: "create",
+      entity: "supplier_payment_batch",
+      entityId: batch.batchId,
+      meta: {
+        supplier_id: payables[0].supplier_id,
+        payable_ids: batch.lines.map((line) => line.payableId),
+        total,
+        method: batch.method,
+        bank_account_id: batch.bankAccountId,
+        cash_box_id: batch.cashBoxId
+      },
+      dealerId
+    });
+  }
+  revalidatePath("/finance");
+  revalidatePath("/finance/expenses");
+  revalidatePath("/impuestos/606");
+  return { success: `Pago registrado: ${batch.lines.length} facturas por ${total.toFixed(2)} ${currency}` };
+});
+
+// La fila se consulta con RLS y también se restringe al actor que la creó; ausencia no confirma que el intento falló.
+export const getSupplierBatchAttemptStatusAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const batchId = String(formData.get("batch_id") ?? "").trim();
+  if (!z.string().uuid().safeParse(batchId).success) return { error: "No se pudo comprobar el intento pendiente" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: batch, error } = await supabase.from("supplier_payment_batches")
+    .select("id, record_status")
+    .eq("dealer_id", dealerId)
+    .eq("created_by", userId)
+    .eq("id", batchId)
+    .maybeSingle();
+  if (error) return { error: "No se pudo comprobar el intento pendiente" };
+  if (!batch) return { success: "pending" };
+  return { success: batch.record_status === "voided" ? "registered:voided" : "registered:active" };
+});
+
+// Anula el pago completo de varias facturas: devuelve el saldo a cada cuenta por pagar, el dinero al banco o a la caja
+// (una sola vez) y reversa los asientos.
+export const voidSupplierBatchAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const batchId = String(formData.get("batch_id") ?? "").trim();
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!z.string().uuid().safeParse(batchId).success) return { error: "Pago no encontrado" };
+  if (reason.length < 5) return { error: "Indica un motivo de al menos cinco caracteres" };
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("void_supplier_payment_batch", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_batch_id: batchId,
+    p_reason: reason
+  });
+  if (error) return { error: supplierPaymentErrorMessage(error) };
+
+  await logAudit({ action: "status_change", entity: "supplier_payment_batch", entityId: batchId, meta: { record_status: "voided", reason }, dealerId });
+  revalidatePath("/finance");
+  revalidatePath("/finance/expenses");
+  revalidatePath("/impuestos/606");
+  return { success: "Pago anulado: cada factura recupera su saldo y el dinero vuelve al banco o a la caja" };
 });
 
 const receiptSchema = z.object({
