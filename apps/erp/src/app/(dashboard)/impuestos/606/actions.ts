@@ -323,6 +323,42 @@ export const voidSupplierTaxDocumentAction = withPermission("ncf", async (formDa
   return { success: "Registro fiscal anulado; se conserva para auditoría" };
 });
 
+const ecfStatusSchema = z.enum(["pending_review", "accepted", "rejected"]);
+
+export const updateSupplierEcfStatusAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
+  const id = formText(formData, "document_id");
+  const status = ecfStatusSchema.safeParse(formText(formData, "ecf_status"));
+  const trackId = formText(formData, "ecf_track_id");
+  if (!z.string().uuid().safeParse(id).success) return { error: "Documento inválido" };
+  if (!status.success) return { error: "Selecciona un estado de e-CF válido" };
+  if (trackId.length > 200) return { error: "El TrackID no puede exceder 200 caracteres" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: current, error: readError } = await supabase.from("supplier_tax_documents")
+    .select("id, ncf, ecf_status, ecf_track_id, record_status")
+    .eq("id", id)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (readError) return { error: readError.message };
+  if (!current || current.record_status !== "active") return { error: "El documento no existe o está anulado" };
+  if (!current.ncf.startsWith("E")) return { error: "El estado de e-CF solo aplica a comprobantes electrónicos (serie E)" };
+  if (current.ecf_status === status.data && (!trackId || trackId === current.ecf_track_id)) return { success: "El estado del e-CF ya estaba actualizado" };
+
+  const { data: updated, error } = await supabase.rpc("update_supplier_tax_document_ecf_status", {
+    p_document_id: id,
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_expected_status: current.ecf_status,
+    p_expected_track_id: current.ecf_track_id,
+    p_status: status.data,
+    p_track_id: trackId || null
+  });
+  if (error) return { error: error.message };
+  if (!updated) return { error: "El documento cambió mientras se procesaba; recarga la lista." };
+  revalidatePath("/impuestos/606");
+  return { success: "Estado del e-CF registrado manualmente" };
+});
+
 export const voidSupplierTaxPaymentAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
   const id = formText(formData, "payment_id");
   const reason = formText(formData, "reason");
