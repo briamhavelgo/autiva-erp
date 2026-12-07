@@ -466,23 +466,23 @@ select is(
 );
 
 insert into public.transaction_concepts (id, dealer_id, name, scope, direction, account_id, is_active)
-values ('ca110000-0000-4000-8000-000000000304', 'ca110000-0000-4000-8000-000000000001', 'Sin cuenta inicial', 'gasto', 'salida', null, true);
+values ('ca110000-0000-4000-8000-000000000309', 'ca110000-0000-4000-8000-000000000001', 'Sin cuenta inicial', 'gasto', 'salida', null, true);
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"ca110000-0000-4000-8000-000000000102","role":"authenticated"}', true);
 select set_config('request.jwt.claim.sub', 'ca110000-0000-4000-8000-000000000102', true);
-select public.propose_transaction_concept_account('ca110000-0000-4000-8000-000000000304', 'ca110000-0000-4000-8000-000000000202');
+select public.propose_transaction_concept_account('ca110000-0000-4000-8000-000000000309', 'ca110000-0000-4000-8000-000000000202');
 select set_config('request.jwt.claims', '{"sub":"ca110000-0000-4000-8000-000000000103","role":"authenticated"}', true);
 select set_config('request.jwt.claim.sub', 'ca110000-0000-4000-8000-000000000103', true);
 select lives_ok(
   $$select public.decide_transaction_concept_account(
-      (select id from public.transaction_concept_proposals where concept_id = 'ca110000-0000-4000-8000-000000000304' and status = 'pending'),
+      (select id from public.transaction_concept_proposals where concept_id = 'ca110000-0000-4000-8000-000000000309' and status = 'pending'),
       'approved', null)$$,
   'approving first account for a concept without prior account succeeds'
 );
 reset role;
 select is(
-  (select previous_account_id from public.transaction_concept_proposals where concept_id = 'ca110000-0000-4000-8000-000000000304' and status = 'approved'),
+  (select previous_account_id from public.transaction_concept_proposals where concept_id = 'ca110000-0000-4000-8000-000000000309' and status = 'approved'),
   null::uuid,
   'first account approval keeps previous_account_id as null'
 );
