@@ -739,7 +739,8 @@ export function FinanceClient({
                     <div className="grid grid-cols-2 gap-3">
                       <div className="grid gap-2">
                         <HelpLabel help="Ingreso: entra dinero. Egreso: sale dinero.">Tipo *</HelpLabel>
-                        <Select name="type" value={movementType} onValueChange={(value) => {
+                        {movementDocumentKind !== "standard" ? <input type="hidden" name="type" value={movementType} /> : null}
+                        <Select name="type" value={movementType} disabled={movementDocumentKind !== "standard"} onValueChange={(value) => {
                           const type = value as "income" | "expense";
                           setMovementType(type);
                           if (!compatibleTransactionConcepts(concepts, movementSource.startsWith("bank:") ? "bank" : movementSource.startsWith("cash:") ? "cash" : "", type).some((concept) => concept.id === selectedConceptId)) setSelectedConceptId("");

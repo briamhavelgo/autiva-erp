@@ -102,6 +102,8 @@ begin
   update public.bank_statement_lines
   set status = 'unmatched',
       matched_transaction_id = null,
+      matched_by = null,
+      matched_at = null,
       reviewed_by = p_actor_id,
       reviewed_at = now(),
       review_note = 'Liberada por anulación: ' || btrim(p_reason)
@@ -242,6 +244,8 @@ begin
   update public.bank_statement_lines
   set status = 'matched',
       matched_transaction_id = v_transaction_id,
+      matched_by = p_actor_id,
+      matched_at = now(),
       reviewed_by = p_actor_id,
       reviewed_at = now(),
       review_note = case
