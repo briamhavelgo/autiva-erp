@@ -60,8 +60,8 @@ const installmentColumns = (role: string, receivableId: string, currency: string
     cell: (a) => (
       <StatusBadge
         value={a.status}
-        variants={{ paid: "success", pending: "warning", adjusted: "info" }}
-        labels={{ paid: "Saldada", pending: "Pendiente", adjusted: "Ajustada" }}
+        variants={{ paid: "success", pending: "warning", overdue: "destructive", adjusted: "info" }}
+        labels={{ paid: "Saldada", pending: "Pendiente", overdue: "Vencida", adjusted: "Ajustada" }}
         fallback="outline"
       />
     )
