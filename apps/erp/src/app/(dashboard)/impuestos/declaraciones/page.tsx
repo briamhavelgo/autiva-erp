@@ -50,7 +50,7 @@ export default async function DeclaracionesPage({ searchParams }: { searchParams
   const { start: adjustmentsStart, end: adjustmentsEnd } = dgii608PeriodRange(period);
 
   const supabase = await createSupabaseServerClient();
-  const [invoices, rejectedTransmissions, adjustments, documents, payments, amortizations, foreignRetentions, balanceResult] = await Promise.all([
+  const [invoices, adjustments, documents, payments, amortizations, foreignRetentions, balanceResult] = await Promise.all([
     readPaginatedRows<InvoiceTaxRow>((from, to) => supabase.from("invoices")
       .select("id, itbis, currency, sale_orders!invoices_order_id_fkey(exchange_rate)")
       .eq("dealer_id", dealerId)
@@ -58,14 +58,7 @@ export default async function DeclaracionesPage({ searchParams }: { searchParams
       .gte("issue_date", startDate)
       .lt("issue_date", endDate)
       .order("id")
-      .range(from, to), PAGE_SIZE, MAX_ROWS),
-    // Un e-CF rechazado por la DGII no existe fiscalmente: su ITBIS no entra al IT-1.
-    readPaginatedRows<RejectedTransmissionRow>((from, to) => supabase.from("ecf_transmissions")
-      .select("id, invoice_id")
-      .eq("dealer_id", dealerId)
-      .eq("status", "rejected")
-      .order("id")
-      .range(from, to), PAGE_SIZE, MAX_ROWS),
+      .range(from, to), PAGE_SIZE, MAX_ROWS, { failOnIncomplete: true }),
     // Notas de débito (E33) y de crédito (E34) aceptadas por la DGII, por su fecha de envío en hora de RD.
     readPaginatedRows<AdjustmentTaxRow>((from, to) => supabase.from("ecf_adjustments")
       .select("id, ecf_type, itbis, currency, original_invoice_id")
@@ -74,7 +67,7 @@ export default async function DeclaracionesPage({ searchParams }: { searchParams
       .gte("sent_at", adjustmentsStart)
       .lt("sent_at", adjustmentsEnd)
       .order("id")
-      .range(from, to), PAGE_SIZE, MAX_ROWS),
+      .range(from, to), PAGE_SIZE, MAX_ROWS, { failOnIncomplete: true }),
     readPaginatedRows<SupplierDocumentTaxRow>((from, to) => supabase.from("supplier_tax_documents")
       .select("id, currency, exchange_rate, itbis_facturado, itbis_to_cost, itbis_proportionality, itbis_perceived, isr_perceived")
       .eq("dealer_id", dealerId)
@@ -82,7 +75,7 @@ export default async function DeclaracionesPage({ searchParams }: { searchParams
       .gte("issue_date", startDate)
       .lt("issue_date", endDate)
       .order("id")
-      .range(from, to), PAGE_SIZE, MAX_ROWS),
+      .range(from, to), PAGE_SIZE, MAX_ROWS, { failOnIncomplete: true }),
     readPaginatedRows<SupplierRetentionRow>((from, to) => supabase.from("supplier_tax_document_payments")
       .select("id, payment_id, exchange_rate, itbis_retained, isr_retention_type, isr_retained, supplier_tax_documents!supplier_tax_document_payments_document_id_dealer_id_fkey(currency)")
       .eq("dealer_id", dealerId)
@@ -90,7 +83,7 @@ export default async function DeclaracionesPage({ searchParams }: { searchParams
       .gte("paid_at", startDate)
       .lt("paid_at", endDate)
       .order("id")
-      .range(from, to), PAGE_SIZE, MAX_ROWS),
+      .range(from, to), PAGE_SIZE, MAX_ROWS, { failOnIncomplete: true }),
     readPaginatedRows<AmortizationTaxRow>((from, to) => supabase.from("amortizations")
       .select("id, itbis_retained, currency, receivables!amortizations_receivable_id_fkey(sale_orders!receivables_sale_order_id_fkey(exchange_rate))")
       .eq("dealer_id", dealerId)
@@ -98,7 +91,7 @@ export default async function DeclaracionesPage({ searchParams }: { searchParams
       .gte("paid_at", startDate)
       .lt("paid_at", endDate)
       .order("id")
-      .range(from, to), PAGE_SIZE, MAX_ROWS),
+      .range(from, to), PAGE_SIZE, MAX_ROWS, { failOnIncomplete: true }),
     readPaginatedRows<ForeignRetentionRow>((from, to) => supabase.from("foreign_service_payments")
       .select("id, payment_id, currency, exchange_rate, isr_retention_type, isr_retained")
       .eq("dealer_id", dealerId)
@@ -106,7 +99,7 @@ export default async function DeclaracionesPage({ searchParams }: { searchParams
       .gte("isr_retained_at", startDate)
       .lt("isr_retained_at", endDate)
       .order("id")
-      .range(from, to), PAGE_SIZE, MAX_ROWS),
+      .range(from, to), PAGE_SIZE, MAX_ROWS, { failOnIncomplete: true }),
     supabase.from("tax_period_balances")
       .select("itbis_credit_balance")
       .eq("dealer_id", dealerId)
@@ -114,6 +107,21 @@ export default async function DeclaracionesPage({ searchParams }: { searchParams
       .maybeSingle()
   ]);
   if (balanceResult.error) throw new Error("No se pudo cargar el saldo a favor anterior del IT-1.");
+
+  // Un e-CF rechazado por la DGII no existe fiscalmente: solo consultar facturas del período actual.
+  const invoiceIds = invoices.map((invoice) => invoice.id);
+  const invoiceIdChunks = Array.from({ length: Math.ceil(invoiceIds.length / 200) }, (_, index) => invoiceIds.slice(index * 200, (index + 1) * 200));
+  const rejectedTransmissions: RejectedTransmissionRow[] = [];
+  for (let index = 0; index < invoiceIdChunks.length; index += 5) {
+    const batch = await Promise.all(invoiceIdChunks.slice(index, index + 5).map((ids) => readPaginatedRows<RejectedTransmissionRow>((from, to) => supabase.from("ecf_transmissions")
+        .select("id, invoice_id")
+        .eq("dealer_id", dealerId)
+        .eq("status", "rejected")
+        .in("invoice_id", ids)
+        .order("id")
+        .range(from, to), PAGE_SIZE, ids.length, { failOnIncomplete: true })));
+    rejectedTransmissions.push(...batch.flat());
+  }
 
   // La tasa de cambio de una nota es la de la factura original.
   const adjustmentInvoiceIds = [...new Set(adjustments.map((row) => row.original_invoice_id))];
@@ -124,8 +132,10 @@ export default async function DeclaracionesPage({ searchParams }: { searchParams
       .eq("dealer_id", dealerId)
       .in("id", adjustmentInvoiceIds.slice(index, index + 200));
     if (error) throw new Error("No se pudo cargar la tasa de cambio de las notas del IT-1.");
-    for (const row of (data ?? []) as AdjustmentInvoiceRateRow[]) adjustmentRates.set(row.id, row.sale_orders?.exchange_rate ?? null);
+    if (data === null) throw new Error("No se pudo completar la lectura de facturas originales de las notas del IT-1.");
+    for (const row of data as AdjustmentInvoiceRateRow[]) adjustmentRates.set(row.id, row.sale_orders?.exchange_rate ?? null);
   }
+  if (adjustmentRates.size !== adjustmentInvoiceIds.length) throw new Error("No se pudo completar la lectura de facturas originales de las notas del IT-1.");
 
   const round = (value: number) => Math.round(value * 100) / 100;
   const sum = <T,>(rows: T[], pick: (row: T) => number) => round(rows.reduce((total, row) => total + Number(pick(row)), 0));
