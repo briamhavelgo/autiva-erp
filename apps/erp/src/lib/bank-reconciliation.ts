@@ -286,6 +286,7 @@ const CASH_FLOW_LABELS: Record<string, string> = {
   supplier_tax_document: "Pagos a proveedores e impuestos",
   supplier_tax_payment: "Pagos de impuestos / proveedores",
   supplier_advance: "Anticipos a proveedores",
+  "supplier_advance:reversal": "Anticipos a proveedores",
   commission_accrued: "Comisiones",
   commission_paid: "Pago de comisiones",
   transaction_transfer: "Movimientos directos de caja y bancos",
