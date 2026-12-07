@@ -378,7 +378,7 @@ const receivableColumns = (role: string, cashBoxes: CashBoxOption[], bankAccount
           <ReceiptDialog
             receivableId={r.id}
             amortizationId={r.next_installment_id}
-            paymentId={r.payment_id}
+            receiptId={r.payment_id}
             currency={r.currency}
             remaining={r.next_installment_remaining}
             today={today}

@@ -9,6 +9,8 @@ import { withPermission } from "@/lib/server-action";
 import { payableErrorMessage } from "@/lib/payable-edit";
 import { installmentSettlement } from "@/lib/receivable-installments";
 import { receiptDestination, receiptErrorMessage } from "@/lib/receivable-receipt";
+import { isValidMonetaryAmount, MAX_RECEIPT_LINES, parseMonetaryInput } from "@/lib/receivable-receipt-lines";
+import { receiptLineId } from "@/lib/receivable-receipt-ids";
 import { parseSupplierPayment, supplierPaymentErrorMessage } from "@/lib/supplier-payment";
 import { batchPaymentId } from "@/lib/supplier-payment-batch-ids";
 import { batchTotals, buildBatchRpcLines, parseSupplierPaymentBatch } from "@/lib/supplier-payment-batch";
@@ -765,20 +767,26 @@ export const voidSupplierBatchAction = withPermission("finance", async (formData
   return { success: "Pago anulado: cada factura recupera su saldo y el dinero vuelve al banco o a la caja" };
 });
 
-const receiptSchema = z.object({
-  payment_id: z.string().uuid(),
-  receivable_id: z.string().uuid(),
-  amortization_id: z.string().uuid().nullable(),
+const receiptLineSchema = z.object({
+  method: z.enum(["cash", "transfer", "card", "check", "other"]),
+  amount: z.number().finite().positive(),
   cash_box_id: z.string().uuid().nullable(),
   bank_account_id: z.string().uuid().nullable(),
-  reference: z.string().trim().max(80).nullable(),
-  paid_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  amount: z.number().finite().positive(),
-  itbis_retained: z.number().finite().nonnegative(),
-  method: z.enum(["cash", "transfer", "card", "check", "other"]),
-  note: z.string().trim().max(500).nullable()
+  reference: z.string().trim().max(80).nullable()
 });
 
+const receiptSchema = z.object({
+  receipt_id: z.string().uuid(),
+  receivable_id: z.string().uuid(),
+  amortization_id: z.string().uuid().nullable(),
+  paid_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  itbis_retained: z.number().finite().nonnegative(),
+  note: z.string().trim().max(500).nullable(),
+  lines: z.array(receiptLineSchema).min(1, "Agrega al menos una forma de pago").max(MAX_RECEIPT_LINES, "Un recibo admite hasta diez formas de pago")
+});
+
+// Registra un recibo: una o varias formas de pago (efectivo, transferencia, cheque…) aplicadas a una misma cuota en
+// una sola operación. Si una línea falla no se guarda ninguna.
 export const registerReceiptAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
   const readText = (name: string) => {
     const value = formData.get(name);
@@ -788,32 +796,74 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
     const value = readText(name);
     return value === "" ? 0 : Number(value);
   };
+  let rawLines: unknown = [];
+  try {
+    rawLines = JSON.parse(readText("lines") || "[]");
+  } catch {
+    return { error: "Las formas de pago del cobro no son válidas" };
+  }
+  if (!Array.isArray(rawLines)) return { error: "Las formas de pago del cobro no son válidas" };
   const rawAmortizationId = readText("amortization_id");
   const parsed = receiptSchema.safeParse({
-    payment_id: readText("payment_id"),
+    receipt_id: readText("receipt_id"),
     receivable_id: readText("receivable_id"),
     amortization_id: !rawAmortizationId || rawAmortizationId === "__oldest" ? null : rawAmortizationId,
-    cash_box_id: readText("cash_box_id") || null,
-    bank_account_id: readText("bank_account_id") || null,
-    reference: readText("reference") || null,
     paid_at: readText("paid_at") || new Date().toISOString().slice(0, 10),
-    amount: readAmount("amount"),
     itbis_retained: readAmount("itbis_retained"),
-    method: readText("method") || "cash",
-    note: readText("note") || null
+    note: readText("note") || null,
+    lines: rawLines.map((raw) => {
+      const line = (raw ?? {}) as Record<string, unknown>;
+      return {
+        method: line.method ?? "cash",
+        amount: Number(line.amount),
+        cash_box_id: typeof line.cash_box_id === "string" && line.cash_box_id ? line.cash_box_id : null,
+        bank_account_id: typeof line.bank_account_id === "string" && line.bank_account_id ? line.bank_account_id : null,
+        reference: typeof line.reference === "string" && line.reference.trim() ? line.reference : null
+      };
+    })
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos del cobro inválidos" };
   const receipt = parsed.data;
   const paidDate = new Date(`${receipt.paid_at}T00:00:00.000Z`);
   if (Number.isNaN(paidDate.getTime()) || paidDate.toISOString().slice(0, 10) !== receipt.paid_at) return { error: "La fecha del cobro no es válida" };
-  const destination = receiptDestination(receipt.method);
-  if (destination === "cash_box" && !receipt.cash_box_id) return { error: "Selecciona la caja donde entra el efectivo" };
-  if (destination === "bank_account" && !receipt.bank_account_id) return { error: "Selecciona la cuenta bancaria donde entra el cobro" };
-  const cashBoxId = destination === "cash_box" ? receipt.cash_box_id : null;
-  const bankAccountId = destination === "bank_account" ? receipt.bank_account_id : null;
-  const reference = destination === "bank_account" ? receipt.reference : null;
+  const rawItbis = readText("itbis_retained");
+  if ((rawItbis !== "" && parseMonetaryInput(rawItbis) === null) || !isValidMonetaryAmount(receipt.itbis_retained, { allowZero: true })) {
+    return { error: "El ITBIS retenido debe ser un monto válido con hasta dos decimales" };
+  }
+
+  const lines = [];
+  for (const [index, line] of receipt.lines.entries()) {
+    const label = receipt.lines.length > 1 ? `Forma de pago ${index + 1}: ` : "";
+    const rawLineAmount = (rawLines[index] as Record<string, unknown> | undefined)?.amount;
+    if (parseMonetaryInput(rawLineAmount) === null || !isValidMonetaryAmount(line.amount)) {
+      return { error: `${label}el monto admite hasta dos decimales` };
+    }
+    const destination = receiptDestination(line.method);
+    if (destination === "cash_box" && !line.cash_box_id) return { error: `${label}selecciona la caja donde entra el efectivo` };
+    if (destination === "bank_account" && !line.bank_account_id) return { error: `${label}selecciona la cuenta bancaria donde entra el cobro` };
+    lines.push({
+      payment_id: receiptLineId(receipt.receipt_id, index),
+      method: line.method,
+      amount: line.amount,
+      cash_box_id: destination === "cash_box" ? line.cash_box_id : null,
+      bank_account_id: destination === "bank_account" ? line.bank_account_id : null,
+      reference: destination === "bank_account" ? line.reference : null
+    });
+  }
+  const received = lines.reduce((sum, line) => sum + Math.round(line.amount * 100), 0) / 100;
 
   const supabase = await createSupabaseServerClient();
+  const hasExistingReceipt = async () => {
+    const { data: existingLine, error: existingError } = await supabase
+      .from("payments")
+      .select("id")
+      .eq("dealer_id", dealerId)
+      .eq("receipt_id", receipt.receipt_id)
+      .limit(1)
+      .maybeSingle();
+    return Boolean(existingError || existingLine);
+  };
+
   const { data: receivable, error: receivableError } = await supabase
     .from("receivables")
     .select("id, status")
@@ -821,7 +871,7 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
     .eq("dealer_id", dealerId)
     .maybeSingle();
   if (receivableError || !receivable) return { error: "La cuenta por cobrar no existe o no está disponible" };
-  if (receivable.status === "paid" || receivable.status === "cancelled") {
+  if ((receivable.status === "paid" || receivable.status === "cancelled") && !(await hasExistingReceipt())) {
     return { error: "La cuenta por cobrar está cerrada y no admite cobros" };
   }
 
@@ -838,57 +888,80 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
     const remaining = Number(amortization.amount) - Number(amortization.paid_amount ?? 0);
     const settlement = installmentSettlement(amortization.status, remaining);
     if (settlement === "adjusted") return { error: "La cuota fue ajustada y ya no admite cobros" };
-    if (settlement !== "collectible") return { error: "La cuota está saldada o no admite cobros" };
+    if (settlement !== "collectible" && !(await hasExistingReceipt())) {
+      return { error: "La cuota está saldada o no admite cobros" };
+    }
   }
 
   const adminSupabase = createSupabaseAdminClient();
-  const { error } = await adminSupabase.rpc("record_receivable_payment", {
+  const { data, error } = await adminSupabase.rpc("record_receivable_receipt", {
     p_dealer_id: dealerId,
     p_actor_id: userId,
-    p_payment_id: receipt.payment_id,
+    p_receipt_id: receipt.receipt_id,
     p_receivable_id: receipt.receivable_id,
     p_amortization_id: receipt.amortization_id,
-    p_amount: receipt.amount,
-    p_itbis_retained: receipt.itbis_retained,
-    p_method: receipt.method,
     p_payment_date: receipt.paid_at,
     p_note: receipt.note,
-    p_cash_box_id: cashBoxId,
-    p_bank_account_id: bankAccountId,
-    p_reference: reference
+    p_itbis_retained: receipt.itbis_retained,
+    p_lines: lines
   });
   if (error) return { error: receiptErrorMessage(error) };
 
-  await logAudit({ action: "create", entity: "receivable_payment", entityId: receipt.payment_id, meta: { receivable_id: receipt.receivable_id, amortization_id: receipt.amortization_id, amount: receipt.amount, itbis_retained: receipt.itbis_retained, method: receipt.method, cash_box_id: cashBoxId, bank_account_id: bankAccountId }, dealerId });
+  const created = typeof data === "object" && data !== null && "created" in data && (data as { created?: unknown }).created === true;
+  if (created) {
+    await logAudit({
+      action: "create",
+      entity: "receivable_receipt",
+      entityId: receipt.receipt_id,
+      meta: {
+        receivable_id: receipt.receivable_id,
+        amortization_id: receipt.amortization_id,
+        amount: received,
+        itbis_retained: receipt.itbis_retained,
+        lines: lines.map((line) => ({ payment_id: line.payment_id, method: line.method, amount: line.amount, cash_box_id: line.cash_box_id, bank_account_id: line.bank_account_id }))
+      },
+      dealerId
+    });
+  }
   revalidatePath("/finance");
   revalidatePath(`/finance/receivables/${receipt.receivable_id}`);
   revalidatePath("/impuestos/declaraciones");
-  return { success: "Cobro registrado" };
+  return { success: lines.length > 1 ? "Cobro registrado con varias formas de pago" : "Cobro registrado" };
 });
 
 // Anula un cobro de una cuenta por cobrar: devuelve el saldo a la cuota, anula el movimiento del banco o de la caja
 // (el dinero sale) y reversa el asiento. Solo los cobros que registran su cuota se pueden anular.
 export const voidReceiptAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const receiptId = String(formData.get("receipt_id") ?? "").trim();
   const paymentId = String(formData.get("payment_id") ?? "").trim();
   const receivableId = String(formData.get("receivable_id") ?? "").trim();
   const reason = String(formData.get("reason") ?? "").trim();
-  if (!z.string().uuid().safeParse(paymentId).success) return { error: "Cobro no encontrado" };
+  const isReceipt = receiptId !== "";
+  if (!z.string().uuid().safeParse(isReceipt ? receiptId : paymentId).success) return { error: isReceipt ? "Recibo no encontrado" : "Cobro no encontrado" };
   if (reason.length < 5) return { error: "Indica un motivo de al menos cinco caracteres" };
 
+  // Un recibo se anula completo (todas sus formas de pago a la vez); un cobro anterior, suelto.
   const adminSupabase = createSupabaseAdminClient();
-  const { error } = await adminSupabase.rpc("void_receivable_payment", {
-    p_dealer_id: dealerId,
-    p_actor_id: userId,
-    p_payment_id: paymentId,
-    p_reason: reason
-  });
-  if (error) return { error: receiptErrorMessage(error, "No se pudo anular el cobro") };
+  const { error } = isReceipt
+    ? await adminSupabase.rpc("void_receivable_receipt", { p_dealer_id: dealerId, p_actor_id: userId, p_receipt_id: receiptId, p_reason: reason })
+    : await adminSupabase.rpc("void_receivable_payment", { p_dealer_id: dealerId, p_actor_id: userId, p_payment_id: paymentId, p_reason: reason });
+  if (error) return { error: receiptErrorMessage(error, isReceipt ? "No se pudo anular el recibo" : "No se pudo anular el cobro") };
 
-  await logAudit({ action: "status_change", entity: "receivable_payment", entityId: paymentId, meta: { record_status: "voided", reason }, dealerId });
+  await logAudit({
+    action: "status_change",
+    entity: isReceipt ? "receivable_receipt" : "receivable_payment",
+    entityId: isReceipt ? receiptId : paymentId,
+    meta: { record_status: "voided", reason },
+    dealerId
+  });
   revalidatePath("/finance");
   if (z.string().uuid().safeParse(receivableId).success) revalidatePath(`/finance/receivables/${receivableId}`);
   revalidatePath("/impuestos/declaraciones");
-  return { success: "Cobro anulado: el saldo vuelve a la cuota y el dinero sale del banco o de la caja" };
+  return {
+    success: isReceipt
+      ? "Recibo anulado: el saldo vuelve a la cuota y el dinero sale del banco o de la caja de cada forma de pago"
+      : "Cobro anulado: el saldo vuelve a la cuota y el dinero sale del banco o de la caja"
+  };
 });
 
 export const payCommissionAction = withPermission("finance", async (formData: FormData, dealerId: string) => {

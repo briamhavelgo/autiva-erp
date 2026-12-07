@@ -7,6 +7,7 @@ import { RoleGate } from "@/components/role-gate";
 import { StatusBadge } from "@/components/status-badge";
 import { fmtDate, fmtMoneyDecimal } from "@/lib/format";
 import { installmentSettlement } from "@/lib/receivable-installments";
+import { receiptRowMethod, type ReceiptRow } from "@/lib/receivable-receipt-lines";
 import { ReceiptDialog, VoidReceiptDialog, type BankAccountOption, type CashBoxOption } from "../../finance-forms";
 
 export interface ReceivableDetailData {
@@ -36,22 +37,6 @@ export interface InstallmentRow {
   itbisRetained: number;
   status: string;
   paymentId: string;
-}
-
-export interface ReceiptRow {
-  id: string;
-  date: string;
-  createdAt: string;
-  amount: number;
-  itbisRetained: number;
-  method: string;
-  note: string | null;
-  createdBy: string | null;
-  reference: string | null;
-  /** Banco o caja donde entró el dinero; null en cobros anteriores. */
-  destination: string | null;
-  /** Solo los cobros que registran su cuota se pueden anular. */
-  canVoid: boolean;
 }
 
 const METHOD_LABELS: Record<string, string> = {
@@ -91,7 +76,7 @@ const installmentColumns = (role: string, receivableId: string, currency: string
           <ReceiptDialog
             receivableId={receivableId}
             amortizationId={a.id}
-            paymentId={a.paymentId}
+            receiptId={a.paymentId}
             currency={currency}
             remaining={a.remaining}
             today={today}
@@ -106,13 +91,31 @@ const installmentColumns = (role: string, receivableId: string, currency: string
 
 const receiptColumns = (role: string, receivableId: string, currency: string): Column<ReceiptRow>[] => [
   { key: "date", header: "Fecha del cobro", sortValue: (r) => r.date, cell: (r) => fmtDate(r.date) },
-  { key: "amount", header: "Recibido", className: "text-right", sortValue: (r) => r.amount, cell: (r) => <span className="text-success">{fmtMoneyDecimal(r.amount, currency)}</span> },
+  {
+    key: "amount",
+    header: "Recibido",
+    className: "text-right",
+    sortValue: (r) => r.amount,
+    cell: (r) => (
+      <div className="text-right">
+        <span className="text-success">{fmtMoneyDecimal(r.amount, currency)}</span>
+        {r.lines.length > 1 ? (
+          <ul className="text-xs text-muted-foreground">
+            {r.lines.map((line) => <li key={line.id}>{METHOD_LABELS[line.method] ?? line.method} {fmtMoneyDecimal(line.amount, currency)}</li>)}
+          </ul>
+        ) : null}
+      </div>
+    )
+  },
   { key: "itbisRetained", header: "ITBIS retenido", className: "text-right", cell: (r) => (r.itbisRetained > 0 ? fmtMoneyDecimal(r.itbisRetained, currency) : "-") },
-  { key: "method", header: "Método", sortValue: (r) => r.method, cell: (r) => METHOD_LABELS[r.method] ?? r.method },
+  { key: "method", header: "Método", sortValue: (r) => receiptRowMethod(r, METHOD_LABELS), cell: (r) => receiptRowMethod(r, METHOD_LABELS) },
   {
     key: "destination",
     header: "Entró a",
-    cell: (r) => [r.destination, r.reference].filter(Boolean).join(" · ") || "-"
+    cell: (r) => {
+      const entries = r.lines.map((line) => [line.destination, line.reference].filter(Boolean).join(" · ")).filter(Boolean);
+      return entries.length > 0 ? <ul>{entries.map((entry, index) => <li key={index}>{entry}</li>)}</ul> : "-";
+    }
   },
   { key: "note", header: "Nota", cell: (r) => <span className="max-w-[220px] truncate text-muted-foreground">{r.note ?? "-"}</span> },
   { key: "createdBy", header: "Registrado por", cell: (r) => r.createdBy ?? "-" },
@@ -123,7 +126,7 @@ const receiptColumns = (role: string, receivableId: string, currency: string): C
     cell: (r) =>
       r.canVoid ? (
         <RoleGate role={role} module="finance">
-          <VoidReceiptDialog paymentId={r.id} receivableId={receivableId} />
+          <VoidReceiptDialog receiptId={r.receiptId} paymentId={r.paymentId} receivableId={receivableId} />
         </RoleGate>
       ) : (
         <span className="text-xs text-muted-foreground">No anulable</span>
