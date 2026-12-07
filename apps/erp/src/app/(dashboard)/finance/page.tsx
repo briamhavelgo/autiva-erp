@@ -123,6 +123,7 @@ export default async function FinancePage() {
     ? await supabase.from("journal_entries").select("source_type, source_id").eq("dealer_id", session.profile.dealer_id!).eq("status", "posted").in("source_type", ["manual_transaction", "transaction_transfer"]).in("source_id", sourceIds)
     : { data: [] };
   const postedSourceKeys = new Set((postedEntries ?? []).map((entry) => `${entry.source_type}:${entry.source_id}`));
+  const conceptAccountById = new Map((concepts ?? []).map((concept) => [concept.id, concept.account_id]));
 
   const costCenterOptions = costCenters ?? [];
   const supplierOptions = (suppliers ?? []).map((s) => ({ id: s.id, name: s.name }));
@@ -221,6 +222,7 @@ export default async function FinancePage() {
           void_reason: t.void_reason,
           origin_type: t.origin_type,
           transfer_group_id: t.transfer_group_id,
+          default_counterparty_account_id: (t.concept_id ? conceptAccountById.get(t.concept_id) : null) ?? t.counterparty_account_id ?? null,
           has_journal_entry: t.origin_type === "transfer_leg"
             ? Boolean(t.transfer_group_id && postedSourceKeys.has(`transaction_transfer:${t.transfer_group_id}`))
             : Boolean(postedSourceKeys.has(`manual_transaction:${t.id}`))

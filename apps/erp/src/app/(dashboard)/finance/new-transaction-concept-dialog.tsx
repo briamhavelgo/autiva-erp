@@ -14,7 +14,7 @@ export function NewTransactionConceptDialog({
   onOpenChange,
   defaultScope,
   defaultDirection,
-  accounts,
+  accounts: _accounts,
   onCreated
 }: {
   open: boolean;
@@ -44,10 +44,9 @@ export function NewTransactionConceptDialog({
       submitLabel="Guardar concepto"
       showCancel
       action={createTransactionConceptAction}
-      getCreated={(result, submitted) => {
+      getCreated={(result) => {
         if (!result.success || !result.concept) return undefined;
-        const accountId = String(submitted.get("accountId") ?? "");
-        return { ...result.concept, scope, direction, account_id: accountId && accountId !== "__none" ? accountId : null };
+        return { ...result.concept, scope, direction, account_id: null };
       }}
       onCreated={onCreated}
     >
@@ -73,16 +72,9 @@ export function NewTransactionConceptDialog({
           </Select>
         </div>
       </div>
-      <div className="grid gap-2">
-        <Label>Cuenta contable (opcional)</Label>
-        <Select name="accountId" defaultValue="__none">
-          <SelectTrigger><SelectValue placeholder="Sin asiento" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__none">Sin asiento</SelectItem>
-            {accounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
+      <p className="text-xs text-muted-foreground">
+        El concepto nace sin cuenta contable; si necesita contabilización automática, propón la cuenta luego en Contabilidad &rsaquo; Conceptos.
+      </p>
     </QuickCreateDialog>
   );
 }

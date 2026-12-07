@@ -1,5 +1,5 @@
 begin;
-select plan(14);
+select plan(17);
 
 select ok(
   not has_table_privilege('authenticated', 'public.accounting_accounts', 'UPDATE'),
@@ -123,6 +123,43 @@ select lives_ok(
 select lives_ok(
   $$update public.accounting_accounts set is_active = false where id = 'e7333333-3333-4333-8333-000000000117'$$,
   'an account with only draft entries can be deactivated'
+);
+
+insert into public.accounting_accounts (id, dealer_id, code, name, type)
+values
+  ('e7333333-3333-4333-8333-000000000118', 'e7333333-3333-4333-8333-000000000001', '6101', 'Comision usada por concepto', 'expense'),
+  ('e7333333-3333-4333-8333-000000000119', 'e7333333-3333-4333-8333-000000000001', '6102', 'Cuenta en propuesta pendiente', 'expense'),
+  ('e7333333-3333-4333-8333-000000000120', 'e7333333-3333-4333-8333-000000000001', '6103', 'Cuenta de concepto inactivo', 'expense');
+insert into public.transaction_concepts (id, dealer_id, name, scope, direction, account_id, is_active)
+values
+  ('e7333333-3333-4333-8333-000000000401', 'e7333333-3333-4333-8333-000000000001', 'Concepto activo', 'banco', 'salida', 'e7333333-3333-4333-8333-000000000118', true),
+  ('e7333333-3333-4333-8333-000000000402', 'e7333333-3333-4333-8333-000000000001', 'Concepto inactivo', 'banco', 'salida', 'e7333333-3333-4333-8333-000000000120', false);
+insert into auth.users (
+  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+  confirmation_token, recovery_token, email_change_token_new, email_change,
+  phone_change_token, email_change_token_current, reauthentication_token,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+) values (
+  '00000000-0000-0000-0000-000000000000', 'e7333333-3333-4333-8333-000000000010', 'authenticated', 'authenticated',
+  'guards-prop@example.test', '', now(), '', '', '', '', '', '', '',
+  '{"provider":"email","providers":["email"]}', '{"full_name":"Proponente"}', now(), now()
+);
+insert into public.transaction_concept_proposals (dealer_id, concept_id, proposed_account_id, status, proposed_by)
+values ('e7333333-3333-4333-8333-000000000001', 'e7333333-3333-4333-8333-000000000401', 'e7333333-3333-4333-8333-000000000119', 'pending', 'e7333333-3333-4333-8333-000000000010');
+
+select throws_ok(
+  $$update public.accounting_accounts set is_active = false where id = 'e7333333-3333-4333-8333-000000000118'$$,
+  '23514', 'No se puede desactivar una cuenta contable usada por un concepto activo o una propuesta pendiente.',
+  'an account assigned to an active concept cannot be deactivated'
+);
+select throws_ok(
+  $$update public.accounting_accounts set is_active = false where id = 'e7333333-3333-4333-8333-000000000119'$$,
+  '23514', 'No se puede desactivar una cuenta contable usada por un concepto activo o una propuesta pendiente.',
+  'an account in a pending concept proposal cannot be deactivated'
+);
+select lives_ok(
+  $$update public.accounting_accounts set is_active = false where id = 'e7333333-3333-4333-8333-000000000120'$$,
+  'an account only assigned to an inactive concept can be deactivated'
 );
 
 select * from finish();

@@ -25,7 +25,7 @@ create table public.transaction_concept_proposals (
     references public.profiles (id) on delete restrict,
   constraint transaction_concept_proposals_decision_check check (
     (status = 'pending' and decided_by is null and decided_at is null and previous_account_id is null)
-    or (status = 'approved' and decided_by is not null and decided_at is not null and previous_account_id is not null)
+    or (status = 'approved' and decided_by is not null and decided_at is not null)
     or (status = 'rejected' and decided_by is not null and decided_at is not null and previous_account_id is null)
   )
 );
@@ -368,3 +368,87 @@ revoke all on function public.propose_transaction_concept_account(uuid, uuid) fr
 revoke all on function public.decide_transaction_concept_account(uuid, text, text) from public, anon, authenticated;
 grant execute on function public.propose_transaction_concept_account(uuid, uuid) to authenticated;
 grant execute on function public.decide_transaction_concept_account(uuid, text, text) to authenticated;
+
+-- Hallazgo F: no se puede desactivar una cuenta contable usada por un concepto activo o una propuesta pendiente.
+create or replace function public.guard_accounting_account_updates()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+begin
+  if (new.code is distinct from old.code or new.type is distinct from old.type)
+    and exists (
+      select 1
+      from public.journal_lines line
+      where line.dealer_id = old.dealer_id
+        and line.account_id = old.id
+    )
+  then
+    raise exception 'No se puede cambiar el código o tipo de una cuenta con movimientos.'
+      using errcode = '23514';
+  end if;
+
+  if old.is_active and not new.is_active then
+    if exists (
+      select 1
+      from public.accounting_posting_rules rule
+      where rule.dealer_id = old.dealer_id
+        and rule.account_id = old.id
+    ) then
+      raise exception 'No se puede desactivar una cuenta usada por una regla de contabilización activa.'
+        using errcode = '23514';
+    end if;
+
+    if exists (
+      select 1
+      from public.bank_accounts bank
+      where bank.dealer_id = old.dealer_id
+        and bank.accounting_account_id = old.id
+    ) or exists (
+      select 1
+      from public.cash_boxes box
+      where box.dealer_id = old.dealer_id
+        and (box.accounting_account_id = old.id or box.adjustment_account_id = old.id)
+    ) then
+      raise exception 'No se puede desactivar una cuenta contable ligada a un banco o a una caja.'
+        using errcode = '23514';
+    end if;
+
+    if exists (
+      select 1
+      from public.transaction_concepts concept
+      where concept.dealer_id = old.dealer_id
+        and concept.is_active
+        and concept.account_id = old.id
+    ) or exists (
+      select 1
+      from public.transaction_concept_proposals proposal
+      where proposal.dealer_id = old.dealer_id
+        and proposal.status = 'pending'
+        and proposal.proposed_account_id = old.id
+    ) then
+      raise exception 'No se puede desactivar una cuenta contable usada por un concepto activo o una propuesta pendiente.'
+        using errcode = '23514';
+    end if;
+
+    if coalesce((
+      select sum(line.base_debit - line.base_credit)
+      from public.journal_lines line
+      join public.journal_entries entry
+        on entry.dealer_id = line.dealer_id
+       and entry.id = line.entry_id
+      where line.dealer_id = old.dealer_id
+        and line.account_id = old.id
+        and entry.status <> 'draft'
+    ), 0) <> 0 then
+      raise exception 'No se puede desactivar una cuenta con saldo distinto de cero.'
+        using errcode = '23514';
+    end if;
+  end if;
+
+  return new;
+end;
+$function$;
+
+revoke all on function public.guard_accounting_account_updates() from public, anon, authenticated;

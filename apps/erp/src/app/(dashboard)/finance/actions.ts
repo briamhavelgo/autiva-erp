@@ -188,13 +188,22 @@ export const createTransactionAction = withPermission("finance", async (formData
       p_counterparty_account_id: conceptId ? conceptAccountId : null
     });
     if (postingError) return {
-      success: `Movimiento guardado, pero no se pudo contabilizar: ${postingError.message}`,
+      success: `Movimiento guardado sin asiento: ${postingError.message}. No es necesario volver a registrarlo.`,
       transactionId: data.id,
-      posted: false
+      posted: false,
+      postingReason: postingError.message
+    };
+  }
+  if (conceptId && !conceptAccountId) {
+    return {
+      success: "Movimiento guardado sin asiento: el concepto seleccionado aún no tiene cuenta contable asignada. No es necesario volver a registrarlo.",
+      transactionId: data.id,
+      posted: false,
+      postingReason: "El concepto seleccionado aún no tiene cuenta contable asignada"
     };
   }
   return conceptId
-    ? { success: "Movimiento registrado", transactionId: data.id, posted: Boolean(conceptAccountId) }
+    ? { success: "Movimiento registrado", transactionId: data.id, posted: true }
     : { success: "Movimiento registrado" };
 });
 
