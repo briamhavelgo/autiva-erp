@@ -3,7 +3,7 @@ create extension if not exists pgtap with schema extensions;
 -- Pagar varias facturas de un proveedor con un solo pago (lote): un pago por factura con sus retenciones y
 -- asiento, un solo movimiento bancario o de caja por el total, todo-o-nada, reintento seguro y anulación completa.
 begin;
-select plan(80);
+select plan(94);
 
 insert into public.dealers (id, name, slug, status) values
   ('d1b0b0b0-0000-4000-8000-000000000001', 'Lote proveedor A', 'lote-proveedor-a', 'active'),
@@ -77,7 +77,8 @@ insert into public.payables (id, dealer_id, supplier_id, description, amount, cu
   ('d1b0b0b0-0000-4000-8000-000000000407', 'd1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000301', 'Para la caja', 200, 'DOP', 'open'),
   ('d1b0b0b0-0000-4000-8000-000000000408', 'd1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000301', 'Grande para la caja', 900, 'DOP', 'open'),
   ('d1b0b0b0-0000-4000-8000-000000000409', 'd1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000301', 'En dólares dos', 400, 'USD', 'open'),
-  ('d1b0b0b0-0000-4000-8000-000000000410', 'd1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000301', 'Ya pagada', 100, 'DOP', 'paid');
+  ('d1b0b0b0-0000-4000-8000-000000000410', 'd1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000301', 'Ya pagada', 100, 'DOP', 'paid'),
+  ('d1b0b0b0-0000-4000-8000-000000000411', 'd1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000301', 'ISR cero', 200, 'DOP', 'open');
 
 insert into public.supplier_tax_documents (
   id, dealer_id, supplier_id, supplier_name, supplier_document_type, supplier_document_enc,
@@ -89,7 +90,13 @@ insert into public.supplier_tax_documents (
   'B0100000901', '2026-11-01', 2, 1000,
   'd1b0b0b0-0000-4000-8000-000000000001/606/lote.pdf', 'application/pdf', 'DOP', 1, 4,
   'd1b0b0b0-0000-4000-8000-000000000010'
-);
+), (
+  'd1b0b0b0-0000-4000-8000-000000000502', 'd1b0b0b0-0000-4000-8000-000000000001',
+  'd1b0b0b0-0000-4000-8000-000000000301', 'Proveedor lote uno', 1, 'enc-lote-2', 'hash-lote-2',
+  'B0100000902', '2026-11-02', 2, 200,
+  'd1b0b0b0-0000-4000-8000-000000000001/606/lote-2.pdf', 'application/pdf', 'DOP', 1, 4,
+  'd1b0b0b0-0000-4000-8000-000000000010'
+ );
 
 -- Líneas contables de cada pago (asiento original y su reverso), tanto si lo generó el pago como el evento fiscal.
 create temp view lineas as
@@ -194,11 +201,100 @@ select is(
 );
 select is((select balance from public.bank_accounts where id = 'd1b0b0b0-0000-4000-8000-000000000201'), 8400.00::numeric, 'y no vuelve a mover el banco');
 select is((select count(*) from public.payments where payment_batch_id = 'd1b0b0b0-0000-4000-8000-000000000a01'), 3::bigint, 'ni duplica los pagos');
+select is(
+  public.record_supplier_batch_payment(
+    'd1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000010',
+    'd1b0b0b0-0000-4000-8000-000000000a01', '2026-11-20', 'transfer', 'Pago de facturas de noviembre',
+    $json$[
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000601","payable_id":"d1b0b0b0-0000-4000-8000-000000000401","amount":500,
+       "document_id":"d1b0b0b0-0000-4000-8000-000000000501","payment_form":2,"exchange_rate":1,"itbis_retained":90,"isr_retention_type":1,"isr_retained":10},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000602","payable_id":"d1b0b0b0-0000-4000-8000-000000000402","amount":800,
+       "document_id":"","payment_form":"","exchange_rate":"","itbis_retained":0,"isr_retention_type":"","isr_retained":0},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000603","payable_id":"d1b0b0b0-0000-4000-8000-000000000403","amount":300,
+       "document_id":null,"payment_form":null,"exchange_rate":null,"itbis_retained":0,"isr_retention_type":null,"isr_retained":0}
+    ]$json$::jsonb,
+    null::uuid, 'd1b0b0b0-0000-4000-8000-000000000201', '  TRF-LOTE-1  '
+  ),
+  'd1b0b0b0-0000-4000-8000-000000000a01'::uuid,
+  'campos fiscales omitidos o vacíos y referencia normalizada conservan el retry'
+);
 select throws_ok(
   $$select public.record_supplier_batch_payment('d1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000010', 'd1b0b0b0-0000-4000-8000-000000000a01', '2026-11-20', 'transfer', null,
     '[{"payment_id":"d1b0b0b0-0000-4000-8000-000000000602","payable_id":"d1b0b0b0-0000-4000-8000-000000000402","amount":700}]'::jsonb,
     null::uuid, 'd1b0b0b0-0000-4000-8000-000000000201', 'TRF-LOTE-1')$$,
   '23505', null, 'la misma clave con datos distintos se rechaza'
+);
+select throws_ok(
+  $$select public.record_supplier_batch_payment('d1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000010', 'd1b0b0b0-0000-4000-8000-000000000a01', '2026-11-20', 'transfer', 'Pago de facturas de noviembre',
+    '[{"payment_id":"d1b0b0b0-0000-4000-8000-000000000601","payable_id":"d1b0b0b0-0000-4000-8000-000000000401","amount":500,"document_id":"d1b0b0b0-0000-4000-8000-000000000501","payment_form":2,"exchange_rate":1,"itbis_retained":91,"isr_retention_type":1,"isr_retained":10},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000602","payable_id":"d1b0b0b0-0000-4000-8000-000000000402","amount":800},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000603","payable_id":"d1b0b0b0-0000-4000-8000-000000000403","amount":300}]'::jsonb,
+    null::uuid, 'd1b0b0b0-0000-4000-8000-000000000201', 'TRF-LOTE-1')$$,
+  '23505', null, 'la misma clave con igual pago pero distinta retención se rechaza'
+);
+select throws_ok(
+  $$select public.record_supplier_batch_payment('d1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000010', 'd1b0b0b0-0000-4000-8000-000000000a01', '2026-11-20', 'transfer', 'Pago de facturas de noviembre',
+    '[{"payment_id":"d1b0b0b0-0000-4000-8000-000000000601","payable_id":"d1b0b0b0-0000-4000-8000-000000000401","amount":500,"document_id":"d1b0b0b0-0000-4000-8000-000000000502","payment_form":2,"exchange_rate":1,"itbis_retained":90,"isr_retention_type":1,"isr_retained":10},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000602","payable_id":"d1b0b0b0-0000-4000-8000-000000000402","amount":800},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000603","payable_id":"d1b0b0b0-0000-4000-8000-000000000403","amount":300}]'::jsonb,
+    null::uuid, 'd1b0b0b0-0000-4000-8000-000000000201', 'TRF-LOTE-1')$$,
+  '23505', null, 'la misma clave con distinto documento fiscal se rechaza'
+);
+select throws_ok(
+  $$select public.record_supplier_batch_payment('d1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000010', 'd1b0b0b0-0000-4000-8000-000000000a01', '2026-11-20', 'transfer', 'Otro concepto',
+    '[{"payment_id":"d1b0b0b0-0000-4000-8000-000000000601","payable_id":"d1b0b0b0-0000-4000-8000-000000000401","amount":500,"document_id":"d1b0b0b0-0000-4000-8000-000000000501","payment_form":2,"exchange_rate":1,"itbis_retained":90,"isr_retention_type":1,"isr_retained":10},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000602","payable_id":"d1b0b0b0-0000-4000-8000-000000000402","amount":800},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000603","payable_id":"d1b0b0b0-0000-4000-8000-000000000403","amount":300}]'::jsonb,
+    null::uuid, 'd1b0b0b0-0000-4000-8000-000000000201', 'TRF-LOTE-1')$$,
+  '23505', null, 'la misma clave con nota distinta se rechaza'
+);
+select throws_ok(
+  $$select public.record_supplier_batch_payment('d1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000010', 'd1b0b0b0-0000-4000-8000-000000000a01', '2026-11-20', 'transfer', 'Pago de facturas de noviembre',
+    '[{"payment_id":"d1b0b0b0-0000-4000-8000-000000000601","payable_id":"d1b0b0b0-0000-4000-8000-000000000401","amount":500,"document_id":"d1b0b0b0-0000-4000-8000-000000000501","payment_form":2,"exchange_rate":1,"itbis_retained":90,"isr_retention_type":1,"isr_retained":10},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000602","payable_id":"d1b0b0b0-0000-4000-8000-000000000402","amount":800},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000603","payable_id":"d1b0b0b0-0000-4000-8000-000000000403","amount":300}]'::jsonb,
+    null::uuid, 'd1b0b0b0-0000-4000-8000-000000000201', 'OTRA-REFERENCIA')$$,
+  '23505', null, 'la misma clave con referencia distinta se rechaza'
+);
+select throws_ok(
+  $$select public.record_supplier_batch_payment('d1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000010', 'd1b0b0b0-0000-4000-8000-000000000a01', '2026-11-20', 'transfer', 'Pago de facturas de noviembre',
+    '[{"payment_id":"d1b0b0b0-0000-4000-8000-000000000601","payable_id":"d1b0b0b0-0000-4000-8000-000000000401","amount":500,"document_id":"d1b0b0b0-0000-4000-8000-000000000501","payment_form":3,"exchange_rate":1,"itbis_retained":90,"isr_retention_type":1,"isr_retained":10},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000602","payable_id":"d1b0b0b0-0000-4000-8000-000000000402","amount":800},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000603","payable_id":"d1b0b0b0-0000-4000-8000-000000000403","amount":300}]'::jsonb,
+    null::uuid, 'd1b0b0b0-0000-4000-8000-000000000201', 'TRF-LOTE-1')$$,
+  '23505', null, 'la misma clave con forma de pago fiscal distinta se rechaza'
+);
+select throws_ok(
+  $$select public.record_supplier_batch_payment('d1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000010', 'd1b0b0b0-0000-4000-8000-000000000a01', '2026-11-20', 'transfer', 'Pago de facturas de noviembre',
+    '[{"payment_id":"d1b0b0b0-0000-4000-8000-000000000601","payable_id":"d1b0b0b0-0000-4000-8000-000000000401","amount":500,"document_id":"d1b0b0b0-0000-4000-8000-000000000501","payment_form":2,"exchange_rate":2,"itbis_retained":90,"isr_retention_type":1,"isr_retained":10},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000602","payable_id":"d1b0b0b0-0000-4000-8000-000000000402","amount":800},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000603","payable_id":"d1b0b0b0-0000-4000-8000-000000000403","amount":300}]'::jsonb,
+    null::uuid, 'd1b0b0b0-0000-4000-8000-000000000201', 'TRF-LOTE-1')$$,
+  '23505', null, 'la misma clave con tasa del documento fiscal distinta se rechaza'
+);
+select throws_ok(
+  $$select public.record_supplier_batch_payment('d1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000010', 'd1b0b0b0-0000-4000-8000-000000000a01', '2026-11-20', 'transfer', 'Pago de facturas de noviembre',
+    '[{"payment_id":"d1b0b0b0-0000-4000-8000-000000000601","payable_id":"d1b0b0b0-0000-4000-8000-000000000401","amount":500,"document_id":"d1b0b0b0-0000-4000-8000-000000000501","payment_form":2,"exchange_rate":1,"itbis_retained":90,"isr_retention_type":2,"isr_retained":10},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000602","payable_id":"d1b0b0b0-0000-4000-8000-000000000402","amount":800},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000603","payable_id":"d1b0b0b0-0000-4000-8000-000000000403","amount":300}]'::jsonb,
+    null::uuid, 'd1b0b0b0-0000-4000-8000-000000000201', 'TRF-LOTE-1')$$,
+  '23505', null, 'la misma clave con tipo de retención ISR distinto se rechaza'
+);
+select throws_ok(
+  $$select public.record_supplier_batch_payment('d1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000010', 'd1b0b0b0-0000-4000-8000-000000000a01', '2026-11-20', 'transfer', 'Pago de facturas de noviembre',
+    '[{"payment_id":"d1b0b0b0-0000-4000-8000-000000000601","payable_id":"d1b0b0b0-0000-4000-8000-000000000401","amount":500,"document_id":"d1b0b0b0-0000-4000-8000-000000000501","payment_form":2,"exchange_rate":1,"itbis_retained":90,"isr_retention_type":1,"isr_retained":11},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000602","payable_id":"d1b0b0b0-0000-4000-8000-000000000402","amount":800},
+      {"payment_id":"d1b0b0b0-0000-4000-8000-000000000603","payable_id":"d1b0b0b0-0000-4000-8000-000000000403","amount":300}]'::jsonb,
+    null::uuid, 'd1b0b0b0-0000-4000-8000-000000000201', 'TRF-LOTE-1')$$,
+  '23505', null, 'la misma clave con importe de retención ISR distinto se rechaza'
+);
+select is(
+  (select (select note || '/' || reference from public.supplier_payment_batches where id = 'd1b0b0b0-0000-4000-8000-000000000a01')
+      || '/' || (select note || '/' || reference from public.payments where id = 'd1b0b0b0-0000-4000-8000-000000000601')
+      || '/' || (select itbis_retained::text || '/' || isr_retained::text || '/' || document_id::text || '/' || payment_form::text
+                 from public.supplier_tax_document_payments where payment_id = 'd1b0b0b0-0000-4000-8000-000000000601')),
+  'Pago de facturas de noviembre/TRF-LOTE-1/Pago de facturas de noviembre/TRF-LOTE-1/90.00/10.00/d1b0b0b0-0000-4000-8000-000000000501/2',
+  'los reintentos incompatibles no mutan el encabezado ni el evento fiscal original'
 );
 select throws_ok(
   $$select public.void_supplier_payable_payment('d1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000010', 'd1b0b0b0-0000-4000-8000-000000000602', 'Anular solo una factura')$$,
@@ -440,6 +536,39 @@ select is(
   59.000000::numeric,
   'con una tasa común el movimiento la guarda'
 );
+select is(
+  public.record_supplier_batch_payment(
+    'd1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000010',
+    'd1b0b0b0-0000-4000-8000-000000000a22', '2026-11-25', 'transfer', 'ISR cero',
+    '[{"payment_id":"d1b0b0b0-0000-4000-8000-000000000655","payable_id":"d1b0b0b0-0000-4000-8000-000000000411","amount":200,
+      "document_id":"d1b0b0b0-0000-4000-8000-000000000502","payment_form":2,"exchange_rate":1,"itbis_retained":0,"isr_retention_type":null,"isr_retained":0}]'::jsonb,
+    null::uuid, 'd1b0b0b0-0000-4000-8000-000000000201', 'ISR-CERO'
+  ),
+  'd1b0b0b0-0000-4000-8000-000000000a22'::uuid,
+  'una factura 606 con retención ISR cero y tipo nulo se registra'
+);
+select is(
+  (select record_status || '/' || isr_retained::text || '/' || coalesce(isr_retention_type::text, 'NULL')
+   from public.supplier_tax_document_payments where payment_id = 'd1b0b0b0-0000-4000-8000-000000000655'),
+  'active/0.00/NULL',
+  'el evento fiscal conserva estado activo, ISR cero y tipo nulo'
+);
+select is(
+  public.record_supplier_batch_payment(
+    'd1b0b0b0-0000-4000-8000-000000000001', 'd1b0b0b0-0000-4000-8000-000000000010',
+    'd1b0b0b0-0000-4000-8000-000000000a22', '2026-11-25', 'transfer', 'ISR cero',
+    '[{"payment_id":"d1b0b0b0-0000-4000-8000-000000000655","payable_id":"d1b0b0b0-0000-4000-8000-000000000411","amount":200,
+      "document_id":"d1b0b0b0-0000-4000-8000-000000000502","payment_form":2,"exchange_rate":1,"itbis_retained":0,"isr_retention_type":null,"isr_retained":0}]'::jsonb,
+    null::uuid, 'd1b0b0b0-0000-4000-8000-000000000201', 'ISR-CERO'
+  ),
+  'd1b0b0b0-0000-4000-8000-000000000a22'::uuid,
+  'reintentar la factura 606 con ISR cero y tipo nulo devuelve el lote'
+);
+select is(
+  (select count(*) from public.supplier_tax_document_payments where payment_id = 'd1b0b0b0-0000-4000-8000-000000000655'),
+  1::bigint,
+  'el retry conserva un solo evento fiscal para el pago'
+);
 
 -- ---------------------------------------------------------------------
 -- G. Permisos y visibilidad
@@ -468,7 +597,7 @@ select ok(
 
 set local role authenticated;
 select set_config('request.jwt.claims', '{"role":"authenticated","sub":"d1b0b0b0-0000-4000-8000-000000000010"}', true);
-select is((select count(*) from public.supplier_payment_batches), 4::bigint, 'finanzas del dealer A ve sus lotes');
+select is((select count(*) from public.supplier_payment_batches), 5::bigint, 'finanzas del dealer A ve sus lotes');
 select set_config('request.jwt.claims', '{"role":"authenticated","sub":"d1b0b0b0-0000-4000-8000-000000000011"}', true);
 select is((select count(*) from public.supplier_payment_batches), 0::bigint, 'finanzas del dealer B no ve los lotes del dealer A');
 

@@ -8,7 +8,7 @@ type SupabaseClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 const DR_UTC_OFFSET_MS = 4 * 3_600_000;
 
 export const PAYABLES_AGING_HEADERS = [
-  "Proveedor", "Moneda", "0-30 días", "31-60 días", "61-90 días", "Más de 90 días", "Vencido", "Total"
+  "Proveedor", "Moneda", "0-30 días", "31-60 días", "61-90 días", "Más de 90 días", "Vencido", "Total", "Anticipos sin aplicar"
 ] as const;
 
 export const PAYABLES_STATEMENT_HEADERS = [
@@ -35,8 +35,20 @@ export interface PayablePaymentSource {
   method: string;
   /** Cheque, transferencia o referencia del pago. */
   reference?: string | null;
-  /** Pago de varias facturas con un solo movimiento: los pagos del mismo lote comparten este id. */
+  /** Los pagos del mismo lote comparten este identificador. */
   batch_id?: string | null;
+}
+
+/** Anticipo entregado a un proveedor (solo los vigentes); `applied` es lo que ya se aplicó a cuentas por pagar. */
+export interface SupplierAdvanceSource {
+  id: string;
+  supplier_id: string;
+  supplier: string | null;
+  currency: string;
+  date: string;
+  amount: number;
+  applied: number;
+  method: string;
 }
 
 export interface PayablesAgingRow {
@@ -50,16 +62,19 @@ export interface PayablesAgingRow {
   /** Parte del saldo cuyo vencimiento ya pasó (informativa; ya está dentro de los tramos). */
   overdue_amount: number;
   balance_amount: number;
+  /** Anticipos entregados que todavía no se aplican a una cuenta por pagar. Informativo: no reduce el saldo. */
+  unapplied_advance_amount: number;
 }
 
-export type PayablesStatementRowType = "payable" | "payment" | "retention";
+export type PayablesStatementRowType = "payable" | "payment" | "advance_application" | "retention" | "advance";
 
 export interface PayablesStatementRow {
   id: string;
   date: string;
   type: PayablesStatementRowType;
   supplier: string;
-  payable_id: string;
+  /** Cuenta por pagar de la línea; vacío en un anticipo sin aplicar, que todavía no pertenece a ninguna. */
+  payable_id: string | null;
   description: string;
   due_date: string | null;
   method: string;
@@ -70,7 +85,7 @@ export interface PayablesStatementRow {
   credit_amount: number;
   balance_amount: number;
   reference: string;
-  /** Código corto del lote cuando el pago se hizo junto con otras facturas; vacío si no. */
+  /** Código corto de lote, vacío si el pago no pertenece a un lote. */
   batch: string;
   batch_id: string | null;
 }
@@ -107,30 +122,35 @@ function daysBetween(from: string, to: string) {
 export function groupPayablesAging(
   payables: readonly PayableSource[],
   settledById: ReadonlyMap<string, number>,
-  asOf: string
+  asOf: string,
+  advances: readonly SupplierAdvanceSource[] = []
 ): PayablesAgingRow[] {
   const groups = new Map<string, PayablesAgingRow>();
-
-  for (const payable of payables) {
-    const balance = cents(payable.amount) - cents(settledById.get(payable.id) ?? 0);
-    if (balance <= 0) continue;
-
-    const key = `${payable.supplier_id ?? `unlinked:${payable.id}`}:${payable.currency}`;
+  const groupFor = (key: string, supplier: string | null, currency: string) => {
     let group = groups.get(key);
     if (!group) {
       group = {
         id: key,
-        supplier: payable.supplier ?? NO_SUPPLIER,
-        currency: payable.currency,
+        supplier: supplier ?? NO_SUPPLIER,
+        currency,
         age_0_30: 0,
         age_31_60: 0,
         age_61_90: 0,
         age_over_90: 0,
         overdue_amount: 0,
-        balance_amount: 0
+        balance_amount: 0,
+        unapplied_advance_amount: 0
       };
       groups.set(key, group);
     }
+    return group;
+  };
+
+  for (const payable of payables) {
+    const balance = cents(payable.amount) - cents(settledById.get(payable.id) ?? 0);
+    if (balance <= 0) continue;
+
+    const group = groupFor(`${payable.supplier_id ?? `unlinked:${payable.id}`}:${payable.currency}`, payable.supplier, payable.currency);
 
     // Una cuenta de fecha futura (error de captura) cuenta como reciente en vez de salirse del reporte.
     const daysOld = Math.max(daysBetween(drLocalDate(payable.created_at), asOf), 0);
@@ -140,12 +160,24 @@ export function groupPayablesAging(
     group.balance_amount = fromCents(cents(group.balance_amount) + balance);
   }
 
+  // Un anticipo sin aplicar no reduce el saldo (al aplicarlo, el pago ya lo descuenta): se muestra aparte, y un proveedor
+  // que solo tiene anticipos también aparece, con saldo en cero.
+  for (const advance of advances) {
+    const available = cents(advance.amount) - cents(advance.applied);
+    if (available <= 0) continue;
+    const group = groupFor(`${advance.supplier_id}:${advance.currency}`, advance.supplier, advance.currency);
+    group.unapplied_advance_amount = fromCents(cents(group.unapplied_advance_amount) + available);
+  }
+
   return [...groups.values()].sort(
     (a, b) => a.supplier.localeCompare(b.supplier, "es") || a.currency.localeCompare(b.currency)
   );
 }
 
-const TYPE_ORDER: Record<PayablesStatementRowType, number> = { payable: 0, payment: 1, retention: 2 };
+const TYPE_ORDER: Record<PayablesStatementRowType, number> = { payable: 0, payment: 1, advance_application: 2, retention: 3, advance: 4 };
+
+/** Método de los pagos que salen de un anticipo ya entregado: no mueven dinero, cancelan el anticipo contra la cuenta. */
+export const ADVANCE_PAYMENT_METHOD = "advance";
 
 /**
  * Estado de cuenta de un proveedor: cada cuenta por pagar aumenta el saldo y cada pago lo reduce.
@@ -157,6 +189,8 @@ export function buildPayablesStatementRows(input: {
   payables: readonly PayableSource[];
   payments: readonly PayablePaymentSource[];
   settledById: ReadonlyMap<string, number>;
+  /** Anticipos del proveedor: los que siguen sin aplicar se listan como líneas informativas sin efecto en el saldo. */
+  advances?: readonly SupplierAdvanceSource[];
 }): PayablesStatementRow[] {
   const payableById = new Map(input.payables.map((payable) => [payable.id, payable]));
   const paymentsByPayable = new Map<string, PayablePaymentSource[]>();
@@ -187,7 +221,8 @@ export function buildPayablesStatementRows(input: {
     for (const payment of payments) {
       paidCents += cents(payment.amount);
       events.push({
-        ...base, id: `payment:${payment.id}`, date: payment.date, type: "payment",
+        ...base, id: `payment:${payment.id}`, date: payment.date,
+        type: payment.method === ADVANCE_PAYMENT_METHOD ? "advance_application" : "payment",
         method: payment.method, debit_amount: 0, credit_amount: payment.amount,
         reference: payment.reference ?? "", batch: payment.batch_id ? batchShortCode(payment.batch_id) : "", batch_id: payment.batch_id ?? null
       });
@@ -201,6 +236,17 @@ export function buildPayablesStatementRows(input: {
         method: "", debit_amount: 0, credit_amount: fromCents(retained), reference: "", batch: "", batch_id: null
       });
     }
+  }
+
+  for (const advance of input.advances ?? []) {
+    const available = cents(advance.amount) - cents(advance.applied);
+    if (available <= 0) continue;
+    events.push({
+      id: `advance:${advance.id}`, date: advance.date, type: "advance", supplier: advance.supplier ?? NO_SUPPLIER, payable_id: null,
+      description: `Anticipo sin aplicar: disponible ${fromCents(available).toFixed(2)} de ${advance.amount.toFixed(2)}`,
+      due_date: null, method: advance.method, currency: advance.currency, debit_amount: 0, credit_amount: 0,
+      reference: "", batch: "", batch_id: null
+    });
   }
 
   // Los pagos de un mismo lote quedan juntos dentro del día.
@@ -217,21 +263,23 @@ export function buildPayablesStatementRows(input: {
 export function toPayablesAgingCsv(rows: readonly PayablesAgingRow[]): string {
   return toCsv(
     PAYABLES_AGING_HEADERS,
-    rows.map((row) => [row.supplier, row.currency, row.age_0_30, row.age_31_60, row.age_61_90, row.age_over_90, row.overdue_amount, row.balance_amount])
+    rows.map((row) => [row.supplier, row.currency, row.age_0_30, row.age_31_60, row.age_61_90, row.age_over_90, row.overdue_amount, row.balance_amount, row.unapplied_advance_amount])
   );
 }
 
 export const PAYABLES_STATEMENT_TYPE_LABELS: Record<PayablesStatementRowType, string> = {
   payable: "Cuenta por pagar",
   payment: "Pago",
-  retention: "Retenciones aplicadas"
+  advance_application: "Anticipo aplicado",
+  retention: "Retenciones aplicadas",
+  advance: "Anticipo sin aplicar"
 };
 
 export function toPayablesStatementCsv(rows: readonly PayablesStatementRow[]): string {
   return toCsv(
     PAYABLES_STATEMENT_HEADERS,
     rows.map((row) => [
-      row.date, PAYABLES_STATEMENT_TYPE_LABELS[row.type], row.supplier, row.payable_id, row.description, row.due_date ?? "",
+      row.date, PAYABLES_STATEMENT_TYPE_LABELS[row.type], row.supplier, row.payable_id ?? "", row.description, row.due_date ?? "",
       row.method, row.currency, row.debit_amount, row.credit_amount, row.balance_amount, row.reference, row.batch
     ])
   );
@@ -279,6 +327,43 @@ async function fetchPayableSources(supabase: SupabaseClient, dealerId: string, f
   }));
 }
 
+/** Anticipos vigentes (no anulados) con lo ya aplicado a cuentas por pagar, con los mismos filtros del reporte. */
+async function fetchSupplierAdvanceSources(supabase: SupabaseClient, dealerId: string, filters: PayablesReportFilters): Promise<SupplierAdvanceSource[]> {
+  const rows = await readRows((from, to) => {
+    let query = supabase.from("supplier_advances")
+      .select("id, supplier_id, advance_date, amount, currency, method, suppliers!supplier_advances_supplier_fkey(name)")
+      .eq("dealer_id", dealerId)
+      .eq("record_status", "active")
+      .order("advance_date", { ascending: true })
+      .order("id", { ascending: true });
+    if (filters.supplierId) query = query.eq("supplier_id", filters.supplierId);
+    if (filters.currency) query = query.eq("currency", filters.currency);
+    return query.range(from, to);
+  });
+  const appliedGroups = await Promise.all(splitIntoChunks(rows.map((row) => row.id), 500).map((ids) => readRows((from, to) => supabase.from("payments")
+    .select("id, advance_id, amount")
+    .eq("dealer_id", dealerId)
+    .eq("record_status", "active")
+    .in("advance_id", ids)
+    .order("id", { ascending: true })
+    .range(from, to))));
+  const appliedByAdvance = new Map<string, number>();
+  for (const application of appliedGroups.flat()) {
+    if (!application.advance_id) continue;
+    appliedByAdvance.set(application.advance_id, fromCents(cents(appliedByAdvance.get(application.advance_id) ?? 0) + cents(Number(application.amount))));
+  }
+  return rows.map((row) => ({
+    id: row.id,
+    supplier_id: row.supplier_id,
+    supplier: row.suppliers?.name ?? null,
+    currency: row.currency,
+    date: row.advance_date,
+    amount: Number(row.amount),
+    applied: appliedByAdvance.get(row.id) ?? 0,
+    method: row.method
+  }));
+}
+
 /** Total aplicado por cuenta por pagar (pagos más retenciones) sin exponer el detalle fiscal. */
 async function fetchSettledTotals(supabase: SupabaseClient): Promise<Map<string, number>> {
   const { data, error } = await supabase.rpc("get_payable_settlement_totals");
@@ -292,8 +377,10 @@ export async function fetchPayablesAgingReport(
   filters: PayablesReportFilters,
   asOf = drLocalDate(new Date().toISOString())
 ): Promise<PayablesAgingRow[]> {
-  const [payables, settledById] = await Promise.all([fetchPayableSources(supabase, dealerId, filters), fetchSettledTotals(supabase)]);
-  return groupPayablesAging(payables, settledById, asOf);
+  const [payables, settledById, advances] = await Promise.all([
+    fetchPayableSources(supabase, dealerId, filters), fetchSettledTotals(supabase), fetchSupplierAdvanceSources(supabase, dealerId, filters)
+  ]);
+  return groupPayablesAging(payables, settledById, asOf, advances);
 }
 
 export async function fetchPayablesStatementReport(
@@ -301,7 +388,9 @@ export async function fetchPayablesStatementReport(
   dealerId: string,
   filters: PayablesReportFilters
 ): Promise<PayablesStatementRow[]> {
-  const [payables, settledById] = await Promise.all([fetchPayableSources(supabase, dealerId, filters), fetchSettledTotals(supabase)]);
+  const [payables, settledById, advances] = await Promise.all([
+    fetchPayableSources(supabase, dealerId, filters), fetchSettledTotals(supabase), fetchSupplierAdvanceSources(supabase, dealerId, filters)
+  ]);
   const payableIds = payables.map((payable) => payable.id);
   const paymentGroups = await Promise.all(splitIntoChunks(payableIds, 500).map((ids) => readRows((from, to) => supabase.from("payments")
     .select("id, payable_id, date, amount, method, reference, payment_batch_id")
@@ -322,5 +411,5 @@ export async function fetchPayablesStatementReport(
       reference: row.reference,
       batch_id: row.payment_batch_id
     }));
-  return buildPayablesStatementRows({ payables, payments, settledById });
+  return buildPayablesStatementRows({ payables, payments, settledById, advances });
 }

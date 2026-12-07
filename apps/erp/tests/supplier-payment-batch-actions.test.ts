@@ -1,19 +1,37 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const mocks = vi.hoisted(() => ({
   payables: [] as { id: string; status: string; currency: string; supplier_id: string | null }[],
   payablesError: null as { message: string } | null,
+  existingBatch: null as { id: string } | null,
+  lookupBatch: null as { id: string; record_status: "active" | "voided" } | null,
+  batchError: null as { message: string } | null,
   rpc: vi.fn(),
   inIds: [] as string[],
   scopes: [] as { column: string; value: string }[],
+  batchScopes: [] as { column: string; value: string }[],
   logAudit: vi.fn(),
   revalidatePath: vi.fn()
 }));
 
 vi.mock("@autiva/database", () => ({
   createSupabaseServerClient: async () => ({
-    from: () => ({
-      select: () => ({
+    from: (table: string) => ({
+      select: (columns: string) => table === "supplier_payment_batches" ? (() => {
+        const query = {
+          eq: (column: string, value: string) => {
+            mocks.batchScopes.push({ column, value });
+            return query;
+          },
+          maybeSingle: () => Promise.resolve({
+            data: columns.includes("record_status") ? mocks.lookupBatch : mocks.existingBatch,
+            error: mocks.batchError
+          })
+        };
+        return query;
+      })() : ({
         in: (_column: string, ids: string[]) => {
           mocks.inIds = ids;
           return {
@@ -34,9 +52,38 @@ vi.mock("@/lib/server-action", () => ({
   withPermission: (_module: string, action: (formData: FormData, dealerId: string, userId: string) => Promise<unknown>) =>
     (_previous: unknown, formData: FormData) => action(formData, "d1", "u1")
 }));
+vi.mock("@autiva/ui/components", async () => {
+  const { createElement } = await import("react");
+  const element = (tag: string) => ({ children, variant, size, asChild, ...props }: Record<string, unknown> & { children?: unknown }) =>
+    createElement(tag, props, children as never);
+  return {
+    Button: element("button"),
+    Dialog: element("div"),
+    DialogContent: element("div"),
+    DialogDescription: element("p"),
+    DialogFooter: element("footer"),
+    DialogHeader: element("header"),
+    DialogTitle: element("h2"),
+    DialogTrigger: element("div"),
+    Input: element("input"),
+    Label: element("label"),
+    Select: element("select"),
+    SelectContent: element("div"),
+    SelectEmpty: element("div"),
+    SelectItem: element("option"),
+    SelectTrigger: element("button"),
+    SelectValue: element("span")
+  };
+});
 
-import { registerSupplierBatchPaymentAction, voidSupplierBatchAction } from "@/app/(dashboard)/finance/actions";
+import {
+  getSupplierBatchAttemptStatusAction,
+  registerSupplierBatchPaymentAction,
+  voidSupplierBatchAction
+} from "@/app/(dashboard)/finance/actions";
 import { batchPaymentId } from "@/lib/supplier-payment-batch-ids";
+import { RecordSupplierBatchPayment } from "@/app/(dashboard)/finance/finance-forms";
+import { loadSupplierBatchAttempt, supplierBatchAttemptStorageKey } from "@/lib/supplier-payment-batch-session";
 
 const BATCH = "11111111-1111-4111-8111-111111111111";
 const P1 = "22222222-2222-4222-8222-222222222221";
@@ -66,8 +113,9 @@ function form(overrides: Record<string, string> = {}, lines?: unknown) {
   return data;
 }
 
-const call = (data: FormData) => (registerSupplierBatchPaymentAction as unknown as (previous: unknown, formData: FormData) => Promise<{ error?: string; success?: string }>)(null, data);
+const call = (data: FormData) => (registerSupplierBatchPaymentAction as unknown as (previous: unknown, formData: FormData) => Promise<{ error?: string; success?: string; notWritten?: boolean }>)(null, data);
 const callVoid = (data: FormData) => (voidSupplierBatchAction as unknown as (previous: unknown, formData: FormData) => Promise<{ error?: string; success?: string }>)(null, data);
+const callBatchStatus = (data: FormData) => (getSupplierBatchAttemptStatusAction as unknown as (previous: unknown, formData: FormData) => Promise<{ error?: string; success?: string }>)(null, data);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -76,8 +124,12 @@ beforeEach(() => {
     { id: P2, status: "open", currency: "DOP", supplier_id: SUPPLIER }
   ];
   mocks.payablesError = null;
+  mocks.existingBatch = null;
+  mocks.lookupBatch = null;
+  mocks.batchError = null;
   mocks.inIds = [];
   mocks.scopes = [];
+  mocks.batchScopes = [];
   mocks.rpc.mockResolvedValue({ error: null });
 });
 
@@ -110,6 +162,7 @@ describe("registerSupplierBatchPaymentAction", () => {
       }
     ]);
     expect(mocks.scopes).toEqual([{ column: "dealer_id", value: "d1" }]);
+    expect(mocks.batchScopes).toEqual([{ column: "dealer_id", value: "d1" }, { column: "id", value: BATCH }]);
     expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "create", entity: "supplier_payment_batch", entityId: BATCH, dealerId: "d1" }));
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/finance");
   });
@@ -118,6 +171,15 @@ describe("registerSupplierBatchPaymentAction", () => {
     await call(form());
     await call(form());
     expect(mocks.rpc.mock.calls[0]![1].p_lines).toEqual(mocks.rpc.mock.calls[1]![1].p_lines);
+  });
+
+  it("permite que el RPC confirme el retry idéntico si la factura ya quedó pagada", async () => {
+    mocks.payables = mocks.payables.map((payable) => ({ ...payable, status: "paid" }));
+    mocks.existingBatch = { id: BATCH };
+
+    expect(await call(form())).toEqual({ success: "Pago registrado: 2 facturas por 750.50 DOP" });
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.logAudit).not.toHaveBeenCalled();
   });
 
   it("en dólares envía la tasa en todas las líneas", async () => {
@@ -135,22 +197,27 @@ describe("registerSupplierBatchPaymentAction", () => {
   });
 
   it("no llama al RPC si el formulario es inválido", async () => {
-    expect((await call(form({}, []))).error).toBe("Selecciona al menos una factura");
+    const result = await call(form({}, []));
+    expect(result.error).toBe("Selecciona al menos una factura");
+    expect(result.notWritten).toBe(true);
     expect((await call(form({ bank_account_id: "" }))).error).toMatch(/cuenta bancaria/);
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it("rechaza facturas que ya no están abiertas o no se encuentran", async () => {
+  it("rechaza facturas faltantes y deja al RPC resolver el estado", async () => {
     mocks.payables = [{ id: P1, status: "open", currency: "DOP", supplier_id: SUPPLIER }];
     expect((await call(form())).error).toMatch(/ya no está disponible/);
+    expect(mocks.rpc).not.toHaveBeenCalled();
     mocks.payables = [
       { id: P1, status: "open", currency: "DOP", supplier_id: SUPPLIER },
       { id: P2, status: "paid", currency: "DOP", supplier_id: SUPPLIER }
     ];
-    expect((await call(form())).error).toMatch(/ya no está disponible/);
+    mocks.rpc.mockResolvedValue({ error: { message: "Payable is not open" } });
+    expect((await call(form())).error).toBe("La cuenta por pagar no está disponible");
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
     mocks.payablesError = { message: "boom" };
     expect((await call(form())).error).toMatch(/ya no está disponible/);
-    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
   });
 
   it("rechaza proveedores o monedas mezcladas", async () => {
@@ -178,6 +245,59 @@ describe("registerSupplierBatchPaymentAction", () => {
     expect(result).toEqual({ error: "La caja no tiene saldo suficiente para este pago" });
     expect(mocks.logAudit).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe("getSupplierBatchAttemptStatusAction", () => {
+  it("restaura la clave al formulario real y confirma lote aplicado sin reenviarlo", async () => {
+    const values = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value)
+    };
+    const key = supplierBatchAttemptStorageKey("d1", "u1");
+    storage.setItem(key, JSON.stringify({ batchId: BATCH, payloadHash: "a".repeat(64) }));
+    const restored = loadSupplierBatchAttempt(storage, key, "99999999-9999-4999-8999-999999999999");
+    mocks.lookupBatch = { id: BATCH, record_status: "active" };
+
+    const html = renderToStaticMarkup(createElement(RecordSupplierBatchPayment, {
+      batchId: restored.batchId,
+      dealerId: "d1",
+      actorId: "u1",
+      payables: [],
+      cashBoxes: [],
+      bankAccounts: [],
+      today: "2026-12-07"
+    }));
+    const statusData = new FormData();
+    statusData.set("batch_id", restored.batchId);
+
+    expect(html).toContain(`name="batch_id" value="${BATCH}"`);
+    expect(await callBatchStatus(statusData)).toEqual({ success: "registered:active" });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("confirma pagos activos y anulados solo con dealer y actor actuales", async () => {
+    const data = new FormData();
+    data.set("batch_id", BATCH);
+    mocks.lookupBatch = { id: BATCH, record_status: "active" };
+
+    expect(await callBatchStatus(data)).toEqual({ success: "registered:active" });
+    expect(mocks.batchScopes).toEqual([
+      { column: "dealer_id", value: "d1" },
+      { column: "created_by", value: "u1" },
+      { column: "id", value: BATCH }
+    ]);
+
+    mocks.batchScopes = [];
+    mocks.lookupBatch = { id: BATCH, record_status: "voided" };
+    expect(await callBatchStatus(data)).toEqual({ success: "registered:voided" });
+  });
+
+  it("mantiene ambiguo el intento cuando no encuentra un lote", async () => {
+    const data = new FormData();
+    data.set("batch_id", BATCH);
+    expect(await callBatchStatus(data)).toEqual({ success: "pending" });
   });
 });
 

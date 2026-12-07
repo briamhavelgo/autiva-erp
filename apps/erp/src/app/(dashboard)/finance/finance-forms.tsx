@@ -1,12 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRightLeft } from "lucide-react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
+import { NewAccountingAccountDialog } from "@/components/new-accounting-account-dialog";
+import { QuickCreateLabel } from "@/components/quick-create-label";
 import {
   closeCashBoxAction,
+  getSupplierBatchAttemptStatusAction,
   openCashBoxAction,
   payCommissionAction,
   registerSupplierBatchPaymentAction,
@@ -26,7 +29,19 @@ import { fmtDate, fmtMoney } from "@/lib/format";
 import { receiptDestination, type ReceiptMethod } from "@/lib/receivable-receipt";
 import { receiptAmountSuggestion, receiptCashLimit } from "@/lib/receivable-payment-amount";
 import { BANK_TRANSFER_KINDS, ISR_RETENTION_TYPES, PAYMENT_FORMS } from "@/lib/supplier-payment";
+import { useQuickCreate } from "@/lib/use-quick-create";
 import { batchTotals, BATCH_PAYMENT_FORMS, MAX_BATCH_LINES } from "@/lib/supplier-payment-batch";
+import {
+  fingerprintSupplierBatchPayload,
+  loadSupplierBatchAttempt,
+  matchesPendingSupplierBatchPayload,
+  rotateSupplierBatchAttempt,
+  resolveSupplierBatchAttempt,
+  saveSupplierBatchAttempt,
+  supplierBatchStatusForAttempt,
+  supplierBatchAttemptFormField,
+  supplierBatchAttemptStorageKey
+} from "@/lib/supplier-payment-batch-session";
 import { useToastAction } from "@/lib/use-toast-action";
 import type { TransactionConceptOption } from "./transaction-concepts";
 
@@ -129,7 +144,8 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
   credit: "Crédito",
   barter: "Permuta",
   credit_note: "Nota de crédito",
-  mixed: "Mixto"
+  mixed: "Mixto",
+  advance: "Anticipo aplicado"
 };
 
 export function RecordPayablePayment({
@@ -291,17 +307,130 @@ const money = (value: string) => (value.trim() === "" ? 0 : Number(value));
  */
 export function RecordSupplierBatchPayment({
   batchId,
+  dealerId,
+  actorId,
   payables,
   cashBoxes,
   bankAccounts,
   today
 }: {
   batchId: string;
+  dealerId: string;
+  actorId: string;
   payables: PayableBatchOption[];
   cashBoxes: CashBoxOption[];
   bankAccounts: BankAccountOption[];
   today: string;
 }) {
+  const attemptStorageKey = supplierBatchAttemptStorageKey(dealerId, actorId);
+  const [batchAttempt, setBatchAttempt] = useState({ batchId, payloadHash: null as string | null });
+  const [readyStorageKey, setReadyStorageKey] = useState<string | null>(null);
+  const [storageError, setStorageError] = useState(false);
+  const [confirmedBatchStatus, setConfirmedBatchStatus] = useState<"active" | "voided" | null>(null);
+  const currentAttemptId = useRef(batchId);
+  const storageReady = readyStorageKey === attemptStorageKey && !storageError;
+
+  const checkBatchAttemptStatus = useCallback(async (attemptId: string) => {
+    const data = new FormData();
+    data.set("batch_id", attemptId);
+    try {
+      const result = await getSupplierBatchAttemptStatusAction({}, data);
+      const status = result.success === "registered:active" ? "active" : result.success === "registered:voided" ? "voided" : null;
+      if (status) {
+        const currentStatus = supplierBatchStatusForAttempt(currentAttemptId.current, attemptId, status);
+        if (currentStatus) setConfirmedBatchStatus(currentStatus);
+      }
+    } catch {
+      // Una consulta que falla no confirma ni descarta el intento.
+    }
+  }, []);
+
+  useEffect(() => {
+    setReadyStorageKey(null);
+    setConfirmedBatchStatus(null);
+    currentAttemptId.current = batchId;
+    try {
+      const attempt = loadSupplierBatchAttempt(window.sessionStorage, attemptStorageKey, batchId);
+      currentAttemptId.current = attempt.batchId;
+      setBatchAttempt(attempt);
+      setStorageError(false);
+      setReadyStorageKey(attemptStorageKey);
+      if (attempt.payloadHash) void checkBatchAttemptStatus(attempt.batchId);
+    } catch {
+      setStorageError(true);
+    }
+  }, [attemptStorageKey, batchId, checkBatchAttemptStatus]);
+
+  const rotateConfirmedAttempt = () => {
+    try {
+      const nextAttempt = rotateSupplierBatchAttempt(window.sessionStorage, attemptStorageKey, window.crypto.randomUUID());
+      currentAttemptId.current = nextAttempt.batchId;
+      setBatchAttempt(nextAttempt);
+      setConfirmedBatchStatus(null);
+    } catch {
+      setStorageError(true);
+      setReadyStorageKey(null);
+    }
+  };
+
+  const submitBatchPayment: typeof registerSupplierBatchPaymentAction = async (previous, formData) => {
+    if (!storageReady || formData.get("batch_id") !== batchAttempt.batchId) {
+      return { error: "No se pudo asegurar la clave del intento. Recarga la página antes de continuar" };
+    }
+
+    let currentAttempt;
+    let payloadHash: string;
+    try {
+      currentAttempt = loadSupplierBatchAttempt(window.sessionStorage, attemptStorageKey, batchAttempt.batchId);
+      payloadHash = await fingerprintSupplierBatchPayload(formData);
+    } catch {
+      setStorageError(true);
+      setReadyStorageKey(null);
+      return { error: "No se pudo proteger el intento en esta pestaña; no se envió el pago" };
+    }
+
+    if (currentAttempt.batchId !== batchAttempt.batchId) {
+      return { error: "La clave del intento cambió. Recarga la página antes de continuar" };
+    }
+    if (!matchesPendingSupplierBatchPayload(currentAttempt, payloadHash)) {
+      return { error: "Hay un envío sin respuesta con otros datos. Reingresa exactamente el mismo pago; no cambies sus datos" };
+    }
+
+    const hadPendingPayload = currentAttempt.payloadHash !== null;
+    const pendingAttempt = { batchId: currentAttempt.batchId, payloadHash };
+    try {
+      saveSupplierBatchAttempt(window.sessionStorage, attemptStorageKey, pendingAttempt);
+      setBatchAttempt(pendingAttempt);
+    } catch {
+      setStorageError(true);
+      setReadyStorageKey(null);
+      return { error: "No se pudo proteger el intento en esta pestaña; no se envió el pago" };
+    }
+
+    const result = await registerSupplierBatchPaymentAction(previous, formData);
+    try {
+      if (result.success) {
+        const nextAttempt = resolveSupplierBatchAttempt(pendingAttempt, hadPendingPayload, result, window.crypto.randomUUID());
+        saveSupplierBatchAttempt(window.sessionStorage, attemptStorageKey, nextAttempt);
+        currentAttemptId.current = nextAttempt.batchId;
+        setBatchAttempt(nextAttempt);
+      } else if (result.error && "notWritten" in result && result.notWritten === true && !hadPendingPayload) {
+        const retryableAttempt = resolveSupplierBatchAttempt(
+          pendingAttempt,
+          hadPendingPayload,
+          { error: result.error, notWritten: true },
+          pendingAttempt.batchId
+        );
+        saveSupplierBatchAttempt(window.sessionStorage, attemptStorageKey, retryableAttempt);
+        setBatchAttempt(retryableAttempt);
+      }
+    } catch {
+      setStorageError(true);
+      setReadyStorageKey(null);
+    }
+    return result;
+  };
+
   const groups = new Map<string, { supplier: string; currency: string; items: PayableBatchOption[] }>();
   for (const payable of payables) {
     const key = `${payable.supplier_id}|${payable.currency}`;
@@ -358,18 +487,19 @@ export function RecordSupplierBatchPayment({
   };
 
   return (
+    <div>
     <FormDialog
       title="Pagar varias facturas"
       description="Elige un proveedor y las facturas que pagas hoy con un solo pago. Cada factura baja su saldo y deja su asiento; del banco o de la caja sale un solo movimiento por el total."
-      action={registerSupplierBatchPaymentAction}
+      action={submitBatchPayment}
       submitLabel={totals.count > 0 ? `Registrar pago de ${totals.count} ${totals.count === 1 ? "factura" : "facturas"}` : "Registrar pago"}
-      hiddenInputs={[{ name: "batch_id", value: batchId }, { name: "lines", value: JSON.stringify(lineValues) }]}
+      hiddenInputs={[supplierBatchAttemptFormField(batchAttempt), { name: "lines", value: JSON.stringify(lineValues) }]}
       onSuccess={() => {
         setGroupKey("");
         setLines({});
       }}
       contentClassName="sm:max-w-3xl"
-      trigger={<Button variant="outline">Pagar varias facturas</Button>}
+      trigger={<Button variant="outline" disabled={!storageReady || confirmedBatchStatus !== null}>Pagar varias facturas</Button>}
     >
       <div className="grid gap-4">
         <div className="grid gap-2">
@@ -526,10 +656,28 @@ export function RecordSupplierBatchPayment({
         <p className="text-xs text-muted-foreground">Las retenciones se registran con los importes indicados por Contabilidad; Autiva no calcula tasas.</p>
       </div>
     </FormDialog>
+    {batchAttempt.payloadHash && confirmedBatchStatus === null ? (
+      <div className="mt-2 space-y-1 text-sm text-amber-700" role="status">
+        <p>Hay un envío sin respuesta en esta pestaña. No se guardaron sus datos: reingresa exactamente el mismo pago. Cualquier cambio se bloqueará.</p>
+        <Button type="button" variant="link" className="h-auto p-0" onClick={() => void checkBatchAttemptStatus(batchAttempt.batchId)}>
+          Consultar si ya se registró
+        </Button>
+      </div>
+    ) : null}
+    {confirmedBatchStatus ? (
+      <div className="mt-2 space-y-2 text-sm" role="status">
+        <p>{confirmedBatchStatus === "active" ? "El lote ya está registrado." : "El lote existe y está anulado."} No se reenvió el pago.</p>
+        <Button type="button" variant="outline" onClick={rotateConfirmedAttempt}>Cerrar intento confirmado</Button>
+      </div>
+    ) : null}
+    {storageError ? (
+      <p role="alert" className="mt-2 text-sm text-destructive">No se pudo acceder al almacenamiento seguro de esta pestaña; el pago en lote está deshabilitado.</p>
+    ) : null}
+    </div>
   );
 }
 
-/** Anula el pago de varias facturas completo: todas las facturas del lote y su único movimiento. */
+/** Anula el lote completo: todas sus facturas y el único movimiento del banco o caja. */
 export function VoidSupplierBatchDialog({ batchId }: { batchId: string }) {
   return (
     <FormDialog
@@ -558,7 +706,7 @@ export function PayablePaymentsDialog({ payments, remainingLabel }: { payments: 
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Pagos registrados</DialogTitle>
-          <DialogDescription>{remainingLabel}. Anular un pago devuelve el saldo a la cuenta por pagar, el dinero al banco o a la caja y reversa el asiento.</DialogDescription>
+          <DialogDescription>{remainingLabel}. Anular un pago devuelve el saldo a la cuenta por pagar y reversa el asiento; si el dinero salió de un banco o de una caja, vuelve ahí, y si es un anticipo aplicado, el monto vuelve al anticipo.</DialogDescription>
         </DialogHeader>
         <ul className="divide-y rounded-md border text-sm">
           {payments.map((payment) => (
@@ -906,20 +1054,31 @@ export function AccountingAccountSelect({
   selectedId?: string | null;
   hint?: string;
 }) {
+  // Alta rápida (`docs/alta-rapida.md`): «＋ Nueva» crea la cuenta que falta y la deja seleccionada.
+  const quick = useQuickCreate(accounts);
+  const [value, setValue] = useState(selectedId ?? "__none");
   return (
     <div className="grid gap-2">
-      <Label>{label}</Label>
-      <Select name={name} defaultValue={selectedId ?? "__none"}>
+      <QuickCreateLabel onCreate={() => quick.setOpen(true)} createLabel="Nueva">{label}</QuickCreateLabel>
+      <Select name={name} value={value} onValueChange={setValue}>
         <SelectTrigger><SelectValue placeholder="Sin cuenta contable" /></SelectTrigger>
         <SelectContent>
           <SelectItem value="__none">Sin cuenta contable</SelectItem>
-          {accounts.map((account) => (
+          {quick.options.map((account) => (
             <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>
           ))}
-          {!accounts.length ? <SelectEmpty>No hay cuentas activas imputables.</SelectEmpty> : null}
+          {!quick.options.length ? <SelectEmpty>No hay cuentas activas imputables.</SelectEmpty> : null}
         </SelectContent>
       </Select>
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+      <NewAccountingAccountDialog
+        open={quick.open}
+        onOpenChange={quick.setOpen}
+        onCreated={(account) => {
+          quick.add(account);
+          setValue(account.id);
+        }}
+      />
     </div>
   );
 }

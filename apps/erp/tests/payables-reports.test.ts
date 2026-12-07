@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   buildPayablesStatementRows,
+  batchShortCode,
   drLocalDate,
   groupPayablesAging,
   toPayablesAgingCsv,
   toPayablesStatementCsv,
   type PayablePaymentSource,
-  type PayableSource
+  type PayableSource,
+  type SupplierAdvanceSource
 } from "@/lib/payables-reports";
 
 function payable(overrides: Partial<PayableSource> & Pick<PayableSource, "id">): PayableSource {
@@ -18,6 +20,19 @@ function payable(overrides: Partial<PayableSource> & Pick<PayableSource, "id">):
     amount: 1000,
     due_date: null,
     created_at: "2026-12-01T15:00:00.000Z",
+    ...overrides
+  };
+}
+
+function advance(overrides: Partial<SupplierAdvanceSource> & Pick<SupplierAdvanceSource, "id">): SupplierAdvanceSource {
+  return {
+    supplier_id: "s1",
+    supplier: "Repuestos del Caribe",
+    currency: "DOP",
+    date: "2026-12-05",
+    amount: 500,
+    applied: 0,
+    method: "transfer",
     ...overrides
   };
 }
@@ -125,8 +140,52 @@ describe("groupPayablesAging", () => {
   it("exporta el CSV con el encabezado y los totales", () => {
     const csv = toPayablesAgingCsv(groupPayablesAging([payable({ id: "a", amount: 100 })], new Map(), asOf));
 
-    expect(csv.split("\r\n")[0]).toBe('"Proveedor","Moneda","0-30 días","31-60 días","61-90 días","Más de 90 días","Vencido","Total"');
-    expect(csv.split("\r\n")[1]).toBe('"Repuestos del Caribe","DOP","100","0","0","0","0","100"');
+    expect(csv.split("\r\n")[0]).toBe('"Proveedor","Moneda","0-30 días","31-60 días","61-90 días","Más de 90 días","Vencido","Total","Anticipos sin aplicar"');
+    expect(csv.split("\r\n")[1]).toBe('"Repuestos del Caribe","DOP","100","0","0","0","0","100","0"');
+  });
+
+  it("muestra el anticipo sin aplicar aparte, sin reducir el saldo ni los tramos", () => {
+    const [row] = groupPayablesAging(
+      [payable({ id: "a", amount: 1000, created_at: "2026-12-20T15:00:00.000Z" })],
+      new Map(),
+      asOf,
+      [advance({ id: "x1", amount: 500, applied: 200 }), advance({ id: "x2", amount: 100 })]
+    );
+
+    expect(row).toMatchObject({ age_0_30: 1000, balance_amount: 1000, unapplied_advance_amount: 400 });
+  });
+
+  it("un anticipo ya aplicado por completo no suma, y el saldo aplicado sale del pago", () => {
+    const rows = groupPayablesAging(
+      [payable({ id: "a", amount: 1000 })],
+      new Map([["a", 400]]),
+      asOf,
+      [advance({ id: "x1", amount: 400, applied: 400 })]
+    );
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ balance_amount: 600, unapplied_advance_amount: 0 });
+  });
+
+  it("incluye al proveedor que solo tiene anticipos, con saldo en cero, y separa por moneda", () => {
+    const rows = groupPayablesAging(
+      [payable({ id: "a", amount: 100 })],
+      new Map(),
+      asOf,
+      [advance({ id: "x1", supplier_id: "s2", supplier: "Taller Norte", amount: 300 }), advance({ id: "x2", currency: "USD", amount: 50 })]
+    );
+
+    expect(rows.map((row) => [row.supplier, row.currency, row.balance_amount, row.unapplied_advance_amount])).toEqual([
+      ["Repuestos del Caribe", "DOP", 100, 0],
+      ["Repuestos del Caribe", "USD", 0, 50],
+      ["Taller Norte", "DOP", 0, 300]
+    ]);
+  });
+
+  it("exporta el anticipo sin aplicar en el CSV", () => {
+    const csv = toPayablesAgingCsv(groupPayablesAging([payable({ id: "a", amount: 100 })], new Map(), asOf, [advance({ id: "x1", amount: 75 })]));
+
+    expect(csv.split("\r\n")[1]).toBe('"Repuestos del Caribe","DOP","100","0","0","0","0","100","75"');
   });
 });
 
@@ -193,7 +252,67 @@ describe("buildPayablesStatementRows", () => {
     expect(rows.map((row) => row.type)).toEqual(["payable"]);
   });
 
-  it("deja juntos los pagos de un mismo lote y los identifica con su código y referencia", () => {
+  it("marca como «Anticipo aplicado» el pago que sale de un anticipo y baja el saldo igual que un pago", () => {
+    const rows = buildPayablesStatementRows({
+      payables: [payable({ id: "p1", amount: 1000 })],
+      payments: [
+        payment({ id: "x1", payable_id: "p1", date: "2026-12-10", amount: 300, method: "advance" }),
+        payment({ id: "x2", payable_id: "p1", date: "2026-12-11", amount: 200 })
+      ],
+      settledById: new Map([["p1", 500]])
+    });
+
+    expect(rows.map((row) => [row.type, row.balance_amount])).toEqual([["payable", 1000], ["advance_application", 700], ["payment", 500]]);
+  });
+
+  it("lista el anticipo sin aplicar como línea informativa que no cambia el saldo", () => {
+    const rows = buildPayablesStatementRows({
+      payables: [payable({ id: "p1", amount: 1000, created_at: "2026-12-01T15:00:00.000Z" })],
+      payments: [payment({ id: "x1", payable_id: "p1", date: "2026-12-10", amount: 100, method: "advance" })],
+      settledById: new Map([["p1", 100]]),
+      advances: [advance({ id: "a1", date: "2026-12-05", amount: 500, applied: 100 })]
+    });
+
+    expect(rows.map((row) => [row.type, row.balance_amount])).toEqual([["payable", 1000], ["advance", 1000], ["advance_application", 900]]);
+    expect(rows[1]).toMatchObject({ payable_id: null, debit_amount: 0, credit_amount: 0, method: "transfer", description: "Anticipo sin aplicar: disponible 400.00 de 500.00" });
+  });
+
+  it("no lista el anticipo que ya se aplicó por completo", () => {
+    const rows = buildPayablesStatementRows({
+      payables: [payable({ id: "p1", amount: 1000 })],
+      payments: [payment({ id: "x1", payable_id: "p1", amount: 500, method: "advance" })],
+      settledById: new Map([["p1", 500]]),
+      advances: [advance({ id: "a1", amount: 500, applied: 500 })]
+    });
+
+    expect(rows.map((row) => row.type)).toEqual(["payable", "advance_application"]);
+  });
+
+  it("exporta los anticipos con su tipo en español y sin cuenta por pagar", () => {
+    const csv = toPayablesStatementCsv(buildPayablesStatementRows({
+      payables: [],
+      payments: [],
+      settledById: new Map(),
+      advances: [advance({ id: "a1", amount: 250 })]
+    }));
+
+    expect(csv.split("\r\n")[1]).toContain('"Anticipo sin aplicar"');
+    expect(csv.split("\r\n")[1]).toContain('"Anticipo sin aplicar: disponible 250.00 de 250.00"');
+  });
+
+  it("exporta el CSV con los tipos en español", () => {
+    const csv = toPayablesStatementCsv(buildPayablesStatementRows({
+      payables: [payable({ id: "p1", amount: 100, description: "Compra de piezas" })],
+      payments: [],
+      settledById: new Map()
+    }));
+
+    expect(csv.split("\r\n")[0]).toContain('"Fecha","Tipo","Proveedor"');
+    expect(csv.split("\r\n")[1]).toContain('"Cuenta por pagar"');
+    expect(csv.split("\r\n")[1]).toContain('"Compra de piezas"');
+  });
+
+  it("deja juntos los pagos de un lote y muestra su código y referencia", () => {
     const batch = "abcdef12-0000-4000-8000-000000000001";
     const rows = buildPayablesStatementRows({
       payables: [payable({ id: "p1", amount: 500 }), payable({ id: "p2", amount: 300 }), payable({ id: "p3", amount: 200 })],
@@ -211,9 +330,10 @@ describe("buildPayablesStatementRows", () => {
     expect(payments[2]).toMatchObject({ batch: "ABCDEF12", reference: "CHQ-77" });
     expect(payments[0]).toMatchObject({ batch: "", reference: "" });
     expect(rows.at(-1)?.balance_amount).toBe(150);
+    expect(batchShortCode(batch)).toBe("ABCDEF12");
   });
 
-  it("exporta la referencia y el lote al final del CSV", () => {
+  it("exporta referencia y lote al final del estado de cuenta CSV", () => {
     const csv = toPayablesStatementCsv(buildPayablesStatementRows({
       payables: [payable({ id: "p1", amount: 100 })],
       payments: [payment({ id: "x1", payable_id: "p1", amount: 100, reference: "TRF-9", batch_id: "abcdef12-0000-4000-8000-000000000001" })],
@@ -223,17 +343,5 @@ describe("buildPayablesStatementRows", () => {
 
     expect(header).toMatch(/"Saldo","Referencia","Pago en lote"$/);
     expect(paymentLine).toMatch(/"TRF-9","ABCDEF12"$/);
-  });
-
-  it("exporta el CSV con los tipos en español", () => {
-    const csv = toPayablesStatementCsv(buildPayablesStatementRows({
-      payables: [payable({ id: "p1", amount: 100, description: "Compra de piezas" })],
-      payments: [],
-      settledById: new Map()
-    }));
-
-    expect(csv.split("\r\n")[0]).toContain('"Fecha","Tipo","Proveedor"');
-    expect(csv.split("\r\n")[1]).toContain('"Cuenta por pagar"');
-    expect(csv.split("\r\n")[1]).toContain('"Compra de piezas"');
   });
 });

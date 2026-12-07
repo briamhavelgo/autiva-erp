@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { batchPaymentId } from "@/lib/supplier-payment-batch-ids";
-import { batchTotals, buildBatchRpcLines, groupSupplierPayments, MAX_BATCH_LINES, parseSupplierPaymentBatch, type SupplierPaymentView } from "@/lib/supplier-payment-batch";
+import { batchTotals, buildBatchRpcLines, groupSupplierPayments, MAX_BATCH_LINES, parseSupplierPaymentBatch, prepareSupplierPaymentHistory, supplierBatchDocumentIds, supplierPaymentHistoryIsPartial, type SupplierPaymentView } from "@/lib/supplier-payment-batch";
 import { supplierPaymentErrorMessage } from "@/lib/supplier-payment";
 
 const BATCH = "11111111-1111-4111-8111-111111111111";
@@ -181,7 +181,7 @@ describe("groupSupplierPayments", () => {
     ...overrides
   });
 
-  it("agrupa por lote, suma el total y deja aparte los pagos sueltos", () => {
+  it("agrupa lotes y pagos sueltos con suma y detalle ordenado", () => {
     const result = groupSupplierPayments([
       pay({ id: "a", batchId: "L1", amount: 500.1, payableLabel: "Zeta", reference: "CHQ-1", date: "2026-12-03" }),
       pay({ id: "b", batchId: "L1", amount: 250.2, payableLabel: "Alfa", reference: "CHQ-1", date: "2026-12-03" }),
@@ -195,9 +195,52 @@ describe("groupSupplierPayments", () => {
     expect(result.singles.map((payment) => payment.id)).toEqual(["c"]);
   });
 
-  it("ordena lo más reciente primero y tolera una lista vacía", () => {
+  it("ordena pagos recientes primero y retorna historial vacío", () => {
     const result = groupSupplierPayments([pay({ id: "old", date: "2026-11-01" }), pay({ id: "new", date: "2026-12-09" })]);
     expect(result.singles.map((payment) => payment.id)).toEqual(["new", "old"]);
-    expect(groupSupplierPayments([])).toEqual({ batches: [], singles: [] });
+    expect(groupSupplierPayments([])).toMatchObject({ batches: [], singles: [], history: [] });
+  });
+
+  it("no calcula total de lote a partir de historial parcial", () => {
+    const result = groupSupplierPayments([pay({ id: "partial", batchId: "L1", amount: 75 })], true);
+    expect(result.batches[0]).toMatchObject({ total: null, payments: [{ id: "partial" }] });
+  });
+
+  it("mezcla cronológicamente lotes y pagos sueltos con desempate estable", () => {
+    const result = groupSupplierPayments([
+      pay({ id: "z-batch", batchId: "L1", date: "2026-12-03" }),
+      pay({ id: "b-single", date: "2026-12-05" }),
+      pay({ id: "a-batch", batchId: "L2", date: "2026-12-05" }),
+      pay({ id: "old-single", date: "2026-12-01" })
+    ]);
+    expect(result.history.map((entry) => entry.type === "batch" ? entry.batch.id : entry.payment.id)).toEqual([
+      "b-single", "L2", "L1", "old-single"
+    ]);
+  });
+
+  it("detecta truncamiento con conteos exactos sin confundir el límite exacto", () => {
+    expect(supplierPaymentHistoryIsPartial(200, 200, 500, 500)).toBe(false);
+    expect(supplierPaymentHistoryIsPartial(201, 200, 500, 500)).toBe(true);
+    expect(supplierPaymentHistoryIsPartial(200, 200, 501, 500)).toBe(true);
+    expect(supplierPaymentHistoryIsPartial(null, 200, 500, 500)).toBe(true);
+  });
+
+  it("pide documentos fiscales vinculados aunque sean anteriores a los 100 recientes y deduplica IDs", () => {
+    expect(supplierBatchDocumentIds(
+      [{ supplier_tax_document_id: "old" }, { supplier_tax_document_id: "recent" }, { supplier_tax_document_id: "old" }, { supplier_tax_document_id: null }],
+      ["recent"]
+    )).toEqual(["old"]);
+  });
+
+  it("oculta lote y anulación bajo parcial y los conserva completo con permiso", () => {
+    const payments = [pay({ id: "batch-payment", batchId: "L1" }), pay({ id: "single" })];
+    const partial = prepareSupplierPaymentHistory(groupSupplierPayments(payments, true).history, true, true);
+    expect(partial.entries.map((entry) => entry.type)).toEqual(["single"]);
+    expect(partial.canVoidBatches).toBe(false);
+
+    const completeWithPermission = prepareSupplierPaymentHistory(groupSupplierPayments(payments).history, false, true);
+    expect(completeWithPermission.entries.map((entry) => entry.type)).toEqual(["batch", "single"]);
+    expect(completeWithPermission.canVoidBatches).toBe(true);
+    expect(prepareSupplierPaymentHistory(groupSupplierPayments(payments).history, false, false).canVoidBatches).toBe(false);
   });
 });

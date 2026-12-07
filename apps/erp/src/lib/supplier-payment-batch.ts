@@ -234,15 +234,52 @@ export interface SupplierBatchView {
   method: string;
   reference: string | null;
   /** Dinero que salió de la cuenta o la caja: la suma de los pagos activos del lote. */
-  total: number;
+  total: number | null;
   payments: SupplierPaymentView[];
 }
 
+export type SupplierPaymentHistoryEntry =
+  | { type: "batch"; batch: SupplierBatchView }
+  | { type: "single"; payment: SupplierPaymentView };
+
+export function prepareSupplierPaymentHistory(
+  history: readonly SupplierPaymentHistoryEntry[],
+  isPartial: boolean,
+  canPay: boolean
+): { entries: SupplierPaymentHistoryEntry[]; canVoidBatches: boolean } {
+  return {
+    entries: history.filter((entry) => !isPartial || entry.type === "single"),
+    canVoidBatches: canPay && !isPartial
+  };
+}
+
+export function supplierPaymentHistoryIsPartial(
+  totalPayables: number | null,
+  loadedPayables: number,
+  totalPayments: number | null,
+  loadedPayments: number
+): boolean {
+  return totalPayables === null || totalPayables > loadedPayables || totalPayments === null || totalPayments > loadedPayments;
+}
+
+export function supplierBatchDocumentIds(
+  payables: readonly { supplier_tax_document_id: string | null }[],
+  recentDocumentIds: readonly string[]
+): string[] {
+  const recentIds = new Set(recentDocumentIds);
+  return [...new Set(payables.flatMap(({ supplier_tax_document_id }) =>
+    supplier_tax_document_id && !recentIds.has(supplier_tax_document_id) ? [supplier_tax_document_id] : []
+  ))];
+}
+
 /**
- * Separa los pagos activos de un proveedor en pagos de varias facturas (agrupados por lote) y pagos sueltos. Un lote es de
- * un solo proveedor, así que la suma de sus pagos activos es el total que salió del banco o la caja. Lo más reciente va primero.
+ * Separa los pagos activos de un proveedor en pagos de varias facturas (agrupados por lote) y pagos sueltos.
+ * Lo más reciente va primero, incluso al combinar los dos tipos.
  */
-export function groupSupplierPayments(payments: readonly SupplierPaymentView[]): { batches: SupplierBatchView[]; singles: SupplierPaymentView[] } {
+export function groupSupplierPayments(
+  payments: readonly SupplierPaymentView[],
+  isPartial = false
+): { batches: SupplierBatchView[]; singles: SupplierPaymentView[]; history: SupplierPaymentHistoryEntry[] } {
   const byBatch = new Map<string, SupplierPaymentView[]>();
   const singles: SupplierPaymentView[] = [];
   for (const payment of payments) {
@@ -252,7 +289,8 @@ export function groupSupplierPayments(payments: readonly SupplierPaymentView[]):
     }
     byBatch.set(payment.batchId, [...(byBatch.get(payment.batchId) ?? []), payment]);
   }
-  const newestFirst = (a: { date: string; id: string }, b: { date: string; id: string }) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id);
+  const newestFirst = (a: { date: string; id: string }, b: { date: string; id: string }) =>
+    b.date.localeCompare(a.date) || a.id.localeCompare(b.id);
   const batches = [...byBatch.entries()].map(([id, items]) => {
     const first = items[0]!;
     return {
@@ -261,9 +299,15 @@ export function groupSupplierPayments(payments: readonly SupplierPaymentView[]):
       currency: first.currency,
       method: first.method,
       reference: first.reference,
-      total: batchTotals(items.map((item) => ({ amount: item.amount, itbisRetained: 0, isrRetained: 0 }))).paid,
+      total: isPartial ? null : batchTotals(items.map((item) => ({ amount: item.amount, itbisRetained: 0, isrRetained: 0 }))).paid,
       payments: [...items].sort((a, b) => a.payableLabel.localeCompare(b.payableLabel, "es") || a.id.localeCompare(b.id))
     };
   });
-  return { batches: batches.sort(newestFirst), singles: [...singles].sort(newestFirst) };
+  const sortedBatches = batches.sort(newestFirst);
+  const sortedSingles = [...singles].sort(newestFirst);
+  const history: SupplierPaymentHistoryEntry[] = [
+    ...sortedBatches.map((batch) => ({ type: "batch" as const, batch })),
+    ...sortedSingles.map((payment) => ({ type: "single" as const, payment }))
+  ].sort((a, b) => newestFirst(a.type === "batch" ? a.batch : a.payment, b.type === "batch" ? b.batch : b.payment));
+  return { batches: sortedBatches, singles: sortedSingles, history };
 }

@@ -168,7 +168,10 @@ export const createAccountingAccountAction = withPermission("finance", async (fo
 
   await logAudit({ action: "create", entity: "accounting_account", entityId: data.id, meta: { code }, dealerId });
   revalidatePath("/accounting");
-  return { success: "Cuenta contable creada" };
+  revalidatePath("/accounting/concepts");
+  revalidatePath("/finance");
+  // Con la cuenta nueva el formulario que la pidió (alta rápida) la agrega a su selector sin recargar la página.
+  return { success: "Cuenta contable creada", account: { id: data.id, code, name } };
 });
 
 export const updateAccountingAccountAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
@@ -408,7 +411,7 @@ export const createJournalReasonAction = withPermission("finance", async (formDa
   if (error) return { error: error.message };
   await logAudit({ action: "create", entity: "journal_reason", entityId: created?.id, meta: { name }, dealerId });
   revalidatePath("/accounting");
-  return { success: "Motivo creado" };
+  return { success: "Motivo creado", reason: name };
 });
 
 export const cloneJournalEntryAction = withPermission("finance", async (formData: FormData, dealerId: string) => {

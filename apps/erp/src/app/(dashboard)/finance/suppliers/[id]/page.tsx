@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { canEditModule } from "@/lib/permissions";
-import { groupSupplierPayments, type SupplierPaymentView } from "@/lib/supplier-payment-batch";
+import { groupSupplierPayments, prepareSupplierPaymentHistory, supplierBatchDocumentIds, supplierPaymentHistoryIsPartial, type SupplierPaymentView } from "@/lib/supplier-payment-batch";
 import {
   PAYABLE_STATUS_LABELS,
   PAYABLE_STATUS_VARIANTS,
@@ -20,7 +20,7 @@ import {
   EXPENSE_TYPE_OPTIONS,
   ISR_RETENTION_TYPE_OPTIONS,
   SUPPLIER_TYPES,
-  supplierBalances
+  supplierBalancesForHistory
 } from "@/lib/supplier-profile";
 import { RecordSupplierBatchPayment, VoidSupplierBatchDialog, type PayableBatchOption } from "../../finance-forms";
 import { SupplierProfileDialog } from "../supplier-profile-dialog";
@@ -35,6 +35,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 const BANK_ROLES = ["owner", "admin", "manager", "finance"];
+const PAYABLE_HISTORY_LIMIT = 200;
+const PAYMENT_HISTORY_LIMIT = 500;
 
 const PAYMENT_METHOD_LABELS: Record<string, string> = {
   cash: "Efectivo",
@@ -44,7 +46,8 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
   credit: "Crédito",
   barter: "Permuta",
   credit_note: "Nota de crédito",
-  mixed: "Mixto"
+  mixed: "Mixto",
+  advance: "Anticipo aplicado"
 };
 
 export default async function SupplierProfilePage({ params }: { params: Promise<{ id: string }> }) {
@@ -71,14 +74,29 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
       .limit(100),
     supabase
       .from("payables")
-      .select("id, description, amount, currency, status, due_date, supplier_tax_document_id")
+      .select("id, description, amount, currency, status, due_date, supplier_tax_document_id", { count: "exact" })
       .eq("dealer_id", dealerId)
       .eq("supplier_id", id)
       .order("created_at", { ascending: false })
-      .limit(200),
+      .limit(PAYABLE_HISTORY_LIMIT),
     supabase.rpc("get_payable_settlement_totals")
   ]);
   if (bankResult.error || documentsResult.error || payablesResult.error || totalsResult.error) throw new Error("No se pudo cargar la ficha del proveedor.");
+
+  const missingLinkedDocumentIds = supplierBatchDocumentIds(
+    payablesResult.data ?? [],
+    (documentsResult.data ?? []).map((document) => document.id)
+  );
+  const linkedDocumentsResult = missingLinkedDocumentIds.length
+    ? await supabase
+        .from("supplier_tax_documents")
+        .select("id, ncf, issue_date, currency, exchange_rate, record_status, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip")
+        .eq("dealer_id", dealerId)
+        .eq("supplier_id", id)
+        .in("id", missingLinkedDocumentIds)
+    : { data: [], error: null };
+  if (linkedDocumentsResult.error) throw new Error("No se pudieron cargar los documentos fiscales vinculados a las cuentas por pagar.");
+  const batchTaxDocuments = [...(documentsResult.data ?? []), ...(linkedDocumentsResult.data ?? [])];
 
   const canPay = canEditModule(role, "finance");
   const payableIds = (payablesResult.data ?? []).map((payable) => payable.id);
@@ -86,57 +104,67 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
     payableIds.length
       ? supabase
           .from("payments")
-          .select("id, payable_id, date, amount, currency, method, reference, payment_batch_id")
+          .select("id, payable_id, date, amount, currency, method, reference, payment_batch_id", { count: "exact" })
           .eq("dealer_id", dealerId)
           .eq("record_status", "active")
           .in("payable_id", payableIds)
           .order("date", { ascending: false })
-          .limit(500)
-      : Promise.resolve({ data: [], error: null }),
+          .limit(PAYMENT_HISTORY_LIMIT)
+      : Promise.resolve({ data: [], count: 0, error: null }),
     canPay ? supabase.from("bank_accounts").select("id, name, currency").eq("dealer_id", dealerId).eq("is_active", true).order("name") : Promise.resolve({ data: [], error: null }),
     canPay ? supabase.from("cash_boxes").select("id, name, currency, open_at, closed_at, is_active").eq("dealer_id", dealerId).eq("is_active", true).not("open_at", "is", null).is("closed_at", null).order("name") : Promise.resolve({ data: [], error: null })
   ]);
   if (paymentsResult.error || banksResult.error || boxesResult.error) throw new Error("No se pudieron cargar los pagos del proveedor.");
 
+  const paymentHistoryIsPartial = supplierPaymentHistoryIsPartial(
+    payablesResult.count,
+    payablesResult.data?.length ?? 0,
+    paymentsResult.count,
+    paymentsResult.data?.length ?? 0
+  );
   const settledByPayable = new Map((totalsResult.data ?? []).map((row) => [row.payable_id, Number(row.settled_amount)]));
   const payables = (payablesResult.data ?? []).map((payable) => ({
     ...payable,
     amount: Number(payable.amount),
     settled: settledByPayable.get(payable.id) ?? 0
   }));
-  const balances = supplierBalances(payables);
+  const balances = supplierBalancesForHistory(payables, paymentHistoryIsPartial);
   const payableLabelById = new Map(payables.map((payable) => [payable.id, payable.description ?? "Cuenta por pagar"]));
   const paymentViews: SupplierPaymentView[] = (paymentsResult.data ?? []).flatMap((payment) =>
-    payment.payable_id
-      ? [{
-          id: payment.id,
-          payableId: payment.payable_id,
-          payableLabel: payableLabelById.get(payment.payable_id) ?? "Cuenta por pagar",
-          date: payment.date,
-          amount: Number(payment.amount),
-          currency: payment.currency,
-          method: payment.method,
-          reference: payment.reference,
-          batchId: payment.payment_batch_id
-        }]
-      : []
+    payment.payable_id ? [{
+      id: payment.id,
+      payableId: payment.payable_id,
+      payableLabel: payableLabelById.get(payment.payable_id) ?? "Cuenta por pagar",
+      date: payment.date,
+      amount: Number(payment.amount),
+      currency: payment.currency,
+      method: payment.method,
+      reference: payment.reference,
+      batchId: payment.payment_batch_id
+    }] : []
   );
-  const { batches: paymentBatches, singles: singlePayments } = groupSupplierPayments(paymentViews);
+  const paymentHistory = groupSupplierPayments(paymentViews, paymentHistoryIsPartial);
+  const paymentHistoryDisplay = prepareSupplierPaymentHistory(paymentHistory.history, paymentHistoryIsPartial, canPay);
   const batchOptions: PayableBatchOption[] = payables
     .filter((payable) => payable.status === "open" && payable.amount - payable.settled > 0.004)
-    .map((payable) => ({
-      id: payable.id,
-      description: payable.description,
-      supplier_id: supplier.id,
-      supplier: supplier.name,
-      currency: payable.currency,
-      remaining: Math.round((payable.amount - payable.settled) * 100) / 100,
-      due_date: payable.due_date,
-      linked_document_id: payable.supplier_tax_document_id,
-      taxDocuments: (documentsResult.data ?? [])
+    .map((payable) => {
+      const taxDocuments = batchTaxDocuments
         .filter((document) => document.record_status === "active" && document.currency === payable.currency)
-        .map((document) => ({ id: document.id, ncf: document.ncf, currency: document.currency, exchange_rate: Number(document.exchange_rate) }))
-    }));
+        .map((document) => ({ id: document.id, ncf: document.ncf, currency: document.currency, exchange_rate: Number(document.exchange_rate) }));
+      return {
+        id: payable.id,
+        description: payable.description,
+        supplier_id: supplier.id,
+        supplier: supplier.name,
+        currency: payable.currency,
+        remaining: Math.round((payable.amount - payable.settled) * 100) / 100,
+        due_date: payable.due_date,
+        linked_document_id: taxDocuments.some((document) => document.id === payable.supplier_tax_document_id)
+          ? payable.supplier_tax_document_id
+          : null,
+        taxDocuments
+      };
+    });
   const payableByDocument = new Map(payables.flatMap((payable) => (payable.supplier_tax_document_id ? [[payable.supplier_tax_document_id, payable] as const] : [])));
   const typeLabel = SUPPLIER_TYPES.find((type) => type.value === supplier.supplier_type)?.label ?? supplier.supplier_type;
   const expenseLabel = EXPENSE_TYPE_OPTIONS.find((type) => type.value === supplier.default_expense_type)?.label ?? null;
@@ -213,7 +241,9 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
       <Card>
         <CardHeader><CardTitle>Saldo pendiente</CardTitle></CardHeader>
         <CardContent>
-          {balances.length ? (
+          {paymentHistoryIsPartial ? (
+            <p role="status" className="text-sm text-muted-foreground">No se muestra el total: la ficha solo cargó una parte de las cuentas por pagar o no pudo confirmar el conteo.</p>
+          ) : balances.length ? (
             <p className="text-2xl font-semibold">{balances.map((balance) => fmtMoney(balance.pending, balance.currency)).join(" · ")}</p>
           ) : (
             <p className="text-sm text-muted-foreground">No debe nada: no tiene cuentas por pagar abiertas.</p>
@@ -304,6 +334,8 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
           {canPay && batchOptions.length > 0 ? (
             <RecordSupplierBatchPayment
               batchId={randomUUID()}
+              dealerId={dealerId}
+              actorId={session.user.id}
               payables={batchOptions}
               cashBoxes={(boxesResult.data ?? []).map((box) => ({ id: box.id, name: box.name, currency: box.currency }))}
               bankAccounts={(banksResult.data ?? []).map((bank) => ({ id: bank.id, name: bank.name, currency: bank.currency }))}
@@ -324,44 +356,40 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {paymentBatches.length || singlePayments.length ? (
-                  <>
-                    {paymentBatches.map((batch) => (
-                      <Fragment key={batch.id}>
-                        <TableRow className="bg-muted/40">
-                          <TableCell>{fmtDate(batch.date)}</TableCell>
-                          <TableCell className="font-medium">Pago de {batch.payments.length} {batch.payments.length === 1 ? "factura" : "facturas"} con un solo movimiento</TableCell>
-                          <TableCell>{[PAYMENT_METHOD_LABELS[batch.method] ?? batch.method, batch.reference].filter(Boolean).join(" · ")}</TableCell>
-                          <TableCell className="text-right font-medium">{fmtMoney(batch.total, batch.currency)}</TableCell>
-                          <TableCell className="text-right">{canPay ? <VoidSupplierBatchDialog batchId={batch.id} /> : null}</TableCell>
-                        </TableRow>
-                        {batch.payments.map((payment) => (
-                          <TableRow key={payment.id}>
-                            <TableCell />
-                            <TableCell className="pl-8 text-muted-foreground">{payment.payableLabel}</TableCell>
-                            <TableCell />
-                            <TableCell className="text-right text-muted-foreground">{fmtMoney(payment.amount, payment.currency)}</TableCell>
-                            <TableCell />
-                          </TableRow>
-                        ))}
-                      </Fragment>
-                    ))}
-                    {singlePayments.map((payment) => (
+                {paymentHistoryDisplay.entries.length ? paymentHistoryDisplay.entries.map((entry) => entry.type === "batch" ? (
+                  <Fragment key={`batch-${entry.batch.id}`}>
+                    <TableRow className="bg-muted/40">
+                      <TableCell>{fmtDate(entry.batch.date)}</TableCell>
+                      <TableCell className="font-medium">Pago de {entry.batch.payments.length} {entry.batch.payments.length === 1 ? "factura" : "facturas"} con un solo movimiento</TableCell>
+                      <TableCell>{[PAYMENT_METHOD_LABELS[entry.batch.method] ?? entry.batch.method, entry.batch.reference].filter(Boolean).join(" · ")}</TableCell>
+                      <TableCell className="text-right font-medium">{entry.batch.total === null ? "—" : fmtMoney(entry.batch.total, entry.batch.currency)}</TableCell>
+                      <TableCell className="text-right">{paymentHistoryDisplay.canVoidBatches ? <VoidSupplierBatchDialog batchId={entry.batch.id} /> : null}</TableCell>
+                    </TableRow>
+                    {entry.batch.payments.map((payment) => (
                       <TableRow key={payment.id}>
-                        <TableCell>{fmtDate(payment.date)}</TableCell>
-                        <TableCell>{payment.payableLabel}</TableCell>
-                        <TableCell>{[PAYMENT_METHOD_LABELS[payment.method] ?? payment.method, payment.reference].filter(Boolean).join(" · ")}</TableCell>
-                        <TableCell className="text-right">{fmtMoney(payment.amount, payment.currency)}</TableCell>
+                        <TableCell />
+                        <TableCell className="pl-8 text-muted-foreground">{payment.payableLabel}</TableCell>
+                        <TableCell />
+                        <TableCell className="text-right text-muted-foreground">{fmtMoney(payment.amount, payment.currency)}</TableCell>
                         <TableCell />
                       </TableRow>
                     ))}
-                  </>
+                  </Fragment>
                 ) : (
-                  <TableRow><TableCell colSpan={5} className="py-6 text-center text-sm text-muted-foreground">Sin pagos registrados.</TableCell></TableRow>
+                  <TableRow key={`payment-${entry.payment.id}`}>
+                    <TableCell>{fmtDate(entry.payment.date)}</TableCell>
+                    <TableCell>{entry.payment.payableLabel}</TableCell>
+                    <TableCell>{[PAYMENT_METHOD_LABELS[entry.payment.method] ?? entry.payment.method, entry.payment.reference].filter(Boolean).join(" · ")}</TableCell>
+                    <TableCell className="text-right">{fmtMoney(entry.payment.amount, entry.payment.currency)}</TableCell>
+                    <TableCell />
+                  </TableRow>
+                )) : (
+                  <TableRow><TableCell colSpan={5} className="py-6 text-center text-sm text-muted-foreground">{paymentHistoryIsPartial ? "No se muestran lotes porque el historial cargado está incompleto." : "Sin pagos registrados."}</TableCell></TableRow>
                 )}
               </TableBody>
             </Table>
           </div>
+          {paymentHistoryIsPartial ? <p role="status" className="mt-2 text-xs text-muted-foreground">Historial parcial: no se muestran lotes incompletos ni su total o acción de anulación.</p> : null}
           <p className="mt-2 text-xs text-muted-foreground">Un pago de varias facturas sale del banco o la caja con un solo movimiento; cada factura conserva su abono. Un pago suelto se anula desde Finanzas → Por pagar.</p>
         </CardContent>
       </Card>
