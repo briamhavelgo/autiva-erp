@@ -24,7 +24,14 @@ export function parseAccountingStructure(value: string | null | undefined): Acco
 }
 
 export function buildAccountingCashFlowStatement(
-  lines: Array<{ entry_id: string; account_id: string; debit: number; credit: number }>,
+  lines: Array<{
+    entry_id: string;
+    account_id: string;
+    debit: number;
+    credit: number;
+    base_debit?: number;
+    base_credit?: number;
+  }>,
   entries: Array<{ id: string; source_type: string | null }>,
   cashAccountIds: Set<string>
 ): CashFlowStatement {
@@ -34,8 +41,8 @@ export function buildAccountingCashFlowStatement(
       .filter((line) => cashAccountIds.has(line.account_id))
       .map((line) => ({
         sourceType: sourceTypes.get(line.entry_id) ?? null,
-        debitCents: Math.round(line.debit * 100),
-        creditCents: Math.round(line.credit * 100)
+        debitCents: Math.round((line.base_debit ?? line.debit) * 100),
+        creditCents: Math.round((line.base_credit ?? line.credit) * 100)
       }))
   );
 }
