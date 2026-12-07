@@ -582,18 +582,8 @@ export function FinanceClient({
   const createMovement = async (previous: ActionResult, formData: FormData): Promise<ActionResult> => {
     const result = await createTransactionAction(previous, formData) as ActionResult & { transactionId?: string; posted?: boolean };
     if (result.success && result.transactionId) {
-      const posted = result.posted === true;
-      setMovementNotice(posted
-        ? `Movimiento ${result.transactionId} guardado y contabilizado.`
-        : `Movimiento ${result.transactionId} guardado, pero quedó sin asiento. No es necesario volver a registrarlo.`);
-      if (!posted) {
-        return {
-          ...result,
-          success: result.success.includes("no se pudo contabilizar")
-            ? `Movimiento guardado sin asiento (${result.transactionId}). No es necesario volver a registrarlo.`
-            : `Movimiento guardado como Sin asiento (${result.transactionId}). No es necesario volver a registrarlo.`
-        };
-      }
+      // El mensaje del servidor ya dice por qué quedó sin asiento; no se reescribe ni se muestra el UUID.
+      setMovementNotice(result.posted === true ? "Movimiento guardado y contabilizado." : result.success);
     }
     return result;
   };

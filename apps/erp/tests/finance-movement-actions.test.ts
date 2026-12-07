@@ -174,7 +174,12 @@ describe("finance movement accounting actions", () => {
       source: "bank:bank-1", type: "expense", amount: "20", conceptId: "concept-1"
     }));
 
-    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1", posted: false });
+    expect(result).toEqual({
+      success: "Movimiento guardado sin asiento: el concepto «Gastos operativos» no tiene cuenta contable. Asígnale una en Contabilidad → Conceptos contables y contabiliza el movimiento desde «Sin asiento».",
+      transactionId: "transaction-1",
+      posted: false
+    });
+    expect(result).not.toMatchObject({ success: expect.stringContaining("transaction-1") });
     expect(insertedTransaction).toMatchObject({ concept_id: "concept-1" });
     expect(mocks.adminRpc).not.toHaveBeenCalled();
   });
@@ -238,14 +243,17 @@ describe("finance movement accounting actions", () => {
     expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", { p_transaction_id: "transaction-1", p_counterparty_account_id: null });
   });
 
-  it("reporta error de contabilización sin presentar como contabilizado el movimiento guardado", async () => {
-    mocks.adminRpc.mockResolvedValue({ data: null, error: { message: "fallo contable" } });
+  it("reporta la causa real del error de contabilización sin UUID ni presentarlo como contabilizado", async () => {
+    mocks.adminRpc.mockResolvedValue({
+      data: null,
+      error: { message: "Configure la cuenta contable del banco/caja o una regla contable genérica." }
+    });
     const result = await createTransactionAction({}, form({
       source: "bank:bank-1", type: "expense", amount: "20", conceptId: "concept-1"
     }));
 
     expect(result).toEqual({
-      success: "Movimiento guardado, pero no se pudo contabilizar: fallo contable",
+      success: "Movimiento guardado sin asiento: Configure la cuenta contable del banco/caja o una regla contable genérica. Contabilízalo desde «Sin asiento» cuando lo resuelvas.",
       transactionId: "transaction-1",
       posted: false
     });

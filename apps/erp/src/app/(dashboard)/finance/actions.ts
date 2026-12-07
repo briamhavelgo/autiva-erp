@@ -135,6 +135,7 @@ export const createTransactionAction = withPermission("finance", async (formData
   // El selector envía "__none" cuando no hay concepto: no es un id (ver optionalAccountId).
   const conceptId = optionalAccountId(formData, "conceptId") ?? "";
   let conceptAccountId: string | null = null;
+  let conceptName = "";
   if (conceptId) {
     const { data: concept, error: conceptError } = await supabase
       .from("transaction_concepts")
@@ -150,6 +151,7 @@ export const createTransactionAction = withPermission("finance", async (formData
       return { error: "El concepto seleccionado no es válido para este movimiento" };
     }
     conceptAccountId = concept.account_id;
+    conceptName = concept.name;
   }
 
   const counterpartyAccountId = conceptId ? null : optionalAccountId(formData, "counterparty_account_id");
@@ -188,13 +190,18 @@ export const createTransactionAction = withPermission("finance", async (formData
       p_counterparty_account_id: conceptId ? conceptAccountId : null
     });
     if (postingError) return {
-      success: `Movimiento guardado, pero no se pudo contabilizar: ${postingError.message}`,
+      success: `Movimiento guardado sin asiento: ${postingError.message.replace(/[.\s]+$/, "")}. Contabilízalo desde «Sin asiento» cuando lo resuelvas.`,
       transactionId: data.id,
       posted: false
     };
   }
+  if (conceptId && !conceptAccountId) return {
+    success: `Movimiento guardado sin asiento: el concepto «${conceptName}» no tiene cuenta contable. Asígnale una en Contabilidad → Conceptos contables y contabiliza el movimiento desde «Sin asiento».`,
+    transactionId: data.id,
+    posted: false
+  };
   return conceptId
-    ? { success: "Movimiento registrado", transactionId: data.id, posted: Boolean(conceptAccountId) }
+    ? { success: "Movimiento registrado", transactionId: data.id, posted: true }
     : { success: "Movimiento registrado" };
 });
 
