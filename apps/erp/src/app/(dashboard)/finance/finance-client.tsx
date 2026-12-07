@@ -63,6 +63,8 @@ export interface TxnRow {
   counterparty: string | null;
   note: string | null;
   concept_name: string | null;
+  /** Cuenta contable del concepto (si sigue siendo seleccionable): «Contabilizar» la propone. */
+  concept_account_id: string | null;
   amount: number;
   currency: string;
   type: string;
@@ -283,7 +285,7 @@ const txnColumns = (role: string, accountingAccounts: AccountingAccountOption[],
         {t.record_status === "voided" ? (
           <span className="text-xs text-muted-foreground" title={t.void_reason ?? undefined}>Anulado</span>
         ) : showPost && !t.has_journal_entry ? (
-          <PostTransactionButton transactionId={t.id} accounts={accountingAccounts} />
+          <PostTransactionButton transactionId={t.id} accounts={accountingAccounts} suggestedAccountId={t.concept_account_id} conceptName={t.concept_name} />
         ) : t.origin_type === "transfer_leg" && t.transfer_group_id ? (
           t.type === "expense" ? <VoidTransferButton transferGroupId={t.transfer_group_id} /> : <span className="text-xs text-muted-foreground">Anulación desde la otra pata</span>
         ) : t.origin_type === "automatic" ? (

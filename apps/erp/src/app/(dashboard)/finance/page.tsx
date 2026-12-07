@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { CXC_STRICT_MAX_ROWS, FINANCE_LIST_CAP, readCappedRows, readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 import { installmentSettlement } from "@/lib/receivable-installments";
 import { FinanceClient } from "./finance-client";
+import { postingAccountForConcept } from "./transaction-concepts";
 import type { PayablePaymentRow } from "./finance-forms";
 import type { AdvancePayableOption, SupplierAdvanceRow } from "./supplier-advances-section";
 import { advanceAvailable, advanceStatus, fetchAllPages } from "@/lib/supplier-advance";
@@ -193,6 +194,9 @@ export default async function FinancePage() {
     }
   }
 
+  // Cuenta contable de cada concepto activo: «Contabilizar» la propone para los movimientos guardados con concepto.
+  const conceptAccountById = new Map((concepts ?? []).map((concept) => [concept.id, concept.account_id]));
+
   return (
     <div>
       <PageHeader title="Finanzas" description="Bancos, cajas, movimientos, cuentas por cobrar y por pagar" />
@@ -214,6 +218,10 @@ export default async function FinancePage() {
           counterparty: t.counterparty,
           note: t.note,
           concept_name: t.concept_name,
+          concept_account_id: postingAccountForConcept(
+            t.concept_id ? conceptAccountById.get(t.concept_id) : null,
+            accountingAccounts ?? []
+          ),
           amount: Number(t.amount),
           currency: t.currency,
           type: t.type,

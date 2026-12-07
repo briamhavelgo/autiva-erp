@@ -44,3 +44,14 @@ export function shouldPreselectConcept(
 ) {
   return compatibleTransactionConcepts([concept], source, type).length > 0;
 }
+
+/**
+ * Cuenta contable que «Contabilizar» propone para un movimiento guardado con concepto sin asiento:
+ * la del concepto, siempre que siga entre las cuentas imputables activas del selector.
+ */
+export function postingAccountForConcept(
+  conceptAccountId: string | null | undefined,
+  accounts: { id: string }[]
+): string | null {
+  return conceptAccountId && accounts.some((account) => account.id === conceptAccountId) ? conceptAccountId : null;
+}
