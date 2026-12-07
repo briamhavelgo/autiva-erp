@@ -25,6 +25,10 @@ set dealer_id = 'e1800000-0000-4000-8000-000000000001', role = 'owner'
 where id = 'e1800000-0000-4000-8000-000000000011';
 select set_config('autiva.bypass_profile_trigger', 'false', true);
 
+insert into public.dealer_accounting_profiles
+  (dealer_id, version, status, legal_name, document_number, framework_code, framework_name, effective_from, approved_at, approver_name, approver_function, evidence_reference)
+values ('e1800000-0000-4000-8000-000000000001', 1, 'active', 'Bank Charge Dealer', '000000001', 'niif_pymes', 'NIIF para Pymes', current_date, now(), 'QA', 'QA', 'test');
+
 insert into public.accounting_accounts (id, dealer_id, code, name, type)
 values
   ('e1800000-0000-4000-8000-000000000051', 'e1800000-0000-4000-8000-000000000001', '110201', 'Banco DOP', 'asset'::public.accounting_account_type),
