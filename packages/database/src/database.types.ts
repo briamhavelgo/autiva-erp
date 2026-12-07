@@ -3968,6 +3968,8 @@ export type Database = {
           payable_id: string | null
           receivable_id: string | null
           receipt_id: string | null
+          receipt_installment_mode: string | null
+          receipt_line_index: number | null
           sale_order_id: string | null
           transaction_id: string | null
           record_status: string
@@ -3994,6 +3996,8 @@ export type Database = {
           payable_id?: string | null
           receivable_id?: string | null
           receipt_id?: string | null
+          receipt_installment_mode?: string | null
+          receipt_line_index?: number | null
           sale_order_id?: string | null
           transaction_id?: string | null
           record_status?: string
@@ -4020,6 +4024,8 @@ export type Database = {
           payable_id?: string | null
           receivable_id?: string | null
           receipt_id?: string | null
+          receipt_installment_mode?: string | null
+          receipt_line_index?: number | null
           sale_order_id?: string | null
           transaction_id?: string | null
           record_status?: string
@@ -8887,7 +8893,10 @@ export type Database = {
           p_receipt_id: string
           p_receivable_id: string
         }
-        Returns: string
+        Returns: {
+          created: boolean
+          receipt_id: string
+        }
       }
       void_receivable_receipt: {
         Args: { p_actor_id: string; p_dealer_id: string; p_receipt_id: string; p_reason: string }

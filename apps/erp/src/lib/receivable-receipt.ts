@@ -29,6 +29,9 @@ export function receiptErrorMessage(
   if (/installment was adjusted/i.test(message)) return "La cuota fue ajustada y sus cobros no se pueden anular";
   if (/Receipt is not active/i.test(message)) return "El recibo no existe o ya está anulado";
   if (/belongs to a receipt/i.test(message)) return "Este cobro pertenece a un recibo: anula el recibo completo";
+  if (/installment selection mode cannot be verified|consult current receipt state/i.test(message)) {
+    return "No se puede verificar cómo se registró este recibo histórico: consulta el estado actual de la cuenta antes de reintentar";
+  }
   if (/Receipt idempotency key|already recorded outside/i.test(message)) return "Este recibo ya se registró con otros datos: recarga la página e inténtalo de nuevo";
   if (/between one and ten payment lines/i.test(message)) return "Un recibo admite de una a diez formas de pago";
   if (/repeats a payment line/i.test(message)) return "El recibo repite una forma de pago";

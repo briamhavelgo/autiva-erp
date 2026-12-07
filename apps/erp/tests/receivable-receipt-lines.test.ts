@@ -130,6 +130,7 @@ describe("mensajes de error del recibo", () => {
     expect(receiptErrorMessage({ message: "Receipt is not active for this dealer" })).toMatch(/ya está anulado/);
     expect(receiptErrorMessage({ message: "This payment belongs to a receipt; void the whole receipt" })).toMatch(/anula el recibo completo/);
     expect(receiptErrorMessage({ message: "Receipt idempotency key is already associated with different or voided data" })).toMatch(/otros datos/);
+    expect(receiptErrorMessage({ message: "Receipt installment selection mode cannot be verified; consult current receipt state" })).toMatch(/consulta el estado actual/);
     expect(receiptErrorMessage({ message: "A receipt needs between one and ten payment lines" })).toMatch(/de una a diez/);
     expect(receiptErrorMessage({ message: "The payment method does not match its cash box or bank account" })).toMatch(/no coincide/);
   });

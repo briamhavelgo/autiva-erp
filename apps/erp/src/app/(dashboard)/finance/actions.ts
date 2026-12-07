@@ -9,7 +9,7 @@ import { withPermission } from "@/lib/server-action";
 import { payableErrorMessage } from "@/lib/payable-edit";
 import { installmentSettlement } from "@/lib/receivable-installments";
 import { receiptDestination, receiptErrorMessage } from "@/lib/receivable-receipt";
-import { hasCentPrecision, MAX_RECEIPT_LINES } from "@/lib/receivable-receipt-lines";
+import { isValidMonetaryAmount, MAX_RECEIPT_LINES } from "@/lib/receivable-receipt-lines";
 import { receiptLineId } from "@/lib/receivable-receipt-ids";
 import { parseSupplierPayment, supplierPaymentErrorMessage } from "@/lib/supplier-payment";
 import { parseTransactionSource } from "@/lib/transaction-source";
@@ -707,11 +707,14 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
   const receipt = parsed.data;
   const paidDate = new Date(`${receipt.paid_at}T00:00:00.000Z`);
   if (Number.isNaN(paidDate.getTime()) || paidDate.toISOString().slice(0, 10) !== receipt.paid_at) return { error: "La fecha del cobro no es válida" };
+  if (!isValidMonetaryAmount(receipt.itbis_retained, { allowZero: true })) {
+    return { error: "El ITBIS retenido debe ser un monto válido con hasta dos decimales" };
+  }
 
   const lines = [];
   for (const [index, line] of receipt.lines.entries()) {
     const label = receipt.lines.length > 1 ? `Forma de pago ${index + 1}: ` : "";
-    if (!hasCentPrecision(line.amount)) return { error: `${label}el monto admite hasta dos decimales` };
+    if (!isValidMonetaryAmount(line.amount)) return { error: `${label}el monto admite hasta dos decimales` };
     const destination = receiptDestination(line.method);
     if (destination === "cash_box" && !line.cash_box_id) return { error: `${label}selecciona la caja donde entra el efectivo` };
     if (destination === "bank_account" && !line.bank_account_id) return { error: `${label}selecciona la cuenta bancaria donde entra el cobro` };
@@ -755,7 +758,7 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
   }
 
   const adminSupabase = createSupabaseAdminClient();
-  const { error } = await adminSupabase.rpc("record_receivable_receipt", {
+  const { data, error } = await adminSupabase.rpc("record_receivable_receipt", {
     p_dealer_id: dealerId,
     p_actor_id: userId,
     p_receipt_id: receipt.receipt_id,
@@ -768,19 +771,22 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
   });
   if (error) return { error: receiptErrorMessage(error) };
 
-  await logAudit({
-    action: "create",
-    entity: "receivable_receipt",
-    entityId: receipt.receipt_id,
-    meta: {
-      receivable_id: receipt.receivable_id,
-      amortization_id: receipt.amortization_id,
-      amount: received,
-      itbis_retained: receipt.itbis_retained,
-      lines: lines.map((line) => ({ payment_id: line.payment_id, method: line.method, amount: line.amount, cash_box_id: line.cash_box_id, bank_account_id: line.bank_account_id }))
-    },
-    dealerId
-  });
+  const created = typeof data === "object" && data !== null && "created" in data && (data as { created?: unknown }).created === true;
+  if (created) {
+    await logAudit({
+      action: "create",
+      entity: "receivable_receipt",
+      entityId: receipt.receipt_id,
+      meta: {
+        receivable_id: receipt.receivable_id,
+        amortization_id: receipt.amortization_id,
+        amount: received,
+        itbis_retained: receipt.itbis_retained,
+        lines: lines.map((line) => ({ payment_id: line.payment_id, method: line.method, amount: line.amount, cash_box_id: line.cash_box_id, bank_account_id: line.bank_account_id }))
+      },
+      dealerId
+    });
+  }
   revalidatePath("/finance");
   revalidatePath(`/finance/receivables/${receipt.receivable_id}`);
   revalidatePath("/impuestos/declaraciones");

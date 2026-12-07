@@ -44,7 +44,7 @@ describe("registerReceiptAction: recibo con varias formas de pago", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.allowed = true;
-    mocks.adminRpc.mockResolvedValue({ data: RECEIPT, error: null });
+    mocks.adminRpc.mockResolvedValue({ data: { receipt_id: RECEIPT, created: true }, error: null });
     mocks.serverFrom.mockImplementation((table: string) => query(() =>
       table === "receivables"
         ? { data: { id: RECEIVABLE, status: "active" }, error: null }
@@ -70,13 +70,42 @@ describe("registerReceiptAction: recibo con varias formas de pago", () => {
     expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({ entity: "receivable_receipt", entityId: RECEIPT }));
   });
 
-  it("reintentar el mismo recibo manda los mismos identificadores de línea", async () => {
+  it("reintentar el mismo recibo manda los mismos identificadores de línea y no duplica auditoría", async () => {
     const lines = [{ method: "cash", amount: 100, cash_box_id: BOX }, { method: "transfer", amount: 20, bank_account_id: BANK }];
-    await registerReceiptAction({}, receiptForm(lines));
-    await registerReceiptAction({}, receiptForm(lines));
+    mocks.adminRpc
+      .mockResolvedValueOnce({ data: { receipt_id: RECEIPT, created: true }, error: null })
+      .mockResolvedValueOnce({ data: { receipt_id: RECEIPT, created: false }, error: null });
+
+    expect(await registerReceiptAction({}, receiptForm(lines))).toEqual({ success: "Cobro registrado con varias formas de pago" });
+    expect(await registerReceiptAction({}, receiptForm(lines))).toEqual({ success: "Cobro registrado con varias formas de pago" });
     const first = mocks.adminRpc.mock.calls[0]![1].p_lines.map((line: { payment_id: string }) => line.payment_id);
     const second = mocks.adminRpc.mock.calls[1]![1].p_lines.map((line: { payment_id: string }) => line.payment_id);
     expect(second).toEqual(first);
+    expect(mocks.logAudit).toHaveBeenCalledTimes(1);
+    expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "create", entity: "receivable_receipt", entityId: RECEIPT }));
+  });
+
+  it("rechaza ITBIS retenido con más de dos decimales o fuera de rango sin llamar al RPC ni auditar", async () => {
+    expect(await registerReceiptAction({}, receiptForm([{ method: "cash", amount: 10, cash_box_id: BOX }], { itbis_retained: "10.005" })))
+      .toHaveProperty("error");
+    expect(await registerReceiptAction({}, receiptForm([{ method: "cash", amount: 10, cash_box_id: BOX }], { itbis_retained: "1000000000000" })))
+      .toHaveProperty("error");
+    expect(await registerReceiptAction({}, receiptForm([{ method: "cash", amount: 1000000000000, cash_box_id: BOX }])))
+      .toHaveProperty("error");
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+    expect(mocks.logAudit).not.toHaveBeenCalled();
+  });
+
+  it("informa consultar estado cuando un recibo histórico no permite verificar su modalidad y no audita", async () => {
+    mocks.adminRpc.mockResolvedValue({
+      data: null,
+      error: { message: "Receipt installment selection mode cannot be verified; consult current receipt state" }
+    });
+    const result = await registerReceiptAction({}, receiptForm([{ method: "cash", amount: 40, cash_box_id: BOX }]));
+    expect(result).toEqual({
+      error: "No se puede verificar cómo se registró este recibo histórico: consulta el estado actual de la cuenta antes de reintentar"
+    });
+    expect(mocks.logAudit).not.toHaveBeenCalled();
   });
 
   it("un cobro de una sola forma de pago también es un recibo", async () => {
