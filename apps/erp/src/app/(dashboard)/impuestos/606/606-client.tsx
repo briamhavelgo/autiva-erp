@@ -123,7 +123,7 @@ export function Ncf606Client({
   }, [payments]);
 
   const columns: Column<SupplierTaxDocumentRow>[] = [
-    { key: "ncf", header: "NCF / e-NCF", sortValue: (row) => row.ncf, cell: (row) => <span className="font-mono text-xs">{row.ncf}</span> },
+    { key: "ncf", header: "NCF / e-NCF", sortValue: (row) => row.ncf, cell: (row) => <Link className="font-mono text-xs underline-offset-4 hover:underline" href={`/finance/expenses/${row.id}`}>{row.ncf}</Link> },
     { key: "supplier", header: "Proveedor", sortValue: (row) => row.supplier_name, cell: (row) => row.supplier_name },
     { key: "issue_date", header: "Fecha", sortValue: (row) => row.issue_date, cell: (row) => fmtDate(row.issue_date) },
     { key: "total", header: "Total", className: "text-right", sortValue: (row) => row.total, cell: (row) => fmtMoney(row.total, row.currency) },

@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
+import { JournalEntryPanel } from "@/components/accounting/journal-entry-panel";
+import { canViewModule } from "@/lib/permissions";
 import { ReceivableDetail } from "./receivable-detail";
 
 export default async function ReceivableDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -38,6 +40,10 @@ export default async function ReceivableDetailPage({ params }: { params: Promise
       .select("id, name, currency, is_active")
       .order("name")
   ]);
+  const journalPayments = canViewModule(session.profile.role, "finance")
+    ? await supabase.from("payments").select("id")
+      .eq("receivable_id", id).eq("dealer_id", session.profile.dealer_id!).then(({ data }) => data ?? [])
+    : [];
 
   const paid = (amortizations ?? []).reduce((sum, a) => sum + Number(a.paid_amount ?? 0), 0);
   const total = Number(receivable.total);
@@ -102,6 +108,13 @@ export default async function ReceivableDetailPage({ params }: { params: Promise
           .map((bank) => ({ id: bank.id, name: bank.name, currency: bank.currency }))}
         today={today}
       />
+      {journalPayments.map((payment) => (
+        <JournalEntryPanel
+          key={payment.id}
+          sources={[{ sourceType: "payment_collection", sourceId: payment.id }]}
+          journalHref="/accounting/journal"
+        />
+      ))}
     </div>
   );
 }
