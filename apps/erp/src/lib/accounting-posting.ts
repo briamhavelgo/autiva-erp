@@ -68,7 +68,8 @@ export type StandardPostingEventType =
   | "transfer"
   | "credit_note"
   | "supplier_advance"
-  | "supplier_advance_application";
+  | "supplier_advance_application"
+  | "supplier_credit_note";
 
 interface PostingEventBase {
   currency: PostingCurrency;
@@ -155,6 +156,12 @@ const RULES: Record<StandardPostingEventType, readonly RuleLine[]> = {
   supplier_advance_application: [
     { role: "accounts_payable", side: "debit" },
     { role: "supplier_advance", side: "credit" }
+  ],
+  // Nota de crédito del proveedor: reversa la compra (baja la deuda y el gasto/inventario y el ITBIS).
+  supplier_credit_note: [
+    { role: "accounts_payable", side: "debit" },
+    { role: "inventory", side: "credit" },
+    { role: "tax_receivable", side: "credit", optional: true }
   ],
   consignment_sale: [
     { role: "accounts_receivable", side: "debit" },

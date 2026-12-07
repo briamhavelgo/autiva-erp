@@ -42,7 +42,8 @@ export const EVENT_TYPE_LABELS: Record<string, string> = {
   transfer: "Transferencia",
   credit_note: "Nota de crédito",
   supplier_advance: "Anticipo a proveedor",
-  supplier_advance_application: "Aplicación de anticipo a proveedor"
+  supplier_advance_application: "Aplicación de anticipo a proveedor",
+  supplier_credit_note: "Nota de crédito de proveedor"
 };
 
 export const EVENT_SOURCE_LABELS: Record<string, string> = {

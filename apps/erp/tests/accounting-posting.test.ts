@@ -226,6 +226,19 @@ describe("buildPosting", () => {
     ]);
   });
 
+  it("revierte la compra con una nota de crédito de proveedor, ITBIS incluido", () => {
+    const lines = buildPosting(
+      { type: "supplier_credit_note", currency: "DOP" },
+      { accounts_payable: "236", inventory: "200", tax_receivable: "36" }
+    );
+
+    expect(sides(lines)).toEqual([
+      { role: "accounts_payable", debit: "236.00", credit: "0.00" },
+      { role: "inventory", debit: "0.00", credit: "200.00" },
+      { role: "tax_receivable", debit: "0.00", credit: "36.00" }
+    ]);
+  });
+
   it("separa el interés del ingreso por venta", () => {
     const lines = buildPosting(
       { type: "interest_income", currency: "DOP" },
