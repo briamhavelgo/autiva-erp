@@ -169,10 +169,10 @@ where p.id in (i.owner_id, i.finance_id, i.viewer_id);
 select set_config('autiva.bypass_profile_trigger', 'false', false);
 
 insert into public.accounting_accounts (id, dealer_id, code, name, type)
-select original_account_id, dealer_id, 'TCA-1', 'Cuenta original', 'asset'
+select original_account_id, dealer_id, 'TCA-1', 'Cuenta original', 'asset'::public.accounting_account_type
 from tca_ids
 union all
-select proposed_account_id, dealer_id, 'TCA-2', 'Cuenta propuesta', 'asset'
+select proposed_account_id, dealer_id, 'TCA-2', 'Cuenta propuesta', 'asset'::public.accounting_account_type
 from tca_ids;
 
 insert into public.transaction_concepts (id, dealer_id, name, scope, direction, account_id)
