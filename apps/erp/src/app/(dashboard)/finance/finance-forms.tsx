@@ -677,6 +677,25 @@ export function RecordSupplierBatchPayment({
   );
 }
 
+/** Anula el lote completo: todas sus facturas y el único movimiento del banco o caja. */
+export function VoidSupplierBatchDialog({ batchId }: { batchId: string }) {
+  return (
+    <FormDialog
+      title="Anular pago de varias facturas"
+      description="Se anulan los pagos de todas las facturas del lote: cada una recupera su saldo, el dinero vuelve al banco o a la caja una sola vez y se reversan los asientos."
+      action={voidSupplierBatchAction}
+      submitLabel="Anular el pago completo"
+      hiddenInputs={[{ name: "batch_id", value: batchId }]}
+      trigger={<Button size="sm" variant="outline">Anular lote</Button>}
+    >
+      <div className="grid gap-2">
+        <Label htmlFor={`void-batch-${batchId}`}>Motivo *</Label>
+        <Input id={`void-batch-${batchId}`} name="reason" required minLength={5} maxLength={300} autoComplete="off" />
+      </div>
+    </FormDialog>
+  );
+}
+
 /** Pagos activos de una cuenta por pagar, con la opción de anular cada uno (con o sin factura 606). */
 export function PayablePaymentsDialog({ payments, remainingLabel }: { payments: PayablePaymentRow[]; remainingLabel: string }) {
   return (
@@ -708,19 +727,7 @@ export function PayablePaymentsDialog({ payments, remainingLabel }: { payments: 
                 ) : null}
               </div>
               {payment.batch_id ? (
-                <FormDialog
-                  title="Anular pago de varias facturas"
-                  description="Se anulan los pagos de todas las facturas del lote: cada una recupera su saldo, el dinero vuelve al banco o a la caja una sola vez y se reversan los asientos."
-                  action={voidSupplierBatchAction}
-                  submitLabel="Anular el pago completo"
-                  hiddenInputs={[{ name: "batch_id", value: payment.batch_id }]}
-                  trigger={<Button size="sm" variant="outline">Anular lote</Button>}
-                >
-                  <div className="grid gap-2">
-                    <Label htmlFor={`void-batch-${payment.batch_id}`}>Motivo *</Label>
-                    <Input id={`void-batch-${payment.batch_id}`} name="reason" required minLength={5} maxLength={300} autoComplete="off" />
-                  </div>
-                </FormDialog>
+                <VoidSupplierBatchDialog batchId={payment.batch_id} />
               ) : (
                 <FormDialog
                   title="Anular pago"

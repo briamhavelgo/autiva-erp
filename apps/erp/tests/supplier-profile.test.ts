@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSupplierProfile, proposedItbisRetention, supplierBalances, supplierProposal } from "@/lib/supplier-profile";
+import { parseSupplierProfile, proposedItbisRetention, supplierBalances, supplierBalancesForHistory, supplierProposal } from "@/lib/supplier-profile";
 
 const VALID_RNC = "131000045";
 
@@ -141,5 +141,11 @@ describe("supplierBalances", () => {
   it("no muestra monedas sin saldo ni saldos negativos", () => {
     expect(supplierBalances([{ currency: "DOP", amount: 100, settled: 100, status: "open" }, { currency: "USD", amount: 10, settled: 20, status: "open" }])).toEqual([]);
     expect(supplierBalances([])).toEqual([]);
+  });
+
+  it("oculta el total si el conteo indica más cuentas que las cargadas o no está disponible", () => {
+    const loaded = [{ currency: "DOP", amount: 100, settled: 0, status: "open" }];
+    expect(supplierBalancesForHistory(loaded, true)).toEqual([]);
+    expect(supplierBalancesForHistory(loaded, false)).toEqual([{ currency: "DOP", pending: 100 }]);
   });
 });
