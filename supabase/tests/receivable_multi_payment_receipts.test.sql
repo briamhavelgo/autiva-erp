@@ -3,7 +3,7 @@ create extension if not exists pgtap with schema extensions;
 -- Recibo de una cuenta por cobrar con varias formas de pago: todas las líneas en una transacción sobre una cuota,
 -- ITBIS retenido en la primera línea, idempotencia exacta, validaciones y anulación del recibo completo.
 begin;
-select plan(92);
+select plan(102);
 
 insert into public.dealers (id, name, slug, status) values
   ('c8b0b0b0-0000-4000-8000-000000000001', 'Recibo A', 'recibo-a', 'active'),
@@ -21,12 +21,17 @@ insert into auth.users (
   ('00000000-0000-4000-8000-000000000000', 'c8b0b0b0-0000-4000-8000-000000000011', 'authenticated', 'authenticated',
    'recibo-b@example.test', '', now(), '', '', '', '', '', '', '',
    '{"provider":"email","providers":["email"]}', '{"full_name":"Finanzas otro dealer"}', now(), now()),
-  ('00000000-0000-4000-8000-000000000000', 'c8b0b0b0-0000-4000-8000-000000000012', 'authenticated', 'authenticated',
+  ('00000000-0000-0000-0000-000000000000', 'c8b0b0b0-0000-4000-8000-000000000012', 'authenticated', 'authenticated',
    'recibo-a2@example.test', '', now(), '', '', '', '', '', '', '',
-   '{"provider":"email","providers":["email"]}', '{"full_name":"Finanzas recibo 2"}', now(), now());
+   '{"provider":"email","providers":["email"]}', '{"full_name":"Finanzas recibo 2"}', now(), now()),
+  ('00000000-0000-0000-0000-000000000000', 'c8b0b0b0-0000-4000-8000-000000000013', 'authenticated', 'authenticated',
+   'recibo-viewer@example.test', '', now(), '', '', '', '', '', '', '',
+   '{"provider":"email","providers":["email"]}', '{"full_name":"Viewer recibo"}', now(), now());
 select set_config('autiva.bypass_profile_trigger', 'true', true);
 update public.profiles set dealer_id = 'c8b0b0b0-0000-4000-8000-000000000001', role = 'finance'
 where id in ('c8b0b0b0-0000-4000-8000-000000000010', 'c8b0b0b0-0000-4000-8000-000000000012');
+update public.profiles set dealer_id = 'c8b0b0b0-0000-4000-8000-000000000001', role = 'viewer'
+where id = 'c8b0b0b0-0000-4000-8000-000000000013';
 update public.profiles set dealer_id = 'c8b0b0b0-0000-4000-8000-000000000002', role = 'finance'
 where id = 'c8b0b0b0-0000-4000-8000-000000000011';
 select set_config('autiva.bypass_profile_trigger', 'false', true);
@@ -511,6 +516,61 @@ select throws_ok(
   '23514', null, 'ITBIS máximo pasa validación de campo y solo falla si excede el saldo de la cuota'
 );
 select is((select count(*) from public.payments where id = 'c8b0b0b0-0000-4000-8000-000000000630'), 0::bigint, 'el rechazo monetario no deja filas');
+
+-- J. Propiedad estricta de payment_id y autorización de rol/servidor
+insert into public.receivables (id, dealer_id, description, principal, interest, total, currency, status, start_date, term_months, next_due_date) values
+  ('c8b0b0b0-0000-4000-8000-000000000305', 'c8b0b0b0-0000-4000-8000-000000000002', 'CxC Dealer B', 100, 0, 100, 'DOP', 'active', '2026-09-01', 1, '2026-10-15');
+insert into public.amortizations (id, dealer_id, receivable_id, due_date, amount, currency, status) values
+  ('c8b0b0b0-0000-4000-8000-000000000316', 'c8b0b0b0-0000-4000-8000-000000000002', 'c8b0b0b0-0000-4000-8000-000000000305', '2026-10-15', 100, 'DOP', 'pending');
+select public.record_receivable_payment(
+  'c8b0b0b0-0000-4000-8000-000000000001', 'c8b0b0b0-0000-4000-8000-000000000010',
+  'c8b0b0b0-0000-4000-8000-000000000702', 'c8b0b0b0-0000-4000-8000-000000000301',
+  'c8b0b0b0-0000-4000-8000-000000000312', 10, 0, 'other', '2026-10-22', null
+);
+select public.record_receivable_payment(
+  'c8b0b0b0-0000-4000-8000-000000000002', 'c8b0b0b0-0000-4000-8000-000000000011',
+  'c8b0b0b0-0000-4000-8000-000000000703', 'c8b0b0b0-0000-4000-8000-000000000305',
+  'c8b0b0b0-0000-4000-8000-000000000316', 15, 0, 'other', '2026-10-22', null
+);
+select throws_ok(
+  $$select public.record_receivable_receipt('c8b0b0b0-0000-4000-8000-000000000001', 'c8b0b0b0-0000-4000-8000-000000000010', 'c8b0b0b0-0000-4000-8000-000000000530', 'c8b0b0b0-0000-4000-8000-000000000301', 'c8b0b0b0-0000-4000-8000-000000000312', '2026-10-22', null, 0,
+    '[{"payment_id":"c8b0b0b0-0000-4000-8000-000000000702","method":"other","amount":10}]'::jsonb)$$,
+  '23505', null, 'no adopta un payment_id legacy sin receipt_id del mismo dealer'
+);
+select is((select receipt_id from public.payments where id = 'c8b0b0b0-0000-4000-8000-000000000702'), null::uuid, 'el pago legacy conserva receipt_id nulo');
+select throws_ok(
+  $$select public.record_receivable_receipt('c8b0b0b0-0000-4000-8000-000000000001', 'c8b0b0b0-0000-4000-8000-000000000010', 'c8b0b0b0-0000-4000-8000-000000000531', 'c8b0b0b0-0000-4000-8000-000000000301', 'c8b0b0b0-0000-4000-8000-000000000312', '2026-10-22', null, 0,
+    '[{"payment_id":"c8b0b0b0-0000-4000-8000-000000000703","method":"other","amount":15}]'::jsonb)$$,
+  '23505', null, 'no adopta un payment_id de otro dealer'
+);
+select is((select dealer_id from public.payments where id = 'c8b0b0b0-0000-4000-8000-000000000703'), 'c8b0b0b0-0000-4000-8000-000000000002'::uuid, 'el pago de otro dealer sigue intacto');
+select throws_ok(
+  $$select public.record_receivable_receipt('c8b0b0b0-0000-4000-8000-000000000001', 'c8b0b0b0-0000-4000-8000-000000000010', 'c8b0b0b0-0000-4000-8000-000000000532', 'c8b0b0b0-0000-4000-8000-000000000301', 'c8b0b0b0-0000-4000-8000-000000000312', '2026-10-22', null, 0,
+    '[{"payment_id":"c8b0b0b0-0000-4000-8000-000000000632","method":"other","amount":5},
+      {"payment_id":"c8b0b0b0-0000-4000-8000-000000000702","method":"other","amount":10}]'::jsonb)$$,
+  '23505', null, 'colisión parcial con un pago existente rechaza todo el recibo'
+);
+select is((select count(*) from public.payments where id = 'c8b0b0b0-0000-4000-8000-000000000632'), 0::bigint, 'la colisión parcial no guarda la línea nueva');
+select throws_ok(
+  $$select public.record_receivable_payment('c8b0b0b0-0000-4000-8000-000000000001', 'c8b0b0b0-0000-4000-8000-000000000010', 'c8b0b0b0-0000-4000-8000-000000000605', 'c8b0b0b0-0000-4000-8000-000000000301', 'c8b0b0b0-0000-4000-8000-000000000312', 100, 10, 'transfer', '2026-10-06', null, null::uuid, 'c8b0b0b0-0000-4000-8000-000000000201', 'TRF-10')$$,
+  '23505', null, 'record_receivable_payment no reusa un payment_id que pertenece a un recibo'
+);
+select throws_ok(
+  $$select public.record_receivable_receipt('c8b0b0b0-0000-4000-8000-000000000001', 'c8b0b0b0-0000-4000-8000-000000000013', 'c8b0b0b0-0000-4000-8000-000000000533', 'c8b0b0b0-0000-4000-8000-000000000301', 'c8b0b0b0-0000-4000-8000-000000000312', '2026-10-22', null, 0,
+    '[{"payment_id":"c8b0b0b0-0000-4000-8000-000000000633","method":"other","amount":5}]'::jsonb)$$,
+  '42501', null, 'un rol sin permiso financiero no puede registrar recibos'
+);
+select set_config('request.jwt.claims', '{"role":"authenticated"}', true);
+select throws_ok(
+  $$select public.record_receivable_receipt('c8b0b0b0-0000-4000-8000-000000000001', 'c8b0b0b0-0000-4000-8000-000000000010', 'c8b0b0b0-0000-4000-8000-000000000534', 'c8b0b0b0-0000-4000-8000-000000000301', 'c8b0b0b0-0000-4000-8000-000000000312', '2026-10-22', null, 0,
+    '[{"payment_id":"c8b0b0b0-0000-4000-8000-000000000634","method":"other","amount":5}]'::jsonb)$$,
+  '42501', null, 'llamada directa con role authenticated es rechazada'
+);
+select throws_ok(
+  $$select public.void_receivable_receipt('c8b0b0b0-0000-4000-8000-000000000001', 'c8b0b0b0-0000-4000-8000-000000000010', 'c8b0b0b0-0000-4000-8000-000000000502', 'Sin permiso')$$,
+  '42501', null, 'anulación directa con role authenticated es rechazada'
+);
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 
 -- H. Permisos
 select ok(
