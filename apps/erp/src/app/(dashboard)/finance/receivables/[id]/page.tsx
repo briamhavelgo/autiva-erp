@@ -5,6 +5,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
 import { JournalEntryPanel } from "@/components/accounting/journal-entry-panel";
 import { canViewModule } from "@/lib/permissions";
+import { groupReceiptPayments } from "@/lib/receivable-receipt-lines";
 import { ReceivableDetail } from "./receivable-detail";
 
 export default async function ReceivableDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -27,7 +28,7 @@ export default async function ReceivableDetailPage({ params }: { params: Promise
       .order("due_date"),
     supabase
       .from("payments")
-      .select("id, date, created_at, amount, itbis_retained, method, note, reference, amortization_id, bank_account_id, cash_box_id, profiles!payments_created_by_fkey(full_name)")
+      .select("id, receipt_id, date, created_at, amount, itbis_retained, method, note, reference, amortization_id, bank_account_id, cash_box_id, profiles!payments_created_by_fkey(full_name)")
       .eq("receivable_id", id)
       .eq("record_status", "active")
       .order("created_at", { ascending: false }),
@@ -86,8 +87,9 @@ export default async function ReceivableDetailPage({ params }: { params: Promise
           status: a.status,
           paymentId: randomUUID()
         }))}
-        payments={(payments ?? []).map((p) => ({
+        payments={groupReceiptPayments((payments ?? []).map((p) => ({
           id: p.id,
+          receiptId: p.receipt_id,
           date: p.date,
           createdAt: p.created_at,
           amount: Number(p.amount),
@@ -99,7 +101,7 @@ export default async function ReceivableDetailPage({ params }: { params: Promise
           destination:
             (p.bank_account_id ? bankNames.get(p.bank_account_id) : p.cash_box_id ? cashBoxNames.get(p.cash_box_id) : null) ?? null,
           canVoid: p.amortization_id !== null
-        }))}
+        })))}
         cashBoxes={(cashBoxes ?? [])
           .filter((box) => box.is_active && box.open_at && !box.closed_at)
           .map((box) => ({ id: box.id, name: box.name, currency: box.currency }))}
