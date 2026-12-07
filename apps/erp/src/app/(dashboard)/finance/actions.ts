@@ -132,7 +132,8 @@ export const createTransactionAction = withPermission("finance", async (formData
     currency = data.currency;
   }
 
-  const conceptId = String(formData.get("conceptId") ?? "").trim();
+  // El selector envía "__none" cuando no hay concepto: no es un id (ver optionalAccountId).
+  const conceptId = optionalAccountId(formData, "conceptId") ?? "";
   let conceptAccountId: string | null = null;
   if (conceptId) {
     const { data: concept, error: conceptError } = await supabase
