@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(58);
+select plan(60);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -474,6 +474,17 @@ select set_config('request.jwt.claim.sub', 'ca110000-0000-4000-8000-000000000102
 select public.propose_transaction_concept_account('ca110000-0000-4000-8000-000000000399', 'ca110000-0000-4000-8000-000000000202');
 select set_config('request.jwt.claims', '{"sub":"ca110000-0000-4000-8000-000000000103","role":"authenticated"}', true);
 select set_config('request.jwt.claim.sub', 'ca110000-0000-4000-8000-000000000103', true);
+select throws_ok(
+  $$select public.decide_transaction_concept_account(
+      (select id from public.transaction_concept_proposals where concept_id = 'ca110000-0000-4000-8000-000000000399' and status = 'pending'),
+      null, null)$$,
+  '22023', null, 'a null decision is rejected'
+);
+select is(
+  (select status from public.transaction_concept_proposals where concept_id = 'ca110000-0000-4000-8000-000000000399'),
+  'pending',
+  'a null decision leaves the proposal pending'
+);
 select lives_ok(
   $$select public.decide_transaction_concept_account(
       (select id from public.transaction_concept_proposals where concept_id = 'ca110000-0000-4000-8000-000000000399' and status = 'pending'),

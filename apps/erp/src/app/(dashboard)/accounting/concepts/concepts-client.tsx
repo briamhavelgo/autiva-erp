@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect, useMemo, useState } from "react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
+import { NewAccountingAccountDialog, type QuickAccountingAccount } from "@/components/new-accounting-account-dialog";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@autiva/ui/components";
 import { canEditModule } from "@/lib/permissions";
 import {
@@ -27,6 +29,19 @@ interface AccountOption {
   id: string;
   code: string;
   name: string;
+}
+
+export function getProposalAccountCandidates(
+  accounts: AccountOption[],
+  assignedAccountId: string | null,
+  createdAccount: AccountOption | null = null
+) {
+  const candidates = accounts.filter((account) => account.id !== assignedAccountId);
+  return createdAccount
+    && createdAccount.id !== assignedAccountId
+    && !accounts.some((account) => account.id === createdAccount.id)
+    ? [...candidates, createdAccount]
+    : candidates;
 }
 
 export interface ConceptProposalRow {
@@ -122,6 +137,72 @@ function DecideProposalDialog({
   );
 }
 
+function ProposeAccountDialog({
+  concept,
+  accounts
+}: {
+  concept: TransactionConcept;
+  accounts: AccountOption[];
+}) {
+  const [createdAccount, setCreatedAccount] = useState<QuickAccountingAccount | null>(null);
+  const candidateAccounts = useMemo(
+    () => getProposalAccountCandidates(accounts, concept.account_id, createdAccount),
+    [accounts, concept.account_id, createdAccount]
+  );
+  const [selectedAccountId, setSelectedAccountId] = useState(
+    accounts.find((account) => account.id !== concept.account_id)?.id ?? ""
+  );
+  const [createAccountOpen, setCreateAccountOpen] = useState(false);
+  const selectedAccountIsValid = candidateAccounts.some((account) => account.id === selectedAccountId);
+
+  useEffect(() => {
+    if (createdAccount && accounts.some((account) => account.id === createdAccount.id)) setCreatedAccount(null);
+    if (selectedAccountId && !selectedAccountIsValid) setSelectedAccountId("");
+  }, [accounts, createdAccount, selectedAccountId, selectedAccountIsValid]);
+
+  return (
+    <>
+      <FormDialog
+        title="Proponer cuenta"
+        description={`La cuenta propuesta para “${concept.name}” quedará activa cuando el contador designado la apruebe.`}
+        action={proposeTransactionConceptAccountAction}
+        submitLabel="Enviar propuesta"
+        hiddenInputs={[{ name: "concept_id", value: concept.id }]}
+        trigger={<Button type="button" size="sm" variant="outline">Proponer cuenta</Button>}
+      >
+        <div className="grid gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor={`propose-account-${concept.id}`}>Cuenta contable</Label>
+            <Button type="button" size="sm" variant="outline" onClick={() => setCreateAccountOpen(true)}>Nueva</Button>
+          </div>
+          <select
+            id={`propose-account-${concept.id}`}
+            name="account_id"
+            required
+            value={selectedAccountIsValid ? selectedAccountId : ""}
+            onChange={(event) => setSelectedAccountId(event.target.value)}
+            className="h-9 rounded-md border bg-background px-3 text-sm"
+          >
+            <option value="" disabled>Selecciona una cuenta</option>
+            {candidateAccounts.map((account) => (
+              <option key={account.id} value={account.id}>{account.code} · {account.name}</option>
+            ))}
+          </select>
+          {!candidateAccounts.length ? <p className="text-xs text-muted-foreground">No hay cuentas candidatas. Crea una para proponerla.</p> : null}
+        </div>
+      </FormDialog>
+      <NewAccountingAccountDialog
+        open={createAccountOpen}
+        onOpenChange={setCreateAccountOpen}
+        onCreated={(account: QuickAccountingAccount) => {
+          setCreatedAccount(account);
+          setSelectedAccountId(account.id);
+        }}
+      />
+    </>
+  );
+}
+
 export function TransactionConceptsClient({
   role,
   currentProfileId = "",
@@ -180,7 +261,6 @@ export function TransactionConceptsClient({
       header: "Acciones",
       cell: (concept: TransactionConcept) => {
         const pendingProposal = proposalByConceptId.get(concept.id);
-        const candidateAccounts = accounts.filter((account) => account.id !== concept.account_id);
         return (
           <div className="flex flex-wrap gap-2">
             {canEdit ? (
@@ -194,24 +274,8 @@ export function TransactionConceptsClient({
                 <ConceptFields concept={concept} />
               </FormDialog>
             ) : null}
-            {canEdit && concept.is_active && !pendingProposal && candidateAccounts.length > 0 ? (
-              <FormDialog
-                title="Proponer cuenta"
-                description={`La cuenta propuesta para “${concept.name}” quedará activa cuando el contador designado la apruebe.`}
-                action={proposeTransactionConceptAccountAction}
-                submitLabel="Enviar propuesta"
-                hiddenInputs={[{ name: "concept_id", value: concept.id }]}
-                trigger={<Button type="button" size="sm" variant="outline">Proponer cuenta</Button>}
-              >
-                <div className="grid gap-2">
-                  <Label htmlFor={`propose-account-${concept.id}`}>Cuenta contable</Label>
-                  <select id={`propose-account-${concept.id}`} name="account_id" required className="h-9 rounded-md border bg-background px-3 text-sm">
-                    {candidateAccounts.map((account) => (
-                      <option key={account.id} value={account.id}>{account.code} · {account.name}</option>
-                    ))}
-                  </select>
-                </div>
-              </FormDialog>
+            {canEdit && concept.is_active && !pendingProposal ? (
+              <ProposeAccountDialog key={concept.id} concept={concept} accounts={accounts} />
             ) : null}
             {isApprover && pendingProposal ? (
               <DecideProposalDialog

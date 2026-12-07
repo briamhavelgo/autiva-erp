@@ -14,9 +14,9 @@ export default async function TransactionConceptsPage() {
   const [
     { data: concepts, error },
     { data: accounts, error: accountsError },
-    { data: proposals },
-    { data: approvers },
-    { data: profiles }
+    { data: proposals, error: proposalsError },
+    { data: approvers, error: approversError },
+    { data: profiles, error: profilesError }
   ] = await Promise.all([
     supabase
       .from("transaction_concepts")
@@ -47,6 +47,7 @@ export default async function TransactionConceptsPage() {
       .eq("dealer_id", dealerId)
       .order("full_name")
   ]);
+  const loadError = error || accountsError || proposalsError || approversError || profilesError;
 
   const approverList = approvers ?? [];
   const isApprover = approverList.some(
@@ -59,18 +60,20 @@ export default async function TransactionConceptsPage() {
         title="Conceptos contables"
         description="Clasifica entradas y salidas de bancos, cajas y gastos; la cuenta contable se propone desde Finanzas y la aprueba el contador designado."
       />
-      {error ? <p role="alert" className="text-sm text-destructive">No se pudieron cargar los conceptos: {error.message}</p> : null}
-      {accountsError ? <p role="alert" className="text-sm text-destructive">No se pudieron cargar las cuentas imputables: {accountsError.message}</p> : null}
-      <TransactionConceptsClient
-        role={session.profile.role}
-        currentProfileId={session.profile.id}
-        concepts={concepts ?? []}
-        accounts={accounts ?? []}
-        proposals={proposals ?? []}
-        approvers={approverList}
-        profiles={profiles ?? []}
-        isApprover={isApprover}
-      />
+      {loadError ? (
+        <p role="alert" className="text-sm text-destructive">No se pudieron cargar los datos de aprobación de conceptos contables.</p>
+      ) : (
+        <TransactionConceptsClient
+          role={session.profile.role}
+          currentProfileId={session.profile.id}
+          concepts={concepts ?? []}
+          accounts={accounts ?? []}
+          proposals={proposals ?? []}
+          approvers={approverList}
+          profiles={profiles ?? []}
+          isApprover={isApprover}
+        />
+      )}
     </div>
   );
 }
