@@ -19,7 +19,15 @@ export interface AccountingReportFilters {
 export interface AccountingReportData {
   accounts: AccountingAccountMeta[];
   entries: Array<{ id: string; entry_date: string; description: string; status: string; source_type: string | null }>;
-  lines: Array<{ entry_id: string; account_id: string; debit: number; credit: number; currency: string }>;
+  lines: Array<{
+    entry_id: string;
+    account_id: string;
+    debit: number;
+    credit: number;
+    base_debit: number;
+    base_credit: number;
+    currency: string;
+  }>;
   trial: ReturnType<typeof trialBalance>;
   income: ReturnType<typeof buildIncomeStatement>;
   balance: ReturnType<typeof buildBalanceSheet>;
@@ -96,11 +104,13 @@ export async function fetchAccountingReportData(
   return {
     accounts: accountList,
     entries,
-    lines: selectedLines.map(({ entry_id, account_id, debit, credit, currency }) => ({
+    lines: selectedLines.map(({ entry_id, account_id, debit, credit, base_debit, base_credit, currency }) => ({
       entry_id,
       account_id,
       debit,
       credit,
+      base_debit,
+      base_credit,
       currency
     })),
     trial: trialBalance(reportTrialLines),

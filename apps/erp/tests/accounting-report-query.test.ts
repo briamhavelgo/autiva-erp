@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fetchAccountingReportData } from "@/lib/accounting-report-query";
+import { buildAccountingCashFlowStatement } from "@/lib/accounting-reports";
 
 function fakeSupabase(tables: Record<string, Record<string, unknown>[]>) {
   type Builder = {
@@ -90,6 +91,8 @@ describe("fetchAccountingReportData", () => {
     expect(report.trial.totalCreditCents).toBe(0n);
     expect(report.lines).toHaveLength(1);
     expect(report.lines[0]?.account_id).toBe("cash");
+    expect(report.lines[0]).toMatchObject({ debit: 10, credit: 0, currency: "USD" });
+    expect(buildAccountingCashFlowStatement(report.lines, report.entries, new Set(["cash"])).totalInflows).toBe(400);
   });
 
   it("paginates beyond the Data API row limit", async () => {
