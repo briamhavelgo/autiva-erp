@@ -70,6 +70,7 @@ export interface TxnRow {
   void_reason: string | null;
   origin_type: string;
   transfer_group_id: string | null;
+  default_counterparty_account_id?: string | null;
   has_journal_entry: boolean;
 }
 
@@ -283,7 +284,11 @@ const txnColumns = (role: string, accountingAccounts: AccountingAccountOption[],
         {t.record_status === "voided" ? (
           <span className="text-xs text-muted-foreground" title={t.void_reason ?? undefined}>Anulado</span>
         ) : showPost && !t.has_journal_entry ? (
-          <PostTransactionButton transactionId={t.id} accounts={accountingAccounts} />
+          <PostTransactionButton
+            transactionId={t.id}
+            accounts={accountingAccounts}
+            defaultAccountId={t.default_counterparty_account_id}
+          />
         ) : t.origin_type === "transfer_leg" && t.transfer_group_id ? (
           t.type === "expense" ? <VoidTransferButton transferGroupId={t.transfer_group_id} /> : <span className="text-xs text-muted-foreground">Anulación desde la otra pata</span>
         ) : t.origin_type === "automatic" ? (
@@ -580,18 +585,21 @@ export function FinanceClient({
     movementType
   );
   const createMovement = async (previous: ActionResult, formData: FormData): Promise<ActionResult> => {
-    const result = await createTransactionAction(previous, formData) as ActionResult & { transactionId?: string; posted?: boolean };
+    const result = await createTransactionAction(previous, formData) as ActionResult & {
+      transactionId?: string;
+      posted?: boolean;
+      postingReason?: string;
+    };
     if (result.success && result.transactionId) {
       const posted = result.posted === true;
+      const reasonText = result.postingReason ? `: ${result.postingReason}` : "";
       setMovementNotice(posted
-        ? `Movimiento ${result.transactionId} guardado y contabilizado.`
-        : `Movimiento ${result.transactionId} guardado, pero quedó sin asiento. No es necesario volver a registrarlo.`);
+        ? "Movimiento guardado y contabilizado."
+        : `Movimiento guardado sin asiento${reasonText}. No es necesario volver a registrarlo.`);
       if (!posted) {
         return {
           ...result,
-          success: result.success.includes("no se pudo contabilizar")
-            ? `Movimiento guardado sin asiento (${result.transactionId}). No es necesario volver a registrarlo.`
-            : `Movimiento guardado como Sin asiento (${result.transactionId}). No es necesario volver a registrarlo.`
+          success: `Movimiento guardado sin asiento${reasonText}. No es necesario volver a registrarlo.`
         };
       }
     }

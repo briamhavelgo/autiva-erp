@@ -174,7 +174,12 @@ describe("finance movement accounting actions", () => {
       source: "bank:bank-1", type: "expense", amount: "20", conceptId: "concept-1"
     }));
 
-    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1", posted: false });
+    expect(result).toEqual({
+      success: "Movimiento guardado sin asiento: el concepto seleccionado aún no tiene cuenta contable asignada. No es necesario volver a registrarlo.",
+      transactionId: "transaction-1",
+      posted: false,
+      postingReason: "El concepto seleccionado aún no tiene cuenta contable asignada"
+    });
     expect(insertedTransaction).toMatchObject({ concept_id: "concept-1" });
     expect(mocks.adminRpc).not.toHaveBeenCalled();
   });
@@ -245,12 +250,37 @@ describe("finance movement accounting actions", () => {
     }));
 
     expect(result).toEqual({
-      success: "Movimiento guardado, pero no se pudo contabilizar: fallo contable",
+      success: "Movimiento guardado sin asiento: fallo contable. No es necesario volver a registrarlo.",
       transactionId: "transaction-1",
-      posted: false
+      posted: false,
+      postingReason: "fallo contable"
     });
     expect(insertedTransaction).toMatchObject({ concept_id: "concept-1" });
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/finance");
+  });
+
+  it("indica la causa legible cuando el concepto aún no tiene cuenta contable asignada", async () => {
+    const prevImpl = mocks.serverFrom.getMockImplementation();
+    mocks.serverFrom.mockImplementation((table: string) =>
+      table === "transaction_concepts"
+        ? query(() => ({
+            data: { id: "concept-no-acc", dealer_id: "dealer-1", name: "Comisión", scope: "banco", direction: "salida", is_active: true, account_id: null },
+            error: null
+          }), table)
+        : prevImpl!(table)
+    );
+
+    const result = await createTransactionAction({}, form({
+      source: "bank:bank-1", type: "expense", amount: "20", conceptId: "concept-no-acc"
+    }));
+
+    expect(result).toEqual({
+      success: "Movimiento guardado sin asiento: el concepto seleccionado aún no tiene cuenta contable asignada. No es necesario volver a registrarlo.",
+      transactionId: "transaction-1",
+      posted: false,
+      postingReason: "El concepto seleccionado aún no tiene cuenta contable asignada"
+    });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
   });
 
   it("no preselecciona un concepto recién creado incompatible con el movimiento", () => {

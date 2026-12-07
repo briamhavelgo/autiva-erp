@@ -1258,7 +1258,15 @@ export function VoidTransferButton({ transferGroupId }: { transferGroupId: strin
   );
 }
 
-export function PostTransactionButton({ transactionId, accounts }: { transactionId: string; accounts: AccountingAccountOption[] }) {
+export function PostTransactionButton({
+  transactionId,
+  accounts,
+  defaultAccountId
+}: {
+  transactionId: string;
+  accounts: AccountingAccountOption[];
+  defaultAccountId?: string | null;
+}) {
   return (
     <FormDialog
       title="Contabilizar movimiento"
@@ -1268,7 +1276,12 @@ export function PostTransactionButton({ transactionId, accounts }: { transaction
       hiddenInputs={[{ name: "transaction_id", value: transactionId }]}
       trigger={<Button size="sm" variant="outline">Contabilizar</Button>}
     >
-      <AccountingAccountSelect name="counterparty_account_id" label="Contrapartida contable" accounts={accounts} />
+      <AccountingAccountSelect
+        name="counterparty_account_id"
+        label="Contrapartida contable"
+        accounts={accounts}
+        selectedId={defaultAccountId}
+      />
     </FormDialog>
   );
 }

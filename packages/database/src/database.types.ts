@@ -7588,6 +7588,143 @@ export type Database = {
           },
         ]
       }
+      transaction_concept_approvers: {
+        Row: {
+          dealer_id: string
+          designated_at: string
+          designated_by: string
+          id: string
+          is_active: boolean
+          profile_id: string
+          updated_at: string
+        }
+        Insert: {
+          dealer_id: string
+          designated_at?: string
+          designated_by: string
+          id?: string
+          is_active?: boolean
+          profile_id: string
+          updated_at?: string
+        }
+        Update: {
+          dealer_id?: string
+          designated_at?: string
+          designated_by?: string
+          id?: string
+          is_active?: boolean
+          profile_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fk_approver_dealer"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fk_approver_profile"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fk_approver_designated_by"
+            columns: ["designated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      transaction_concept_proposals: {
+        Row: {
+          concept_id: string
+          dealer_id: string
+          decided_at: string | null
+          decided_by: string | null
+          id: string
+          previous_account_id: string | null
+          proposed_account_id: string
+          proposed_at: string
+          proposed_by: string
+          rejection_reason: string | null
+          status: "pending" | "approved" | "rejected"
+        }
+        Insert: {
+          concept_id: string
+          dealer_id: string
+          decided_at?: string | null
+          decided_by?: string | null
+          id?: string
+          previous_account_id?: string | null
+          proposed_account_id: string
+          proposed_at?: string
+          proposed_by: string
+          rejection_reason?: string | null
+          status?: "pending" | "approved" | "rejected"
+        }
+        Update: {
+          concept_id?: string
+          dealer_id?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          id?: string
+          previous_account_id?: string | null
+          proposed_account_id?: string
+          proposed_at?: string
+          proposed_by?: string
+          rejection_reason?: string | null
+          status?: "pending" | "approved" | "rejected"
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fk_proposal_dealer"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fk_proposal_concept"
+            columns: ["concept_id"]
+            isOneToOne: false
+            referencedRelation: "transaction_concepts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fk_proposal_proposed_account"
+            columns: ["proposed_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounting_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fk_proposal_previous_account"
+            columns: ["previous_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounting_accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fk_proposal_proposed_by"
+            columns: ["proposed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fk_proposal_decided_by"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       vehicle_cost_components: {
         Row: {
           amount: number
@@ -8596,6 +8733,14 @@ export type Database = {
       create_journal_entry: { Args: { p_dealer_id: string; p_entry: Json }; Returns: string }
       update_journal_entry_draft: { Args: { p_entry_id: string; p_entry: Json; p_lines: Json }; Returns: string }
       delete_journal_entry_draft: { Args: { p_entry_id: string }; Returns: string }
+      propose_transaction_concept_account: {
+        Args: { p_concept_id: string; p_account_id: string }
+        Returns: string
+      }
+      decide_transaction_concept_account: {
+        Args: { p_proposal_id: string; p_decision: string; p_reason?: string | null }
+        Returns: undefined
+      }
       import_accounting_accounts: { Args: { p_dealer_id: string; p_rows: Json }; Returns: number }
       post_journal_entry: { Args: { p_entry_id: string }; Returns: string }
       reverse_journal_entry: { Args: { p_entry_id: string; p_date: string; p_reason: string }; Returns: string }
