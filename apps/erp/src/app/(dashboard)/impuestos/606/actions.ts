@@ -323,6 +323,49 @@ export const voidSupplierTaxDocumentAction = withPermission("ncf", async (formDa
   return { success: "Registro fiscal anulado; se conserva para auditoría" };
 });
 
+const ecfStatusSchema = z.enum(["pending_review", "accepted", "rejected"]);
+
+export const updateSupplierEcfStatusAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
+  const id = formText(formData, "document_id");
+  const status = ecfStatusSchema.safeParse(formText(formData, "ecf_status"));
+  const trackId = formText(formData, "ecf_track_id");
+  if (!z.string().uuid().safeParse(id).success) return { error: "Documento inválido" };
+  if (!status.success) return { error: "Selecciona un estado de e-CF válido" };
+  if (trackId.length > 200) return { error: "El TrackID no puede exceder 200 caracteres" };
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { data: current, error: readError } = await adminSupabase.from("supplier_tax_documents")
+    .select("id, ncf, ecf_status, ecf_track_id, record_status")
+    .eq("id", id)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (readError) return { error: readError.message };
+  if (!current || current.record_status !== "active") return { error: "El documento no existe o está anulado" };
+  if (!current.ncf.startsWith("E")) return { error: "El estado de e-CF solo aplica a comprobantes electrónicos (serie E)" };
+  if (current.ecf_status === status.data && (!trackId || trackId === current.ecf_track_id)) return { success: "El estado del e-CF ya estaba actualizado" };
+
+  const { data: updated, error } = await adminSupabase.from("supplier_tax_documents")
+    .update({ ecf_status: status.data, ...(trackId ? { ecf_track_id: trackId } : {}) })
+    .eq("id", id)
+    .eq("dealer_id", dealerId)
+    .eq("record_status", "active")
+    .eq("ecf_status", current.ecf_status)
+    .select("id")
+    .maybeSingle();
+  if (error) return { error: error.message };
+  if (!updated) return { error: "El documento cambió mientras se procesaba; recarga la lista." };
+
+  await logAudit({
+    action: "status_change",
+    entity: "supplier_tax_document",
+    entityId: id,
+    meta: { ecf_status: { from: current.ecf_status, to: status.data }, ...(trackId ? { ecf_track_id_updated: true } : {}), actor_id: userId },
+    dealerId
+  });
+  revalidatePath("/impuestos/606");
+  return { success: "Estado del e-CF actualizado" };
+});
+
 export const voidSupplierTaxPaymentAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
   const id = formText(formData, "payment_id");
   const reason = formText(formData, "reason");
