@@ -13,7 +13,8 @@ export function splitIntoChunks<T>(values: T[], size: number): T[][] {
 export async function readPaginatedRows<T>(
   readPage: (from: number, to: number) => PromiseLike<PageResponse<T>>,
   pageSize = 1000,
-  maxRows = 10_000
+  maxRows = 10_000,
+  options: { failOnIncomplete?: boolean } = {}
 ): Promise<T[]> {
   if (!Number.isInteger(pageSize) || pageSize < 1 || !Number.isInteger(maxRows) || maxRows < 1) {
     throw new Error("pageSize y maxRows deben ser enteros positivos");
@@ -24,8 +25,10 @@ export async function readPaginatedRows<T>(
     const limit = Math.min(pageSize, maxRows + 1 - offset);
     const { data, error } = await readPage(offset, offset + limit - 1);
     if (error) throw new Error(error.message);
+    if (data === null && options.failOnIncomplete) throw new Error("No se pudo completar la lectura paginada.");
     const page = data ?? [];
     rows.push(...page);
+    if (options.failOnIncomplete && rows.length > maxRows) throw new Error(`La consulta supera el máximo de ${maxRows} filas.`);
     if (page.length < limit) return rows;
   }
   return rows;

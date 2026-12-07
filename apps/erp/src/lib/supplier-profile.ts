@@ -220,3 +220,7 @@ export function supplierBalances(payables: PayableForBalance[]): { currency: str
     .filter((item) => item.pending > 0.004)
     .sort((a, b) => a.currency.localeCompare(b.currency));
 }
+
+export function supplierBalancesForHistory(payables: PayableForBalance[], isPartial: boolean): { currency: string; pending: number }[] {
+  return isPartial ? [] : supplierBalances(payables);
+}

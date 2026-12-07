@@ -35,6 +35,7 @@ Guía de trabajo para este monorepo. Mantén aquí solo comandos, límites de ar
 - `README.md`: inicio, scripts y estructura.
 - `docs/documento-funcional-tecnico.md`: alcance de producto; `docs/git-flow-ci-cd.md`: ramas y despliegues.
 - `docs/manual-dgii-ecf.md` y `docs/backup-retention.md`: operación fiscal y respaldos.
+- `docs/alta-rapida.md`: patrón para crear el dato que falta desde un formulario (proveedor, cuenta, concepto, motivo).
 
 <!-- BEGIN:turborepo-agent-rules -->
 

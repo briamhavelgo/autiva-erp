@@ -111,7 +111,7 @@ export function DeclaracionesClient({ summary }: { summary: DeclaracionesSummary
           {summary.it1Error ? <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">No se puede calcular el IT-1: {summary.it1Error}</p> : null}
           {it1Totals ? (
             <dl className="space-y-1 text-sm">
-              <div className="flex justify-between"><dt>ITBIS cobrado en ventas</dt><dd>{formatDop(summary.itbisVentas)}</dd></div>
+              <div className="flex justify-between"><dt>ITBIS cobrado en ventas<span className="block text-xs text-muted-foreground">Neto de notas de crédito; sin e-CF rechazados</span></dt><dd>{formatDop(summary.itbisVentas)}</dd></div>
               <div className="flex justify-between"><dt>ITBIS facturado en compras</dt><dd>{formatDop(summary.itbisComprasFacturado)}</dd></div>
               <div className="flex justify-between text-muted-foreground"><dt>ITBIS adelantar (crédito)</dt><dd>{formatDop(it1Totals.itbisAdelantar)}</dd></div>
               <div className="flex justify-between"><dt>ITBIS proporcionalidad</dt><dd>{formatDop(summary.itbisProporcionalidad)}</dd></div>

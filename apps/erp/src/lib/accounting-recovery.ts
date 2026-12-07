@@ -40,7 +40,9 @@ export const EVENT_TYPE_LABELS: Record<string, string> = {
   commission_paid: "Comisión pagada",
   interest_income: "Ingreso por interés",
   transfer: "Transferencia",
-  credit_note: "Nota de crédito"
+  credit_note: "Nota de crédito",
+  supplier_advance: "Anticipo a proveedor",
+  supplier_advance_application: "Aplicación de anticipo a proveedor"
 };
 
 export const EVENT_SOURCE_LABELS: Record<string, string> = {
