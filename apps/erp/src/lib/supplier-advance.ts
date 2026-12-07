@@ -29,6 +29,27 @@ export const ADVANCE_STATUS_VARIANTS: Record<AdvanceStatus, BadgeVariant> = {
 };
 
 const cents = (value: number) => Math.round(value * 100);
+const maxMoney = 999_999_999_999.99;
+const maxExchangeRate = 99_999_999.999999;
+const exchangeRateError = "La tasa de cambio debe tener hasta seis decimales y estar dentro del rango permitido";
+const moneyAmount = (positiveMessage: string) => z.number().finite().positive(positiveMessage)
+  .max(maxMoney, "El monto debe tener hasta dos decimales y estar dentro del rango permitido")
+  .refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-8, "El monto debe tener hasta dos decimales y estar dentro del rango permitido");
+
+export async function fetchAllPages<T>(
+  fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown | null }>,
+  errorMessage: string
+): Promise<T[]> {
+  const pageSize = 1000;
+  const all: T[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await fetchPage(from, from + pageSize - 1);
+    if (error) throw new Error(errorMessage);
+    const page = data ?? [];
+    all.push(...page);
+    if (page.length < pageSize) return all;
+  }
+}
 
 /** Estado del anticipo según lo aplicado: se calcula, no se guarda. */
 export function advanceStatus(input: { amount: number; applied: number; recordStatus: string }): AdvanceStatus {
@@ -72,11 +93,11 @@ const advanceSchema = z.object({
   advance_id: z.string().uuid("Anticipo inválido"),
   supplier_id: z.string().uuid("Elige el proveedor"),
   advance_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "La fecha del anticipo no es válida"),
-  amount: z.number().finite().positive("El monto del anticipo debe ser mayor que cero"),
+  amount: moneyAmount("El monto del anticipo debe ser mayor que cero"),
   method: z.enum(["cash", "transfer", "check", "card"], { message: "Elige cómo se entrega el anticipo" }),
   cash_box_id: z.string().uuid().nullable(),
   bank_account_id: z.string().uuid().nullable(),
-  exchange_rate: z.number().finite().nonnegative(),
+  exchange_rate: z.number().finite().nonnegative().max(maxExchangeRate, exchangeRateError),
   reference: z.string().trim().max(80, "La referencia no puede superar 80 caracteres").nullable(),
   note: z.string().trim().max(500).nullable()
 });
@@ -99,6 +120,10 @@ export type SupplierAdvanceParse = { ok: true; data: SupplierAdvanceInput } | { 
 /** Valida el formulario de un anticipo nuevo. La moneda sale de la cuenta o caja elegida; la tasa solo importa en dólares. */
 export function parseSupplierAdvance(raw: Record<string, string>): SupplierAdvanceParse {
   const text = (name: string) => (raw[name] ?? "").trim();
+  const exchangeRateText = text("exchange_rate");
+  if (exchangeRateText && !/^-?(?:\d+(?:\.\d{0,6})?|\.\d{1,6})$/.test(exchangeRateText)) {
+    return { ok: false, error: exchangeRateError };
+  }
   const parsed = advanceSchema.safeParse({
     advance_id: text("advance_id"),
     supplier_id: text("supplier_id"),
@@ -143,7 +168,7 @@ const applicationSchema = z.object({
   advance_id: z.string().uuid("Anticipo inválido"),
   payable_id: z.string().uuid("Elige la cuenta por pagar"),
   applied_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "La fecha de aplicación no es válida"),
-  amount: z.number().finite().positive("El monto a aplicar debe ser mayor que cero"),
+  amount: moneyAmount("El monto a aplicar debe ser mayor que cero"),
   note: z.string().trim().max(500).nullable()
 });
 

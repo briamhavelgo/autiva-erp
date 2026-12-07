@@ -37,7 +37,7 @@ import {
 } from "./finance-forms";
 import { createBankAccountAction, createCashBoxAction, createPayableAction, createTransactionAction, updateBankAccountAction } from "./actions";
 import { NewTransactionConceptDialog } from "./new-transaction-concept-dialog";
-import { SupplierAdvancesSection, type SupplierAdvanceRow } from "./supplier-advances-section";
+import { SupplierAdvancesSection, type AdvancePayableOption, type SupplierAdvanceRow } from "./supplier-advances-section";
 import { compatibleTransactionConcepts, shouldPreselectConcept, type TransactionConceptOption } from "./transaction-concepts";
 
 export interface AccountRow {
@@ -505,6 +505,7 @@ export function FinanceClient({
   receivables,
   payables,
   advances,
+  advancePayables,
   newAdvanceId,
   commissions,
   accountingAccounts,
@@ -524,6 +525,7 @@ export function FinanceClient({
   receivables: ReceivableRow[];
   payables: PayableRow[];
   advances: SupplierAdvanceRow[];
+  advancePayables: AdvancePayableOption[];
   newAdvanceId: string;
   commissions: CommissionRow[];
   accountingAccounts: AccountingAccountOption[];
@@ -870,7 +872,7 @@ export function FinanceClient({
         <SupplierAdvancesSection
           role={role}
           advances={advances}
-          payables={payables}
+          payables={advancePayables}
           suppliers={supplierOptions}
           cashBoxes={cashBoxOptions}
           bankAccounts={bankAccountOptions}

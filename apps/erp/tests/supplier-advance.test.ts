@@ -4,6 +4,7 @@ import {
   advanceErrorMessage,
   advanceStatus,
   eligiblePayablesForAdvance,
+  fetchAllPages,
   parseAdvanceApplication,
   parseSupplierAdvance,
   proposedApplicationAmount
@@ -57,6 +58,13 @@ describe("aplicar un anticipo", () => {
     expect(parseAdvanceApplication({ payment_id: id(1), advance_id: id(2), payable_id: id(3), applied_on: "2026-02-31", amount: "400" })).toEqual({ ok: false, error: "La fecha de aplicación no es válida" });
     expect(parseAdvanceApplication({ payment_id: id(1), advance_id: id(2), payable_id: id(3), applied_on: "2026-11-12", amount: "0" })).toEqual({ ok: false, error: "El monto a aplicar debe ser mayor que cero" });
   });
+
+  it("rechaza importes subcentavo y fuera del rango de numeric(14, 2)", () => {
+    const base = { payment_id: id(1), advance_id: id(2), payable_id: id(3), applied_on: "2026-11-12" };
+    expect(parseAdvanceApplication({ ...base, amount: "10.005" })).toMatchObject({ ok: false });
+    expect(parseAdvanceApplication({ ...base, amount: "1000000000000" })).toMatchObject({ ok: false });
+    expect(parseAdvanceApplication({ ...base, amount: "999999999999.99" })).toMatchObject({ ok: true });
+  });
 });
 
 describe("registrar un anticipo", () => {
@@ -86,8 +94,40 @@ describe("registrar un anticipo", () => {
     expect(parseSupplierAdvance({ ...base, advance_date: "2026-02-30" })).toEqual({ ok: false, error: "La fecha del anticipo no es válida" });
   });
 
+  it("rechaza importes subcentavo y fuera del rango de numeric(14, 2)", () => {
+    expect(parseSupplierAdvance({ ...base, amount: "10.005" })).toMatchObject({ ok: false });
+    expect(parseSupplierAdvance({ ...base, amount: "1000000000000" })).toMatchObject({ ok: false });
+    expect(parseSupplierAdvance({ ...base, amount: "0.29" })).toMatchObject({ ok: true });
+    expect(parseSupplierAdvance({ ...base, amount: "999999999999.99" })).toMatchObject({ ok: true });
+  });
+
   it("conserva la tasa de un anticipo en dólares", () => {
     expect(parseSupplierAdvance({ ...base, exchange_rate: "58.25" })).toMatchObject({ ok: true, data: { exchangeRate: 58.25 } });
+  });
+
+  it("valida la tasa contra numeric(14, 6) sin redondear", () => {
+    expect(parseSupplierAdvance({ ...base, exchange_rate: "58.1234567" })).toMatchObject({ ok: false });
+    expect(parseSupplierAdvance({ ...base, exchange_rate: "58.123456" })).toMatchObject({ ok: true, data: { exchangeRate: 58.123456 } });
+    expect(parseSupplierAdvance({ ...base, exchange_rate: "99999999.999999" })).toMatchObject({ ok: true });
+    expect(parseSupplierAdvance({ ...base, exchange_rate: "100000000" })).toMatchObject({ ok: false });
+  });
+});
+
+describe("lectura de aplicaciones de anticipos", () => {
+  it("recorre todas las páginas en lugar de truncar en 5000", async () => {
+    const rows = Array.from({ length: 5_001 }, (_, index) => ({ advance_id: id(1), amount: 1 }));
+    const results = await fetchAllPages(async (from, to) => ({
+      data: rows.slice(from, to + 1),
+      error: null
+    }), "lectura fallida");
+    expect(results).toHaveLength(5_001);
+  });
+
+  it("falla cerrada si una página de aplicaciones no se pudo leer", async () => {
+    await expect(fetchAllPages(async () => ({
+      data: null,
+      error: new Error("lectura fallida")
+    }), "No se pudieron leer las aplicaciones de anticipos.")).rejects.toThrow("No se pudieron leer las aplicaciones de anticipos.");
   });
 });
 

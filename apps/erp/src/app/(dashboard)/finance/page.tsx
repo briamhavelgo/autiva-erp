@@ -5,8 +5,8 @@ import { PageHeader } from "@/components/page-header";
 import { installmentSettlement } from "@/lib/receivable-installments";
 import { FinanceClient } from "./finance-client";
 import type { PayablePaymentRow } from "./finance-forms";
-import type { SupplierAdvanceRow } from "./supplier-advances-section";
-import { advanceAvailable, advanceStatus } from "@/lib/supplier-advance";
+import type { AdvancePayableOption, SupplierAdvanceRow } from "./supplier-advances-section";
+import { advanceAvailable, advanceStatus, fetchAllPages } from "@/lib/supplier-advance";
 
 export default async function FinancePage() {
   const session = await requireActiveDealer();
@@ -32,14 +32,23 @@ export default async function FinancePage() {
   ]);
 
   if (payableSettlementTotalsError) throw new Error("No se pudieron leer los totales aplicados a las cuentas por pagar.");
-  const [{ data: advanceRows }, { data: advanceApplications }] = await Promise.all([
+  const [{ data: advanceRows, error: advanceRowsError }, advanceApplications] = await Promise.all([
     supabase.from("supplier_advances")
       .select("id, supplier_id, advance_date, amount, currency, method, reference, note, record_status, void_reason, suppliers!supplier_advances_supplier_fkey(name), bank_accounts(name), cash_boxes(name)")
       .order("advance_date", { ascending: false })
       .order("created_at", { ascending: false })
+      .order("id")
       .limit(200),
-    supabase.from("payments").select("advance_id, amount").not("advance_id", "is", null).eq("record_status", "active").limit(5000)
+    fetchAllPages((from, to) => supabase.from("payments")
+      .select("advance_id, amount")
+      .eq("dealer_id", session.profile.dealer_id!)
+      .not("advance_id", "is", null)
+      .eq("record_status", "active")
+      .order("created_at")
+      .order("id")
+      .range(from, to), "No se pudieron leer las aplicaciones de anticipos.")
   ]);
+  if (advanceRowsError) throw new Error("No se pudieron leer los anticipos a proveedores.");
   const appliedByAdvance = new Map<string, number>();
   for (const application of advanceApplications ?? []) {
     if (!application.advance_id) continue;
@@ -66,6 +75,19 @@ export default async function FinancePage() {
       application_id: randomUUID()
     };
   });
+  const supplierIdsWithAdvances = [...new Set((advanceRows ?? [])
+    .filter((advance) => advance.record_status === "active")
+    .map((advance) => advance.supplier_id))];
+  const advancePayableRows = supplierIdsWithAdvances.length
+    ? await fetchAllPages((from, to) => supabase.from("payables")
+      .select("id, description, supplier_id, currency, status, amount")
+      .eq("dealer_id", session.profile.dealer_id!)
+      .eq("status", "open")
+      .in("supplier_id", supplierIdsWithAdvances)
+      .order("created_at")
+      .order("id")
+      .range(from, to), "No se pudieron leer las cuentas por pagar elegibles para anticipos.")
+    : [];
   const movementIds = (txns ?? []).flatMap((transaction) => ["legacy", "manual", "audit_adjustment"].includes(transaction.origin_type) ? [transaction.id] : []);
   const transferIds = [...new Set((txns ?? []).flatMap((transaction) => transaction.transfer_group_id ? [transaction.transfer_group_id] : []))];
   const sourceIds = [...movementIds, ...transferIds];
@@ -97,6 +119,14 @@ export default async function FinancePage() {
     paymentsByPayable.set(payment.payable_id, [...(paymentsByPayable.get(payment.payable_id) ?? []), row]);
   }
   const paidByPayable = new Map((payableSettlementTotals ?? []).map((settlement) => [settlement.payable_id, Number(settlement.settled_amount)]));
+  const advancePayables: AdvancePayableOption[] = advancePayableRows.map((payable) => ({
+    id: payable.id,
+    description: payable.description,
+    supplier_id: payable.supplier_id,
+    currency: payable.currency,
+    status: payable.status,
+    remaining: Math.max(Number(payable.amount) - (paidByPayable.get(payable.id) ?? 0), 0)
+  }));
   const today = new Date().toISOString().slice(0, 10);
   const openBoxes = (boxes ?? []).filter((b) => b.is_active && b.open_at && !b.closed_at);
   const transferOptions = [
@@ -213,6 +243,7 @@ export default async function FinancePage() {
           };
         })}
         advances={advances}
+        advancePayables={advancePayables}
         newAdvanceId={randomUUID()}
         costCenters={costCenterOptions}
         supplierOptions={supplierOptions}
