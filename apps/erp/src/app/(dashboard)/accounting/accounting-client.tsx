@@ -4,7 +4,10 @@ import { useActionState, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
+import { NewJournalReasonDialog } from "@/components/new-journal-reason-dialog";
+import { QuickCreateLabel } from "@/components/quick-create-label";
 import { fmtDate, fmtMoney } from "@/lib/format";
+import { mergeCreatedNames } from "@/lib/quick-create";
 import { useToastAction } from "@/lib/use-toast-action";
 import { canEditModule } from "@/lib/permissions";
 import { EVENT_SOURCE_LABELS, EVENT_TYPE_LABELS, eventSourceLabel } from "@/lib/accounting-recovery";
@@ -13,7 +16,6 @@ import {
   createAccountingAccountAction,
   createAccountingPeriodAction,
   createJournalEntryAction,
-  createJournalReasonAction,
   cloneJournalEntryAction,
   deleteJournalEntryAction,
   postJournalEntryAction,
@@ -108,7 +110,8 @@ interface AccountingEvent {
 const EVENT_TYPES = [
   "sale_credit", "sale_cash", "cost_of_sale", "purchase_credit",
   "supplier_payment_withholding", "customer_collection", "consignment_sale",
-  "commission_accrued", "commission_paid", "interest_income", "transfer", "credit_note"
+  "commission_accrued", "commission_paid", "interest_income", "transfer", "credit_note",
+  "supplier_advance", "supplier_advance_application"
 ];
 
 const ROLE_LABELS: Record<string, string> = {
@@ -127,7 +130,8 @@ const ROLE_LABELS: Record<string, string> = {
   commission_expense: "Gasto por comisión",
   commission_payable: "Comisión por pagar",
   withholding_payable: "Retenciones por pagar",
-  interest_income: "Ingreso por interés"
+  interest_income: "Ingreso por interés",
+  supplier_advance: "Anticipos a proveedores"
 };
 
 interface JournalLineDraft {
@@ -152,7 +156,11 @@ function JournalEntryForm({
 }) {
   const create = useToastAction(createJournalEntryAction);
   const update = useToastAction(updateJournalEntryAction);
-  const reasonAction = useToastAction(createJournalReasonAction);
+  // Alta rápida (`docs/alta-rapida.md`): el motivo que falta se crea desde la etiqueta y queda seleccionado.
+  const [reasonDialogOpen, setReasonDialogOpen] = useState(false);
+  const [createdReasons, setCreatedReasons] = useState<string[]>([]);
+  const [reason, setReason] = useState(entry?.reason || "none");
+  const reasonOptions = mergeCreatedNames(reasons, createdReasons);
   const initialCurrency = entry?.lines[0]?.currency ?? "DOP";
   const [exchangeRate, setExchangeRate] = useState(entry?.lines[0]?.exchange_rate ? String(entry.lines[0].exchange_rate) : "");
   const [lines, setLines] = useState<JournalLineDraft[]>(entry
@@ -185,12 +193,12 @@ function JournalEntryForm({
             <Input id={`${entry?.id ?? "new"}-entry-description`} name="description" defaultValue={entry?.description} required />
           </div>
           <div className="space-y-1">
-            <Label htmlFor={`${entry?.id ?? "new"}-entry-reason`}>Motivo</Label>
-            <Select name="reason" defaultValue={entry?.reason || "none"}>
+            <QuickCreateLabel htmlFor={`${entry?.id ?? "new"}-entry-reason`} onCreate={() => setReasonDialogOpen(true)}>Motivo</QuickCreateLabel>
+            <Select name="reason" value={reason} onValueChange={setReason}>
               <SelectTrigger id={`${entry?.id ?? "new"}-entry-reason`}><SelectValue placeholder="Selecciona un motivo" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">Sin motivo</SelectItem>
-                {reasons.map((reason) => <SelectItem key={reason} value={reason}>{reason}</SelectItem>)}
+                {reasonOptions.map((name) => <SelectItem key={name} value={name}>{name}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
@@ -249,15 +257,14 @@ function JournalEntryForm({
           </div>
         </div>
       </form>
-      {!entry ? (
-        <form action={reasonAction.submit} className="flex flex-wrap items-end gap-2 border-t pt-3">
-          <div className="flex-1 space-y-1">
-            <Label htmlFor="new-journal-reason">Agregar motivo</Label>
-            <Input id="new-journal-reason" name="name" placeholder="Nuevo motivo" required />
-          </div>
-          <Button type="submit" size="sm" variant="outline" disabled={reasonAction.pending}>Agregar motivo</Button>
-        </form>
-      ) : null}
+      <NewJournalReasonDialog
+        open={reasonDialogOpen}
+        onOpenChange={setReasonDialogOpen}
+        onCreated={(name) => {
+          setCreatedReasons((current) => mergeCreatedNames(current, [name]));
+          setReason(name);
+        }}
+      />
     </div>
   );
 }

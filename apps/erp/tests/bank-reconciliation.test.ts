@@ -89,4 +89,20 @@ describe("bank reconciliation and cash flow (#48)", () => {
     expect(statement.netCashFlow).toBe(4500);
     expect(statement.rows).toHaveLength(3);
   });
+
+  it("muestra los anticipos a proveedores con su propio nombre y no con el código interno", () => {
+    const statement = buildCashFlowStatement([
+      { sourceType: "supplier_advance", debitCents: 0, creditCents: 25000 }
+    ]);
+
+    expect(statement.rows).toEqual([{ category: "Anticipos a proveedores", inflows: 0, outflows: 250, net: -250 }]);
+  });
+
+  it("clasifica el reverso de un anticipo dentro de anticipos a proveedores", () => {
+    const statement = buildCashFlowStatement([
+      { sourceType: "supplier_advance:reversal", debitCents: 25000, creditCents: 0 }
+    ]);
+
+    expect(statement.rows).toEqual([{ category: "Anticipos a proveedores", inflows: 250, outflows: 0, net: 250 }]);
+  });
 });

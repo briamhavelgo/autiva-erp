@@ -33,7 +33,7 @@ begin
     raise exception 'Only the server may refresh overdue receivables' using errcode = '42501';
   end if;
 
-  -- Mismo orden de bloqueo que cobrar y anular: primero las cuentas por cobrar.
+  -- Orden común de locks (T2 -> T3): primero cuentas por cobrar y luego sus cuotas en orden ascendente.
   perform 1
   from public.receivables r
   where r.status in ('active', 'defaulted')
@@ -41,6 +41,16 @@ begin
     and (p_receivable_id is null or r.id = p_receivable_id)
   order by r.id
   for update;
+
+  perform 1
+  from public.amortizations a
+  join public.receivables r on r.id = a.receivable_id and r.dealer_id = a.dealer_id
+  where r.status in ('active', 'defaulted')
+    and a.status in ('pending', 'overdue')
+    and (p_dealer_id is null or a.dealer_id = p_dealer_id)
+    and (p_receivable_id is null or a.receivable_id = p_receivable_id)
+  order by a.id
+  for update of a;
 
   with changed as (
     update public.amortizations a
@@ -114,7 +124,7 @@ grant execute on function public.refresh_receivable_overdue(uuid, uuid, date) to
 
 -- ---------------------------------------------------------------------------
 -- 2. Cobrar y anular cobros: una cuenta vencida sigue admitiendo cobros y su estado se recalcula
---    (copias de las funciones vigentes; solo cambia la comprobación del estado y la llamada final)
+--    (copias exactas de 20261204160000_receivable_receipts.sql; solo cambia el estado permitido y el recálculo)
 -- ---------------------------------------------------------------------------
 create or replace function public.record_receivable_payment(
   p_dealer_id uuid,
@@ -167,11 +177,17 @@ begin
 
   perform public.assert_finance_actor(p_dealer_id, p_actor_id);
 
+  -- T1b: serializa por payment_id antes de comprobar idempotencia o propiedad.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('receivable-payment:' || p_payment_id::text, 0)
+  );
+
   select * into v_existing_payment
   from public.payments p
   where p.id = p_payment_id;
   if found then
-    if v_existing_payment.dealer_id is distinct from p_dealer_id
+    if v_existing_payment.receipt_id is not null
+      or v_existing_payment.dealer_id is distinct from p_dealer_id
       or v_existing_payment.receivable_id is distinct from p_receivable_id
       or v_existing_payment.amount is distinct from p_amount
       or v_existing_payment.itbis_retained is distinct from p_itbis_retained
@@ -186,6 +202,7 @@ begin
     return p_payment_id;
   end if;
 
+  -- T2: cuenta por cobrar
   select * into v_receivable
   from public.receivables r
   where r.id = p_receivable_id and r.dealer_id = p_dealer_id
@@ -194,6 +211,7 @@ begin
     raise exception 'Receivable is not active for this dealer' using errcode = 'P0002';
   end if;
 
+  -- T3: cuota
   if p_amortization_id is not null then
     select * into v_amortization
     from public.amortizations a
@@ -216,6 +234,7 @@ begin
     raise exception 'Receipt exceeds the pending installment balance' using errcode = '23514';
   end if;
 
+  -- T5a: cuenta bancaria
   if p_bank_account_id is not null then
     select * into v_bank
     from public.bank_accounts b
@@ -232,6 +251,7 @@ begin
     end if;
   end if;
 
+  -- T5b: caja
   if p_cash_box_id is not null then
     select * into v_cash_box
     from public.cash_boxes c
@@ -318,7 +338,7 @@ create or replace function public.record_receivable_receipt(
   p_itbis_retained numeric,
   p_lines jsonb
 )
-returns uuid
+returns jsonb
 language plpgsql
 security definer
 set search_path = ''
@@ -328,6 +348,8 @@ declare
   v_amortization public.amortizations%rowtype;
   v_row record;
   v_ids uuid[] := '{}';
+  v_bank_ids uuid[] := '{}';
+  v_cash_ids uuid[] := '{}';
   v_total numeric := 0;
   v_payment_id uuid;
   v_amount numeric;
@@ -335,12 +357,15 @@ declare
   v_cash_box_id uuid;
   v_bank_account_id uuid;
   v_existing integer;
+  v_expected_mode text := case when p_amortization_id is not null then 'explicit' else 'auto' end;
+  v_receivable_currency public.currency;
 begin
   if auth.role() <> 'service_role' then
     raise exception 'Only the server receipt flow may record customer payments' using errcode = '42501';
   end if;
   if p_dealer_id is null or p_actor_id is null or p_receipt_id is null or p_receivable_id is null
     or p_payment_date is null or p_itbis_retained is null or p_itbis_retained < 0
+    or p_itbis_retained <> round(p_itbis_retained, 2) or p_itbis_retained > 999999999999.99
     or p_lines is null or jsonb_typeof(p_lines) <> 'array'
   then
     raise exception 'Invalid customer receipt details' using errcode = '22023';
@@ -351,7 +376,7 @@ begin
 
   perform public.assert_finance_actor(p_dealer_id, p_actor_id);
 
-  -- Cada línea: forma de pago válida, monto con dos decimales y el destino que le corresponde.
+  -- Cada línea: forma de pago válida, monto con dos decimales, rango numeric(14,2) y el destino que le corresponde.
   for v_row in
     select e.value as line from jsonb_array_elements(p_lines) as e(value)
   loop
@@ -368,6 +393,7 @@ begin
     end;
     v_method := v_row.line ->> 'method';
     if v_payment_id is null or v_amount is null or v_amount <= 0 or v_amount <> round(v_amount, 2)
+      or v_amount > 999999999999.99
       or v_method is null or v_method not in ('cash', 'transfer', 'card', 'check', 'other')
     then
       raise exception 'Invalid customer receipt details' using errcode = '22023';
@@ -385,30 +411,103 @@ begin
       raise exception 'The receipt repeats a payment line' using errcode = '22023';
     end if;
     v_ids := v_ids || v_payment_id;
+    if v_bank_account_id is not null and not (v_bank_account_id = any (v_bank_ids)) then
+      v_bank_ids := v_bank_ids || v_bank_account_id;
+    end if;
+    if v_cash_box_id is not null and not (v_cash_box_id = any (v_cash_ids)) then
+      v_cash_ids := v_cash_ids || v_cash_box_id;
+    end if;
     v_total := v_total + v_amount;
   end loop;
+  if v_total > 999999999999.99 then
+    raise exception 'Invalid customer receipt details' using errcode = '22023';
+  end if;
 
-  -- Reintento del mismo recibo: devuelve el existente si es idéntico, y rechaza uno distinto o anulado.
+  -- T1a: clave de recibo por dealer.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_dealer_id::text || ':receivable-receipt:' || p_receipt_id::text, 0)
+  );
+  -- T1b: locks de todos los payment_id en orden ascendente.
+  for v_payment_id in
+    select payment_id from unnest(v_ids) as ids(payment_id) order by payment_id
+  loop
+    perform pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended('receivable-payment:' || v_payment_id::text, 0)
+    );
+  end loop;
+
+  -- Reintento del mismo recibo: devuelve el existente solo si la representación canónica es idéntica y su modalidad es verificable.
   select count(*) into v_existing
   from public.payments p
   where p.dealer_id = p_dealer_id and p.receipt_id = p_receipt_id;
   if v_existing > 0 then
+    if exists (
+      select 1 from public.payments p
+      where p.dealer_id = p_dealer_id and p.receipt_id = p_receipt_id and p.record_status <> 'active'
+    ) then
+      raise exception 'Receipt idempotency key is already associated with different or voided data' using errcode = '23505';
+    end if;
+    if exists (
+      select 1 from public.payments p
+      where p.dealer_id = p_dealer_id and p.receipt_id = p_receipt_id
+        and (p.receipt_installment_mode is null or p.receipt_line_index is null)
+    ) then
+      raise exception 'Receipt installment selection mode cannot be verified; consult current receipt state' using errcode = '23505';
+    end if;
+
+    select r.currency into v_receivable_currency
+    from public.receivables r
+    where r.id = p_receivable_id and r.dealer_id = p_dealer_id;
+
     if v_existing <> jsonb_array_length(p_lines)
+      or (
+        select count(distinct p.amortization_id)
+        from public.payments p
+        where p.dealer_id = p_dealer_id and p.receipt_id = p_receipt_id
+      ) <> 1
       or exists (
         select 1 from public.payments p
         where p.dealer_id = p_dealer_id and p.receipt_id = p_receipt_id
-          and (p.record_status <> 'active' or not (p.id = any (v_ids)) or p.receivable_id is distinct from p_receivable_id)
+          and (
+            p.record_status <> 'active'
+            or not (p.id = any (v_ids))
+            or p.receivable_id is distinct from p_receivable_id
+            or p.created_by is distinct from p_actor_id
+            or p.receipt_installment_mode is distinct from v_expected_mode
+            or p.amortization_id is null
+            or (p_amortization_id is not null and p.amortization_id is distinct from p_amortization_id)
+            or p.currency is distinct from v_receivable_currency
+          )
+      )
+      or exists (
+        select 1
+        from jsonb_array_elements(p_lines) with ordinality as line(value, idx)
+        left join public.payments p
+          on p.id = (line.value ->> 'payment_id')::uuid
+          and p.dealer_id = p_dealer_id
+          and p.receipt_id = p_receipt_id
+        where p.id is null
+          or p.receipt_line_index is distinct from line.idx::smallint
+          or p.amount is distinct from (line.value ->> 'amount')::numeric
+          or p.itbis_retained is distinct from case when line.idx = 1 then p_itbis_retained else 0 end
+          or p.method is distinct from line.value ->> 'method'
+          or p.date is distinct from p_payment_date
+          or p.note is distinct from p_note
+          or p.cash_box_id is distinct from nullif(line.value ->> 'cash_box_id', '')::uuid
+          or p.bank_account_id is distinct from nullif(line.value ->> 'bank_account_id', '')::uuid
+          or p.reference is distinct from nullif(btrim(coalesce(line.value ->> 'reference', '')), '')
       )
     then
       raise exception 'Receipt idempotency key is already associated with different or voided data' using errcode = '23505';
     end if;
-    return p_receipt_id;
+    return jsonb_build_object('receipt_id', p_receipt_id, 'created', false);
   end if;
+  -- Propiedad estricta de payment_id: ningún pago existente (legacy, otro recibo u otro dealer) puede adoptarse.
   if exists (select 1 from public.payments p where p.id = any (v_ids)) then
     raise exception 'A payment of this receipt was already recorded outside of it' using errcode = '23505';
   end if;
 
-  -- Registrar y anular cobros se serializan sobre la cuenta por cobrar.
+  -- T2: cuenta por cobrar
   select * into v_receivable
   from public.receivables r
   where r.id = p_receivable_id and r.dealer_id = p_dealer_id
@@ -417,7 +516,7 @@ begin
     raise exception 'Receivable is not active for this dealer' using errcode = 'P0002';
   end if;
 
-  -- La cuota es una sola para todo el recibo: la elegida o la más antigua pendiente.
+  -- T3: cuota única para todo el recibo
   if p_amortization_id is not null then
     select * into v_amortization
     from public.amortizations a
@@ -437,6 +536,25 @@ begin
   if v_amortization.paid_amount + v_total + p_itbis_retained > v_amortization.amount + 0.005 then
     raise exception 'Receipt exceeds the pending installment balance' using errcode = '23514';
   end if;
+  if v_total + p_itbis_retained > 999999999999.99 then
+    raise exception 'Invalid customer receipt details' using errcode = '22023';
+  end if;
+
+  -- T5a -> T5b: pre-bloquea todas las cuentas bancarias y luego todas las cajas del recibo en orden ascendente por id.
+  if cardinality(v_bank_ids) > 0 then
+    perform 1
+    from public.bank_accounts b
+    where b.dealer_id = p_dealer_id and b.id = any (v_bank_ids)
+    order by b.id
+    for update;
+  end if;
+  if cardinality(v_cash_ids) > 0 then
+    perform 1
+    from public.cash_boxes c
+    where c.dealer_id = p_dealer_id and c.id = any (v_cash_ids)
+    order by c.id
+    for update;
+  end if;
 
   for v_row in
     select e.value as line, e.ordinality as idx
@@ -454,11 +572,13 @@ begin
       nullif(btrim(coalesce(v_row.line ->> 'reference', '')), '')
     );
     update public.payments
-    set receipt_id = p_receipt_id
+    set receipt_id = p_receipt_id,
+        receipt_installment_mode = v_expected_mode,
+        receipt_line_index = v_row.idx::smallint
     where id = v_payment_id and dealer_id = p_dealer_id;
   end loop;
 
-  return p_receipt_id;
+  return jsonb_build_object('receipt_id', p_receipt_id, 'created', true);
 end;
 $$;
 
@@ -480,6 +600,8 @@ declare
   v_payment public.payments%rowtype;
   v_receivable public.receivables%rowtype;
   v_amortization public.amortizations%rowtype;
+  v_tx_bank_id uuid;
+  v_tx_cash_id uuid;
   v_applied numeric(14, 2);
   v_new_paid numeric(14, 2);
   v_settled boolean;
@@ -496,6 +618,31 @@ begin
 
   perform public.assert_finance_actor(p_dealer_id, p_actor_id);
 
+  -- T1b
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('receivable-payment:' || p_payment_id::text, 0)
+  );
+
+  -- Lectura previa sin lock para descubrir T2/T3 antes de bloquear T4.
+  select * into v_payment from public.payments p
+  where p.id = p_payment_id and p.dealer_id = p_dealer_id;
+  if not found or v_payment.record_status <> 'active' or v_payment.receivable_id is null then
+    raise exception 'Payment is not active for this dealer' using errcode = 'P0002';
+  end if;
+
+  -- T2: cuenta por cobrar
+  select * into v_receivable from public.receivables r
+  where r.id = v_payment.receivable_id and r.dealer_id = p_dealer_id
+  for update;
+
+  -- T3: cuota
+  if v_payment.amortization_id is not null then
+    select * into v_amortization from public.amortizations a
+    where a.id = v_payment.amortization_id and a.receivable_id = v_payment.receivable_id and a.dealer_id = p_dealer_id
+    for update;
+  end if;
+
+  -- T4: pago
   select * into v_payment from public.payments p
   where p.id = p_payment_id and p.dealer_id = p_dealer_id
   for update;
@@ -512,22 +659,29 @@ begin
     raise exception 'This receipt does not record its installment and cannot be voided from the app' using errcode = '23514';
   end if;
 
-  -- Registrar y anular cobros se serializan sobre la cuenta por cobrar antes de recalcular sus saldos.
-  select * into v_receivable from public.receivables r
-  where r.id = v_payment.receivable_id and r.dealer_id = p_dealer_id
-  for update;
-  if not found or v_receivable.status = 'cancelled' then
+  if v_receivable.id is null or v_receivable.status = 'cancelled' then
     raise exception 'Receivable is not available for this dealer' using errcode = 'P0002';
   end if;
-
-  select * into v_amortization from public.amortizations a
-  where a.id = v_payment.amortization_id and a.receivable_id = v_payment.receivable_id and a.dealer_id = p_dealer_id
-  for update;
-  if not found then
+  if v_amortization.id is null then
     raise exception 'The installment of this receipt is not available' using errcode = 'P0002';
   end if;
   if v_amortization.status = 'adjusted' then
     raise exception 'The installment was adjusted and its receipts cannot be voided' using errcode = '23514';
+  end if;
+
+  -- T5a -> T5b -> T6 cuando hay movimiento enlazado
+  if v_payment.transaction_id is not null then
+    select t.bank_account_id, t.cash_box_id
+    into v_tx_bank_id, v_tx_cash_id
+    from public.transactions t
+    where t.id = v_payment.transaction_id and t.dealer_id = p_dealer_id;
+    if v_tx_bank_id is not null then
+      perform 1 from public.bank_accounts b where b.id = v_tx_bank_id and b.dealer_id = p_dealer_id for update;
+    end if;
+    if v_tx_cash_id is not null then
+      perform 1 from public.cash_boxes c where c.id = v_tx_cash_id and c.dealer_id = p_dealer_id for update;
+    end if;
+    perform 1 from public.transactions t where t.id = v_payment.transaction_id and t.dealer_id = p_dealer_id for update;
   end if;
 
   update public.payments
@@ -558,7 +712,7 @@ begin
       )
   where id = v_payment.receivable_id and dealer_id = p_dealer_id;
 
-  -- Recalcula el estado de vencimiento de la cuenta con el cobro ya aplicado.
+  -- Recalcula el estado de vencimiento de la cuenta con el cobro ya anulado.
   perform public.refresh_receivable_overdue(p_dealer_id, v_payment.receivable_id);
 end;
 $$;

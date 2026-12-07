@@ -6,12 +6,15 @@ import { FINANCE_LIST_CAP, readCappedRows } from "@/lib/read-paginated-rows";
 import { installmentSettlement } from "@/lib/receivable-installments";
 import { FinanceClient } from "./finance-client";
 import type { PayablePaymentRow } from "./finance-forms";
+import type { AdvancePayableOption, SupplierAdvanceRow } from "./supplier-advances-section";
+import { advanceAvailable, advanceStatus, fetchAllPages } from "@/lib/supplier-advance";
+import type { PayableBatchOption } from "./finance-forms";
 
 export default async function FinancePage() {
   const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: accounts }, { data: txns, truncated: txnsTruncated }, { data: boxes }, { data: receivables, truncated: receivablesTruncated }, { data: amortizations }, { data: payables, truncated: payablesTruncated }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: accountingAccounts }, { data: payablePayments }, { data: paymentEvents }, { data: concepts }, { data: payableSettlementTotals, error: payableSettlementTotalsError }] = await Promise.all([
+  const [{ data: accounts }, { data: txns, truncated: txnsTruncated }, { data: boxes }, { data: receivables, truncated: receivablesTruncated }, { data: amortizations }, { data: payables, truncated: payablesTruncated }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: accountingAccounts }, { data: payablePayments }, { data: paymentEvents }, { data: concepts }, { data: payableSettlementTotals, error: payableSettlementTotalsError }, { data: openSupplierPayables }, { data: paymentBatches }] = await Promise.all([
     supabase.from("bank_accounts").select("*").order("name"),
     readCappedRows((from, to) => supabase.from("transactions").select("*, bank_accounts(name), cash_boxes(name)").order("created_at", { ascending: false }).order("id").range(from, to), FINANCE_LIST_CAP),
     supabase.from("cash_boxes").select("*, branches(name)").order("name"),
@@ -25,13 +28,71 @@ export default async function FinancePage() {
     supabase.from("commissions").select("id, rate, amount, currency, status, created_at, sale_order_id, sale_orders(order_no), profiles!commissions_salesperson_id_fkey(full_name)").order("created_at", { ascending: false }).limit(500),
     supabase.from("branches").select("id, name, is_main").order("is_main", { ascending: false }),
     supabase.from("accounting_accounts").select("id, code, name").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true).eq("is_postable", true).order("code"),
-    supabase.from("payments").select("id, payable_id, date, amount, currency, method, reference, bank_account_id, cash_box_id").not("payable_id", "is", null).eq("record_status", "active").order("created_at", { ascending: false }).limit(1000),
+    supabase.from("payments").select("id, payable_id, date, amount, currency, method, reference, bank_account_id, cash_box_id, payment_batch_id").not("payable_id", "is", null).eq("record_status", "active").order("created_at", { ascending: false }).limit(1000),
     supabase.from("supplier_tax_document_payments").select("payment_id, itbis_retained, isr_retained").eq("record_status", "active").not("payment_id", "is", null).limit(1000),
     supabase.from("transaction_concepts").select("id, name, scope, direction, account_id").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true).order("name"),
-    supabase.rpc("get_payable_settlement_totals")
+    supabase.rpc("get_payable_settlement_totals"),
+    supabase.from("payables").select("id, description, amount, currency, due_date, supplier_id, supplier_tax_document_id, suppliers(name)").eq("status", "open").not("supplier_id", "is", null).order("due_date", { ascending: true, nullsFirst: false }).limit(500),
+    supabase.from("supplier_payment_batches").select("id, total_amount").eq("record_status", "active").order("created_at", { ascending: false }).limit(1000)
   ]);
 
   if (payableSettlementTotalsError) throw new Error("No se pudieron leer los totales aplicados a las cuentas por pagar.");
+  const [{ data: advanceRows, error: advanceRowsError }, advanceApplications] = await Promise.all([
+    supabase.from("supplier_advances")
+      .select("id, supplier_id, advance_date, amount, currency, method, reference, note, record_status, void_reason, suppliers!supplier_advances_supplier_fkey(name), bank_accounts(name), cash_boxes(name)")
+      .order("advance_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id")
+      .limit(200),
+    fetchAllPages((from, to) => supabase.from("payments")
+      .select("advance_id, amount")
+      .eq("dealer_id", session.profile.dealer_id!)
+      .not("advance_id", "is", null)
+      .eq("record_status", "active")
+      .order("created_at")
+      .order("id")
+      .range(from, to), "No se pudieron leer las aplicaciones de anticipos.")
+  ]);
+  if (advanceRowsError) throw new Error("No se pudieron leer los anticipos a proveedores.");
+  const appliedByAdvance = new Map<string, number>();
+  for (const application of advanceApplications ?? []) {
+    if (!application.advance_id) continue;
+    appliedByAdvance.set(application.advance_id, Math.round(((appliedByAdvance.get(application.advance_id) ?? 0) + Number(application.amount)) * 100) / 100);
+  }
+  const advances: SupplierAdvanceRow[] = (advanceRows ?? []).map((advance) => {
+    const amount = Number(advance.amount);
+    const applied = appliedByAdvance.get(advance.id) ?? 0;
+    return {
+      id: advance.id,
+      supplier_id: advance.supplier_id,
+      supplier: advance.suppliers?.name ?? null,
+      date: advance.advance_date,
+      amount,
+      applied,
+      available: advance.record_status === "voided" ? 0 : advanceAvailable(amount, applied),
+      currency: advance.currency,
+      method: advance.method,
+      reference: advance.reference,
+      source: advance.bank_accounts?.name ?? advance.cash_boxes?.name ?? null,
+      note: advance.note,
+      void_reason: advance.void_reason,
+      status: advanceStatus({ amount, applied, recordStatus: advance.record_status }),
+      application_id: randomUUID()
+    };
+  });
+  const supplierIdsWithAdvances = [...new Set((advanceRows ?? [])
+    .filter((advance) => advance.record_status === "active")
+    .map((advance) => advance.supplier_id))];
+  const advancePayableRows = supplierIdsWithAdvances.length
+    ? await fetchAllPages((from, to) => supabase.from("payables")
+      .select("id, description, supplier_id, currency, status, amount")
+      .eq("dealer_id", session.profile.dealer_id!)
+      .eq("status", "open")
+      .in("supplier_id", supplierIdsWithAdvances)
+      .order("created_at")
+      .order("id")
+      .range(from, to), "No se pudieron leer las cuentas por pagar elegibles para anticipos.")
+    : [];
   const movementIds = (txns ?? []).flatMap((transaction) => ["legacy", "manual", "audit_adjustment"].includes(transaction.origin_type) ? [transaction.id] : []);
   const transferIds = [...new Set((txns ?? []).flatMap((transaction) => transaction.transfer_group_id ? [transaction.transfer_group_id] : []))];
   const sourceIds = [...movementIds, ...transferIds];
@@ -44,6 +105,7 @@ export default async function FinancePage() {
   const supplierOptions = (suppliers ?? []).map((s) => ({ id: s.id, name: s.name }));
   const bankNameById = new Map((accounts ?? []).map((a) => [a.id, a.name]));
   const boxNameById = new Map((boxes ?? []).map((b) => [b.id, b.name]));
+  const batchTotalById = new Map((paymentBatches ?? []).map((batch) => [batch.id, Number(batch.total_amount)]));
   const supplierPaymentEvents = new Map((paymentEvents ?? []).map((e) => [e.payment_id, e]));
   const paymentsByPayable = new Map<string, PayablePaymentRow[]>();
   for (const payment of payablePayments ?? []) {
@@ -58,12 +120,37 @@ export default async function FinancePage() {
       reference: payment.reference,
       source: payment.bank_account_id ? bankNameById.get(payment.bank_account_id) ?? null : payment.cash_box_id ? boxNameById.get(payment.cash_box_id) ?? null : null,
       itbis_retained: Number(event?.itbis_retained ?? 0),
-      isr_retained: Number(event?.isr_retained ?? 0)
+      isr_retained: Number(event?.isr_retained ?? 0),
+      batch_id: payment.payment_batch_id,
+      batch_total: payment.payment_batch_id ? batchTotalById.get(payment.payment_batch_id) ?? null : null
     };
     paymentsByPayable.set(payment.payable_id, [...(paymentsByPayable.get(payment.payable_id) ?? []), row]);
   }
   const paidByPayable = new Map((payableSettlementTotals ?? []).map((settlement) => [settlement.payable_id, Number(settlement.settled_amount)]));
+  const advancePayables: AdvancePayableOption[] = advancePayableRows.map((payable) => ({
+    id: payable.id,
+    description: payable.description,
+    supplier_id: payable.supplier_id,
+    currency: payable.currency,
+    status: payable.status,
+    remaining: Math.max(Number(payable.amount) - (paidByPayable.get(payable.id) ?? 0), 0)
+  }));
   const today = new Date().toISOString().slice(0, 10);
+  const batchPayables: PayableBatchOption[] = (openSupplierPayables ?? []).flatMap((p) => {
+    const remaining = Math.round((Number(p.amount) - (paidByPayable.get(p.id) ?? 0)) * 100) / 100;
+    if (!p.supplier_id || remaining <= 0) return [];
+    return [{
+      id: p.id,
+      description: p.description,
+      supplier_id: p.supplier_id,
+      supplier: p.suppliers?.name ?? "Proveedor",
+      currency: p.currency,
+      remaining,
+      due_date: p.due_date,
+      linked_document_id: p.supplier_tax_document_id,
+      taxDocuments: (taxDocuments ?? []).filter((document) => document.supplier_id === p.supplier_id && document.currency === p.currency).map((document) => ({ id: document.id, ncf: document.ncf, currency: document.currency, exchange_rate: Number(document.exchange_rate) }))
+    }];
+  });
   const openBoxes = (boxes ?? []).filter((b) => b.is_active && b.open_at && !b.closed_at);
   const transferOptions = [
     ...(accounts ?? []).map((a) => ({ value: `bank:${a.id}`, label: `Banco · ${a.name} (${a.currency})`, currency: a.currency })),
@@ -178,6 +265,13 @@ export default async function FinancePage() {
             today
           };
         })}
+        advances={advances}
+        advancePayables={advancePayables}
+        newAdvanceId={randomUUID()}
+        batchPayables={batchPayables}
+        batchId={randomUUID()}
+        batchDealerId={session.profile.dealer_id!}
+        batchActorId={session.user.id}
         costCenters={costCenterOptions}
         supplierOptions={supplierOptions}
         branches={(branches ?? []).map((b) => ({ id: b.id, name: b.name, is_main: b.is_main }))}

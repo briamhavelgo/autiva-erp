@@ -20,7 +20,8 @@ export type AccountRole =
   | "commission_expense"
   | "commission_payable"
   | "withholding_payable"
-  | "interest_income";
+  | "interest_income"
+  | "supplier_advance";
 
 export type SettlementRole = Extract<AccountRole, "cash" | "bank">;
 
@@ -65,7 +66,9 @@ export type StandardPostingEventType =
   | "commission_paid"
   | "interest_income"
   | "transfer"
-  | "credit_note";
+  | "credit_note"
+  | "supplier_advance"
+  | "supplier_advance_application";
 
 interface PostingEventBase {
   currency: PostingCurrency;
@@ -108,7 +111,8 @@ const ACCOUNT_ROLES = new Set<AccountRole>([
   "commission_expense",
   "commission_payable",
   "withholding_payable",
-  "interest_income"
+  "interest_income",
+  "supplier_advance"
 ]);
 
 const RULES: Record<StandardPostingEventType, readonly RuleLine[]> = {
@@ -141,6 +145,16 @@ const RULES: Record<StandardPostingEventType, readonly RuleLine[]> = {
   customer_collection: [
     { role: "settlement", side: "debit" },
     { role: "accounts_receivable", side: "credit" }
+  ],
+  // Anticipo entregado a un proveedor: sale de banco o caja y queda como saldo a su favor.
+  supplier_advance: [
+    { role: "supplier_advance", side: "debit" },
+    { role: "settlement", side: "credit" }
+  ],
+  // Se aplica el anticipo a una cuenta por pagar: no mueve dinero.
+  supplier_advance_application: [
+    { role: "accounts_payable", side: "debit" },
+    { role: "supplier_advance", side: "credit" }
   ],
   consignment_sale: [
     { role: "accounts_receivable", side: "debit" },

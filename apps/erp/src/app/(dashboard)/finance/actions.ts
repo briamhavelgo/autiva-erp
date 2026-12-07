@@ -9,10 +9,13 @@ import { withPermission } from "@/lib/server-action";
 import { payableErrorMessage } from "@/lib/payable-edit";
 import { installmentSettlement } from "@/lib/receivable-installments";
 import { receiptDestination, receiptErrorMessage } from "@/lib/receivable-receipt";
-import { hasCentPrecision, MAX_RECEIPT_LINES } from "@/lib/receivable-receipt-lines";
+import { isValidMonetaryAmount, MAX_RECEIPT_LINES, parseMonetaryInput } from "@/lib/receivable-receipt-lines";
 import { receiptLineId } from "@/lib/receivable-receipt-ids";
 import { parseSupplierPayment, supplierPaymentErrorMessage } from "@/lib/supplier-payment";
+import { batchPaymentId } from "@/lib/supplier-payment-batch-ids";
+import { batchTotals, buildBatchRpcLines, parseSupplierPaymentBatch } from "@/lib/supplier-payment-batch";
 import { parseTransactionSource } from "@/lib/transaction-source";
+import { advanceErrorMessage, parseAdvanceApplication, parseSupplierAdvance } from "@/lib/supplier-advance";
 
 function isValidDate(value: string) {
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -645,7 +648,123 @@ export const voidSupplierPaymentAction = withPermission("finance", async (formDa
   revalidatePath("/finance");
   revalidatePath("/finance/expenses");
   revalidatePath("/impuestos/606");
-  return { success: "Pago anulado: el saldo vuelve a la cuenta por pagar y el dinero al banco o a la caja" };
+  return { success: "Pago anulado: el saldo vuelve a la cuenta por pagar" };
+});
+
+// Paga varias facturas de un proveedor con un solo pago: un pago por factura (con sus retenciones y 606) y un solo
+// movimiento del banco o la caja por el total. Todo o nada; reintentar el mismo envío no duplica nada.
+export const registerSupplierBatchPaymentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const raw: Record<string, string> = {};
+  for (const [key, value] of formData.entries()) if (typeof value === "string") raw[key] = value;
+
+  const parsed = parseSupplierPaymentBatch(raw);
+  if (!parsed.ok) return { error: parsed.error, notWritten: true };
+  const batch = parsed.data;
+
+  const supabase = await createSupabaseServerClient();
+  const { data: existingBatch, error: batchReadError } = await supabase.from("supplier_payment_batches")
+    .select("id")
+    .eq("dealer_id", dealerId)
+    .eq("id", batch.batchId)
+    .maybeSingle();
+  if (batchReadError) return { error: "No se pudo verificar el intento previo. Intenta de nuevo", notWritten: true };
+  const { data: payables, error: payablesError } = await supabase.from("payables")
+    .select("id, currency, supplier_id")
+    .in("id", batch.lines.map((line) => line.payableId))
+    .eq("dealer_id", dealerId);
+  if (payablesError || !payables || payables.length !== batch.lines.length) {
+    return { error: "Alguna cuenta por pagar ya no está disponible. Actualiza la pantalla e intenta de nuevo", notWritten: true };
+  }
+  if (new Set(payables.map((payable) => payable.supplier_id)).size !== 1 || !payables[0]?.supplier_id) {
+    return { error: "Todas las facturas de un pago deben ser del mismo proveedor", notWritten: true };
+  }
+  if (new Set(payables.map((payable) => payable.currency)).size !== 1) {
+    return { error: "Todas las facturas de un pago deben estar en la misma moneda", notWritten: true };
+  }
+  const currency = payables[0].currency;
+
+  const built = buildBatchRpcLines(batch, currency, (payableId) => batchPaymentId(batch.batchId, payableId));
+  if (!built.ok) return { error: built.error, notWritten: true };
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("record_supplier_batch_payment", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_batch_id: batch.batchId,
+    p_payment_date: batch.paidAt,
+    p_method: batch.method,
+    p_note: batch.note,
+    p_lines: built.lines,
+    p_cash_box_id: batch.cashBoxId,
+    p_bank_account_id: batch.bankAccountId,
+    p_reference: batch.reference
+  });
+  if (error) return { error: supplierPaymentErrorMessage(error) };
+
+  const total = batchTotals(batch.lines).paid;
+  if (!existingBatch) {
+    await logAudit({
+      action: "create",
+      entity: "supplier_payment_batch",
+      entityId: batch.batchId,
+      meta: {
+        supplier_id: payables[0].supplier_id,
+        payable_ids: batch.lines.map((line) => line.payableId),
+        total,
+        method: batch.method,
+        bank_account_id: batch.bankAccountId,
+        cash_box_id: batch.cashBoxId
+      },
+      dealerId
+    });
+  }
+  revalidatePath("/finance");
+  revalidatePath("/finance/expenses");
+  revalidatePath("/finance/suppliers/[id]", "page");
+  revalidatePath("/impuestos/606");
+  return { success: `Pago registrado: ${batch.lines.length} facturas por ${total.toFixed(2)} ${currency}` };
+});
+
+// La fila se consulta con RLS y también se restringe al actor que la creó; ausencia no confirma que el intento falló.
+export const getSupplierBatchAttemptStatusAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const batchId = String(formData.get("batch_id") ?? "").trim();
+  if (!z.string().uuid().safeParse(batchId).success) return { error: "No se pudo comprobar el intento pendiente" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: batch, error } = await supabase.from("supplier_payment_batches")
+    .select("id, record_status")
+    .eq("dealer_id", dealerId)
+    .eq("created_by", userId)
+    .eq("id", batchId)
+    .maybeSingle();
+  if (error) return { error: "No se pudo comprobar el intento pendiente" };
+  if (!batch) return { success: "pending" };
+  return { success: batch.record_status === "voided" ? "registered:voided" : "registered:active" };
+});
+
+// Anula el pago completo de varias facturas: devuelve el saldo a cada cuenta por pagar, el dinero al banco o a la caja
+// (una sola vez) y reversa los asientos.
+export const voidSupplierBatchAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const batchId = String(formData.get("batch_id") ?? "").trim();
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!z.string().uuid().safeParse(batchId).success) return { error: "Pago no encontrado" };
+  if (reason.length < 5) return { error: "Indica un motivo de al menos cinco caracteres" };
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("void_supplier_payment_batch", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_batch_id: batchId,
+    p_reason: reason
+  });
+  if (error) return { error: supplierPaymentErrorMessage(error) };
+
+  await logAudit({ action: "status_change", entity: "supplier_payment_batch", entityId: batchId, meta: { record_status: "voided", reason }, dealerId });
+  revalidatePath("/finance");
+  revalidatePath("/finance/expenses");
+  revalidatePath("/finance/suppliers/[id]", "page");
+  revalidatePath("/impuestos/606");
+  return { success: "Pago anulado: cada factura recupera su saldo y el dinero vuelve al banco o a la caja" };
 });
 
 const receiptLineSchema = z.object({
@@ -707,11 +826,18 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
   const receipt = parsed.data;
   const paidDate = new Date(`${receipt.paid_at}T00:00:00.000Z`);
   if (Number.isNaN(paidDate.getTime()) || paidDate.toISOString().slice(0, 10) !== receipt.paid_at) return { error: "La fecha del cobro no es válida" };
+  const rawItbis = readText("itbis_retained");
+  if ((rawItbis !== "" && parseMonetaryInput(rawItbis) === null) || !isValidMonetaryAmount(receipt.itbis_retained, { allowZero: true })) {
+    return { error: "El ITBIS retenido debe ser un monto válido con hasta dos decimales" };
+  }
 
   const lines = [];
   for (const [index, line] of receipt.lines.entries()) {
     const label = receipt.lines.length > 1 ? `Forma de pago ${index + 1}: ` : "";
-    if (!hasCentPrecision(line.amount)) return { error: `${label}el monto admite hasta dos decimales` };
+    const rawLineAmount = (rawLines[index] as Record<string, unknown> | undefined)?.amount;
+    if (parseMonetaryInput(rawLineAmount) === null || !isValidMonetaryAmount(line.amount)) {
+      return { error: `${label}el monto admite hasta dos decimales` };
+    }
     const destination = receiptDestination(line.method);
     if (destination === "cash_box" && !line.cash_box_id) return { error: `${label}selecciona la caja donde entra el efectivo` };
     if (destination === "bank_account" && !line.bank_account_id) return { error: `${label}selecciona la cuenta bancaria donde entra el cobro` };
@@ -727,6 +853,17 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
   const received = lines.reduce((sum, line) => sum + Math.round(line.amount * 100), 0) / 100;
 
   const supabase = await createSupabaseServerClient();
+  const hasExistingReceipt = async () => {
+    const { data: existingLine, error: existingError } = await supabase
+      .from("payments")
+      .select("id")
+      .eq("dealer_id", dealerId)
+      .eq("receipt_id", receipt.receipt_id)
+      .limit(1)
+      .maybeSingle();
+    return Boolean(existingError || existingLine);
+  };
+
   const { data: receivable, error: receivableError } = await supabase
     .from("receivables")
     .select("id, status")
@@ -734,7 +871,7 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
     .eq("dealer_id", dealerId)
     .maybeSingle();
   if (receivableError || !receivable) return { error: "La cuenta por cobrar no existe o no está disponible" };
-  if (receivable.status === "paid" || receivable.status === "cancelled") {
+  if ((receivable.status === "paid" || receivable.status === "cancelled") && !(await hasExistingReceipt())) {
     return { error: "La cuenta por cobrar está cerrada y no admite cobros" };
   }
 
@@ -751,11 +888,13 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
     const remaining = Number(amortization.amount) - Number(amortization.paid_amount ?? 0);
     const settlement = installmentSettlement(amortization.status, remaining);
     if (settlement === "adjusted") return { error: "La cuota fue ajustada y ya no admite cobros" };
-    if (settlement !== "collectible") return { error: "La cuota está saldada o no admite cobros" };
+    if (settlement !== "collectible" && !(await hasExistingReceipt())) {
+      return { error: "La cuota está saldada o no admite cobros" };
+    }
   }
 
   const adminSupabase = createSupabaseAdminClient();
-  const { error } = await adminSupabase.rpc("record_receivable_receipt", {
+  const { data, error } = await adminSupabase.rpc("record_receivable_receipt", {
     p_dealer_id: dealerId,
     p_actor_id: userId,
     p_receipt_id: receipt.receipt_id,
@@ -768,19 +907,22 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
   });
   if (error) return { error: receiptErrorMessage(error) };
 
-  await logAudit({
-    action: "create",
-    entity: "receivable_receipt",
-    entityId: receipt.receipt_id,
-    meta: {
-      receivable_id: receipt.receivable_id,
-      amortization_id: receipt.amortization_id,
-      amount: received,
-      itbis_retained: receipt.itbis_retained,
-      lines: lines.map((line) => ({ payment_id: line.payment_id, method: line.method, amount: line.amount, cash_box_id: line.cash_box_id, bank_account_id: line.bank_account_id }))
-    },
-    dealerId
-  });
+  const created = typeof data === "object" && data !== null && "created" in data && (data as { created?: unknown }).created === true;
+  if (created) {
+    await logAudit({
+      action: "create",
+      entity: "receivable_receipt",
+      entityId: receipt.receipt_id,
+      meta: {
+        receivable_id: receipt.receivable_id,
+        amortization_id: receipt.amortization_id,
+        amount: received,
+        itbis_retained: receipt.itbis_retained,
+        lines: lines.map((line) => ({ payment_id: line.payment_id, method: line.method, amount: line.amount, cash_box_id: line.cash_box_id, bank_account_id: line.bank_account_id }))
+      },
+      dealerId
+    });
+  }
   revalidatePath("/finance");
   revalidatePath(`/finance/receivables/${receipt.receivable_id}`);
   revalidatePath("/impuestos/declaraciones");
@@ -841,4 +983,94 @@ export const payCommissionAction = withPermission("finance", async (formData: Fo
   revalidatePath("/finance");
   revalidatePath("/sales");
   return { success: "Comisión marcada como pagada" };
+});
+
+// Entrega un anticipo a un proveedor: sale de un banco o de una caja y queda como saldo a su favor.
+export const registerSupplierAdvanceAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const raw: Record<string, string> = {};
+  for (const [key, value] of formData.entries()) if (typeof value === "string") raw[key] = value;
+  const parsed = parseSupplierAdvance(raw);
+  if (!parsed.ok) return { error: parsed.error };
+  const advance = parsed.data;
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("record_supplier_advance", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_advance_id: advance.advanceId,
+    p_supplier_id: advance.supplierId,
+    p_amount: advance.amount,
+    p_advance_date: advance.advanceDate,
+    p_method: advance.method,
+    p_note: advance.note,
+    p_exchange_rate: advance.exchangeRate,
+    p_cash_box_id: advance.cashBoxId,
+    p_bank_account_id: advance.bankAccountId,
+    p_reference: advance.reference
+  });
+  if (error) return { error: advanceErrorMessage(error, "No se pudo registrar el anticipo") };
+
+  await logAudit({
+    action: "create",
+    entity: "supplier_advance",
+    entityId: advance.advanceId,
+    meta: { supplier_id: advance.supplierId, amount: advance.amount, method: advance.method, bank_account_id: advance.bankAccountId, cash_box_id: advance.cashBoxId },
+    dealerId
+  });
+  revalidatePath("/finance");
+  return { success: "Anticipo registrado: el dinero salió del banco o de la caja y queda a favor del proveedor" };
+});
+
+// Aplica un anticipo a una cuenta por pagar del mismo proveedor y moneda. No mueve dinero: baja el saldo de la cuenta.
+export const applySupplierAdvanceAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const raw: Record<string, string> = {};
+  for (const [key, value] of formData.entries()) if (typeof value === "string") raw[key] = value;
+  const parsed = parseAdvanceApplication(raw);
+  if (!parsed.ok) return { error: parsed.error };
+  const application = parsed.data;
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("apply_supplier_advance", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_payment_id: application.paymentId,
+    p_advance_id: application.advanceId,
+    p_payable_id: application.payableId,
+    p_amount: application.amount,
+    p_applied_on: application.appliedOn,
+    p_note: application.note
+  });
+  if (error) return { error: advanceErrorMessage(error, "No se pudo aplicar el anticipo") };
+
+  await logAudit({
+    action: "create",
+    entity: "supplier_advance_application",
+    entityId: application.paymentId,
+    meta: { advance_id: application.advanceId, payable_id: application.payableId, amount: application.amount },
+    dealerId
+  });
+  revalidatePath("/finance");
+  revalidatePath("/finance/expenses");
+  return { success: "Anticipo aplicado a la cuenta por pagar" };
+});
+
+// Anula un anticipo sin aplicaciones activas: el dinero vuelve al banco o a la caja y se reversa el asiento.
+export const voidSupplierAdvanceAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const advanceId = String(formData.get("advance_id") ?? "").trim();
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!z.string().uuid().safeParse(advanceId).success) return { error: "Anticipo no encontrado" };
+  if (reason.length < 5) return { error: "Indica un motivo de al menos cinco caracteres" };
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("void_supplier_advance", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_advance_id: advanceId,
+    p_reason: reason
+  });
+  if (error) return { error: advanceErrorMessage(error, "No se pudo anular el anticipo") };
+
+  await logAudit({ action: "status_change", entity: "supplier_advance", entityId: advanceId, meta: { record_status: "voided", reason }, dealerId });
+  revalidatePath("/finance");
+  return { success: "Anticipo anulado: el dinero vuelve al banco o a la caja" };
 });
