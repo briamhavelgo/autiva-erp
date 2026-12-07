@@ -126,7 +126,8 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
   credit: "Crédito",
   barter: "Permuta",
   credit_note: "Nota de crédito",
-  mixed: "Mixto"
+  mixed: "Mixto",
+  advance: "Anticipo aplicado"
 };
 
 export function RecordPayablePayment({
@@ -268,7 +269,7 @@ export function PayablePaymentsDialog({ payments, remainingLabel }: { payments: 
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Pagos registrados</DialogTitle>
-          <DialogDescription>{remainingLabel}. Anular un pago devuelve el saldo a la cuenta por pagar, el dinero al banco o a la caja y reversa el asiento.</DialogDescription>
+          <DialogDescription>{remainingLabel}. Anular un pago devuelve el saldo a la cuenta por pagar y reversa el asiento; si el dinero salió de un banco o de una caja, vuelve ahí, y si es un anticipo aplicado, el monto vuelve al anticipo.</DialogDescription>
         </DialogHeader>
         <ul className="divide-y rounded-md border text-sm">
           {payments.map((payment) => (
