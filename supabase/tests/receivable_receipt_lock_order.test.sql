@@ -159,11 +159,11 @@ select ok(pg_temp.rl_wait_until_blocked('rl1_b'), 'recibo mixto espera T5a sin i
 
 -- A completa `transfer_funds` (banco -> caja) tomando cash_id (T5b) y confirma
 select is(
-  (select t.ok from rl_ids i, dblink('rl1_a', format(
-    'with r as (select public.transfer_funds(%L, %L, %L, null, null, %L, 200, ''2026-10-02'', ''T1'', 1)) select 1',
+  (select dblink_exec('rl1_a', format(
+    'select public.transfer_funds(%L, %L, %L, null, null, %L, 200, ''2026-10-02'', ''T1'', 1)',
     i.dealer_id, i.actor_id, i.bank_id, i.cash_id
-  )) as t(ok integer)),
-  1,
+  )) from rl_ids i),
+  'SELECT 1',
   'transferencia banco->caja completa sin deadlock'
 );
 select is(dblink_exec('rl1_a', 'commit'), 'COMMIT', 'sesión A confirma');
@@ -212,7 +212,7 @@ select is(
 );
 
 select dblink_send_query('rl2_b', (select format(
-  'with r as (select public.transfer_funds(%L, %L, null, %L, %L, null, 100, ''2026-10-03'', ''T2'', 1)) select 1',
+  'select 1 from public.transfer_funds(%L, %L, null, %L, %L, null, 100, ''2026-10-03'', ''T2'', 1)',
   i.dealer_id, i.actor_id, i.cash_id, i.bank_id
 ) from rl_ids i));
 select ok(pg_temp.rl_wait_until_blocked('rl2_b'), 'transferencia caja->banco espera orden T5a->T5b');
@@ -333,15 +333,15 @@ select dblink_exec('rl5_a', 'set request.jwt.claims = ''{"role":"service_role"}'
 select dblink_exec('rl5_b', 'set request.jwt.claims = ''{"role":"service_role"}''; set lock_timeout = ''10s''; begin;');
 
 select is(
-  (select t.ok from rl_ids i, dblink('rl5_a', format(
-    'with r as (select public.void_receivable_receipt(%L, %L, %L, ''Anular conc 1'')) select 1',
+  (select dblink_exec('rl5_a', format(
+    'select public.void_receivable_receipt(%L, %L, %L, ''Anular conc 1'')',
     i.dealer_id, i.actor_id, i.receipt_1_id
-  )) as t(ok integer)),
-  1,
+  )) from rl_ids i),
+  'SELECT 1',
   'sesión A anula recibo 1 sin confirmar'
 );
 select dblink_send_query('rl5_b', (select format(
-  'with r as (select public.void_transfer(%L, %L, %L, ''Anular trans T2'')) select 1',
+  'select 1 from public.void_transfer(%L, %L, %L, ''Anular trans T2'')',
   i.dealer_id, i.actor_id,
   (select t.transfer_group_id from public.transactions t where t.dealer_id = i.dealer_id and t.note = 'T2' limit 1)
 ) from rl_ids i));
@@ -375,11 +375,11 @@ select dblink_exec('rl6_a', 'set request.jwt.claims = ''{"role":"service_role"}'
 select dblink_exec('rl6_b', 'set request.jwt.claims = ''{"role":"service_role"}''; set lock_timeout = ''10s''; begin;');
 
 select is(
-  (select t.ok from rl_ids i, dblink('rl6_a', format(
-    'with r as (select public.void_receivable_payment(%L, %L, %L, ''Anular legacy'')) select 1',
+  (select dblink_exec('rl6_a', format(
+    'select public.void_receivable_payment(%L, %L, %L, ''Anular legacy'')',
     i.dealer_id, i.actor_id, i.pay_legacy_id
-  )) as t(ok integer)),
-  1,
+  )) from rl_ids i),
+  'SELECT 1',
   'sesión A anula cobro legacy sin confirmar'
 );
 select dblink_send_query('rl6_b', (select format(
