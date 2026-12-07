@@ -12,7 +12,7 @@ export const PAYABLES_AGING_HEADERS = [
 ] as const;
 
 export const PAYABLES_STATEMENT_HEADERS = [
-  "Fecha", "Tipo", "Proveedor", "Cuenta por pagar", "Concepto", "Vencimiento", "Método", "Moneda", "Cargo", "Abono", "Saldo"
+  "Fecha", "Tipo", "Proveedor", "Cuenta por pagar", "Concepto", "Vencimiento", "Método", "Moneda", "Cargo", "Abono", "Saldo", "Referencia", "Pago en lote"
 ] as const;
 
 export interface PayableSource {
@@ -33,6 +33,10 @@ export interface PayablePaymentSource {
   date: string;
   amount: number;
   method: string;
+  /** Cheque, transferencia o referencia del pago. */
+  reference?: string | null;
+  /** Los pagos del mismo lote comparten este identificador. */
+  batch_id?: string | null;
 }
 
 /** Anticipo entregado a un proveedor (solo los vigentes); `applied` es lo que ya se aplicó a cuentas por pagar. */
@@ -80,6 +84,15 @@ export interface PayablesStatementRow {
   /** Disminuye lo que se debe (pago o retención aplicada). */
   credit_amount: number;
   balance_amount: number;
+  reference: string;
+  /** Código corto de lote, vacío si el pago no pertenece a un lote. */
+  batch: string;
+  batch_id: string | null;
+}
+
+/** Código corto y estable del lote para leerlo en el estado de cuenta. */
+export function batchShortCode(batchId: string): string {
+  return batchId.replace(/-/g, "").slice(0, 8).toUpperCase();
 }
 
 const NO_SUPPLIER = "Sin proveedor";
@@ -200,7 +213,7 @@ export function buildPayablesStatementRows(input: {
     };
     events.push({
       ...base, id: `payable:${payable.id}`, date: drLocalDate(payable.created_at), type: "payable",
-      method: "", debit_amount: payable.amount, credit_amount: 0
+      method: "", debit_amount: payable.amount, credit_amount: 0, reference: "", batch: "", batch_id: null
     });
 
     const payments = paymentsByPayable.get(payable.id) ?? [];
@@ -210,7 +223,8 @@ export function buildPayablesStatementRows(input: {
       events.push({
         ...base, id: `payment:${payment.id}`, date: payment.date,
         type: payment.method === ADVANCE_PAYMENT_METHOD ? "advance_application" : "payment",
-        method: payment.method, debit_amount: 0, credit_amount: payment.amount
+        method: payment.method, debit_amount: 0, credit_amount: payment.amount,
+        reference: payment.reference ?? "", batch: payment.batch_id ? batchShortCode(payment.batch_id) : "", batch_id: payment.batch_id ?? null
       });
     }
 
@@ -219,7 +233,7 @@ export function buildPayablesStatementRows(input: {
       const lastPayment = payments.reduce((latest, payment) => (payment.date > latest ? payment.date : latest), "");
       events.push({
         ...base, id: `retention:${payable.id}`, date: lastPayment || drLocalDate(payable.created_at), type: "retention",
-        method: "", debit_amount: 0, credit_amount: fromCents(retained)
+        method: "", debit_amount: 0, credit_amount: fromCents(retained), reference: "", batch: "", batch_id: null
       });
     }
   }
@@ -230,11 +244,13 @@ export function buildPayablesStatementRows(input: {
     events.push({
       id: `advance:${advance.id}`, date: advance.date, type: "advance", supplier: advance.supplier ?? NO_SUPPLIER, payable_id: null,
       description: `Anticipo sin aplicar: disponible ${fromCents(available).toFixed(2)} de ${advance.amount.toFixed(2)}`,
-      due_date: null, method: advance.method, currency: advance.currency, debit_amount: 0, credit_amount: 0
+      due_date: null, method: advance.method, currency: advance.currency, debit_amount: 0, credit_amount: 0,
+      reference: "", batch: "", batch_id: null
     });
   }
 
-  events.sort((a, b) => a.date.localeCompare(b.date) || TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || a.id.localeCompare(b.id));
+  // Los pagos de un mismo lote quedan juntos dentro del día.
+  events.sort((a, b) => a.date.localeCompare(b.date) || TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || (a.batch_id ?? "").localeCompare(b.batch_id ?? "") || a.id.localeCompare(b.id));
 
   const running = new Map<string, number>();
   return events.map((event) => {
@@ -264,7 +280,7 @@ export function toPayablesStatementCsv(rows: readonly PayablesStatementRow[]): s
     PAYABLES_STATEMENT_HEADERS,
     rows.map((row) => [
       row.date, PAYABLES_STATEMENT_TYPE_LABELS[row.type], row.supplier, row.payable_id ?? "", row.description, row.due_date ?? "",
-      row.method, row.currency, row.debit_amount, row.credit_amount, row.balance_amount
+      row.method, row.currency, row.debit_amount, row.credit_amount, row.balance_amount, row.reference, row.batch
     ])
   );
 }
@@ -377,7 +393,7 @@ export async function fetchPayablesStatementReport(
   ]);
   const payableIds = payables.map((payable) => payable.id);
   const paymentGroups = await Promise.all(splitIntoChunks(payableIds, 500).map((ids) => readRows((from, to) => supabase.from("payments")
-    .select("id, payable_id, date, amount, method")
+    .select("id, payable_id, date, amount, method, reference, payment_batch_id")
     .eq("dealer_id", dealerId)
     .eq("record_status", "active")
     .in("payable_id", ids)
@@ -391,7 +407,9 @@ export async function fetchPayablesStatementReport(
       payable_id: row.payable_id,
       date: row.date,
       amount: Number(row.amount),
-      method: row.method
+      method: row.method,
+      reference: row.reference,
+      batch_id: row.payment_batch_id
     }));
   return buildPayablesStatementRows({ payables, payments, settledById, advances });
 }
