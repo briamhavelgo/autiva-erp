@@ -4,14 +4,14 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Button, Input, Label } from "@autiva/ui/components";
+import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
 import { RoleGate } from "@/components/role-gate";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { triggerDownload } from "@/lib/templates/excel-generator";
 import type { Dgii606DocumentIssue } from "@/lib/dgii-606";
-import { recordSupplierTax606ReportAction, voidSupplierTaxDocumentAction, voidSupplierTaxPaymentAction } from "./actions";
+import { recordSupplierTax606ReportAction, updateSupplierEcfStatusAction, voidSupplierTaxDocumentAction, voidSupplierTaxPaymentAction } from "./actions";
 
 export interface SupplierTaxDocumentRow {
   id: string;
@@ -55,6 +55,12 @@ export interface SupplierTax606ReportRow {
   submitted_at: string | null;
   receipt_file_path: string | null;
 }
+
+const ECF_STATUS_LABELS: Record<string, string> = {
+  pending_review: "e-CF pendiente de verificación manual",
+  accepted: "e-CF marcado manualmente como aceptado",
+  rejected: "e-CF marcado manualmente como rechazado"
+};
 
 const PREVALIDATION_STATUS_LABELS: Record<string, string> = {
   pending: "Pendiente",
@@ -134,7 +140,7 @@ export function Ncf606Client({
     {
       key: "status",
       header: "Estado",
-      cell: (row) => row.record_status === "voided" ? "Anulado en Autiva" : row.ncf.startsWith("E") ? row.ecf_status : "Registrado"
+      cell: (row) => row.record_status === "voided" ? "Anulado en Autiva" : row.ncf.startsWith("E") ? (ECF_STATUS_LABELS[row.ecf_status] ?? row.ecf_status) : "Registrado"
     },
     {
       key: "payments",
@@ -187,6 +193,33 @@ export function Ncf606Client({
       cell: (row) => row.record_status === "voided" ? "-" : (
         <div className="flex justify-end gap-2">
           <RoleGate role={role} module="ncf">
+            {row.ncf.startsWith("E") ? (
+              <FormDialog
+                title="Registrar estado del e-CF"
+                description="Registra manualmente el estado del comprobante. Esto no consulta ni confirma una respuesta de DGII. Solo los e-CF marcados como aceptados entran al archivo 606."
+                action={updateSupplierEcfStatusAction}
+                submitLabel="Guardar estado"
+                hiddenInputs={[{ name: "document_id", value: row.id }]}
+                trigger={<Button size="sm" variant="outline">Estado e-CF</Button>}
+              >
+                <div className="grid gap-2">
+                  <Label>Estado *</Label>
+                  <Select name="ecf_status" defaultValue={row.ecf_status === "not_applicable" ? "pending_review" : row.ecf_status}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="pending_review">Pendiente de verificación manual</SelectItem>
+                      <SelectItem value="accepted">Marcado manualmente como aceptado</SelectItem>
+                      <SelectItem value="rejected">Marcado manualmente como rechazado</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor={`ecf-track-${row.id}`}>TrackID (opcional)</Label>
+                  <Input id={`ecf-track-${row.id}`} name="ecf_track_id" maxLength={200} />
+                  <p className="text-xs text-muted-foreground">Déjalo vacío para conservar el TrackID actual.</p>
+                </div>
+              </FormDialog>
+            ) : null}
             <FormDialog
               title="Anular registro interno"
               description="No anula el NCF ante DGII. Conserva el historial y excluye este registro de nuevos reportes."

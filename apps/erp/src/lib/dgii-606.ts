@@ -176,7 +176,7 @@ export function buildDgii606Report(input: {
     if (!document.source_file_path && !document.ncf.startsWith("B17")) issues.push(`${document.ncf}: adjunta la factura soporte antes de exportar.`);
     if (!isValidDgiiNcf(document.ncf)) issues.push(`${document.ncf}: NCF inválido.`);
     if (document.modified_ncf && !isValidDgiiNcf(document.modified_ncf)) issues.push(`${document.ncf}: el NCF modificado es inválido.`);
-    if (document.ncf.startsWith("E") && document.ecf_status !== "accepted") issues.push(`${document.ncf}: verifica en DGII que el e-CF esté aceptado.`);
+    if (document.ncf.startsWith("E") && document.ecf_status !== "accepted") issues.push(`${document.ncf}: verifica en DGII que el e-CF esté aceptado y actualiza su estado con el botón «Estado e-CF» de la lista.`);
     if (!document.ncf.startsWith("B17") && (!document.supplier_document || ![1, 2].includes(document.supplier_document_type ?? 0))) {
       issues.push(`${document.ncf}: falta tipo o número de RNC/cédula del proveedor.`);
     }

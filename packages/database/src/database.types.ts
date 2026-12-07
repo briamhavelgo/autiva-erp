@@ -8874,6 +8874,18 @@ export type Database = {
         }
         Returns: Json
       }
+      update_supplier_tax_document_ecf_status: {
+        Args: {
+          p_actor_id: string
+          p_dealer_id: string
+          p_document_id: string
+          p_expected_status: string
+          p_expected_track_id: string | null
+          p_status: string
+          p_track_id: string | null
+        }
+        Returns: boolean
+      }
       save_ecf_policy: {
         Args: { p_dealer_id: string; p_disable?: string[]; p_sequences: Json }
         Returns: Json

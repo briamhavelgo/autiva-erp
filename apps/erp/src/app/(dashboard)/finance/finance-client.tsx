@@ -20,6 +20,7 @@ import {
   CommissionPayButton,
   PayablePaymentsDialog,
   RecordPayablePayment,
+  RecordSupplierBatchPayment,
   ReceiptDialog,
   TransferDialog,
   VoidTransactionButton,
@@ -31,6 +32,7 @@ import {
   type BankAccountOption,
   type BranchOption,
   type CashBoxOption,
+  type PayableBatchOption,
   type PayablePaymentRow,
   type SupplierTaxDocumentOption,
   type TransferOption
@@ -507,6 +509,10 @@ export function FinanceClient({
   advances,
   advancePayables,
   newAdvanceId,
+  batchPayables,
+  batchId,
+  batchDealerId,
+  batchActorId,
   commissions,
   accountingAccounts,
   concepts: initialConcepts,
@@ -527,6 +533,12 @@ export function FinanceClient({
   advances: SupplierAdvanceRow[];
   advancePayables: AdvancePayableOption[];
   newAdvanceId: string;
+  /** Cuentas por pagar abiertas con proveedor, para pagar varias con un solo pago. */
+  batchPayables: PayableBatchOption[];
+  /** Clave del próximo pago en lote: un reintento del mismo envío no lo duplica. */
+  batchId: string;
+  batchDealerId: string;
+  batchActorId: string;
   commissions: CommissionRow[];
   accountingAccounts: AccountingAccountOption[];
   concepts: TransactionConceptOption[];
@@ -812,6 +824,17 @@ export function FinanceClient({
             <div className="flex flex-wrap items-center gap-2">
             <Button asChild variant="outline"><Link href="/finance/expenses">Facturas de gasto</Link></Button>
             <Button asChild variant="outline"><Link href="/finance/suppliers">Proveedores</Link></Button>
+            <RoleGate role={role} module="finance">
+              <RecordSupplierBatchPayment
+                batchId={batchId}
+                dealerId={batchDealerId}
+                actorId={batchActorId}
+                payables={batchPayables}
+                cashBoxes={cashBoxOptions}
+                bankAccounts={bankAccountOptions}
+                today={today}
+              />
+            </RoleGate>
             <RoleGate role={role} module="finance">
               <FormDialog
                 title="Nueva cuenta por pagar"
