@@ -333,8 +333,8 @@ export const updateSupplierEcfStatusAction = withPermission("ncf", async (formDa
   if (!status.success) return { error: "Selecciona un estado de e-CF válido" };
   if (trackId.length > 200) return { error: "El TrackID no puede exceder 200 caracteres" };
 
-  const adminSupabase = createSupabaseAdminClient();
-  const { data: current, error: readError } = await adminSupabase.from("supplier_tax_documents")
+  const supabase = await createSupabaseServerClient();
+  const { data: current, error: readError } = await supabase.from("supplier_tax_documents")
     .select("id, ncf, ecf_status, ecf_track_id, record_status")
     .eq("id", id)
     .eq("dealer_id", dealerId)
@@ -344,26 +344,19 @@ export const updateSupplierEcfStatusAction = withPermission("ncf", async (formDa
   if (!current.ncf.startsWith("E")) return { error: "El estado de e-CF solo aplica a comprobantes electrónicos (serie E)" };
   if (current.ecf_status === status.data && (!trackId || trackId === current.ecf_track_id)) return { success: "El estado del e-CF ya estaba actualizado" };
 
-  const { data: updated, error } = await adminSupabase.from("supplier_tax_documents")
-    .update({ ecf_status: status.data, ...(trackId ? { ecf_track_id: trackId } : {}) })
-    .eq("id", id)
-    .eq("dealer_id", dealerId)
-    .eq("record_status", "active")
-    .eq("ecf_status", current.ecf_status)
-    .select("id")
-    .maybeSingle();
+  const { data: updated, error } = await supabase.rpc("update_supplier_tax_document_ecf_status", {
+    p_document_id: id,
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_expected_status: current.ecf_status,
+    p_expected_track_id: current.ecf_track_id,
+    p_status: status.data,
+    p_track_id: trackId || null
+  });
   if (error) return { error: error.message };
   if (!updated) return { error: "El documento cambió mientras se procesaba; recarga la lista." };
-
-  await logAudit({
-    action: "status_change",
-    entity: "supplier_tax_document",
-    entityId: id,
-    meta: { ecf_status: { from: current.ecf_status, to: status.data }, ...(trackId ? { ecf_track_id_updated: true } : {}), actor_id: userId },
-    dealerId
-  });
   revalidatePath("/impuestos/606");
-  return { success: "Estado del e-CF actualizado" };
+  return { success: "Estado del e-CF registrado manualmente" };
 });
 
 export const voidSupplierTaxPaymentAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {

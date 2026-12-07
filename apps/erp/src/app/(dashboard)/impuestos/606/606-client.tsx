@@ -56,9 +56,9 @@ export interface SupplierTax606ReportRow {
 }
 
 const ECF_STATUS_LABELS: Record<string, string> = {
-  pending_review: "e-CF pendiente de verificar",
-  accepted: "e-CF aceptado en DGII",
-  rejected: "e-CF rechazado por DGII"
+  pending_review: "e-CF pendiente de verificación manual",
+  accepted: "e-CF marcado manualmente como aceptado",
+  rejected: "e-CF marcado manualmente como rechazado"
 };
 
 const PREVALIDATION_STATUS_LABELS: Record<string, string> = {
@@ -186,8 +186,8 @@ export function Ncf606Client({
           <RoleGate role={role} module="ncf">
             {row.ncf.startsWith("E") ? (
               <FormDialog
-                title="Estado del e-CF en DGII"
-                description="Confirma en DGII el estado del comprobante. Solo los e-CF aceptados entran al archivo 606."
+                title="Registrar estado del e-CF"
+                description="Registra manualmente el estado del comprobante. Esto no consulta ni confirma una respuesta de DGII. Solo los e-CF marcados como aceptados entran al archivo 606."
                 action={updateSupplierEcfStatusAction}
                 submitLabel="Guardar estado"
                 hiddenInputs={[{ name: "document_id", value: row.id }]}
@@ -198,9 +198,9 @@ export function Ncf606Client({
                   <Select name="ecf_status" defaultValue={row.ecf_status === "not_applicable" ? "pending_review" : row.ecf_status}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="pending_review">Pendiente de verificar</SelectItem>
-                      <SelectItem value="accepted">Aceptado en DGII</SelectItem>
-                      <SelectItem value="rejected">Rechazado por DGII</SelectItem>
+                      <SelectItem value="pending_review">Pendiente de verificación manual</SelectItem>
+                      <SelectItem value="accepted">Marcado manualmente como aceptado</SelectItem>
+                      <SelectItem value="rejected">Marcado manualmente como rechazado</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
