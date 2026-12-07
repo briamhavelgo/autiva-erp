@@ -1,6 +1,9 @@
 /** Máximo de formas de pago de un recibo (el mismo límite que `record_receivable_receipt`). */
 export const MAX_RECEIPT_LINES = 10;
 
+/** Monto máximo representable en `numeric(14, 2)` (`payments`). */
+export const MAX_MONETARY_AMOUNT = 999_999_999_999.99;
+
 const toCents = (value: number) => Math.round(value * 100);
 
 /** Suma los montos escritos de las líneas, en centavos exactos; un monto vacío o inválido cuenta como cero. */
@@ -25,6 +28,14 @@ export function newReceiptLineAmount(limit: number, lines: { amount: string }[])
 /** ¿El monto tiene como máximo dos decimales? */
 export function hasCentPrecision(amount: number): boolean {
   return Number.isFinite(amount) && Math.abs(amount * 100 - Math.round(amount * 100)) < 1e-6;
+}
+
+/** Valida precisión de centavos y rango almacenado en `numeric(14, 2)` sin redondear silenciosamente. */
+export function isValidMonetaryAmount(amount: number, options: { allowZero?: boolean } = {}): boolean {
+  if (!Number.isFinite(amount)) return false;
+  if (options.allowZero ? amount < 0 : amount <= 0) return false;
+  if (amount > MAX_MONETARY_AMOUNT) return false;
+  return hasCentPrecision(amount);
 }
 
 export interface ReceiptLineInfo {

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   groupReceiptPayments,
   hasCentPrecision,
+  isValidMonetaryAmount,
+  MAX_MONETARY_AMOUNT,
   newReceiptLineAmount,
   receiptLinesRemaining,
   receiptLinesTotal,
@@ -31,6 +33,23 @@ describe("totales de un recibo con varias formas de pago", () => {
     expect(hasCentPrecision(10.25)).toBe(true);
     expect(hasCentPrecision(0.1 + 0.2)).toBe(true);
     expect(hasCentPrecision(10.005)).toBe(false);
+  });
+
+  it("valida precisión de centavos y rango máximo representable en payments", () => {
+    expect(MAX_MONETARY_AMOUNT).toBe(999_999_999_999.99);
+    expect(isValidMonetaryAmount(10.0)).toBe(true);
+    expect(isValidMonetaryAmount(0)).toBe(false);
+    expect(isValidMonetaryAmount(0, { allowZero: true })).toBe(true);
+    expect(isValidMonetaryAmount(10.005)).toBe(false);
+    expect(isValidMonetaryAmount(10.005, { allowZero: true })).toBe(false);
+    expect(isValidMonetaryAmount(999_999_999_999.99)).toBe(true);
+    expect(isValidMonetaryAmount(999_999_999_999.99, { allowZero: true })).toBe(true);
+    expect(isValidMonetaryAmount(1_000_000_000_000.0)).toBe(false);
+    expect(isValidMonetaryAmount(1_000_000_000_000.0, { allowZero: true })).toBe(false);
+    expect(isValidMonetaryAmount(-1, { allowZero: true })).toBe(false);
+    expect(isValidMonetaryAmount(Number.NaN, { allowZero: true })).toBe(false);
+    expect(isValidMonetaryAmount(Number.POSITIVE_INFINITY)).toBe(false);
+    expect(receiptLinesTotal([{ amount: "100.10" }, { amount: "200.20" }, { amount: "0.05" }])).toBe(300.35);
   });
 });
 

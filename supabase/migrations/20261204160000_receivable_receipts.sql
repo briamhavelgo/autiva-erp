@@ -5,7 +5,8 @@
 -- y a anularlos uno por uno.
 --
 -- Ahora:
---   1. `payments.receipt_id` agrupa las líneas de un mismo recibo.
+--   1. `payments.receipt_id` agrupa las líneas de un mismo recibo, junto con la modalidad de cuota
+--      (`receipt_installment_mode`: `explicit` o `auto`) y la posición de línea (`receipt_line_index`).
 --   2. `record_receivable_receipt` registra todas las líneas del recibo en una sola transacción, sobre una misma
 --      cuota. Cada línea es un cobro de `record_receivable_payment` (su movimiento de banco o de caja, su asiento y
 --      su idempotencia no cambian); si una falla no se guarda ninguna. El ITBIS retenido va en la primera línea.
@@ -15,10 +16,28 @@
 -- Los cobros anteriores no tienen recibo y se siguen anulando como hasta ahora.
 
 -- ---------------------------------------------------------------------------
--- 1. Recibo al que pertenece cada línea de cobro
+-- 1. Recibo al que pertenece cada línea de cobro y modalidad durable
 -- ---------------------------------------------------------------------------
 alter table public.payments
-  add column if not exists receipt_id uuid;
+  add column if not exists receipt_id uuid,
+  add column if not exists receipt_installment_mode text,
+  add column if not exists receipt_line_index smallint;
+
+do $$
+begin
+  alter table public.payments
+    add constraint payments_receipt_installment_mode_check
+    check (receipt_installment_mode is null or (receipt_id is not null and receipt_installment_mode in ('explicit', 'auto')));
+exception when duplicate_object then null;
+end $$;
+
+do $$
+begin
+  alter table public.payments
+    add constraint payments_receipt_line_index_check
+    check (receipt_line_index is null or (receipt_id is not null and receipt_line_index between 1 and 10));
+exception when duplicate_object then null;
+end $$;
 
 create index if not exists payments_receipt_idx
   on public.payments (dealer_id, receipt_id)
@@ -28,6 +47,8 @@ create index if not exists payments_receipt_idx
 -- 2. Registrar un recibo con varias líneas
 --    p_lines: [{ payment_id, method, amount, cash_box_id?, bank_account_id?, reference? }]
 -- ---------------------------------------------------------------------------
+drop function if exists public.record_receivable_receipt(uuid, uuid, uuid, uuid, uuid, date, text, numeric, jsonb);
+
 create or replace function public.record_receivable_receipt(
   p_dealer_id uuid,
   p_actor_id uuid,
@@ -39,7 +60,7 @@ create or replace function public.record_receivable_receipt(
   p_itbis_retained numeric,
   p_lines jsonb
 )
-returns uuid
+returns jsonb
 language plpgsql
 security definer
 set search_path = ''
@@ -56,12 +77,15 @@ declare
   v_cash_box_id uuid;
   v_bank_account_id uuid;
   v_existing integer;
+  v_expected_mode text := case when p_amortization_id is not null then 'explicit' else 'auto' end;
+  v_receivable_currency public.currency;
 begin
   if auth.role() <> 'service_role' then
     raise exception 'Only the server receipt flow may record customer payments' using errcode = '42501';
   end if;
   if p_dealer_id is null or p_actor_id is null or p_receipt_id is null or p_receivable_id is null
     or p_payment_date is null or p_itbis_retained is null or p_itbis_retained < 0
+    or p_itbis_retained <> round(p_itbis_retained, 2) or p_itbis_retained > 999999999999.99
     or p_lines is null or jsonb_typeof(p_lines) <> 'array'
   then
     raise exception 'Invalid customer receipt details' using errcode = '22023';
@@ -72,7 +96,7 @@ begin
 
   perform public.assert_finance_actor(p_dealer_id, p_actor_id);
 
-  -- Cada línea: forma de pago válida, monto con dos decimales y el destino que le corresponde.
+  -- Cada línea: forma de pago válida, monto con dos decimales, rango numeric(14,2) y el destino que le corresponde.
   for v_row in
     select e.value as line from jsonb_array_elements(p_lines) as e(value)
   loop
@@ -89,6 +113,7 @@ begin
     end;
     v_method := v_row.line ->> 'method';
     if v_payment_id is null or v_amount is null or v_amount <= 0 or v_amount <> round(v_amount, 2)
+      or v_amount > 999999999999.99
       or v_method is null or v_method not in ('cash', 'transfer', 'card', 'check', 'other')
     then
       raise exception 'Invalid customer receipt details' using errcode = '22023';
@@ -108,22 +133,88 @@ begin
     v_ids := v_ids || v_payment_id;
     v_total := v_total + v_amount;
   end loop;
+  if v_total > 999999999999.99 then
+    raise exception 'Invalid customer receipt details' using errcode = '22023';
+  end if;
 
-  -- Reintento del mismo recibo: devuelve el existente si es idéntico, y rechaza uno distinto o anulado.
+  -- La clave se scopea por dealer igual que la búsqueda del recibo; serializa antes de releer para evitar dobles inserts.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_dealer_id::text || ':receivable-receipt:' || p_receipt_id::text, 0)
+  );
+  -- El RPC de línea toma este lock antes de la cuenta por cobrar; tomar todos en orden evita invertir ese orden.
+  for v_payment_id in
+    select payment_id from unnest(v_ids) as ids(payment_id) order by payment_id
+  loop
+    perform pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended('receivable-payment:' || v_payment_id::text, 0)
+    );
+  end loop;
+
+  -- Reintento del mismo recibo: devuelve el existente solo si la representación canónica es idéntica y su modalidad es verificable.
   select count(*) into v_existing
   from public.payments p
   where p.dealer_id = p_dealer_id and p.receipt_id = p_receipt_id;
   if v_existing > 0 then
+    if exists (
+      select 1 from public.payments p
+      where p.dealer_id = p_dealer_id and p.receipt_id = p_receipt_id and p.record_status <> 'active'
+    ) then
+      raise exception 'Receipt idempotency key is already associated with different or voided data' using errcode = '23505';
+    end if;
+    if exists (
+      select 1 from public.payments p
+      where p.dealer_id = p_dealer_id and p.receipt_id = p_receipt_id
+        and (p.receipt_installment_mode is null or p.receipt_line_index is null)
+    ) then
+      raise exception 'Receipt installment selection mode cannot be verified; consult current receipt state' using errcode = '23505';
+    end if;
+
+    select r.currency into v_receivable_currency
+    from public.receivables r
+    where r.id = p_receivable_id and r.dealer_id = p_dealer_id;
+
     if v_existing <> jsonb_array_length(p_lines)
+      or (
+        select count(distinct p.amortization_id)
+        from public.payments p
+        where p.dealer_id = p_dealer_id and p.receipt_id = p_receipt_id
+      ) <> 1
       or exists (
         select 1 from public.payments p
         where p.dealer_id = p_dealer_id and p.receipt_id = p_receipt_id
-          and (p.record_status <> 'active' or not (p.id = any (v_ids)) or p.receivable_id is distinct from p_receivable_id)
+          and (
+            p.record_status <> 'active'
+            or not (p.id = any (v_ids))
+            or p.receivable_id is distinct from p_receivable_id
+            or p.created_by is distinct from p_actor_id
+            or p.receipt_installment_mode is distinct from v_expected_mode
+            or p.amortization_id is null
+            or (p_amortization_id is not null and p.amortization_id is distinct from p_amortization_id)
+            or p.currency is distinct from v_receivable_currency
+          )
+      )
+      or exists (
+        select 1
+        from jsonb_array_elements(p_lines) with ordinality as line(value, idx)
+        left join public.payments p
+          on p.id = (line.value ->> 'payment_id')::uuid
+          and p.dealer_id = p_dealer_id
+          and p.receipt_id = p_receipt_id
+        where p.id is null
+          or p.receipt_line_index is distinct from line.idx::smallint
+          or p.amount is distinct from (line.value ->> 'amount')::numeric
+          or p.itbis_retained is distinct from case when line.idx = 1 then p_itbis_retained else 0 end
+          or p.method is distinct from line.value ->> 'method'
+          or p.date is distinct from p_payment_date
+          or p.note is distinct from p_note
+          or p.cash_box_id is distinct from nullif(line.value ->> 'cash_box_id', '')::uuid
+          or p.bank_account_id is distinct from nullif(line.value ->> 'bank_account_id', '')::uuid
+          or p.reference is distinct from nullif(btrim(coalesce(line.value ->> 'reference', '')), '')
       )
     then
       raise exception 'Receipt idempotency key is already associated with different or voided data' using errcode = '23505';
     end if;
-    return p_receipt_id;
+    return jsonb_build_object('receipt_id', p_receipt_id, 'created', false);
   end if;
   if exists (select 1 from public.payments p where p.id = any (v_ids)) then
     raise exception 'A payment of this receipt was already recorded outside of it' using errcode = '23505';
@@ -158,6 +249,9 @@ begin
   if v_amortization.paid_amount + v_total + p_itbis_retained > v_amortization.amount + 0.005 then
     raise exception 'Receipt exceeds the pending installment balance' using errcode = '23514';
   end if;
+  if v_total + p_itbis_retained > 999999999999.99 then
+    raise exception 'Invalid customer receipt details' using errcode = '22023';
+  end if;
 
   for v_row in
     select e.value as line, e.ordinality as idx
@@ -175,11 +269,13 @@ begin
       nullif(btrim(coalesce(v_row.line ->> 'reference', '')), '')
     );
     update public.payments
-    set receipt_id = p_receipt_id
+    set receipt_id = p_receipt_id,
+        receipt_installment_mode = v_expected_mode,
+        receipt_line_index = v_row.idx::smallint
     where id = v_payment_id and dealer_id = p_dealer_id;
   end loop;
 
-  return p_receipt_id;
+  return jsonb_build_object('receipt_id', p_receipt_id, 'created', true);
 end;
 $$;
 
