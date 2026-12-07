@@ -19,6 +19,15 @@ import {
   SUPPLIER_TYPES,
   supplierBalances
 } from "@/lib/supplier-profile";
+import {
+  CREDIT_NOTE_STATUS_LABELS,
+  CREDIT_NOTE_STATUS_VARIANTS,
+  DOCUMENT_KIND_LABELS,
+  creditNoteAvailable,
+  creditNoteStatus,
+  supplierDocumentTotal,
+  type SupplierDocumentKind
+} from "@/lib/supplier-credit-note";
 import { SupplierProfileDialog } from "../supplier-profile-dialog";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -49,7 +58,7 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
       : Promise.resolve({ data: null, error: null }),
     supabase
       .from("supplier_tax_documents")
-      .select("id, ncf, issue_date, currency, record_status, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip")
+      .select("id, ncf, issue_date, currency, record_status, document_kind, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip")
       .eq("dealer_id", dealerId)
       .eq("supplier_id", id)
       .order("issue_date", { ascending: false })
@@ -64,6 +73,22 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
     supabase.rpc("get_payable_settlement_totals")
   ]);
   if (bankResult.error || documentsResult.error || payablesResult.error || totalsResult.error) throw new Error("No se pudo cargar la ficha del proveedor.");
+
+  // Notas de crédito del proveedor: lo que queda sin aplicar es crédito a su favor.
+  const creditNotes = (documentsResult.data ?? []).filter((document) => document.document_kind === "credit_note" && document.record_status === "active");
+  const noteApplications = creditNotes.length
+    ? await supabase.from("payments").select("credit_note_id, amount").eq("dealer_id", dealerId).eq("record_status", "active").in("credit_note_id", creditNotes.map((note) => note.id))
+    : { data: [], error: null };
+  if (noteApplications.error) throw new Error("No se pudieron leer las aplicaciones de las notas de crédito.");
+  const appliedByNote = new Map<string, number>();
+  for (const application of noteApplications.data ?? []) {
+    if (application.credit_note_id) appliedByNote.set(application.credit_note_id, (appliedByNote.get(application.credit_note_id) ?? 0) + Number(application.amount));
+  }
+  const creditByCurrency = new Map<string, number>();
+  for (const note of creditNotes) {
+    const available = creditNoteAvailable(supplierDocumentTotal(note), appliedByNote.get(note.id) ?? 0);
+    if (available > 0) creditByCurrency.set(note.currency, Math.round(((creditByCurrency.get(note.currency) ?? 0) + available) * 100) / 100);
+  }
 
   const settledByPayable = new Map((totalsResult.data ?? []).map((row) => [row.payable_id, Number(row.settled_amount)]));
   const payables = (payablesResult.data ?? []).map((payable) => ({
@@ -154,6 +179,13 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
             <p className="text-sm text-muted-foreground">No debe nada: no tiene cuentas por pagar abiertas.</p>
           )}
           <p className="mt-1 text-xs text-muted-foreground">Es la suma de lo pendiente de sus cuentas por pagar abiertas; coincide con Finanzas → Por pagar.</p>
+          {creditByCurrency.size ? (
+            <p className="mt-3 text-sm">
+              <span className="font-medium">Crédito a favor por notas de crédito sin aplicar:</span>{" "}
+              {[...creditByCurrency].map(([currency, amount]) => fmtMoney(amount, currency)).join(" · ")}
+              <span className="block text-xs text-muted-foreground">No está descontado del saldo de arriba: se descuenta al aplicar la nota a una cuenta por pagar (Finanzas → Por pagar).</span>
+            </p>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -178,16 +210,21 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
                   return (
                     <TableRow key={document.id}>
                       <TableCell>{fmtDate(document.issue_date)}</TableCell>
-                      <TableCell className="font-mono text-xs">{document.ncf}</TableCell>
-                      <TableCell className="text-right">{fmtMoney(total, document.currency)}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {document.ncf}
+                        {document.document_kind !== "invoice" ? <Badge variant="outline" className="ml-2">{DOCUMENT_KIND_LABELS[document.document_kind as SupplierDocumentKind]}</Badge> : null}
+                      </TableCell>
+                      <TableCell className="text-right">{document.document_kind === "credit_note" ? `-${fmtMoney(total, document.currency)}` : fmtMoney(total, document.currency)}</TableCell>
                       <TableCell>
                         {document.record_status === "voided"
                           ? <Badge variant="outline">Anulada</Badge>
+                          : document.document_kind === "credit_note"
+                            ? <StatusBadge value={creditNoteStatus({ amount: total, applied: appliedByNote.get(document.id) ?? 0, recordStatus: document.record_status })} labels={CREDIT_NOTE_STATUS_LABELS} variants={CREDIT_NOTE_STATUS_VARIANTS} />
                           : payable
                             ? <StatusBadge value={payableStatusKey(payable.status, payable.settled)} labels={PAYABLE_STATUS_LABELS} variants={PAYABLE_STATUS_VARIANTS} />
                             : <span className="text-xs text-muted-foreground">Sin cuenta por pagar</span>}
                       </TableCell>
-                      <TableCell>{payable ? <Button asChild variant="link" size="sm"><Link href={`/finance/expenses/${document.id}`}>Ver</Link></Button> : null}</TableCell>
+                      <TableCell>{payable || document.document_kind === "credit_note" ? <Button asChild variant="link" size="sm"><Link href={`/finance/expenses/${document.id}`}>Ver</Link></Button> : null}</TableCell>
                     </TableRow>
                   );
                 }) : (

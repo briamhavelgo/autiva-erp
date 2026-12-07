@@ -1,6 +1,7 @@
 import type { createSupabaseServerClient } from "@autiva/database";
 import { readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 import { toCsv } from "@/lib/csv";
+import { supplierDocumentTotal } from "@/lib/supplier-credit-note";
 
 type SupabaseClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 
@@ -8,7 +9,7 @@ type SupabaseClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 const DR_UTC_OFFSET_MS = 4 * 3_600_000;
 
 export const PAYABLES_AGING_HEADERS = [
-  "Proveedor", "Moneda", "0-30 días", "31-60 días", "61-90 días", "Más de 90 días", "Vencido", "Total", "Anticipos sin aplicar"
+  "Proveedor", "Moneda", "0-30 días", "31-60 días", "61-90 días", "Más de 90 días", "Vencido", "Total", "Anticipos sin aplicar", "Notas de crédito sin aplicar"
 ] as const;
 
 export const PAYABLES_STATEMENT_HEADERS = [
@@ -45,6 +46,8 @@ export interface SupplierAdvanceSource {
   amount: number;
   applied: number;
   method: string;
+  /** Solo en notas de crédito: el NCF, para identificarla en el estado de cuenta. */
+  reference?: string;
 }
 
 export interface PayablesAgingRow {
@@ -60,9 +63,11 @@ export interface PayablesAgingRow {
   balance_amount: number;
   /** Anticipos entregados que todavía no se aplican a una cuenta por pagar. Informativo: no reduce el saldo. */
   unapplied_advance_amount: number;
+  /** Notas de crédito de proveedor que todavía no se aplican a una cuenta por pagar. Informativo: no reduce el saldo. */
+  unapplied_credit_note_amount: number;
 }
 
-export type PayablesStatementRowType = "payable" | "payment" | "advance_application" | "retention" | "advance";
+export type PayablesStatementRowType = "payable" | "payment" | "advance_application" | "credit_note_application" | "retention" | "advance" | "credit_note";
 
 export interface PayablesStatementRow {
   id: string;
@@ -110,7 +115,8 @@ export function groupPayablesAging(
   payables: readonly PayableSource[],
   settledById: ReadonlyMap<string, number>,
   asOf: string,
-  advances: readonly SupplierAdvanceSource[] = []
+  advances: readonly SupplierAdvanceSource[] = [],
+  creditNotes: readonly SupplierAdvanceSource[] = []
 ): PayablesAgingRow[] {
   const groups = new Map<string, PayablesAgingRow>();
   const groupFor = (key: string, supplier: string | null, currency: string) => {
@@ -126,7 +132,8 @@ export function groupPayablesAging(
         age_over_90: 0,
         overdue_amount: 0,
         balance_amount: 0,
-        unapplied_advance_amount: 0
+        unapplied_advance_amount: 0,
+        unapplied_credit_note_amount: 0
       };
       groups.set(key, group);
     }
@@ -156,15 +163,28 @@ export function groupPayablesAging(
     group.unapplied_advance_amount = fromCents(cents(group.unapplied_advance_amount) + available);
   }
 
+  // Igual con las notas de crédito: al aplicarlas, el pago `credit_note` ya baja el saldo de la cuenta por pagar.
+  for (const note of creditNotes) {
+    const available = cents(note.amount) - cents(note.applied);
+    if (available <= 0) continue;
+    const group = groupFor(`${note.supplier_id}:${note.currency}`, note.supplier, note.currency);
+    group.unapplied_credit_note_amount = fromCents(cents(group.unapplied_credit_note_amount) + available);
+  }
+
   return [...groups.values()].sort(
     (a, b) => a.supplier.localeCompare(b.supplier, "es") || a.currency.localeCompare(b.currency)
   );
 }
 
-const TYPE_ORDER: Record<PayablesStatementRowType, number> = { payable: 0, payment: 1, advance_application: 2, retention: 3, advance: 4 };
+const TYPE_ORDER: Record<PayablesStatementRowType, number> = {
+  payable: 0, payment: 1, advance_application: 2, credit_note_application: 3, retention: 4, advance: 5, credit_note: 6
+};
 
 /** Método de los pagos que salen de un anticipo ya entregado: no mueven dinero, cancelan el anticipo contra la cuenta. */
 export const ADVANCE_PAYMENT_METHOD = "advance";
+
+/** Método de los pagos que aplican una nota de crédito de proveedor: no mueven dinero, bajan la cuenta por pagar. */
+export const CREDIT_NOTE_PAYMENT_METHOD = "credit_note";
 
 /**
  * Estado de cuenta de un proveedor: cada cuenta por pagar aumenta el saldo y cada pago lo reduce.
@@ -178,6 +198,8 @@ export function buildPayablesStatementRows(input: {
   settledById: ReadonlyMap<string, number>;
   /** Anticipos del proveedor: los que siguen sin aplicar se listan como líneas informativas sin efecto en el saldo. */
   advances?: readonly SupplierAdvanceSource[];
+  /** Notas de crédito del proveedor: las que siguen sin aplicar se listan como líneas informativas sin efecto en el saldo. */
+  creditNotes?: readonly SupplierAdvanceSource[];
 }): PayablesStatementRow[] {
   const payableById = new Map(input.payables.map((payable) => [payable.id, payable]));
   const paymentsByPayable = new Map<string, PayablePaymentSource[]>();
@@ -209,7 +231,7 @@ export function buildPayablesStatementRows(input: {
       paidCents += cents(payment.amount);
       events.push({
         ...base, id: `payment:${payment.id}`, date: payment.date,
-        type: payment.method === ADVANCE_PAYMENT_METHOD ? "advance_application" : "payment",
+        type: payment.method === ADVANCE_PAYMENT_METHOD ? "advance_application" : payment.method === CREDIT_NOTE_PAYMENT_METHOD ? "credit_note_application" : "payment",
         method: payment.method, debit_amount: 0, credit_amount: payment.amount
       });
     }
@@ -234,6 +256,16 @@ export function buildPayablesStatementRows(input: {
     });
   }
 
+  for (const note of input.creditNotes ?? []) {
+    const available = cents(note.amount) - cents(note.applied);
+    if (available <= 0) continue;
+    events.push({
+      id: `credit_note:${note.id}`, date: note.date, type: "credit_note", supplier: note.supplier ?? NO_SUPPLIER, payable_id: null,
+      description: `Nota de crédito ${note.reference ?? ""} sin aplicar: disponible ${fromCents(available).toFixed(2)} de ${note.amount.toFixed(2)}`.replace("  ", " "),
+      due_date: null, method: note.method, currency: note.currency, debit_amount: 0, credit_amount: 0
+    });
+  }
+
   events.sort((a, b) => a.date.localeCompare(b.date) || TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || a.id.localeCompare(b.id));
 
   const running = new Map<string, number>();
@@ -247,7 +279,7 @@ export function buildPayablesStatementRows(input: {
 export function toPayablesAgingCsv(rows: readonly PayablesAgingRow[]): string {
   return toCsv(
     PAYABLES_AGING_HEADERS,
-    rows.map((row) => [row.supplier, row.currency, row.age_0_30, row.age_31_60, row.age_61_90, row.age_over_90, row.overdue_amount, row.balance_amount, row.unapplied_advance_amount])
+    rows.map((row) => [row.supplier, row.currency, row.age_0_30, row.age_31_60, row.age_61_90, row.age_over_90, row.overdue_amount, row.balance_amount, row.unapplied_advance_amount, row.unapplied_credit_note_amount])
   );
 }
 
@@ -255,8 +287,10 @@ export const PAYABLES_STATEMENT_TYPE_LABELS: Record<PayablesStatementRowType, st
   payable: "Cuenta por pagar",
   payment: "Pago",
   advance_application: "Anticipo aplicado",
+  credit_note_application: "Nota de crédito aplicada",
   retention: "Retenciones aplicadas",
-  advance: "Anticipo sin aplicar"
+  advance: "Anticipo sin aplicar",
+  credit_note: "Nota de crédito sin aplicar"
 };
 
 export function toPayablesStatementCsv(rows: readonly PayablesStatementRow[]): string {
@@ -348,6 +382,46 @@ async function fetchSupplierAdvanceSources(supabase: SupabaseClient, dealerId: s
   }));
 }
 
+/** Notas de crédito de proveedor vigentes con lo ya aplicado a cuentas por pagar, con los mismos filtros del reporte. */
+async function fetchSupplierCreditNoteSources(supabase: SupabaseClient, dealerId: string, filters: PayablesReportFilters): Promise<SupplierAdvanceSource[]> {
+  const rows = await readRows((from, to) => {
+    let query = supabase.from("supplier_tax_documents")
+      .select("id, supplier_id, supplier_name, ncf, issue_date, currency, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip")
+      .eq("dealer_id", dealerId)
+      .eq("document_kind", "credit_note")
+      .eq("record_status", "active")
+      .not("supplier_id", "is", null)
+      .order("issue_date", { ascending: true })
+      .order("id", { ascending: true });
+    if (filters.supplierId) query = query.eq("supplier_id", filters.supplierId);
+    if (filters.currency) query = query.eq("currency", filters.currency);
+    return query.range(from, to);
+  });
+  const appliedGroups = await Promise.all(splitIntoChunks(rows.map((row) => row.id), 500).map((ids) => readRows((from, to) => supabase.from("payments")
+    .select("id, credit_note_id, amount")
+    .eq("dealer_id", dealerId)
+    .eq("record_status", "active")
+    .in("credit_note_id", ids)
+    .order("id", { ascending: true })
+    .range(from, to))));
+  const appliedByNote = new Map<string, number>();
+  for (const application of appliedGroups.flat()) {
+    if (!application.credit_note_id) continue;
+    appliedByNote.set(application.credit_note_id, fromCents(cents(appliedByNote.get(application.credit_note_id) ?? 0) + cents(Number(application.amount))));
+  }
+  return rows.flatMap((row) => row.supplier_id ? [{
+    id: row.id,
+    supplier_id: row.supplier_id,
+    supplier: row.supplier_name,
+    currency: row.currency,
+    date: row.issue_date,
+    amount: supplierDocumentTotal(row),
+    applied: appliedByNote.get(row.id) ?? 0,
+    method: CREDIT_NOTE_PAYMENT_METHOD,
+    reference: row.ncf
+  }] : []);
+}
+
 /** Total aplicado por cuenta por pagar (pagos más retenciones) sin exponer el detalle fiscal. */
 async function fetchSettledTotals(supabase: SupabaseClient): Promise<Map<string, number>> {
   const { data, error } = await supabase.rpc("get_payable_settlement_totals");
@@ -361,10 +435,11 @@ export async function fetchPayablesAgingReport(
   filters: PayablesReportFilters,
   asOf = drLocalDate(new Date().toISOString())
 ): Promise<PayablesAgingRow[]> {
-  const [payables, settledById, advances] = await Promise.all([
-    fetchPayableSources(supabase, dealerId, filters), fetchSettledTotals(supabase), fetchSupplierAdvanceSources(supabase, dealerId, filters)
+  const [payables, settledById, advances, creditNotes] = await Promise.all([
+    fetchPayableSources(supabase, dealerId, filters), fetchSettledTotals(supabase), fetchSupplierAdvanceSources(supabase, dealerId, filters),
+    fetchSupplierCreditNoteSources(supabase, dealerId, filters)
   ]);
-  return groupPayablesAging(payables, settledById, asOf, advances);
+  return groupPayablesAging(payables, settledById, asOf, advances, creditNotes);
 }
 
 export async function fetchPayablesStatementReport(
@@ -372,8 +447,9 @@ export async function fetchPayablesStatementReport(
   dealerId: string,
   filters: PayablesReportFilters
 ): Promise<PayablesStatementRow[]> {
-  const [payables, settledById, advances] = await Promise.all([
-    fetchPayableSources(supabase, dealerId, filters), fetchSettledTotals(supabase), fetchSupplierAdvanceSources(supabase, dealerId, filters)
+  const [payables, settledById, advances, creditNotes] = await Promise.all([
+    fetchPayableSources(supabase, dealerId, filters), fetchSettledTotals(supabase), fetchSupplierAdvanceSources(supabase, dealerId, filters),
+    fetchSupplierCreditNoteSources(supabase, dealerId, filters)
   ]);
   const payableIds = payables.map((payable) => payable.id);
   const paymentGroups = await Promise.all(splitIntoChunks(payableIds, 500).map((ids) => readRows((from, to) => supabase.from("payments")
@@ -393,5 +469,5 @@ export async function fetchPayablesStatementReport(
       amount: Number(row.amount),
       method: row.method
     }));
-  return buildPayablesStatementRows({ payables, payments, settledById, advances });
+  return buildPayablesStatementRows({ payables, payments, settledById, advances, creditNotes });
 }

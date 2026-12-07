@@ -6,7 +6,9 @@ import { installmentSettlement } from "@/lib/receivable-installments";
 import { FinanceClient } from "./finance-client";
 import type { PayablePaymentRow } from "./finance-forms";
 import type { AdvancePayableOption, SupplierAdvanceRow } from "./supplier-advances-section";
+import type { SupplierCreditNoteRow } from "./supplier-credit-notes-section";
 import { advanceAvailable, advanceStatus, fetchAllPages } from "@/lib/supplier-advance";
+import { creditNoteAvailable, creditNoteStatus, supplierDocumentTotal } from "@/lib/supplier-credit-note";
 import type { PayableBatchOption } from "./finance-forms";
 
 export default async function FinancePage() {
@@ -22,7 +24,7 @@ export default async function FinancePage() {
     supabase.from("payables").select("*, suppliers(name)").order("created_at", { ascending: false }).limit(50),
     supabase.from("cost_centers").select("id, name").order("name"),
     supabase.from("suppliers").select("id, name").eq("is_active", true).order("name"),
-    supabase.from("supplier_tax_documents").select("id, supplier_id, ncf, currency, exchange_rate").eq("record_status", "active").order("issue_date", { ascending: false }).limit(500),
+    supabase.from("supplier_tax_documents").select("id, supplier_id, ncf, currency, exchange_rate").eq("record_status", "active").neq("document_kind", "credit_note").order("issue_date", { ascending: false }).limit(500),
     supabase.from("commissions").select("id, rate, amount, currency, status, created_at, sale_order_id, sale_orders(order_no), profiles!commissions_salesperson_id_fkey(full_name)").order("created_at", { ascending: false }).limit(500),
     supabase.from("branches").select("id, name, is_main").order("is_main", { ascending: false }),
     supabase.from("accounting_accounts").select("id, code, name").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true).eq("is_postable", true).order("code"),
@@ -78,9 +80,54 @@ export default async function FinancePage() {
       application_id: randomUUID()
     };
   });
-  const supplierIdsWithAdvances = [...new Set((advanceRows ?? [])
-    .filter((advance) => advance.record_status === "active")
-    .map((advance) => advance.supplier_id))];
+  const [{ data: creditNoteRows, error: creditNoteRowsError }, creditNoteApplications] = await Promise.all([
+    supabase.from("supplier_tax_documents")
+      .select("id, supplier_id, supplier_name, ncf, modified_ncf, issue_date, currency, record_status, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip")
+      .eq("dealer_id", session.profile.dealer_id!)
+      .eq("document_kind", "credit_note")
+      .order("issue_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id")
+      .limit(200),
+    fetchAllPages((from, to) => supabase.from("payments")
+      .select("credit_note_id, amount")
+      .eq("dealer_id", session.profile.dealer_id!)
+      .not("credit_note_id", "is", null)
+      .eq("record_status", "active")
+      .order("created_at")
+      .order("id")
+      .range(from, to), "No se pudieron leer las aplicaciones de notas de crédito.")
+  ]);
+  if (creditNoteRowsError) throw new Error("No se pudieron leer las notas de crédito de proveedores.");
+  const appliedByCreditNote = new Map<string, number>();
+  for (const application of creditNoteApplications ?? []) {
+    if (!application.credit_note_id) continue;
+    appliedByCreditNote.set(application.credit_note_id, Math.round(((appliedByCreditNote.get(application.credit_note_id) ?? 0) + Number(application.amount)) * 100) / 100);
+  }
+  const creditNotes: SupplierCreditNoteRow[] = (creditNoteRows ?? []).flatMap((note) => {
+    if (!note.supplier_id) return [];
+    const amount = supplierDocumentTotal(note);
+    const applied = appliedByCreditNote.get(note.id) ?? 0;
+    return [{
+      id: note.id,
+      supplier_id: note.supplier_id,
+      supplier: note.supplier_name,
+      ncf: note.ncf,
+      modified_ncf: note.modified_ncf,
+      date: note.issue_date,
+      amount,
+      applied,
+      available: note.record_status === "voided" ? 0 : creditNoteAvailable(amount, applied),
+      currency: note.currency,
+      status: creditNoteStatus({ amount, applied, recordStatus: note.record_status }),
+      application_id: randomUUID()
+    }];
+  });
+  // Las cuentas por pagar elegibles para un anticipo o una nota de crédito son las abiertas de proveedores que tengan uno de los dos.
+  const supplierIdsWithAdvances = [...new Set([
+    ...(advanceRows ?? []).filter((advance) => advance.record_status === "active").map((advance) => advance.supplier_id),
+    ...creditNotes.filter((note) => note.available > 0).map((note) => note.supplier_id)
+  ])];
   const advancePayableRows = supplierIdsWithAdvances.length
     ? await fetchAllPages((from, to) => supabase.from("payables")
       .select("id, description, supplier_id, currency, status, amount")
@@ -265,6 +312,7 @@ export default async function FinancePage() {
         })}
         advances={advances}
         advancePayables={advancePayables}
+        creditNotes={creditNotes}
         newAdvanceId={randomUUID()}
         batchPayables={batchPayables}
         batchId={randomUUID()}

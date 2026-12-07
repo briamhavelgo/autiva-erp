@@ -8,6 +8,15 @@ import { StatusBadge } from "@/components/status-badge";
 import { fmtDate, fmtMoney, fmtMoneyDecimal } from "@/lib/format";
 import { EXPENSE_STATUS_LABELS, EXPENSE_STATUS_VARIANTS, expenseInvoiceStatus } from "@/lib/expense-invoices";
 import { toCents, fromCents } from "@/lib/journal-ledger";
+import {
+  CREDIT_NOTE_STATUS_LABELS,
+  CREDIT_NOTE_STATUS_VARIANTS,
+  DOCUMENT_KIND_LABELS,
+  creditNoteAvailable,
+  creditNoteStatus,
+  supplierDocumentTotal,
+  type SupplierDocumentKind
+} from "@/lib/supplier-credit-note";
 
 const EXPENSE_TYPE_LABELS: Record<number, string> = {
   1: "Gastos de personal",
@@ -40,14 +49,18 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
 
   const { data: document } = await supabase
     .from("supplier_tax_documents")
-    .select("*, payables!inner(id, amount, status, due_date)")
+    .select("*, payables(id, amount, status, due_date)")
     .eq("id", id)
     .eq("dealer_id", dealerId)
     .maybeSingle();
-  const payable = document?.payables[0];
-  if (!document || !payable) notFound();
+  if (!document) notFound();
+  const kind = document.document_kind as SupplierDocumentKind;
+  const isCreditNote = kind === "credit_note";
+  const payable = document.payables[0];
+  // La nota de crédito no tiene cuenta por pagar; todo lo demás sí.
+  if (!payable && !isCreditNote) notFound();
 
-  const [entriesResult, totalsResult, accountResult] = await Promise.all([
+  const [entriesResult, totalsResult, accountResult, applicationsResult] = await Promise.all([
     supabase
       .from("journal_entries")
       .select("id, entry_no, entry_date, description, status, journal_lines(id, account_id, debit, credit, currency)")
@@ -58,10 +71,19 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
     supabase.rpc("get_payable_settlement_totals"),
     document.expense_account_id
       ? supabase.from("accounting_accounts").select("id, code, name").eq("id", document.expense_account_id).eq("dealer_id", dealerId).maybeSingle()
-      : Promise.resolve({ data: null, error: null })
+      : Promise.resolve({ data: null, error: null }),
+    isCreditNote
+      ? supabase.from("payments")
+        .select("id, date, amount, currency, note, record_status, payables(description)")
+        .eq("dealer_id", dealerId)
+        .eq("credit_note_id", id)
+        .order("date")
+        .order("created_at")
+      : Promise.resolve({ data: [], error: null })
   ]);
   if (entriesResult.error) throw new Error("No se pudo cargar el asiento de la factura.");
   if (totalsResult.error) throw new Error("No se pudieron leer los totales aplicados a las cuentas por pagar.");
+  if (applicationsResult.error) throw new Error("No se pudieron leer las aplicaciones de la nota de crédito.");
 
   const entries = entriesResult.data ?? [];
   const lineAccountIds = [...new Set(entries.flatMap((entry) => entry.journal_lines.map((line) => line.account_id)))];
@@ -71,16 +93,22 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
     for (const account of accounts ?? []) accountNames.set(account.id, `${account.code} · ${account.name}`);
   }
 
-  const amount = Number(payable.amount);
-  const settled = Number((totalsResult.data ?? []).find((row) => row.payable_id === payable.id)?.settled_amount ?? 0);
-  const status = expenseInvoiceStatus({ recordStatus: document.record_status, payableStatus: payable.status, amount, settled });
   const currency = document.currency;
   const expenseAccount = accountResult.data ? `${accountResult.data.code} · ${accountResult.data.name}` : null;
+  const kindLabel = DOCUMENT_KIND_LABELS[kind];
+  const applications = applicationsResult.data ?? [];
+  // Factura o nota de débito: su cuenta por pagar. Nota de crédito: su valor y lo que ya se aplicó a facturas.
+  const amount = payable ? Number(payable.amount) : supplierDocumentTotal(document);
+  const settled = payable
+    ? Number((totalsResult.data ?? []).find((row) => row.payable_id === payable.id)?.settled_amount ?? 0)
+    : Math.round(applications.filter((application) => application.record_status === "active").reduce((sum, application) => sum + Number(application.amount) * 100, 0)) / 100;
+  const status = expenseInvoiceStatus({ recordStatus: document.record_status, payableStatus: payable?.status, amount, settled });
+  const noteStatus = isCreditNote ? creditNoteStatus({ amount, applied: settled, recordStatus: document.record_status }) : null;
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`Factura de gasto · ${document.ncf}`}
+        title={`${isCreditNote || kind === "debit_note" ? kindLabel : "Factura de gasto"} · ${document.ncf}`}
         description={document.supplier_name}
         backHref="/finance/expenses"
         backLabel="Facturas de gasto"
@@ -88,29 +116,73 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
 
       <Card>
         <CardHeader className="flex-row items-center justify-between gap-3">
-          <CardTitle>Comprobante y cuenta por pagar</CardTitle>
-          <StatusBadge value={status} labels={EXPENSE_STATUS_LABELS} variants={EXPENSE_STATUS_VARIANTS} />
+          <CardTitle>{isCreditNote ? "Comprobante y crédito a favor" : "Comprobante y cuenta por pagar"}</CardTitle>
+          {noteStatus
+            ? <StatusBadge value={noteStatus} labels={CREDIT_NOTE_STATUS_LABELS} variants={CREDIT_NOTE_STATUS_VARIANTS} />
+            : <StatusBadge value={status} labels={EXPENSE_STATUS_LABELS} variants={EXPENSE_STATUS_VARIANTS} />}
         </CardHeader>
         <CardContent>
           <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Field label="Fecha del comprobante">{fmtDate(document.issue_date)}</Field>
-            <Field label="Vence">{payable.due_date ? fmtDate(payable.due_date) : "-"}</Field>
+            {isCreditNote ? (
+              <Field label="Factura que modifica">
+                {document.modified_document_id
+                  ? <Link href={`/finance/expenses/${document.modified_document_id}`} className="font-mono text-xs underline-offset-4 hover:underline">{document.modified_ncf}</Link>
+                  : <span className="font-mono text-xs">{document.modified_ncf ?? "-"}</span>}
+              </Field>
+            ) : <Field label="Vence">{payable?.due_date ? fmtDate(payable.due_date) : "-"}</Field>}
             <Field label="Tipo de bienes y servicios">{String(document.expense_type).padStart(2, "0")} · {EXPENSE_TYPE_LABELS[document.expense_type] ?? ""}</Field>
             <Field label="Cuenta de gasto">{expenseAccount ?? "-"}</Field>
-            <Field label="Total de la factura">{fmtMoney(amount, currency)}</Field>
+            <Field label={isCreditNote ? "Total de la nota de crédito" : kind === "debit_note" ? "Total de la nota de débito" : "Total de la factura"}>{fmtMoney(amount, currency)}</Field>
             <Field label="Aplicado">{fmtMoney(settled, currency)}</Field>
-            <Field label="Pendiente">{status === "voided" ? "-" : fmtMoney(Math.max(amount - settled, 0), currency)}</Field>
+            <Field label={isCreditNote ? "Crédito disponible" : "Pendiente"}>
+              {status === "voided" ? "-" : fmtMoney(isCreditNote ? creditNoteAvailable(amount, settled) : Math.max(amount - settled, 0), currency)}
+            </Field>
             <Field label="Moneda">{currency}</Field>
+            {kind === "debit_note" && document.modified_ncf ? <Field label="Factura que modifica"><span className="font-mono text-xs">{document.modified_ncf}</span></Field> : null}
           </dl>
           {document.record_status === "voided" ? (
             <p className="mt-4 rounded-md bg-muted p-3 text-sm text-muted-foreground">Anulada{document.void_reason ? `: ${document.void_reason}` : ""}.</p>
           ) : null}
           <div className="mt-4 flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm"><Link href="/impuestos/606">Ver en el 606</Link></Button>
-            <Button asChild variant="outline" size="sm"><Link href="/finance">Cuentas por pagar</Link></Button>
+            <Button asChild variant="outline" size="sm"><Link href="/finance">{isCreditNote ? "Aplicar desde Por pagar" : "Cuentas por pagar"}</Link></Button>
           </div>
         </CardContent>
       </Card>
+
+      {isCreditNote ? (
+        <Card>
+          <CardHeader><CardTitle>Aplicaciones a facturas</CardTitle></CardHeader>
+          <CardContent>
+            <div className="rounded-lg border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Fecha</TableHead>
+                    <TableHead>Cuenta por pagar</TableHead>
+                    <TableHead className="text-right">Monto</TableHead>
+                    <TableHead>Estado</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {applications.length ? applications.map((application) => (
+                    <TableRow key={application.id}>
+                      <TableCell>{fmtDate(application.date)}</TableCell>
+                      <TableCell>{application.payables?.description ?? "-"}</TableCell>
+                      <TableCell className="text-right">{fmtMoney(Number(application.amount), application.currency)}</TableCell>
+                      <TableCell>{application.record_status === "voided" ? <Badge variant="outline">Anulada</Badge> : <Badge variant="success">Aplicada</Badge>}</TableCell>
+                    </TableRow>
+                  )) : (
+                    <TableRow><TableCell colSpan={4} className="py-6 text-center text-sm text-muted-foreground">Todavía no se ha aplicado a ninguna factura.</TableCell></TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">Para deshacer una aplicación, anula el pago en la cuenta por pagar (Finanzas → Por pagar → Pagos).</p>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader><CardTitle>Asiento generado</CardTitle></CardHeader>

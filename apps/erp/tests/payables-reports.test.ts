@@ -139,8 +139,8 @@ describe("groupPayablesAging", () => {
   it("exporta el CSV con el encabezado y los totales", () => {
     const csv = toPayablesAgingCsv(groupPayablesAging([payable({ id: "a", amount: 100 })], new Map(), asOf));
 
-    expect(csv.split("\r\n")[0]).toBe('"Proveedor","Moneda","0-30 días","31-60 días","61-90 días","Más de 90 días","Vencido","Total","Anticipos sin aplicar"');
-    expect(csv.split("\r\n")[1]).toBe('"Repuestos del Caribe","DOP","100","0","0","0","0","100","0"');
+    expect(csv.split("\r\n")[0]).toBe('"Proveedor","Moneda","0-30 días","31-60 días","61-90 días","Más de 90 días","Vencido","Total","Anticipos sin aplicar","Notas de crédito sin aplicar"');
+    expect(csv.split("\r\n")[1]).toBe('"Repuestos del Caribe","DOP","100","0","0","0","0","100","0","0"');
   });
 
   it("muestra el anticipo sin aplicar aparte, sin reducir el saldo ni los tramos", () => {
@@ -184,7 +184,7 @@ describe("groupPayablesAging", () => {
   it("exporta el anticipo sin aplicar en el CSV", () => {
     const csv = toPayablesAgingCsv(groupPayablesAging([payable({ id: "a", amount: 100 })], new Map(), asOf, [advance({ id: "x1", amount: 75 })]));
 
-    expect(csv.split("\r\n")[1]).toBe('"Repuestos del Caribe","DOP","100","0","0","0","0","100","75"');
+    expect(csv.split("\r\n")[1]).toBe('"Repuestos del Caribe","DOP","100","0","0","0","0","100","75","0"');
   });
 });
 
@@ -309,5 +309,61 @@ describe("buildPayablesStatementRows", () => {
     expect(csv.split("\r\n")[0]).toContain('"Fecha","Tipo","Proveedor"');
     expect(csv.split("\r\n")[1]).toContain('"Cuenta por pagar"');
     expect(csv.split("\r\n")[1]).toContain('"Compra de piezas"');
+  });
+});
+
+describe("notas de crédito de proveedor en los reportes", () => {
+  const creditNote = (overrides: Partial<SupplierAdvanceSource> & Pick<SupplierAdvanceSource, "id">): SupplierAdvanceSource => ({
+    supplier_id: "s1",
+    supplier: "Repuestos del Caribe",
+    currency: "DOP",
+    date: "2026-12-05",
+    amount: 236,
+    applied: 0,
+    method: "credit_note",
+    reference: "B0400000001",
+    ...overrides
+  });
+
+  it("la antigüedad muestra la nota sin aplicar aparte, sin reducir el saldo ni los tramos", () => {
+    const [row] = groupPayablesAging(
+      [payable({ id: "a", amount: 1000, created_at: "2026-12-20T15:00:00.000Z" })],
+      new Map(),
+      "2026-12-31",
+      [],
+      [creditNote({ id: "n1", amount: 236, applied: 36 }), creditNote({ id: "n2", amount: 50, applied: 50 })]
+    );
+
+    expect(row).toMatchObject({ balance_amount: 1000, age_0_30: 1000, unapplied_credit_note_amount: 200, unapplied_advance_amount: 0 });
+  });
+
+  it("incluye al proveedor que solo tiene notas de crédito, con saldo en cero", () => {
+    const rows = groupPayablesAging([], new Map(), "2026-12-31", [], [creditNote({ id: "n1", supplier_id: "s2", supplier: "Taller Norte", amount: 90 })]);
+
+    expect(rows.map((row) => [row.supplier, row.balance_amount, row.unapplied_credit_note_amount])).toEqual([["Taller Norte", 0, 90]]);
+  });
+
+  it("el estado de cuenta marca como «Nota de crédito aplicada» el pago de método credit_note y baja el saldo", () => {
+    const rows = buildPayablesStatementRows({
+      payables: [payable({ id: "p1", amount: 1000 })],
+      payments: [{ id: "x1", payable_id: "p1", date: "2026-12-10", amount: 236, method: "credit_note" }],
+      settledById: new Map([["p1", 236]]),
+      creditNotes: [creditNote({ id: "n1", amount: 300, applied: 236 })]
+    });
+
+    expect(rows.map((row) => [row.type, row.balance_amount])).toEqual([["payable", 1000], ["credit_note", 1000], ["credit_note_application", 764]]);
+    expect(rows[1]).toMatchObject({ payable_id: null, debit_amount: 0, credit_amount: 0, description: "Nota de crédito B0400000001 sin aplicar: disponible 64.00 de 300.00" });
+  });
+
+  it("no lista la nota que ya se aplicó por completo y exporta el tipo en español", () => {
+    const rows = buildPayablesStatementRows({
+      payables: [],
+      payments: [],
+      settledById: new Map(),
+      creditNotes: [creditNote({ id: "n1", amount: 100, applied: 100 }), creditNote({ id: "n2", amount: 40 })]
+    });
+
+    expect(rows.map((row) => row.id)).toEqual(["credit_note:n2"]);
+    expect(toPayablesStatementCsv(rows).split("\r\n")[1]).toContain('"Nota de crédito sin aplicar"');
   });
 });
