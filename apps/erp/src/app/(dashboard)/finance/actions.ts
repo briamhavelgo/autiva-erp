@@ -11,6 +11,7 @@ import { installmentSettlement } from "@/lib/receivable-installments";
 import { receiptDestination, receiptErrorMessage } from "@/lib/receivable-receipt";
 import { parseSupplierPayment, supplierPaymentErrorMessage } from "@/lib/supplier-payment";
 import { parseTransactionSource } from "@/lib/transaction-source";
+import { advanceErrorMessage, parseAdvanceApplication, parseSupplierAdvance } from "@/lib/supplier-advance";
 
 function isValidDate(value: string) {
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -643,7 +644,7 @@ export const voidSupplierPaymentAction = withPermission("finance", async (formDa
   revalidatePath("/finance");
   revalidatePath("/finance/expenses");
   revalidatePath("/impuestos/606");
-  return { success: "Pago anulado: el saldo vuelve a la cuenta por pagar y el dinero al banco o a la caja" };
+  return { success: "Pago anulado: el saldo vuelve a la cuenta por pagar" };
 });
 
 const receiptSchema = z.object({
@@ -791,4 +792,94 @@ export const payCommissionAction = withPermission("finance", async (formData: Fo
   revalidatePath("/finance");
   revalidatePath("/sales");
   return { success: "Comisión marcada como pagada" };
+});
+
+// Entrega un anticipo a un proveedor: sale de un banco o de una caja y queda como saldo a su favor.
+export const registerSupplierAdvanceAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const raw: Record<string, string> = {};
+  for (const [key, value] of formData.entries()) if (typeof value === "string") raw[key] = value;
+  const parsed = parseSupplierAdvance(raw);
+  if (!parsed.ok) return { error: parsed.error };
+  const advance = parsed.data;
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("record_supplier_advance", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_advance_id: advance.advanceId,
+    p_supplier_id: advance.supplierId,
+    p_amount: advance.amount,
+    p_advance_date: advance.advanceDate,
+    p_method: advance.method,
+    p_note: advance.note,
+    p_exchange_rate: advance.exchangeRate,
+    p_cash_box_id: advance.cashBoxId,
+    p_bank_account_id: advance.bankAccountId,
+    p_reference: advance.reference
+  });
+  if (error) return { error: advanceErrorMessage(error, "No se pudo registrar el anticipo") };
+
+  await logAudit({
+    action: "create",
+    entity: "supplier_advance",
+    entityId: advance.advanceId,
+    meta: { supplier_id: advance.supplierId, amount: advance.amount, method: advance.method, bank_account_id: advance.bankAccountId, cash_box_id: advance.cashBoxId },
+    dealerId
+  });
+  revalidatePath("/finance");
+  return { success: "Anticipo registrado: el dinero salió del banco o de la caja y queda a favor del proveedor" };
+});
+
+// Aplica un anticipo a una cuenta por pagar del mismo proveedor y moneda. No mueve dinero: baja el saldo de la cuenta.
+export const applySupplierAdvanceAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const raw: Record<string, string> = {};
+  for (const [key, value] of formData.entries()) if (typeof value === "string") raw[key] = value;
+  const parsed = parseAdvanceApplication(raw);
+  if (!parsed.ok) return { error: parsed.error };
+  const application = parsed.data;
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("apply_supplier_advance", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_payment_id: application.paymentId,
+    p_advance_id: application.advanceId,
+    p_payable_id: application.payableId,
+    p_amount: application.amount,
+    p_applied_on: application.appliedOn,
+    p_note: application.note
+  });
+  if (error) return { error: advanceErrorMessage(error, "No se pudo aplicar el anticipo") };
+
+  await logAudit({
+    action: "create",
+    entity: "supplier_advance_application",
+    entityId: application.paymentId,
+    meta: { advance_id: application.advanceId, payable_id: application.payableId, amount: application.amount },
+    dealerId
+  });
+  revalidatePath("/finance");
+  revalidatePath("/finance/expenses");
+  return { success: "Anticipo aplicado a la cuenta por pagar" };
+});
+
+// Anula un anticipo sin aplicaciones activas: el dinero vuelve al banco o a la caja y se reversa el asiento.
+export const voidSupplierAdvanceAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const advanceId = String(formData.get("advance_id") ?? "").trim();
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!z.string().uuid().safeParse(advanceId).success) return { error: "Anticipo no encontrado" };
+  if (reason.length < 5) return { error: "Indica un motivo de al menos cinco caracteres" };
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("void_supplier_advance", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_advance_id: advanceId,
+    p_reason: reason
+  });
+  if (error) return { error: advanceErrorMessage(error, "No se pudo anular el anticipo") };
+
+  await logAudit({ action: "status_change", entity: "supplier_advance", entityId: advanceId, meta: { record_status: "voided", reason }, dealerId });
+  revalidatePath("/finance");
+  return { success: "Anticipo anulado: el dinero vuelve al banco o a la caja" };
 });
