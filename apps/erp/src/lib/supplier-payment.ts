@@ -207,6 +207,13 @@ export function supplierPaymentErrorMessage(error: { code?: string | null; messa
   if (/bank account does not belong/i.test(message)) return "La cuenta bancaria no pertenece a este concesionario";
   if (/exceeds the remaining payable balance/i.test(message)) return "El pago (más las retenciones) supera el saldo pendiente de la cuenta por pagar";
   if (/Payable is not open/i.test(message)) return "La cuenta por pagar no está disponible";
+  if (/belongs to a payment batch/i.test(message)) return "Este pago pertenece a un pago de varias facturas: anula el lote completo desde el historial de pagos";
+  if (/same supplier/i.test(message)) return "Todas las facturas de un pago deben ser del mismo proveedor";
+  if (/same currency/i.test(message)) return "Todas las facturas de un pago deben estar en la misma moneda";
+  if (/cannot repeat a payment or a payable/i.test(message)) return "Una factura no puede repetirse dentro del mismo pago";
+  if (/between 1 and 30 invoices/i.test(message)) return "Un pago agrupa de 1 a 30 facturas";
+  if (/Batch idempotency key|payment of this batch already exists/i.test(message)) return "Este pago ya se registró con datos distintos. Cierra el diálogo y vuelve a intentarlo";
+  if (/Payment batch is not active/i.test(message)) return "El pago ya estaba anulado o no existe";
   if (/Indica la tasa/i.test(message)) return message;
   return message || "No se pudo registrar el pago";
 }
