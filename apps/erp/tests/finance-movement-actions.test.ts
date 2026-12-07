@@ -217,6 +217,27 @@ describe("finance movement accounting actions", () => {
     expect(mocks.adminRpc).not.toHaveBeenCalled();
   });
 
+  it("trata conceptId __none (Sin concepto del selector) como sin concepto", async () => {
+    const result = await createTransactionAction({}, form({
+      source: "bank:bank-1", type: "expense", amount: "20", conceptId: "__none"
+    }));
+
+    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(insertedTransaction).not.toHaveProperty("concept_id");
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("registra y contabiliza con contrapartida elegida a mano cuando el selector envía conceptId __none", async () => {
+    const result = await createTransactionAction({}, form({
+      source: "bank:bank-1", type: "income", amount: "75", date: "2026-12-01",
+      conceptId: "__none", counterparty_account_id: "account-1"
+    }));
+
+    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(insertedTransaction?.counterparty_account_id).toBe("account-1");
+    expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", { p_transaction_id: "transaction-1", p_counterparty_account_id: null });
+  });
+
   it("reporta error de contabilización sin presentar como contabilizado el movimiento guardado", async () => {
     mocks.adminRpc.mockResolvedValue({ data: null, error: { message: "fallo contable" } });
     const result = await createTransactionAction({}, form({
