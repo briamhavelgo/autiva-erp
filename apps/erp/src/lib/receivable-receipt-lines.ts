@@ -38,6 +38,16 @@ export function isValidMonetaryAmount(amount: number, options: { allowZero?: boo
   return hasCentPrecision(amount);
 }
 
+/** Parsea una entrada monetaria validando formato decimal exacto antes de convertir a float64. */
+export function parseMonetaryInput(raw: unknown): number | null {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!/^\d+(?:\.\d{1,2})?$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 export interface ReceiptLineInfo {
   id: string;
   method: string;

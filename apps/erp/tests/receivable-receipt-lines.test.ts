@@ -5,6 +5,7 @@ import {
   isValidMonetaryAmount,
   MAX_MONETARY_AMOUNT,
   newReceiptLineAmount,
+  parseMonetaryInput,
   receiptLinesRemaining,
   receiptLinesTotal,
   receiptRowMethod,
@@ -50,6 +51,9 @@ describe("totales de un recibo con varias formas de pago", () => {
     expect(isValidMonetaryAmount(Number.NaN, { allowZero: true })).toBe(false);
     expect(isValidMonetaryAmount(Number.POSITIVE_INFINITY)).toBe(false);
     expect(receiptLinesTotal([{ amount: "100.10" }, { amount: "200.20" }, { amount: "0.05" }])).toBe(300.35);
+    expect(parseMonetaryInput("999999999999.99")).toBe(999_999_999_999.99);
+    expect(parseMonetaryInput("999999999999.98001")).toBeNull();
+    expect(parseMonetaryInput("10.005")).toBeNull();
   });
 });
 
@@ -131,6 +135,7 @@ describe("mensajes de error del recibo", () => {
     expect(receiptErrorMessage({ message: "This payment belongs to a receipt; void the whole receipt" })).toMatch(/anula el recibo completo/);
     expect(receiptErrorMessage({ message: "Receipt idempotency key is already associated with different or voided data" })).toMatch(/otros datos/);
     expect(receiptErrorMessage({ message: "Receipt installment selection mode cannot be verified; consult current receipt state" })).toMatch(/consulta el estado actual/);
+    expect(receiptErrorMessage({ message: "Invalid customer receipt details" })).toBe("Los datos del recibo no son válidos");
     expect(receiptErrorMessage({ message: "A receipt needs between one and ten payment lines" })).toMatch(/de una a diez/);
     expect(receiptErrorMessage({ message: "The payment method does not match its cash box or bank account" })).toMatch(/no coincide/);
   });

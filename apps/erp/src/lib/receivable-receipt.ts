@@ -39,5 +39,6 @@ export function receiptErrorMessage(
   if (/Payment is not active/i.test(message)) return "El cobro no existe o ya está anulado";
   if (/Receivable is not available/i.test(message)) return "La cuenta por cobrar no está disponible";
   if (/void reason/i.test(message)) return "Indica un motivo de al menos cinco caracteres";
+  if (/Invalid customer receipt details/i.test(message)) return "Los datos del recibo no son válidos";
   return message || fallback;
 }

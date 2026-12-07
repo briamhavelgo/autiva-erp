@@ -9,7 +9,7 @@ import { withPermission } from "@/lib/server-action";
 import { payableErrorMessage } from "@/lib/payable-edit";
 import { installmentSettlement } from "@/lib/receivable-installments";
 import { receiptDestination, receiptErrorMessage } from "@/lib/receivable-receipt";
-import { isValidMonetaryAmount, MAX_RECEIPT_LINES } from "@/lib/receivable-receipt-lines";
+import { isValidMonetaryAmount, MAX_RECEIPT_LINES, parseMonetaryInput } from "@/lib/receivable-receipt-lines";
 import { receiptLineId } from "@/lib/receivable-receipt-ids";
 import { parseSupplierPayment, supplierPaymentErrorMessage } from "@/lib/supplier-payment";
 import { batchPaymentId } from "@/lib/supplier-payment-batch-ids";
@@ -826,14 +826,18 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
   const receipt = parsed.data;
   const paidDate = new Date(`${receipt.paid_at}T00:00:00.000Z`);
   if (Number.isNaN(paidDate.getTime()) || paidDate.toISOString().slice(0, 10) !== receipt.paid_at) return { error: "La fecha del cobro no es válida" };
-  if (!isValidMonetaryAmount(receipt.itbis_retained, { allowZero: true })) {
+  const rawItbis = readText("itbis_retained");
+  if ((rawItbis !== "" && parseMonetaryInput(rawItbis) === null) || !isValidMonetaryAmount(receipt.itbis_retained, { allowZero: true })) {
     return { error: "El ITBIS retenido debe ser un monto válido con hasta dos decimales" };
   }
 
   const lines = [];
   for (const [index, line] of receipt.lines.entries()) {
     const label = receipt.lines.length > 1 ? `Forma de pago ${index + 1}: ` : "";
-    if (!isValidMonetaryAmount(line.amount)) return { error: `${label}el monto admite hasta dos decimales` };
+    const rawLineAmount = (rawLines[index] as Record<string, unknown> | undefined)?.amount;
+    if (parseMonetaryInput(rawLineAmount) === null || !isValidMonetaryAmount(line.amount)) {
+      return { error: `${label}el monto admite hasta dos decimales` };
+    }
     const destination = receiptDestination(line.method);
     if (destination === "cash_box" && !line.cash_box_id) return { error: `${label}selecciona la caja donde entra el efectivo` };
     if (destination === "bank_account" && !line.bank_account_id) return { error: `${label}selecciona la cuenta bancaria donde entra el cobro` };
@@ -849,6 +853,17 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
   const received = lines.reduce((sum, line) => sum + Math.round(line.amount * 100), 0) / 100;
 
   const supabase = await createSupabaseServerClient();
+  const hasExistingReceipt = async () => {
+    const { data: existingLine, error: existingError } = await supabase
+      .from("payments")
+      .select("id")
+      .eq("dealer_id", dealerId)
+      .eq("receipt_id", receipt.receipt_id)
+      .limit(1)
+      .maybeSingle();
+    return Boolean(existingError || existingLine);
+  };
+
   const { data: receivable, error: receivableError } = await supabase
     .from("receivables")
     .select("id, status")
@@ -856,7 +871,7 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
     .eq("dealer_id", dealerId)
     .maybeSingle();
   if (receivableError || !receivable) return { error: "La cuenta por cobrar no existe o no está disponible" };
-  if (receivable.status === "paid" || receivable.status === "cancelled") {
+  if ((receivable.status === "paid" || receivable.status === "cancelled") && !(await hasExistingReceipt())) {
     return { error: "La cuenta por cobrar está cerrada y no admite cobros" };
   }
 
@@ -873,7 +888,9 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
     const remaining = Number(amortization.amount) - Number(amortization.paid_amount ?? 0);
     const settlement = installmentSettlement(amortization.status, remaining);
     if (settlement === "adjusted") return { error: "La cuota fue ajustada y ya no admite cobros" };
-    if (settlement !== "collectible") return { error: "La cuota está saldada o no admite cobros" };
+    if (settlement !== "collectible" && !(await hasExistingReceipt())) {
+      return { error: "La cuota está saldada o no admite cobros" };
+    }
   }
 
   const adminSupabase = createSupabaseAdminClient();

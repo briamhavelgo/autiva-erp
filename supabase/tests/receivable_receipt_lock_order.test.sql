@@ -3,7 +3,7 @@ create extension if not exists dblink with schema extensions;
 
 -- Pruebas de concurrencia deterministas con `dblink` para el protocolo común de locks entre recibos de CxC,
 -- cobros/anulaciones legacy y transferencias entre bancos y cajas.
-select plan(35);
+select plan(39);
 
 create temp table rl_ids as
 select
@@ -28,7 +28,12 @@ select
   gen_random_uuid() as pay_legacy_id,
   gen_random_uuid() as receipt_4_id,
   gen_random_uuid() as receipt_5_id,
-  gen_random_uuid() as pay_5_id;
+  gen_random_uuid() as pay_5_id,
+  gen_random_uuid() as receipt_7a_id,
+  gen_random_uuid() as receipt_7b_id,
+  gen_random_uuid() as pay_7a_id,
+  gen_random_uuid() as pay_7b_id,
+  gen_random_uuid() as pay_7c_id;
 
 insert into public.dealers (id, name, slug, status)
 select dealer_id, 'Lock Order', 'rl-' || dealer_id::text, 'active' from rl_ids;
@@ -45,12 +50,14 @@ select
   '{"provider":"email","providers":["email"]}', '{"full_name":"Finanzas Concurrencia"}', now(), now()
 from rl_ids;
 
+begin;
 select set_config('autiva.bypass_profile_trigger', 'true', true);
 update public.profiles p
 set dealer_id = i.dealer_id, role = 'finance'
 from rl_ids i
 where p.id = i.actor_id;
 select set_config('autiva.bypass_profile_trigger', 'false', true);
+commit;
 
 insert into public.dealer_accounting_profiles
   (dealer_id, version, status, legal_name, document_number, framework_code, framework_name, effective_from, approved_at, approver_name, approver_function, evidence_reference)
@@ -403,5 +410,55 @@ select is((select balance from public.bank_accounts b join rl_ids i on b.id = i.
 select is((select cash_boxes.balance from public.cash_boxes join rl_ids i on cash_boxes.id = i.cash_id), 750.00::numeric, 'saldo de caja final exacto');
 select dblink_disconnect('rl6_a');
 select dblink_disconnect('rl6_b');
+
+-- ---------------------------------------------------------------------------
+-- Escenario 7: Dos recibos distintos concurrentes con `payment_id` parcialmente solapados en orden opuesto
+-- ---------------------------------------------------------------------------
+select dblink_connect('rl7_a', pg_temp.rl_conn('rl7_a'));
+select dblink_connect('rl7_b', pg_temp.rl_conn('rl7_b'));
+select dblink_exec('rl7_a', 'set request.jwt.claims = ''{"role":"service_role"}''; set lock_timeout = ''10s''; begin;');
+select dblink_exec('rl7_b', 'set request.jwt.claims = ''{"role":"service_role"}''; set lock_timeout = ''10s''; begin;');
+
+select is(
+  (select (t.res ->> 'created')::boolean from rl_ids i, dblink('rl7_a', format(
+    $sql$select public.record_receivable_receipt(%L, %L, %L, %L, %L, '2026-10-07', 'Conc 7a', 0, %L::jsonb)$sql$,
+    i.dealer_id, i.actor_id, i.receipt_7a_id, i.receivable_id, i.amort_1_id,
+    jsonb_build_array(
+      jsonb_build_object('payment_id', i.pay_7b_id, 'method', 'other', 'amount', 10),
+      jsonb_build_object('payment_id', i.pay_7a_id, 'method', 'other', 'amount', 10)
+    )::text
+  )) as t(res jsonb)),
+  true,
+  'sesión A registra recibo 7a sin confirmar'
+);
+select dblink_send_query('rl7_b', (select format(
+  $sql$select public.record_receivable_receipt(%L, %L, %L, %L, %L, '2026-10-07', 'Conc 7b', 0, %L::jsonb)$sql$,
+  i.dealer_id, i.actor_id, i.receipt_7b_id, i.receivable_id, i.amort_1_id,
+  jsonb_build_array(
+    jsonb_build_object('payment_id', i.pay_7a_id, 'method', 'other', 'amount', 10),
+    jsonb_build_object('payment_id', i.pay_7c_id, 'method', 'other', 'amount', 10)
+  )::text
+) from rl_ids i));
+select ok(pg_temp.rl_wait_until_blocked('rl7_b'), 'recibo 7b con payment_id compartido espera T1b en orden ascendente');
+select dblink_exec('rl7_a', 'commit');
+do $$
+declare v_res jsonb;
+begin
+  begin
+    select t.res into v_res from dblink_get_result('rl7_b') as t(res jsonb);
+    insert into rl_results (step, res_json) values ('s7_b', v_res);
+  exception when others then
+    insert into rl_results (step, err_state, err_msg) values ('s7_b', SQLSTATE, SQLERRM);
+  end;
+  loop
+    perform 1 from dblink_get_result('rl7_b', false) as d(x text);
+    exit when not found;
+  end loop;
+end $$;
+select dblink_exec('rl7_b', 'rollback');
+select ok((select err_state = '23505' or err_msg ilike '%already recorded outside%' from rl_results where step = 's7_b'), 'recibo 7b rechaza colisión parcial concurrente sin deadlock');
+select is((select count(*) from public.payments p join rl_ids i on p.id = i.pay_7c_id), 0::bigint, 'la línea no solapada del recibo rechazado no se guarda');
+select dblink_disconnect('rl7_a');
+select dblink_disconnect('rl7_b');
 
 select * from finish();

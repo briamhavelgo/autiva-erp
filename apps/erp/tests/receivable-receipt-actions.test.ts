@@ -8,6 +8,7 @@ function query(result: () => { data?: unknown; error?: { message: string } | nul
   const self: Record<string, unknown> = {};
   self.select = () => self;
   self.eq = () => self;
+  self.limit = () => self;
   self.maybeSingle = async () => result();
   return self;
 }
@@ -92,7 +93,45 @@ describe("registerReceiptAction: recibo con varias formas de pago", () => {
       .toHaveProperty("error");
     expect(await registerReceiptAction({}, receiptForm([{ method: "cash", amount: 1000000000000, cash_box_id: BOX }])))
       .toHaveProperty("error");
+    expect(await registerReceiptAction({}, receiptForm([{ method: "cash", amount: 10, cash_box_id: BOX }], { itbis_retained: "999999999999.98001" })))
+      .toHaveProperty("error");
+    expect(await registerReceiptAction({}, receiptForm([{ method: "cash", amount: "999999999999.98001", cash_box_id: BOX }])))
+      .toHaveProperty("error");
     expect(mocks.adminRpc).not.toHaveBeenCalled();
+    expect(mocks.logAudit).not.toHaveBeenCalled();
+  });
+
+  it("permite reintentar un recibo existente aunque la cuota y la cuenta ya hayan quedado saldadas, sin re-auditar", async () => {
+    mocks.adminRpc.mockResolvedValue({ data: { receipt_id: RECEIPT, created: false }, error: null });
+    mocks.serverFrom.mockImplementation((table: string) => query(() => {
+      if (table === "receivables") return { data: { id: RECEIVABLE, status: "paid" }, error: null };
+      if (table === "amortizations") return { data: { id: INSTALLMENT, status: "paid", amount: 300, paid_amount: 300 }, error: null };
+      if (table === "payments") return { data: { id: "pay-1" }, error: null };
+      return { data: null, error: null };
+    }));
+
+    const result = await registerReceiptAction({}, receiptForm([{ method: "cash", amount: 300, cash_box_id: BOX }]));
+    expect(result).toEqual({ success: "Cobro registrado" });
+    expect(mocks.adminRpc).toHaveBeenCalledTimes(1);
+    expect(mocks.logAudit).not.toHaveBeenCalled();
+  });
+
+  it("permite que un recibo histórico en cuenta saldada llegue al RPC y devuelva el aviso de consultar estado", async () => {
+    mocks.adminRpc.mockResolvedValue({
+      data: null,
+      error: { message: "Receipt installment selection mode cannot be verified; consult current receipt state" }
+    });
+    mocks.serverFrom.mockImplementation((table: string) => query(() => {
+      if (table === "receivables") return { data: { id: RECEIVABLE, status: "paid" }, error: null };
+      if (table === "amortizations") return { data: { id: INSTALLMENT, status: "paid", amount: 300, paid_amount: 300 }, error: null };
+      if (table === "payments") return { data: { id: "pay-legacy" }, error: null };
+      return { data: null, error: null };
+    }));
+
+    const result = await registerReceiptAction({}, receiptForm([{ method: "cash", amount: 300, cash_box_id: BOX }]));
+    expect(result).toEqual({
+      error: "No se puede verificar cómo se registró este recibo histórico: consulta el estado actual de la cuenta antes de reintentar"
+    });
     expect(mocks.logAudit).not.toHaveBeenCalled();
   });
 
