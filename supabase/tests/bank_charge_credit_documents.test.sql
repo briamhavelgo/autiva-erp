@@ -25,19 +25,17 @@ set dealer_id = 'e1800000-0000-4000-8000-000000000001', role = 'owner'
 where id = 'e1800000-0000-4000-8000-000000000011';
 select set_config('autiva.bypass_profile_trigger', 'false', true);
 
-insert into public.accounting_accounts (id, dealer_id, code, name, account_type, is_active, is_postable)
+insert into public.accounting_accounts (id, dealer_id, code, name, type)
 values
-  ('e1800000-0000-4000-8000-000000000051', 'e1800000-0000-4000-8000-000000000001', '110201', 'Banco DOP', 'asset', true, true),
-  ('e1800000-0000-4000-8000-000000000052', 'e1800000-0000-4000-8000-000000000001', '420101', 'Otros ingresos bancarios', 'income', true, true);
+  ('e1800000-0000-4000-8000-000000000051', 'e1800000-0000-4000-8000-000000000001', '110201', 'Banco DOP', 'asset'::public.accounting_account_type),
+  ('e1800000-0000-4000-8000-000000000052', 'e1800000-0000-4000-8000-000000000001', '420101', 'Otros ingresos bancarios', 'income'::public.accounting_account_type);
 
-insert into public.accounting_periods (id, dealer_id, period_key, starts_on, ends_on, status)
+insert into public.accounting_periods (dealer_id, name, starts_on, ends_on)
 values (
-  'e1800000-0000-4000-8000-000000000061',
   'e1800000-0000-4000-8000-000000000001',
   to_char(current_date, 'YYYY-MM'),
   date_trunc('month', current_date)::date,
-  (date_trunc('month', current_date) + interval '1 month - 1 day')::date,
-  'open'
+  (date_trunc('month', current_date) + interval '1 month - 1 day')::date
 );
 
 insert into public.bank_accounts (id, dealer_id, name, currency, accounting_account_id, is_active)
@@ -50,13 +48,14 @@ values (
   true
 );
 
-insert into public.cash_boxes (id, dealer_id, name, currency, is_active)
+insert into public.cash_boxes (id, dealer_id, name, currency, is_active, open_at)
 values (
   'e1800000-0000-4000-8000-000000000102',
   'e1800000-0000-4000-8000-000000000001',
   'Caja General',
   'DOP',
-  true
+  true,
+  now()
 );
 
 insert into public.transaction_concepts (id, dealer_id, name, scope, direction, account_id, is_active)
