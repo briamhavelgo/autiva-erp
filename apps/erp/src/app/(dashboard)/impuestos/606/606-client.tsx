@@ -75,6 +75,7 @@ interface Dgii606Preview {
   total_amount_dop?: number;
   itbis_dop?: number;
   sha256?: string;
+  confirmation_sha256?: string;
   format_version?: string;
   issues?: string[];
   /** Facturas con errores, para poder dejarlas fuera del archivo y seguir con el resto. */
@@ -232,7 +233,7 @@ export function Ncf606Client({
     setExporting(true);
     try {
       const excludeQuery = leftOut.length ? `&exclude=${leftOut.map((item) => item.document_id).join(",")}` : "";
-      const response = await fetch(`/api/ncf/export606?period=${period.replace("-", "")}&expected_sha256=${preview.sha256}${excludeQuery}`, { cache: "no-store" });
+      const response = await fetch(`/api/ncf/export606?period=${period.replace("-", "")}&expected_sha256=${preview.sha256}&expected_confirmation_sha256=${preview.confirmation_sha256}${excludeQuery}`, { cache: "no-store" });
       if (!response.ok) {
         const result = await response.json().catch(() => null) as { error?: string } | null;
         return toast.error(result?.error ?? "No se pudo generar el TXT 606");

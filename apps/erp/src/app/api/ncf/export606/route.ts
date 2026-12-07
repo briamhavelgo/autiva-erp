@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-import { requireActiveDealer, logAudit } from "@autiva/auth";
+import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { canEditModule } from "@/lib/permissions";
@@ -65,10 +65,11 @@ export async function GET(request: NextRequest) {
   const period = request.nextUrl.searchParams.get("period") ?? "";
   const previewOnly = request.nextUrl.searchParams.get("preview") === "1";
   const expectedHash = request.nextUrl.searchParams.get("expected_sha256");
+  const expectedConfirmationHash = request.nextUrl.searchParams.get("expected_confirmation_sha256");
   if (!/^\d{4}(0[1-9]|1[0-2])$/.test(period)) {
     return NextResponse.json({ error: "Selecciona un período válido en formato AAAAMM." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
   }
-  if (!previewOnly && (!expectedHash || !/^[a-f0-9]{64}$/.test(expectedHash))) {
+  if (!previewOnly && (!expectedHash || !/^[a-f0-9]{64}$/.test(expectedHash) || !expectedConfirmationHash || !/^[a-f0-9]{64}$/.test(expectedConfirmationHash))) {
     return NextResponse.json({ error: "Genera una vista previa válida antes de descargar el TXT 606." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
   }
   // Facturas con errores que el usuario decidió dejar fuera del archivo; solo se excluyen las que de verdad fallan.
@@ -194,8 +195,17 @@ export async function GET(request: NextRequest) {
   }
 
   const hash = createHash("sha256").update(text, "utf8").digest("hex");
-  if (!previewOnly && hash !== expectedHash) {
-    return NextResponse.json({ error: "Los datos del período cambiaron después de la vista previa. Actualízala antes de descargar." }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
+  const confirmationHash = createHash("sha256").update(JSON.stringify({
+    version: 1,
+    dealer_id: dealerId,
+    period,
+    text,
+    excluded: excluded
+      .map(({ document_id, ncf, issues }) => ({ document_id, ncf, issues: [...issues].sort() }))
+      .sort((left, right) => left.document_id.localeCompare(right.document_id))
+  }), "utf8").digest("hex");
+  if (!previewOnly && (hash !== expectedHash || confirmationHash !== expectedConfirmationHash)) {
+    return NextResponse.json({ error: "Los datos del período o sus exclusiones cambiaron después de la vista previa. Actualízala antes de descargar." }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
   }
   const detailRows = text.trimEnd().split("\r\n").slice(1).map((row) => row.split("|"));
   const recordCount = detailRows.length;
@@ -209,6 +219,7 @@ export async function GET(request: NextRequest) {
       total_amount_dop: totalAmountDop,
       itbis_dop: itbisDop,
       sha256: hash,
+      confirmation_sha256: confirmationHash,
       format_version: DGII_606_FORMAT_VERSION,
       excluded
     }, { headers: { "Cache-Control": "private, no-store" } });
@@ -217,6 +228,20 @@ export async function GET(request: NextRequest) {
   const reportId = randomUUID();
   const filePath = `${dealerId}/606/${reportId}.txt`;
   const adminSupabase = createSupabaseAdminClient();
+  try {
+    const { error: auditError } = await adminSupabase.from("audit_logs").insert({
+      dealer_id: dealerId,
+      actor_id: session.profile.id,
+      action: "custom",
+      entity: "dgii_report",
+      entity_id: reportId,
+      meta: { event: "export_606_artifact_prepared", period, records: recordCount, sha256: hash, confirmation_sha256: confirmationHash, format_version: DGII_606_FORMAT_VERSION, ...(excluded.length ? { excluded_documents: excluded } : {}) }
+    });
+    if (auditError) throw auditError;
+  } catch {
+    return NextResponse.json({ error: "No se pudo guardar la evidencia de auditoría; la descarga no se completó." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
+  }
+
   const { error: uploadError } = await adminSupabase.storage.from("tax-documents").upload(
     filePath,
     new Blob([text], { type: "text/plain" }),
@@ -235,11 +260,19 @@ export async function GET(request: NextRequest) {
     generated_by: session.profile.id
   });
   if (reportError) {
-    await adminSupabase.storage.from("tax-documents").remove([filePath]);
+    let cleanupFailed = false;
+    try {
+      cleanupFailed = Boolean((await adminSupabase.storage.from("tax-documents").remove([filePath])).error);
+    } catch {
+      cleanupFailed = true;
+    }
+    if (cleanupFailed) {
+      console.error("No se pudo limpiar el objeto 606 preparado tras fallar el registro del reporte.", { reportId });
+      return NextResponse.json({ error: "No se pudo registrar el TXT 606; la limpieza del archivo quedó pendiente." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
+    }
     return NextResponse.json({ error: "No se pudo registrar la generación del TXT." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
   }
 
-  await logAudit({ action: "custom", entity: "dgii_report", entityId: reportId, meta: { event: "export_606", period, records: recordCount, sha256: hash, format_version: DGII_606_FORMAT_VERSION, ...(excluded.length ? { excluded_documents: excluded } : {}) }, dealerId });
   const issuerDigits = issuer.issuer_document.replace(/\D/g, "");
   return new NextResponse(text, {
     headers: {
