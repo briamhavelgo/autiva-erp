@@ -3,7 +3,7 @@ create extension if not exists pgtap with schema extensions;
 -- Proceso que marca las cuotas vencidas y la cuenta por cobrar vencida; cobrar y anular recalculan ese estado.
 -- Las fechas son relativas al día de hoy (hora de República Dominicana) para que la prueba no caduque.
 begin;
-select plan(32);
+select plan(47);
 
 insert into public.dealers (id, name, slug, status) values
   ('c9b0b0b0-0000-4000-8000-000000000001', 'Vencidas A', 'vencidas-a', 'active'),
@@ -142,6 +142,134 @@ select ok(
   and not has_function_privilege('anon', 'public.refresh_receivable_overdue(uuid, uuid, date)', 'execute'),
   'los roles de la aplicación no tienen permiso de ejecución'
 );
+
+-- H. Independencia de zona horaria del servidor con p_as_of = NULL y corte medianoche RD
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+
+insert into public.receivables (id, dealer_id, description, principal, interest, total, currency, status, start_date, term_months, next_due_date)
+select 'c9b0b0b0-0000-4000-8000-000000000390', 'c9b0b0b0-0000-4000-8000-000000000001', 'R8 tz check', 200, 0, 200, 'DOP', 'active', hoy.d - 10, 2, hoy.d - 1
+from hoy;
+insert into public.amortizations (id, dealer_id, receivable_id, due_date, amount, currency, status)
+select v.id::uuid, 'c9b0b0b0-0000-4000-8000-000000000001', 'c9b0b0b0-0000-4000-8000-000000000390', hoy.d + v.off, 100, 'DOP', 'pending'
+from hoy, (values
+  ('c9b0b0b0-0000-4000-8000-000000000391', -1),
+  ('c9b0b0b0-0000-4000-8000-000000000392', 0)
+) as v(id, off);
+
+set local time zone 'UTC';
+select is(
+  (public.refresh_receivable_overdue('c9b0b0b0-0000-4000-8000-000000000001', 'c9b0b0b0-0000-4000-8000-000000000390', null) ->> 'as_of')::date,
+  (select d from hoy),
+  'con sesión en UTC y p_as_of=NULL usa la fecha de Santo Domingo'
+);
+select is((select status from public.amortizations where id = 'c9b0b0b0-0000-4000-8000-000000000391'), 'overdue', 'UTC: cuota que venció ayer RD queda overdue');
+select is((select status from public.amortizations where id = 'c9b0b0b0-0000-4000-8000-000000000392'), 'pending', 'UTC: cuota que vence hoy RD sigue pending');
+
+set local time zone 'Asia/Tokyo';
+select is(
+  (public.refresh_receivable_overdue('c9b0b0b0-0000-4000-8000-000000000001', 'c9b0b0b0-0000-4000-8000-000000000390', null) ->> 'as_of')::date,
+  (select d from hoy),
+  'con sesión en Asia/Tokyo y p_as_of=NULL sigue usando la fecha de Santo Domingo'
+);
+set local time zone default;
+
+select is(('2026-12-08 03:59:59+00'::timestamptz at time zone 'America/Santo_Domingo')::date, '2026-12-07'::date, '03:59:59+00 en RD aún es 2026-12-07');
+select is(('2026-12-08 04:00:00+00'::timestamptz at time zone 'America/Santo_Domingo')::date, '2026-12-08'::date, '04:00:00+00 en RD ya es 2026-12-08');
+
+insert into public.receivables (id, dealer_id, description, principal, interest, total, currency, status, start_date, term_months, next_due_date)
+values ('c9b0b0b0-0000-4000-8000-000000000393', 'c9b0b0b0-0000-4000-8000-000000000001', 'R9 corte fijo', 100, 0, 100, 'DOP', 'active', '2026-11-01', 1, '2026-12-07');
+insert into public.amortizations (id, dealer_id, receivable_id, due_date, amount, currency, status)
+values ('c9b0b0b0-0000-4000-8000-000000000394', 'c9b0b0b0-0000-4000-8000-000000000001', 'c9b0b0b0-0000-4000-8000-000000000393', '2026-12-07', 100, 'DOP', 'pending');
+select public.refresh_receivable_overdue('c9b0b0b0-0000-4000-8000-000000000001', 'c9b0b0b0-0000-4000-8000-000000000393', '2026-12-07'::date);
+select is((select status from public.amortizations where id = 'c9b0b0b0-0000-4000-8000-000000000394'), 'pending', 'en corte 2026-12-07 la cuota del día sigue pending');
+select public.refresh_receivable_overdue('c9b0b0b0-0000-4000-8000-000000000001', 'c9b0b0b0-0000-4000-8000-000000000393', '2026-12-08'::date);
+select is((select status from public.amortizations where id = 'c9b0b0b0-0000-4000-8000-000000000394'), 'overdue', 'al cruzar medianoche (2026-12-08) pasa a overdue');
+
+-- I. Atomicidad real ante fallo intermedio dentro de refresh_receivable_overdue
+insert into public.receivables (id, dealer_id, description, principal, interest, total, currency, status, start_date, term_months, next_due_date)
+select 'c9b0b0b0-0000-4000-8000-000000000399', 'c9b0b0b0-0000-4000-8000-000000000001', 'R10 rollback', 100, 0, 100, 'DOP', 'active', hoy.d - 20, 1, hoy.d - 5 from hoy;
+insert into public.amortizations (id, dealer_id, receivable_id, due_date, amount, currency, status)
+select 'c9b0b0b0-0000-4000-8000-000000000398', 'c9b0b0b0-0000-4000-8000-000000000001', 'c9b0b0b0-0000-4000-8000-000000000399', hoy.d - 5, 100, 'DOP', 'pending' from hoy;
+
+create function pg_temp.abort_overdue_receivable() returns trigger language plpgsql as $$
+begin
+  if new.id = 'c9b0b0b0-0000-4000-8000-000000000399' then
+    raise exception 'Simulated DB failure mid-refresh' using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+
+create trigger zz_abort_overdue_test
+  before update on public.receivables
+  for each row execute function pg_temp.abort_overdue_receivable();
+
+create temp table overdue_rb_err (msg text);
+do $$
+begin
+  begin
+    perform public.refresh_receivable_overdue('c9b0b0b0-0000-4000-8000-000000000001', 'c9b0b0b0-0000-4000-8000-000000000399');
+  exception when others then
+    insert into overdue_rb_err (msg) values (SQLERRM);
+  end;
+end $$;
+drop trigger zz_abort_overdue_test on public.receivables;
+
+select is((select msg from overdue_rb_err), 'Simulated DB failure mid-refresh', 'fallo en actualización intermedia aborta el refresh');
+select is((select status from public.amortizations where id = 'c9b0b0b0-0000-4000-8000-000000000398'), 'pending', 'rollback revierte la cuota a pending');
+select is((select status::text from public.receivables where id = 'c9b0b0b0-0000-4000-8000-000000000399'), 'active', 'rollback mantiene la cuenta en active');
+
+-- J. Recibo multiforma (#184) sobre cuenta defaulted + replay + anulación
+insert into public.receivables (id, dealer_id, description, principal, interest, total, currency, status, start_date, term_months, next_due_date)
+select 'c9b0b0b0-0000-4000-8000-000000000395', 'c9b0b0b0-0000-4000-8000-000000000001', 'R11 recibo vencida', 200, 0, 200, 'DOP', 'active', hoy.d - 30, 2, hoy.d - 10 from hoy;
+insert into public.amortizations (id, dealer_id, receivable_id, due_date, amount, currency, status)
+select v.id::uuid, 'c9b0b0b0-0000-4000-8000-000000000001', 'c9b0b0b0-0000-4000-8000-000000000395', hoy.d + v.off, 100, 'DOP', 'pending'
+from hoy, (values
+  ('c9b0b0b0-0000-4000-8000-000000000396', -10),
+  ('c9b0b0b0-0000-4000-8000-000000000397', 15)
+) as v(id, off);
+select public.refresh_receivable_overdue('c9b0b0b0-0000-4000-8000-000000000001', 'c9b0b0b0-0000-4000-8000-000000000395');
+
+select is(
+  public.record_receivable_receipt(
+    'c9b0b0b0-0000-4000-8000-000000000001',
+    'c9b0b0b0-0000-4000-8000-000000000010',
+    'c9b0b0b0-0000-4000-8000-000000000501',
+    'c9b0b0b0-0000-4000-8000-000000000395',
+    'c9b0b0b0-0000-4000-8000-000000000396',
+    (select d from hoy),
+    'Recibo vencida',
+    0,
+    '[{"payment_id":"c9b0b0b0-0000-4000-8000-000000000601","method":"other","amount":40},
+      {"payment_id":"c9b0b0b0-0000-4000-8000-000000000602","method":"other","amount":60}]'::jsonb
+  ),
+  jsonb_build_object('receipt_id', 'c9b0b0b0-0000-4000-8000-000000000501'::uuid, 'created', true),
+  'recibo multiforma sobre cuenta defaulted se registra y reporta created=true'
+);
+select is(
+  (public.record_receivable_receipt(
+    'c9b0b0b0-0000-4000-8000-000000000001',
+    'c9b0b0b0-0000-4000-8000-000000000010',
+    'c9b0b0b0-0000-4000-8000-000000000501',
+    'c9b0b0b0-0000-4000-8000-000000000395',
+    'c9b0b0b0-0000-4000-8000-000000000396',
+    (select d from hoy),
+    'Recibo vencida',
+    0,
+    '[{"payment_id":"c9b0b0b0-0000-4000-8000-000000000601","method":"other","amount":40},
+      {"payment_id":"c9b0b0b0-0000-4000-8000-000000000602","method":"other","amount":60}]'::jsonb
+  ) ->> 'created')::boolean,
+  false,
+  'reintento idempotente del recibo sobre vencida retorna created=false'
+);
+select is((select status::text from public.receivables where id = 'c9b0b0b0-0000-4000-8000-000000000395'), 'active', 'al saldar la única cuota vencida con recibo la cuenta vuelve a active');
+
+select void_receivable_receipt(
+  'c9b0b0b0-0000-4000-8000-000000000001',
+  'c9b0b0b0-0000-4000-8000-000000000010',
+  'c9b0b0b0-0000-4000-8000-000000000501',
+  'Reversar recibo vencida'
+);
+select is((select status::text from public.receivables where id = 'c9b0b0b0-0000-4000-8000-000000000395'), 'defaulted', 'al anular el recibo la cuenta vuelve a defaulted');
 
 select * from finish();
 rollback;
