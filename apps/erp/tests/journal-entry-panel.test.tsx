@@ -12,6 +12,7 @@ vi.mock("@autiva/auth", () => ({ requireActiveDealer: requireActiveDealerMock })
 vi.mock("@autiva/database", () => ({ createSupabaseServerClient: createSupabaseServerClientMock }));
 vi.mock("@/lib/permissions", () => ({ canViewModule: canViewModuleMock, canEditModule: canEditModuleMock }));
 vi.mock("@/lib/journal-query", () => ({ fetchJournalEntriesForSources: fetchJournalEntriesMock, accountingFailureMessage: (reason: string) => `Motivo seguro: ${reason}` }));
+vi.mock("@/lib/format", () => ({ fmtDate: (date: string) => date, fmtMoneyDecimal: (amount: number, currency: string) => `${currency} ${amount}` }));
 vi.mock("next/link", () => ({ default: (props: Record<string, unknown>) => <a {...props} /> }));
 vi.mock("@/components/accounting/retry-accounting-event-button", () => ({
   RetryAccountingEventButton: (props: Record<string, unknown>) => <button data-event={props.eventId} />
@@ -21,14 +22,15 @@ import { JournalEntryPanel } from "@/components/accounting/journal-entry-panel";
 
 const entry = {
   id: "entry-1",
+  entryNo: 42,
   entryDate: "2026-12-01",
   description: "Factura de venta",
   status: "posted",
   sourceType: "invoice_revenue",
   sourceId: "invoice-1",
   lines: [
-    { id: "line-1", accountId: "cash", accountCode: "1101", accountName: "Caja", debitCents: 12500, creditCents: 0, currency: "DOP", memo: null },
-    { id: "line-2", accountId: "income", accountCode: "4101", accountName: "Ingresos", debitCents: 0, creditCents: 12500, currency: "DOP", memo: null }
+    { id: "line-1", accountId: "cash", accountCode: "1101", accountName: "Caja", debitCents: 12500, creditCents: 0, originalDebitCents: 12500, originalCreditCents: 0, currency: "DOP", memo: null },
+    { id: "line-2", accountId: "income", accountCode: "4101", accountName: "Ingresos", debitCents: 0, creditCents: 12500, originalDebitCents: 0, originalCreditCents: 12500, currency: "DOP", memo: null }
   ]
 };
 
@@ -83,6 +85,42 @@ describe("JournalEntryPanel", () => {
     expect(treeElements(panel).some((element) =>
       element.props.href === "/accounting/journal?entry_id=entry-1"
     )).toBe(true);
+  });
+
+  it("muestra el n├║mero y la fecha del asiento, no su identificador interno", async () => {
+    const panel = await JournalEntryPanel({
+      sources: [{ sourceType: "invoice_revenue", sourceId: "invoice-1" }],
+      journalHref: "/accounting/journal"
+    });
+
+    expect(treeText(panel)).toContain("2026-12-01");
+    expect(treeText(panel)).toContain("# 42");
+    expect(treeText(panel)).not.toContain("entry-1");
+  });
+
+  it("muestra importe original en USD y base DOP sin recalcular la tasa", async () => {
+    fetchJournalEntriesMock.mockResolvedValue([{
+      entries: [{
+        ...entry,
+        lines: [{
+          id: "line-usd", accountId: "cash", accountCode: "1101", accountName: "Caja",
+          debitCents: 580000, creditCents: 0, originalDebitCents: 10000, originalCreditCents: 0,
+          currency: "USD", memo: null
+        }]
+      }],
+      reversalOf: null,
+      events: []
+    }]);
+
+    const panel = await JournalEntryPanel({
+      sources: [{ sourceType: "invoice_revenue", sourceId: "invoice-1" }],
+      journalHref: "/accounting/journal"
+    });
+
+    expect(treeText(panel)).toContain("USD");
+    expect(treeText(panel)).toContain("DOP");
+    expect(treeText(panel)).toContain("100");
+    expect(treeText(panel)).toContain("5800");
   });
 
   it("muestra estado pendiente y fallido separado por tipo de evento", async () => {

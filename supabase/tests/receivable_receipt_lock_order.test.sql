@@ -135,14 +135,23 @@ select is(dblink_connect('rl1_b', pg_temp.rl_conn('rl1_b')), 'OK', 'escenario 1 
 select is(dblink_exec('rl1_a', 'set request.jwt.claims = ''{"role":"service_role"}''; set lock_timeout = ''10s''; begin;'), 'BEGIN', 'escenario 1 sesión A inicia');
 select is(dblink_exec('rl1_b', 'set request.jwt.claims = ''{"role":"service_role"}''; set lock_timeout = ''10s''; begin;'), 'BEGIN', 'escenario 1 sesión B inicia');
 
--- A retiene T5a (bank_id) como hace `transfer_funds` antes de tomar `cash_id`
+-- Simula el prefijo de `transfer_funds`: advisory del dealer antes de T5a.
+-- Si el fixture retiene solo el banco, fabrica una inversión contra el recibo.
+select dblink_exec('rl1_a', (
+  select format(
+    'do $do$ begin perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(%L::text || '':posting'', 0)); end $do$',
+    i.dealer_id
+  ) from rl_ids i
+));
+
+-- A retiene T5a (bank_id) tras el advisory, como hace `transfer_funds`.
 select is(
   (select t.ok from rl_ids i, dblink('rl1_a', format('select 1 from public.bank_accounts where id = %L for update', i.bank_id)) as t(ok integer)),
   1,
   'sesión A retiene lock T5a sobre banco'
 );
 
--- B ejecuta `record_receivable_receipt` (caja + banco) y queda bloqueado exactamente en T5a (bank_id) sin haber bloqueado cash_id
+-- B espera el advisory del dealer antes de llegar a bloquear sus cuentas.
 select is(
   (select dblink_send_query('rl1_b', format(
     $sql$select public.record_receivable_receipt(%L, %L, %L, %L, %L, '2026-10-02', 'Conc 1', 0, %L::jsonb)$sql$,
@@ -155,7 +164,7 @@ select is(
   1,
   'sesión B despacha recibo mixto'
 );
-select ok(pg_temp.rl_wait_until_blocked('rl1_b'), 'recibo mixto espera T5a sin invertir locks');
+ select ok(pg_temp.rl_wait_until_blocked('rl1_b'), 'recibo mixto espera advisory del dealer antes de las cuentas');
 
 -- A completa `transfer_funds` (banco -> caja) tomando cash_id (T5b) y confirma
 select is(
@@ -460,5 +469,33 @@ select ok((select err_state = '23505' or err_msg ilike '%already recorded outsid
 select is((select count(*) from public.payments p join rl_ids i on p.id = i.pay_7c_id), 0::bigint, 'la línea no solapada del recibo rechazado no se guarda');
 select dblink_disconnect('rl7_a');
 select dblink_disconnect('rl7_b');
+
+-- Remove only this committed concurrency fixture after all remote sessions drain.
+begin;
+alter table public.dealer_lead_stages disable trigger dealer_lead_stages_enforce_config;
+alter table public.journal_entries disable trigger journal_entries_posted_no_delete;
+alter table public.journal_lines disable trigger journal_lines_immutable;
+delete from public.dealer_lead_stages where dealer_id = (select dealer_id from rl_ids);
+delete from public.accounting_event_outbox where dealer_id = (select dealer_id from rl_ids);
+delete from public.journal_lines where dealer_id = (select dealer_id from rl_ids);
+delete from public.journal_entries
+where dealer_id = (select dealer_id from rl_ids) and reversal_of is not null;
+delete from public.journal_entries where dealer_id = (select dealer_id from rl_ids);
+delete from public.accounting_posting_rules where dealer_id = (select dealer_id from rl_ids);
+delete from public.payments where dealer_id = (select dealer_id from rl_ids);
+delete from public.transactions where dealer_id = (select dealer_id from rl_ids);
+delete from public.amortizations where dealer_id = (select dealer_id from rl_ids);
+delete from public.receivables where dealer_id = (select dealer_id from rl_ids);
+delete from public.cash_boxes where dealer_id = (select dealer_id from rl_ids);
+delete from public.bank_accounts where dealer_id = (select dealer_id from rl_ids);
+delete from public.accounting_periods where dealer_id = (select dealer_id from rl_ids);
+delete from public.dealer_accounting_profiles where dealer_id = (select dealer_id from rl_ids);
+delete from public.accounting_accounts where dealer_id = (select dealer_id from rl_ids);
+alter table public.dealer_lead_stages enable trigger dealer_lead_stages_enforce_config;
+delete from public.dealers where id = (select dealer_id from rl_ids);
+delete from auth.users where id = (select actor_id from rl_ids);
+alter table public.journal_lines enable trigger journal_lines_immutable;
+alter table public.journal_entries enable trigger journal_entries_posted_no_delete;
+commit;
 
 select * from finish();

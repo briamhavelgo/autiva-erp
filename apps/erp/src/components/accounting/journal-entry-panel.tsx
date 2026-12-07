@@ -4,7 +4,7 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { RetryAccountingEventButton } from "@/components/accounting/retry-accounting-event-button";
-import { fmtMoneyDecimal } from "@/lib/format";
+import { fmtDate, fmtMoneyDecimal } from "@/lib/format";
 import { canEditModule, canViewModule } from "@/lib/permissions";
 import { entryTotals, fromCents, SOURCE_TYPE_LABELS } from "@/lib/journal-ledger";
 import { accountingFailureMessage, fetchJournalEntriesForSources } from "@/lib/journal-query";
@@ -110,7 +110,7 @@ export async function JournalEntryPanel({
                 return (
                   <article key={entry.id} className="space-y-2 rounded-md border p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-medium">{entry.description}</span>
+                      <span className="font-medium">#{entry.entryNo} · {fmtDate(entry.entryDate)} · {entry.description}</span>
                       <div className="flex items-center gap-2">
                         {entry.id === row.reversalOf
                           ? <Badge variant="outline">Reverso</Badge>
@@ -122,9 +122,9 @@ export async function JournalEntryPanel({
                       {entry.lines.map((line) => (
                         <li key={line.id} className="flex flex-wrap justify-between gap-2 py-1">
                           <span>{line.accountCode ? `${line.accountCode} · ` : ""}{line.accountName ?? line.accountId}{line.memo ? ` · ${line.memo}` : ""}</span>
-                          <span>{line.debitCents > 0 ? <>Débito {fmtMoneyDecimal(fromCents(line.debitCents), currency)}</> : null}
+                          <span>{line.debitCents > 0 ? <>Débito {fmtMoneyDecimal(fromCents(line.originalDebitCents), line.currency)} {line.currency} · Base {fmtMoneyDecimal(fromCents(line.debitCents), currency)}</> : null}
                             {line.debitCents > 0 && line.creditCents > 0 ? " · " : null}
-                            {line.creditCents > 0 ? <>Crédito {fmtMoneyDecimal(fromCents(line.creditCents), currency)}</> : null}
+                            {line.creditCents > 0 ? <>Crédito {fmtMoneyDecimal(fromCents(line.originalCreditCents), line.currency)} {line.currency} · Base {fmtMoneyDecimal(fromCents(line.creditCents), currency)}</> : null}
                           </span>
                         </li>
                       ))}

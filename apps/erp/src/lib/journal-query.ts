@@ -21,6 +21,8 @@ export interface JournalLineView {
   accountId: string;
   debitCents: number;
   creditCents: number;
+  originalDebitCents: number;
+  originalCreditCents: number;
   currency: string;
   memo: string | null;
   accountCode: string | null;
@@ -29,6 +31,7 @@ export interface JournalLineView {
 
 export interface JournalEntryView {
   id: string;
+  entryNo: number;
   entryDate: string;
   description: string;
   status: string;
@@ -78,7 +81,7 @@ export async function fetchJournalEntriesForSources(
   const sourceRows = await Promise.all(sources.map(async (source) => {
     const [entriesResult, eventResult] = await Promise.all([
       supabase.from("journal_entries")
-        .select("id, entry_date, description, status, source_type, source_id, reversal_of")
+        .select("id, entry_no, entry_date, description, status, source_type, source_id, reversal_of")
         .eq("dealer_id", dealerId)
         .eq("source_type", source.sourceType)
         .eq("source_id", source.sourceId),
@@ -106,7 +109,7 @@ export async function fetchJournalEntriesForSources(
   let reversals: Record<string, unknown>[] = [];
   if (originalIds.length > 0) {
     const { data, error } = await supabase.from("journal_entries")
-      .select("id, entry_date, description, status, source_type, source_id, reversal_of")
+      .select("id, entry_no, entry_date, description, status, source_type, source_id, reversal_of")
       .eq("dealer_id", dealerId)
       .in("reversal_of", originalIds);
     if (error) throw new Error("No se pudieron cargar los reversos del diario.");
@@ -118,7 +121,7 @@ export async function fetchJournalEntriesForSources(
   let lineRows: Record<string, unknown>[] = [];
   if (entryIds.length > 0) {
     const { data, error } = await supabase.from("journal_lines")
-      .select("id, entry_id, account_id, base_debit, base_credit, currency, memo, accounting_accounts!journal_lines_account_fkey(code, name)")
+      .select("id, entry_id, account_id, debit, credit, base_debit, base_credit, currency, memo, accounting_accounts!journal_lines_account_fkey(code, name)")
       .eq("dealer_id", dealerId)
       .in("entry_id", entryIds)
       .order("created_at", { ascending: true })
@@ -134,6 +137,7 @@ export async function fetchJournalEntriesForSources(
     return {
       entries: rows.map((row) => ({
         id: row.id as string,
+        entryNo: row.entry_no as number,
         entryDate: row.entry_date as string,
         description: row.description as string,
         status: row.status as string,
@@ -147,6 +151,8 @@ export async function fetchJournalEntriesForSources(
             accountId: line.account_id as string,
             debitCents: toCents(line.base_debit as string),
             creditCents: toCents(line.base_credit as string),
+            originalDebitCents: toCents(line.debit as string),
+            originalCreditCents: toCents(line.credit as string),
             currency: line.currency as string,
             memo: (line.memo as string | null) ?? null,
             accountCode: accountRow?.code ?? null,
@@ -302,7 +308,7 @@ export async function fetchJournalPage(
 
   let query = supabase
     .from("journal_entries")
-    .select("id, entry_date, description, status, source_type, source_id", { count: "exact" })
+    .select("id, entry_no, entry_date, description, status, source_type, source_id", { count: "exact" })
     .eq("dealer_id", dealerId)
     .in("status", ["posted", "reversed"])
     .order("entry_date", { ascending: false })
@@ -322,7 +328,7 @@ export async function fetchJournalPage(
   if (entryIds.length > 0) {
     const { data, error: linesError } = await supabase
       .from("journal_lines")
-      .select("id, entry_id, account_id, base_debit, base_credit, currency, memo, accounting_accounts!journal_lines_account_fkey(code, name)")
+      .select("id, entry_id, account_id, debit, credit, base_debit, base_credit, currency, memo, accounting_accounts!journal_lines_account_fkey(code, name)")
       .eq("dealer_id", dealerId)
       .in("entry_id", entryIds)
       .order("created_at", { ascending: true })
@@ -333,6 +339,7 @@ export async function fetchJournalPage(
 
   const entries: JournalEntryView[] = (entryRows ?? []).map((row) => ({
     id: row.id as string,
+    entryNo: row.entry_no as number,
     entryDate: row.entry_date as string,
     description: row.description as string,
     status: row.status as string,
@@ -348,6 +355,8 @@ export async function fetchJournalPage(
           accountId: line.account_id as string,
           debitCents: toCents(line.base_debit as string),
           creditCents: toCents(line.base_credit as string),
+          originalDebitCents: toCents(line.debit as string),
+          originalCreditCents: toCents(line.credit as string),
           currency: line.currency as string,
           memo: (line.memo as string | null) ?? null,
           accountCode: accountRow?.code ?? null,

@@ -74,6 +74,12 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
           <Button asChild variant="ghost" size="sm"><Link href={href("/accounting/journal", params, { order_id: undefined, vehicle_id: undefined, page: undefined })}>Quitar filtro</Link></Button>
         </div>
       ) : null}
+      {params.entry_id ? (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-3 text-sm">
+          <span>Mostrando solo el asiento: <b>{journal.entries[0]?.description ?? params.entry_id}</b></span>
+          <Button asChild variant="ghost" size="sm"><Link href={href("/accounting/journal", params, { entry_id: undefined, page: undefined })}>Quitar filtro de asiento</Link></Button>
+        </div>
+      ) : null}
 
       <Card>
         <CardHeader><CardTitle>Filtros</CardTitle></CardHeader>
