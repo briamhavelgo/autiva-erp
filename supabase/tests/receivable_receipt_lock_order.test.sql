@@ -170,6 +170,10 @@ begin
   exception when others then
     insert into rl_results (step, err_state, err_msg) values ('s1_b', SQLSTATE, SQLERRM);
   end;
+  loop
+    perform 1 from dblink_get_result('rl1_b', false) as d(x text);
+    exit when not found;
+  end loop;
 end $$;
 
 select is(dblink_exec('rl1_b', 'commit'), 'COMMIT', 'sesión B confirma tras desbloquearse');
@@ -216,6 +220,10 @@ begin
   exception when others then
     insert into rl_results (step, err_state, err_msg) values ('s2_b', SQLSTATE, SQLERRM);
   end;
+  loop
+    perform 1 from dblink_get_result('rl2_b', false) as d(x text);
+    exit when not found;
+  end loop;
 end $$;
 select dblink_exec('rl2_b', 'commit');
 select is((select err_state from rl_results where step = 's2_b'), null::text, 'transferencia caja->banco completa sin deadlock');
@@ -255,6 +263,10 @@ begin
   exception when others then
     insert into rl_results (step, err_state, err_msg) values ('s3_b', SQLSTATE, SQLERRM);
   end;
+  loop
+    perform 1 from dblink_get_result('rl3_b', false) as d(x text);
+    exit when not found;
+  end loop;
 end $$;
 select dblink_exec('rl3_b', 'commit');
 select is((select (res_json ->> 'created')::boolean from rl_results where step = 's3_b'), false, 'segundo reintento concurrente reporta created=false');
@@ -294,6 +306,10 @@ begin
   exception when others then
     insert into rl_results (step, err_state, err_msg) values ('s4_b', SQLSTATE, SQLERRM);
   end;
+  loop
+    perform 1 from dblink_get_result('rl4_b', false) as d(x text);
+    exit when not found;
+  end loop;
 end $$;
 select dblink_exec('rl4_b', 'rollback');
 select ok((select err_state = '23505' or err_msg ilike '%already recorded outside%' from rl_results where step = 's4_b'), 'recibo rechaza adoptar payment_id legacy concurrente');
@@ -333,6 +349,10 @@ begin
   exception when others then
     insert into rl_results (step, err_state, err_msg) values ('s5_b', SQLSTATE, SQLERRM);
   end;
+  loop
+    perform 1 from dblink_get_result('rl5_b', false) as d(x text);
+    exit when not found;
+  end loop;
 end $$;
 select dblink_exec('rl5_b', 'commit');
 select is((select err_state from rl_results where step = 's5_b'), null::text, 'void_transfer completa sin deadlock');
@@ -371,6 +391,10 @@ begin
   exception when others then
     insert into rl_results (step, err_state, err_msg) values ('s6_b', SQLSTATE, SQLERRM);
   end;
+  loop
+    perform 1 from dblink_get_result('rl6_b', false) as d(x text);
+    exit when not found;
+  end loop;
 end $$;
 select dblink_exec('rl6_b', 'commit');
 select is((select err_state from rl_results where step = 's6_b'), null::text, 'nuevo recibo completa tras anular cobro legacy');

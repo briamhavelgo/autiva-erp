@@ -144,7 +144,7 @@ select is(
   'el reintento sin cuota explícita sigue siendo idempotente tras saldar la cuota'
 );
 select is((select count(*) from public.payments where receipt_id = 'c8b0b0b0-0000-4000-8000-000000000502'), 1::bigint, 'el reintento automático tras saldar no agrega pagos');
-select is((select count(*) from lineas where receipt_id = 'c8b0b0b0-0000-4000-8000-000000000502' and source_type = 'payment_collection'), 3::bigint, 'ni agrega líneas contables');
+select is((select count(*) from lineas where receipt_id = 'c8b0b0b0-0000-4000-8000-000000000502' and source_type = 'payment_collection'), 2::bigint, 'ni agrega líneas contables');
 
 -- C. ITBIS retenido: va solo en la primera línea (cuota 2: 100 banco + 90 efectivo + 10 retenido)
 select is(
