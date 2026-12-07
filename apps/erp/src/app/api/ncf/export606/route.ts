@@ -4,7 +4,7 @@ import { requireActiveDealer, logAudit } from "@autiva/auth";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { canEditModule } from "@/lib/permissions";
-import { buildDgii606Text, Dgii606ValidationError, type Dgii606Document, type Dgii606Payment } from "@/lib/dgii-606";
+import { buildDgii606Report, Dgii606ValidationError, type Dgii606Document, type Dgii606DocumentIssue, type Dgii606Payment } from "@/lib/dgii-606";
 import { readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 
 export const runtime = "nodejs";
@@ -70,6 +70,12 @@ export async function GET(request: NextRequest) {
   }
   if (!previewOnly && (!expectedHash || !/^[a-f0-9]{64}$/.test(expectedHash))) {
     return NextResponse.json({ error: "Genera una vista previa válida antes de descargar el TXT 606." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
+  }
+  // Facturas con errores que el usuario decidió dejar fuera del archivo; solo se excluyen las que de verdad fallan.
+  const excludeParam = request.nextUrl.searchParams.get("exclude") ?? "";
+  const excludedIds = excludeParam ? excludeParam.split(",") : [];
+  if (excludedIds.length > 200 || excludedIds.some((id) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))) {
+    return NextResponse.json({ error: "La lista de facturas a excluir no es válida." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
   }
 
   const year = Number(period.slice(0, 4));
@@ -139,6 +145,7 @@ export async function GET(request: NextRequest) {
   }
 
   let text: string;
+  let excluded: Dgii606DocumentIssue[];
   try {
     const documents: Dgii606Document[] = [...documentsById.values()].map((document) => ({
       id: document.id,
@@ -177,10 +184,10 @@ export async function GET(request: NextRequest) {
         isr_retention_type: payment.isr_retention_type,
         isr_retained: payment.isr_retained
       }));
-    text = buildDgii606Text({ issuerDocument: issuer.issuer_document, period, documents, payments: activePayments });
+    ({ text, excluded } = buildDgii606Report({ issuerDocument: issuer.issuer_document, period, documents, payments: activePayments, excludedDocumentIds: new Set(excludedIds) }));
   } catch (error) {
     if (error instanceof Dgii606ValidationError) {
-      if (previewOnly) return NextResponse.json({ ready: false, period, records: 0, issues: error.issues }, { headers: { "Cache-Control": "private, no-store" } });
+      if (previewOnly) return NextResponse.json({ ready: false, period, records: 0, issues: error.issues, failures: error.documentIssues }, { headers: { "Cache-Control": "private, no-store" } });
       return NextResponse.json({ error: error.issues.join(" ") }, { status: 422, headers: { "Cache-Control": "private, no-store" } });
     }
     return NextResponse.json({ error: "No se pudieron preparar los datos fiscales. Verifica PII_KEY y el estado de los documentos." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
@@ -202,7 +209,8 @@ export async function GET(request: NextRequest) {
       total_amount_dop: totalAmountDop,
       itbis_dop: itbisDop,
       sha256: hash,
-      format_version: DGII_606_FORMAT_VERSION
+      format_version: DGII_606_FORMAT_VERSION,
+      excluded
     }, { headers: { "Cache-Control": "private, no-store" } });
   }
 
@@ -231,7 +239,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "No se pudo registrar la generación del TXT." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
   }
 
-  await logAudit({ action: "custom", entity: "dgii_report", entityId: reportId, meta: { event: "export_606", period, records: recordCount, sha256: hash, format_version: DGII_606_FORMAT_VERSION }, dealerId });
+  await logAudit({ action: "custom", entity: "dgii_report", entityId: reportId, meta: { event: "export_606", period, records: recordCount, sha256: hash, format_version: DGII_606_FORMAT_VERSION, ...(excluded.length ? { excluded_documents: excluded } : {}) }, dealerId });
   const issuerDigits = issuer.issuer_document.replace(/\D/g, "");
   return new NextResponse(text, {
     headers: {

@@ -10,6 +10,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { RoleGate } from "@/components/role-gate";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { triggerDownload } from "@/lib/templates/excel-generator";
+import type { Dgii606DocumentIssue } from "@/lib/dgii-606";
 import { recordSupplierTax606ReportAction, voidSupplierTaxDocumentAction, voidSupplierTaxPaymentAction } from "./actions";
 
 export interface SupplierTaxDocumentRow {
@@ -76,6 +77,10 @@ interface Dgii606Preview {
   sha256?: string;
   format_version?: string;
   issues?: string[];
+  /** Facturas con errores, para poder dejarlas fuera del archivo y seguir con el resto. */
+  failures?: Dgii606DocumentIssue[];
+  /** Facturas con errores que quedaron fuera del archivo de esta vista previa. */
+  excluded?: Dgii606DocumentIssue[];
   error?: string;
 }
 
@@ -101,6 +106,9 @@ export function Ncf606Client({
   const [exporting, setExporting] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [preview, setPreview] = useState<Dgii606Preview | null>(null);
+  // Facturas con errores que ya se dejaron fuera de la vista previa actual, y las marcadas para dejar fuera ahora.
+  const [excludedIds, setExcludedIds] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   useEffect(() => {
     setPeriod(new Date().toISOString().slice(0, 7));
@@ -197,14 +205,17 @@ export function Ncf606Client({
     }
   ];
 
-  async function preview606() {
+  async function preview606(excludeIds: string[] = []) {
     if (!period) return toast.error("Selecciona el período del reporte");
     setPreviewing(true);
     setPreview(null);
+    setSelectedIds([]);
     try {
-      const response = await fetch(`/api/ncf/export606?period=${period.replace("-", "")}&preview=1`, { cache: "no-store" });
+      const excludeQuery = excludeIds.length ? `&exclude=${excludeIds.join(",")}` : "";
+      const response = await fetch(`/api/ncf/export606?period=${period.replace("-", "")}&preview=1${excludeQuery}`, { cache: "no-store" });
       const result = await response.json() as Dgii606Preview;
       if (!response.ok) return toast.error(result.error ?? "No se pudo validar el período 606");
+      setExcludedIds(result.ready ? (result.excluded?.map((item) => item.document_id) ?? []) : excludeIds);
       setPreview(result);
     } catch {
       toast.error("No se pudo validar el período 606. Intenta de nuevo.");
@@ -216,9 +227,12 @@ export function Ncf606Client({
   async function download606() {
     if (!period) return toast.error("Selecciona el período del reporte");
     if (!preview?.ready || preview.period !== period.replace("-", "")) return toast.error("Genera una vista previa válida antes de descargar");
+    const leftOut = preview.excluded ?? [];
+    if (leftOut.length && !window.confirm(`El archivo NO incluye ${leftOut.length} ${leftOut.length === 1 ? "factura con errores" : "facturas con errores"} (${leftOut.map((item) => item.ncf).join(", ")}). Tendrás que corregirlas y declararlas aparte. ¿Descargar de todos modos?`)) return;
     setExporting(true);
     try {
-      const response = await fetch(`/api/ncf/export606?period=${period.replace("-", "")}&expected_sha256=${preview.sha256}`, { cache: "no-store" });
+      const excludeQuery = leftOut.length ? `&exclude=${leftOut.map((item) => item.document_id).join(",")}` : "";
+      const response = await fetch(`/api/ncf/export606?period=${period.replace("-", "")}&expected_sha256=${preview.sha256}${excludeQuery}`, { cache: "no-store" });
       if (!response.ok) {
         const result = await response.json().catch(() => null) as { error?: string } | null;
         return toast.error(result?.error ?? "No se pudo generar el TXT 606");
@@ -245,9 +259,9 @@ export function Ncf606Client({
         <div className="flex flex-wrap items-end gap-2">
           <div className="grid gap-1">
             <Label htmlFor="report-period">Período</Label>
-            <Input id="report-period" type="month" value={period} onChange={(event) => { setPeriod(event.target.value); setPreview(null); }} required />
+            <Input id="report-period" type="month" value={period} onChange={(event) => { setPeriod(event.target.value); setPreview(null); setExcludedIds([]); setSelectedIds([]); }} required />
           </div>
-          <Button variant="outline" onClick={preview606} disabled={previewing || !period}>{previewing ? "Revisando…" : "Vista previa"}</Button>
+          <Button variant="outline" onClick={() => preview606()} disabled={previewing || !period}>{previewing ? "Revisando…" : "Vista previa"}</Button>
           <Button onClick={download606} disabled={exporting || !preview?.ready || preview.period !== period.replace("-", "")}>{exporting ? "Generando…" : "Descargar TXT 606"}</Button>
           <Link className="text-sm underline-offset-4 hover:underline" href="/finance">Registrar pagos desde Finanzas</Link>
         </div>
@@ -259,11 +273,48 @@ export function Ncf606Client({
               <h3 className="font-semibold">Vista previa lista · {preview.records} {preview.records === 1 ? "registro" : "registros"}</h3>
               <p className="text-sm text-muted-foreground">Monto facturado: {fmtMoney(preview.total_amount_dop ?? 0, "DOP")} · ITBIS: {fmtMoney(preview.itbis_dop ?? 0, "DOP")}</p>
               <p className="break-all text-xs text-muted-foreground">{preview.format_version} · SHA-256 {preview.sha256}</p>
+              {preview.excluded?.length ? (
+                <div role="alert" className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
+                  <p className="font-medium">{preview.excluded.length} {preview.excluded.length === 1 ? "factura con errores queda FUERA del archivo" : "facturas con errores quedan FUERA del archivo"}</p>
+                  <ul className="list-disc space-y-1 pl-5 text-xs">
+                    {preview.excluded.map((item) => <li key={item.document_id}><span className="font-mono">{item.ncf}</span>: {item.issues.join(" ")}</li>)}
+                  </ul>
+                  <p className="text-xs text-muted-foreground">No se declaran en este 606. Corrígelas y vuelve a generar, o decláralas aparte. La exclusión queda en la auditoría.</p>
+                  <Button size="sm" variant="outline" onClick={() => preview606()} disabled={previewing}>Volver a incluirlas</Button>
+                </div>
+              ) : null}
             </>
           ) : (
             <>
               <h3 className="font-semibold">No se puede generar el TXT todavía</h3>
-              <ul className="list-disc space-y-1 pl-5 text-sm text-destructive">{(preview.issues ?? [preview.error ?? "Revisa los datos del período."]).map((issue) => <li key={issue}>{issue}</li>)}</ul>
+              {preview.failures?.length ? (
+                <>
+                  <p className="text-sm text-muted-foreground">Corrige las facturas con errores. Si necesitas avanzar con el resto, márcalas para dejarlas fuera de este archivo.</p>
+                  <ul className="space-y-2">
+                    {preview.failures.map((failure) => (
+                      <li key={failure.document_id} className="rounded-md border border-destructive/30 p-3">
+                        <label className="flex cursor-pointer items-start gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            className="mt-1"
+                            checked={selectedIds.includes(failure.document_id)}
+                            onChange={(event) => setSelectedIds((current) => event.target.checked ? [...current, failure.document_id] : current.filter((id) => id !== failure.document_id))}
+                          />
+                          <span>
+                            <span className="font-mono">{failure.ncf}</span> · dejar fuera del archivo
+                            <ul className="mt-1 list-disc space-y-1 pl-5 text-destructive">{failure.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                  <Button size="sm" variant="outline" onClick={() => preview606([...new Set([...excludedIds, ...selectedIds])])} disabled={previewing || !selectedIds.length}>
+                    {selectedIds.length ? `Dejar fuera ${selectedIds.length} y recalcular` : "Marca las facturas que quieres dejar fuera"}
+                  </Button>
+                </>
+              ) : (
+                <ul className="list-disc space-y-1 pl-5 text-sm text-destructive">{(preview.issues ?? [preview.error ?? "Revisa los datos del período."]).map((issue) => <li key={issue}>{issue}</li>)}</ul>
+              )}
             </>
           )}
         </section>
