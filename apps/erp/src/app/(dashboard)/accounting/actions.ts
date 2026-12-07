@@ -12,6 +12,7 @@ import {
 } from "@/lib/accounting-imports";
 import { withPermission } from "@/lib/server-action";
 import { formatRecoveryResult, isAccountingRecoveryResult, type AccountingRecoveryResult } from "@/lib/accounting-recovery";
+import { accountingFailureMessage, accountingFailureReason } from "@/lib/journal-query";
 
 const ACCOUNT_TYPES = ["asset", "liability", "equity", "income", "expense"] as const;
 const CURRENCIES = ["DOP", "USD"] as const;
@@ -499,6 +500,103 @@ export const retryAccountingEventAction = withPermission("finance", async (formD
   await logAudit({ action: "create", entity: "journal_entry", entityId: entryId, meta: { from_event: eventId }, dealerId });
   revalidatePath("/accounting");
   return { success: "Evento contabilizado" };
+});
+
+export type RetryAccountingEventState = { success?: string; error?: string };
+
+async function resolveAccountingDocumentPath(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  dealerId: string,
+  sourceType: string,
+  sourceId: string
+): Promise<string | null> {
+  if (sourceType === "invoice_revenue" || sourceType === "invoice_cost") {
+    const { data } = await supabase.from("invoices").select("id").eq("id", sourceId).eq("dealer_id", dealerId).maybeSingle();
+    return data ? "/invoices/" + encodeURIComponent(data.id) : null;
+  }
+  if (sourceType === "payment_collection") {
+    const { data: payment } = await supabase.from("payments").select("id, receivable_id")
+      .eq("id", sourceId).eq("dealer_id", dealerId).maybeSingle();
+    if (!payment?.receivable_id) return null;
+    const { data: receivable } = await supabase.from("receivables").select("id")
+      .eq("id", payment.receivable_id).eq("dealer_id", dealerId).maybeSingle();
+    return receivable ? "/finance/receivables/" + encodeURIComponent(receivable.id) : null;
+  }
+  if (sourceType === "payment_supplier") {
+    const { data: payment } = await supabase.from("payments").select("id, payable_id")
+      .eq("id", sourceId).eq("dealer_id", dealerId).maybeSingle();
+    if (!payment?.payable_id) return null;
+    const { data: payable } = await supabase.from("payables").select("id")
+      .eq("id", payment.payable_id).eq("dealer_id", dealerId).maybeSingle();
+    return payable ? "/finance/payables/" + encodeURIComponent(payment.id) : null;
+  }
+  if (sourceType === "supplier_tax_document") {
+    const { data } = await supabase.from("supplier_tax_documents").select("id")
+      .eq("id", sourceId).eq("dealer_id", dealerId).maybeSingle();
+    return data ? "/finance/expenses/" + encodeURIComponent(data.id) : null;
+  }
+  return null;
+}
+
+export const retryDocumentAccountingEventAction: (
+  previousState: RetryAccountingEventState,
+  formData: FormData
+) => Promise<RetryAccountingEventState> = withPermission("finance", async (formData: FormData, dealerId: string) => {
+  const eventId = String(formData.get("event_id") ?? "").trim();
+  const sourceType = String(formData.get("source_type") ?? "").trim();
+  const sourceId = String(formData.get("source_id") ?? "").trim();
+  if (!eventId || !sourceType || !sourceId) return { error: "Evento no encontrado para este origen." };
+
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data: event, error: eventError } = await supabase
+      .from("accounting_event_outbox")
+      .select("id, event_type, status, source_type, source_id")
+      .eq("id", eventId)
+      .eq("dealer_id", dealerId)
+      .eq("source_type", sourceType)
+      .eq("source_id", sourceId)
+      .maybeSingle();
+    if (eventError || !event || event.status !== "failed" ||
+      event.source_type !== sourceType || event.source_id !== sourceId) {
+      return { error: "Evento no encontrado para este origen." };
+    }
+
+    const admin = createSupabaseAdminClient();
+    try { await admin.rpc("process_accounting_event", { p_outbox_id: event.id }); } catch { /* Releer el outbox: el RPC pudo llegar al servidor aunque falle el transporte. */ }
+    const { data: current, error: currentError } = await admin.from("accounting_event_outbox")
+      .select("status, last_error, processed_entry_id")
+      .eq("id", event.id)
+      .eq("dealer_id", dealerId)
+      .eq("source_type", sourceType)
+      .eq("source_id", sourceId)
+      .maybeSingle();
+    const documentPath = await resolveAccountingDocumentPath(supabase, dealerId, event.source_type, event.source_id);
+    if (documentPath) revalidatePath(documentPath);
+    revalidatePath("/accounting");
+    revalidatePath("/accounting/journal");
+    revalidatePath("/accounting/event-reconciliation");
+
+    if (currentError || !current) return { error: "No se pudo contabilizar el evento. Revisa la configuración contable y el período." };
+    if (current.status === "failed") return { error: accountingFailureMessage(accountingFailureReason(current.last_error)) };
+    if (current.status === "processed" && event.event_type === "source_reversal" && !current.processed_entry_id) {
+      return { success: "Sin asiento que reversar" };
+    }
+    if (current.status !== "processed" || !current.processed_entry_id) {
+      return { error: "No se pudo contabilizar el evento. Revisa la configuración contable y el período." };
+    }
+
+    await logAudit({
+      action: "create",
+      entity: "journal_entry",
+      entityId: current.processed_entry_id,
+      meta: { from_event: event.id, event_type: event.event_type },
+      dealerId
+    });
+    return { success: "Evento contabilizado" };
+  } catch {
+    return { error: "No se pudo contabilizar el evento. Inténtalo de nuevo más tarde." };
+  }
 });
 
 export const recoverFailedAccountingEventsAction = withPermission("finance", async (_formData: FormData, dealerId: string, userId: string) => {
