@@ -416,33 +416,6 @@ export const voidTransactionAction = withPermission("finance", async (formData: 
   return { success: "Movimiento anulado" };
 });
 
-async function findTransferAccountWithoutAccounting(
-  supabase: ReturnType<typeof createSupabaseAdminClient>,
-  dealerId: string,
-  sources: Array<{ kind: "bank" | "cash"; id: string }>
-): Promise<{ kind: "bank" | "cash"; name: string } | null> {
-  const { data: rules } = await supabase
-    .from("accounting_posting_rules")
-    .select("role, account_id")
-    .eq("dealer_id", dealerId)
-    .eq("event_type", "transfer")
-    .in("role", ["bank", "cash"]);
-  const ruleRoles = new Set((rules ?? []).filter((rule) => rule.account_id).map((rule) => rule.role));
-  for (const source of sources) {
-    // Una regla de transferencia para el rol cubre cuentas sin cuenta propia, como hace transfer_funds.
-    if (ruleRoles.has(source.kind)) continue;
-    const { data } = await supabase
-      .from(source.kind === "bank" ? "bank_accounts" : "cash_boxes")
-      .select("name, accounting_account_id")
-      .eq("id", source.id)
-      .eq("dealer_id", dealerId)
-      .maybeSingle();
-    // Si la cuenta no existe se deja que transfer_funds devuelva su propio error.
-    if (data && !data.accounting_account_id) return { kind: source.kind, name: data.name };
-  }
-  return null;
-}
-
 export const transferFundsAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
   const from = parseTransactionSource(String(formData.get("from") ?? ""));
   const to = parseTransactionSource(String(formData.get("to") ?? ""));
@@ -458,16 +431,6 @@ export const transferFundsAction = withPermission("finance", async (formData: Fo
   if (exchangeRate !== null && (!Number.isFinite(exchangeRate) || exchangeRate <= 0)) return { error: "La tasa de cambio debe ser mayor que cero" };
 
   const adminSupabase = createSupabaseAdminClient();
-  // Las dos patas de una transferencia son automáticas y no se pueden contabilizar después: si una
-  // cuenta no tiene cuenta contable (ni propia ni por la regla de transferencia), se bloquea antes de registrar.
-  const missingAccount = await findTransferAccountWithoutAccounting(adminSupabase, dealerId, [from, to]);
-  if (missingAccount) {
-    return {
-      error: `${missingAccount.kind === "bank" ? "La cuenta bancaria" : "La caja"} «${missingAccount.name}» no tiene cuenta contable. ` +
-        "Asígnasela (en su configuración, en Finanzas) o define la regla de transferencia en Contabilidad antes de transferir: " +
-        "sin ella la transferencia quedaría sin asiento y no se podría contabilizar después."
-    };
-  }
   const { error } = await adminSupabase.rpc("transfer_funds", {
     p_dealer_id: dealerId,
     p_actor_id: userId,
