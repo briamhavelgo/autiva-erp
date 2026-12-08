@@ -11,6 +11,7 @@ import {
   type AccountingImportIssue
 } from "@/lib/accounting-imports";
 import { withPermission } from "@/lib/server-action";
+import { rolesForEventType } from "@/lib/accounting-posting";
 import { formatRecoveryResult, isAccountingRecoveryResult, type AccountingRecoveryResult } from "@/lib/accounting-recovery";
 import { accountingFailureMessage, accountingFailureReason } from "@/lib/journal-query";
 
@@ -463,6 +464,9 @@ export const saveAccountingPostingRuleAction = withPermission("finance", async (
   const role = String(formData.get("role") ?? "").trim();
   const accountId = String(formData.get("account_id") ?? "").trim();
   if (!eventType || !role || !accountId) return { error: "Selecciona evento, rol y cuenta" };
+  if (!rolesForEventType(eventType).includes(role as never)) {
+    return { error: "El rol elegido no se usa en las reglas de ese evento. Elige uno de los roles que ofrece la lista." };
+  }
 
   const admin = createSupabaseAdminClient();
   const { error } = await admin.rpc("save_accounting_posting_rules", {

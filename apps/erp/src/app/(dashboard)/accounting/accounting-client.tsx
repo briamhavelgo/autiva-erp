@@ -10,7 +10,8 @@ import { fmtDate, fmtMoney } from "@/lib/format";
 import { mergeCreatedNames } from "@/lib/quick-create";
 import { useToastAction } from "@/lib/use-toast-action";
 import { canEditModule } from "@/lib/permissions";
-import { EVENT_SOURCE_LABELS, EVENT_TYPE_LABELS, eventSourceLabel } from "@/lib/accounting-recovery";
+import { EVENT_SOURCE_LABELS, EVENT_TYPE_LABELS, eventSourceLabel, retryFailedEventsLabel } from "@/lib/accounting-recovery";
+import { rolesForEventType } from "@/lib/accounting-posting";
 import {
   closeAccountingPeriodAction,
   createAccountingAccountAction,
@@ -482,6 +483,9 @@ export function AccountingClient({
   const accountForm = useToastAction(createAccountingAccountAction);
   const periodForm = useToastAction(createAccountingPeriodAction);
   const ruleForm = useToastAction(saveAccountingPostingRuleAction);
+  const [ruleEvent, setRuleEvent] = useState("");
+  const [ruleRole, setRuleRole] = useState("");
+  const ruleRoles = rolesForEventType(ruleEvent);
   const [recoveryState, recoverEvents, recoveryPending] = useActionState(
     async (_previous: { error?: string; success?: string }, formData: FormData) => {
       const result = await recoverFailedAccountingEventsAction(_previous, formData);
@@ -584,7 +588,10 @@ export function AccountingClient({
           {canEditAccounting ? <form action={ruleForm.submit} className="grid gap-3 sm:grid-cols-4">
             <div className="space-y-1">
               <Label htmlFor="rule-event">Evento</Label>
-              <Select name="event_type" required>
+              <Select name="event_type" required value={ruleEvent} onValueChange={(value) => {
+                setRuleEvent(value);
+                if (!rolesForEventType(value).includes(ruleRole as never)) setRuleRole("");
+              }}>
                 <SelectTrigger id="rule-event"><SelectValue placeholder="Selecciona" /></SelectTrigger>
                 <SelectContent>
                   {EVENT_TYPES.map((event) => <SelectItem key={event} value={event}>{EVENT_TYPE_LABELS[event] ?? event}</SelectItem>)}
@@ -593,10 +600,10 @@ export function AccountingClient({
             </div>
             <div className="space-y-1">
               <Label htmlFor="rule-role">Rol</Label>
-              <Select name="role" required>
-                <SelectTrigger id="rule-role"><SelectValue placeholder="Selecciona" /></SelectTrigger>
+              <Select name="role" required value={ruleRole} onValueChange={setRuleRole} disabled={!ruleEvent}>
+                <SelectTrigger id="rule-role"><SelectValue placeholder={ruleEvent ? "Selecciona" : "Elige primero el evento"} /></SelectTrigger>
                 <SelectContent>
-                  {Object.entries(ROLE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                  {ruleRoles.map((value) => <SelectItem key={value} value={value}>{ROLE_LABELS[value] ?? value}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -636,7 +643,7 @@ export function AccountingClient({
             {canEditAccounting && failedAccountingEventsCount !== null && failedAccountingEventsCount > 0 ? (
               <form action={recoverEvents}>
                 <Button type="submit" size="sm" variant="outline" disabled={recoveryPending}>
-                  {recoveryPending ? "Procesando lote…" : "Reintentar fallidos (hasta 25)"}
+                  {recoveryPending ? "Procesando lote…" : retryFailedEventsLabel(failedAccountingEventsCount)}
                 </Button>
               </form>
             ) : null}

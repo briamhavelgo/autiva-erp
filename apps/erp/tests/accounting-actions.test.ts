@@ -61,6 +61,7 @@ import {
   reopenAccountingPeriodAction,
   retryAccountingEventAction,
   reverseJournalEntryAction,
+  saveAccountingPostingRuleAction,
   updateJournalEntryAction,
   updateAccountingAccountAction
 } from "@/app/(dashboard)/accounting/actions";
@@ -84,6 +85,19 @@ describe("accounting actions", () => {
     ));
     mocks.rpc.mockResolvedValue({ data: "entry-1", error: null });
     mocks.adminRpc.mockResolvedValue({ data: "entry-1", error: null });
+  });
+
+  it("guarda una regla solo si el rol corresponde al evento", async () => {
+    const result = await saveAccountingPostingRuleAction({}, form({ event_type: "transfer", role: "sales_revenue", account_id: accountA }));
+    expect(result).toEqual({ error: "El rol elegido no se usa en las reglas de ese evento. Elige uno de los roles que ofrece la lista." });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+
+    const saved = await saveAccountingPostingRuleAction({}, form({ event_type: "transfer", role: "bank", account_id: accountA }));
+    expect(saved).toEqual({ success: "Regla guardada" });
+    expect(mocks.adminRpc).toHaveBeenCalledWith("save_accounting_posting_rules", {
+      p_dealer_id: "e6111111-1111-4111-8111-000000000001",
+      p_rows: [{ event_type: "transfer", role: "bank", account_id: accountA }]
+    });
   });
 
   it("rechaza un tipo de cuenta inválido", async () => {
