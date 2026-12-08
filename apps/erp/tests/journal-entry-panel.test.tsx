@@ -87,6 +87,23 @@ describe("JournalEntryPanel", () => {
     )).toBe(true);
   });
 
+  it("muestra el asiento de un movimiento manual de banco o caja (cargo o crédito bancario)", async () => {
+    fetchJournalEntriesMock.mockResolvedValue([{
+      entries: [{ ...entry, sourceType: "manual_transaction", sourceId: "transaction-1" }],
+      reversalOf: null,
+      events: []
+    }]);
+    const panel = await JournalEntryPanel({
+      sources: [{ sourceType: "manual_transaction", sourceId: "transaction-1" }],
+      journalHref: "/accounting/journal"
+    });
+
+    expect(panel).not.toBeNull();
+    expect(fetchJournalEntriesMock).toHaveBeenCalledTimes(1);
+    expect(treeText(panel)).toContain("Asiento contable");
+    expect(treeText(panel)).toContain("Total débitos");
+  });
+
   it("muestra el n├║mero y la fecha del asiento, no su identificador interno", async () => {
     const panel = await JournalEntryPanel({
       sources: [{ sourceType: "invoice_revenue", sourceId: "invoice-1" }],
