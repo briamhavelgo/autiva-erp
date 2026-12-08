@@ -131,7 +131,19 @@ export const importAccountingAuxiliariesAction = withPermission("finance", async
   return { success: `Auxiliares importados al ${period.ends_on}: ${parsed.rows.length} línea(s)` };
 });
 
-export const createAccountingAccountAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+const ACCOUNT_TYPE_LABELS: Record<string, string> = {
+  asset: "Activo", liability: "Pasivo", equity: "Patrimonio", income: "Ingreso", expense: "Gasto"
+};
+
+// Una cuenta cuelga de otra del mismo tipo: un Activo bajo Ingresos descuadra los estados financieros.
+function parentTypeMismatch(parent: { code: string; name: string; type: string }, childType: string): string | null {
+  if (parent.type === childType) return null;
+  const label = (type: string) => ACCOUNT_TYPE_LABELS[type] ?? type;
+  return `La cuenta padre ${parent.code} · ${parent.name} es de tipo ${label(parent.type)} y esta cuenta es de tipo ${label(childType)}. ` +
+    "Una cuenta debe colgar de otra del mismo tipo.";
+}
+
+export const createAccountingAccountAction =withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
   const code = String(formData.get("code") ?? "").trim();
   const name = String(formData.get("name") ?? "").trim();
   const type = String(formData.get("type") ?? "");
@@ -146,11 +158,13 @@ export const createAccountingAccountAction = withPermission("finance", async (fo
   if (parentId) {
     const { data: parent } = await supabase
       .from("accounting_accounts")
-      .select("id")
+      .select("id, code, name, type")
       .eq("id", parentId)
       .eq("dealer_id", dealerId)
       .maybeSingle();
     if (!parent) return { error: "Cuenta padre no encontrada" };
+    const typeError = parentTypeMismatch(parent, type);
+    if (typeError) return { error: typeError };
   }
 
   const { data, error } = await createSupabaseAdminClient()
@@ -203,11 +217,21 @@ export const updateAccountingAccountAction = withPermission("finance", async (fo
   if (parentId) {
     const { data: parent } = await supabase
       .from("accounting_accounts")
-      .select("id")
+      .select("id, code, name, type")
       .eq("id", parentId)
       .eq("dealer_id", dealerId)
       .maybeSingle();
     if (!parent) return { error: "Cuenta padre no encontrada" };
+    const { data: own } = await supabase
+      .from("accounting_accounts")
+      .select("type, parent_id")
+      .eq("id", accountId)
+      .eq("dealer_id", dealerId)
+      .maybeSingle();
+    if (!own) return { error: "Cuenta no encontrada" };
+    // Solo se valida si el padre cambia: editar el nombre de una cuenta con un padre heredado de otro tipo no debe bloquearse.
+    const typeError = own.parent_id === parentId ? null : parentTypeMismatch(parent, own.type);
+    if (typeError) return { error: typeError };
   }
 
   const { data, error } = await createSupabaseAdminClient()
