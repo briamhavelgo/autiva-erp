@@ -189,6 +189,55 @@ describe("bank charge and credit actions", () => {
     expect(result).toEqual({ success: "Cargo bancario registrado, conciliado y contabilizado" });
   });
 
+  describe("cuando el cargo no se contabiliza", () => {
+    const lineId = "11111111-1111-4111-8111-111111111111";
+    const unposted = { transaction_id: "tx-line-2", posted: false, document_kind: "bank_charge", type: "expense" };
+    const adminWithConcept = (name: string | null) => {
+      const maybeSingle = vi.fn().mockResolvedValue({ data: name ? { name } : null, error: null });
+      const eqDealer = vi.fn().mockReturnValue({ maybeSingle });
+      const eqId = vi.fn().mockReturnValue({ eq: eqDealer });
+      const select = vi.fn().mockReturnValue({ eq: eqId });
+      const from = vi.fn().mockReturnValue({ select });
+      mocks.createSupabaseAdminClient.mockReturnValue({ rpc: mocks.adminRpc, from });
+      return { from, eqId, eqDealer };
+    };
+
+    it("nombra el concepto sin cuenta contable y dice cómo resolverlo", async () => {
+      mocks.adminRpc.mockResolvedValue({ data: unposted, error: null });
+      const { from, eqId, eqDealer } = adminWithConcept("Comisión sin cuenta");
+
+      const result = await createBankChargeCreditFromLineAction({}, form({ line_id: lineId, concept_id: "concept-9" }));
+
+      expect(from).toHaveBeenCalledWith("transaction_concepts");
+      expect(eqId).toHaveBeenCalledWith("id", "concept-9");
+      expect(eqDealer).toHaveBeenCalledWith("dealer_id", "dealer-1");
+      expect(result).toEqual({
+        success: "Cargo bancario registrado y conciliado, pero sin asiento: el concepto «Comisión sin cuenta» aún no tiene cuenta contable asignada. Asígnale la cuenta en Contabilidad › Conceptos y usa «Contabilizar» en el movimiento desde Finanzas. No es necesario volver a registrarlo."
+      });
+    });
+
+    it("explica que falta elegir un concepto cuando no se eligió ninguno", async () => {
+      mocks.adminRpc.mockResolvedValue({ data: { ...unposted, document_kind: "bank_credit", type: "income" }, error: null });
+      const { from } = adminWithConcept(null);
+
+      const result = await createBankChargeCreditFromLineAction({}, form({ line_id: lineId, concept_id: "__none" }));
+
+      expect(from).not.toHaveBeenCalled();
+      expect(result).toEqual({
+        success: "Crédito bancario registrado y conciliado, pero sin asiento: no elegiste un concepto. Usa «Contabilizar» en el movimiento desde Finanzas y elige la cuenta contable. No es necesario volver a registrarlo."
+      });
+    });
+
+    it("no inventa el nombre si el concepto ya no se puede leer", async () => {
+      mocks.adminRpc.mockResolvedValue({ data: unposted, error: null });
+      adminWithConcept(null);
+
+      const result = await createBankChargeCreditFromLineAction({}, form({ line_id: lineId, concept_id: "concept-9" }));
+
+      expect(result).toEqual({ success: expect.stringContaining("sin asiento: el concepto elegido aún no tiene cuenta contable asignada.") });
+    });
+  });
+
   it("rechaza línea inválida en createBankChargeCreditFromLineAction", async () => {
     const result = await createBankChargeCreditFromLineAction({}, form({ line_id: "not-a-uuid" }));
     expect(result).toEqual({ error: "Identificador de línea inválido" });
