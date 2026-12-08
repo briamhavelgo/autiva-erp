@@ -3881,6 +3881,157 @@ export type Database = {
           },
         ]
       }
+      payment_approval_policies: {
+        Row: {
+          dealer_id: string
+          require_for_manual_bank_expenses: boolean
+          min_amount_threshold: number
+          updated_by: string | null
+          updated_at: string
+        }
+        Insert: {
+          dealer_id: string
+          require_for_manual_bank_expenses?: boolean
+          min_amount_threshold?: number
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Update: {
+          dealer_id?: string
+          require_for_manual_bank_expenses?: boolean
+          min_amount_threshold?: number
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      payment_requests: {
+        Row: {
+          id: string
+          dealer_id: string
+          request_no: number
+          request_type: string
+          status: string
+          bank_account_id: string
+          currency: Database["public"]["Enums"]["currency"]
+          amount: number
+          exchange_rate: number | null
+          requested_payment_date: string
+          preferred_method: string
+          supplier_id: string | null
+          beneficiary_name: string
+          payable_id: string | null
+          supplier_tax_document_id: string | null
+          itbis_retained: number
+          isr_retention_type: number | null
+          isr_retained: number
+          concept_id: string | null
+          counterparty_account_id: string | null
+          description: string
+          requested_by: string
+          requested_at: string
+          validated_by: string | null
+          validated_at: string | null
+          decided_by: string | null
+          decided_at: string | null
+          rejection_reason: string | null
+          cancelled_by: string | null
+          cancelled_at: string | null
+          cancel_reason: string | null
+          paid_by: string | null
+          paid_at: string | null
+          payment_date: string | null
+          payment_method: string | null
+          payment_reference: string | null
+          payment_id: string | null
+          transaction_id: string | null
+          supplier_advance_id: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          dealer_id: string
+          request_type: string
+          status?: string
+          bank_account_id: string
+          currency: Database["public"]["Enums"]["currency"]
+          amount: number
+          exchange_rate?: number | null
+          requested_payment_date?: string
+          preferred_method?: string
+          supplier_id?: string | null
+          beneficiary_name: string
+          payable_id?: string | null
+          supplier_tax_document_id?: string | null
+          itbis_retained?: number
+          isr_retention_type?: number | null
+          isr_retained?: number
+          concept_id?: string | null
+          counterparty_account_id?: string | null
+          description: string
+          requested_by: string
+          requested_at?: string
+          validated_by?: string | null
+          validated_at?: string | null
+          decided_by?: string | null
+          decided_at?: string | null
+          rejection_reason?: string | null
+          cancelled_by?: string | null
+          cancelled_at?: string | null
+          cancel_reason?: string | null
+          paid_by?: string | null
+          paid_at?: string | null
+          payment_date?: string | null
+          payment_method?: string | null
+          payment_reference?: string | null
+          payment_id?: string | null
+          transaction_id?: string | null
+          supplier_advance_id?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          dealer_id?: string
+          request_type?: string
+          status?: string
+          bank_account_id?: string
+          currency?: Database["public"]["Enums"]["currency"]
+          amount?: number
+          exchange_rate?: number | null
+          requested_payment_date?: string
+          preferred_method?: string
+          supplier_id?: string | null
+          beneficiary_name?: string
+          payable_id?: string | null
+          supplier_tax_document_id?: string | null
+          itbis_retained?: number
+          isr_retention_type?: number | null
+          isr_retained?: number
+          concept_id?: string | null
+          counterparty_account_id?: string | null
+          description?: string
+          requested_by?: string
+          requested_at?: string
+          validated_by?: string | null
+          validated_at?: string | null
+          decided_by?: string | null
+          decided_at?: string | null
+          rejection_reason?: string | null
+          cancelled_by?: string | null
+          cancelled_at?: string | null
+          cancel_reason?: string | null
+          paid_by?: string | null
+          paid_at?: string | null
+          payment_date?: string | null
+          payment_method?: string | null
+          payment_reference?: string | null
+          payment_id?: string | null
+          transaction_id?: string | null
+          supplier_advance_id?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
       payables: {
         Row: {
           amount: number
@@ -9530,6 +9681,91 @@ export type Database = {
           p_payment_reference?: string | null
         }
         Returns: string
+      }
+      update_payment_approval_policy: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_require_for_manual_bank_expenses: boolean
+          p_min_amount_threshold?: number
+        }
+        Returns: undefined
+      }
+      create_payment_request: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_request_type: string
+          p_bank_account_id: string
+          p_amount: number
+          p_beneficiary_name: string
+          p_description: string
+          p_requested_payment_date?: string
+          p_preferred_method?: string
+          p_exchange_rate?: number | null
+          p_supplier_id?: string | null
+          p_payable_id?: string | null
+          p_supplier_tax_document_id?: string | null
+          p_itbis_retained?: number
+          p_isr_retention_type?: number | null
+          p_isr_retained?: number
+          p_concept_id?: string | null
+          p_counterparty_account_id?: string | null
+        }
+        Returns: string
+      }
+      validate_payment_request: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_request_id: string
+        }
+        Returns: undefined
+      }
+      decide_payment_request: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_request_id: string
+          p_decision: string
+          p_reason?: string | null
+        }
+        Returns: undefined
+      }
+      batch_approve_payment_requests: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_request_ids: string[]
+        }
+        Returns: number
+      }
+      cancel_payment_request: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_request_id: string
+          p_reason: string
+        }
+        Returns: undefined
+      }
+      execute_payment_request: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_request_id: string
+          p_method: string
+          p_payment_date?: string
+          p_bank_account_id?: string | null
+          p_reference?: string | null
+          p_exchange_rate?: number | null
+        }
+        Returns: {
+          request_id: string
+          payment_id: string | null
+          transaction_id: string | null
+          supplier_advance_id: string | null
+        }
       }
       post_manual_transaction: { Args: { p_counterparty_account_id: string | null; p_transaction_id: string }; Returns: string }
       create_bank_charge_credit_from_line: {
