@@ -2,17 +2,19 @@ import { randomUUID } from "node:crypto";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
+import { readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 import { installmentSettlement } from "@/lib/receivable-installments";
 import { FinanceClient } from "./finance-client";
 import type { PayablePaymentRow } from "./finance-forms";
 import type { AdvancePayableOption, SupplierAdvanceRow } from "./supplier-advances-section";
 import type { SupplierCreditNoteRow } from "./supplier-credit-notes-section";
 import { advanceAvailable, advanceStatus, fetchAllPages } from "@/lib/supplier-advance";
-import { creditNoteAvailable, creditNoteStatus, supplierDocumentTotal } from "@/lib/supplier-credit-note";
+import { creditNoteStatus } from "@/lib/supplier-credit-note";
 import type { PayableBatchOption } from "./finance-forms";
 
 export default async function FinancePage() {
   const session = await requireActiveDealer();
+  const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 
   const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: accountingAccounts }, { data: payablePayments }, { data: paymentEvents }, { data: concepts }, { data: payableSettlementTotals, error: payableSettlementTotalsError }, { data: openSupplierPayables }, { data: paymentBatches }] = await Promise.all([
@@ -80,34 +82,51 @@ export default async function FinancePage() {
       application_id: randomUUID()
     };
   });
-  const [{ data: creditNoteRows, error: creditNoteRowsError }, creditNoteApplications] = await Promise.all([
-    supabase.from("supplier_tax_documents")
-      .select("id, supplier_id, supplier_name, ncf, modified_ncf, issue_date, currency, record_status, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip")
-      .eq("dealer_id", session.profile.dealer_id!)
-      .eq("document_kind", "credit_note")
-      .order("issue_date", { ascending: false })
-      .order("created_at", { ascending: false })
-      .order("id")
-      .limit(200),
-    fetchAllPages((from, to) => supabase.from("payments")
-      .select("credit_note_id, amount")
-      .eq("dealer_id", session.profile.dealer_id!)
-      .not("credit_note_id", "is", null)
-      .eq("record_status", "active")
-      .order("created_at")
-      .order("id")
-      .range(from, to), "No se pudieron leer las aplicaciones de notas de crédito.")
-  ]);
-  if (creditNoteRowsError) throw new Error("No se pudieron leer las notas de crédito de proveedores.");
-  const appliedByCreditNote = new Map<string, number>();
-  for (const application of creditNoteApplications ?? []) {
-    if (!application.credit_note_id) continue;
-    appliedByCreditNote.set(application.credit_note_id, Math.round(((appliedByCreditNote.get(application.credit_note_id) ?? 0) + Number(application.amount)) * 100) / 100);
+  const creditNoteRows = await readPaginatedRows(
+    async (from, to) => {
+      const response = await supabase.from("supplier_tax_documents")
+        .select("id, supplier_id, supplier_name, ncf, modified_ncf, issue_date, currency, record_status, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip")
+        .eq("dealer_id", dealerId)
+        .eq("document_kind", "credit_note")
+        .eq("record_status", "active")
+        .not("supplier_id", "is", null)
+        .order("issue_date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to);
+      if (!response.error && response.data === null) throw new Error("No se pudieron leer las notas de crédito.");
+      return response;
+    },
+    1000,
+    10_000
+  );
+  if (creditNoteRows.length > 10_000) throw new Error("La consulta supera el máximo de 10000 filas.");
+  const balanceRequests = splitIntoChunks(creditNoteRows, 500).map((chunk) => async () => {
+    const { data, error } = await supabase.rpc("get_supplier_credit_note_balances", {
+      p_dealer_id: dealerId,
+      p_supplier_id: null,
+      p_note_ids: chunk.map((note) => note.id),
+      p_details_only: true
+    });
+    if (error || data === null) throw new Error("No se pudieron leer los saldos de las notas de crédito.");
+    if (chunk.some((note) => !data.some((balance) => balance.note_id === note.id
+      && balance.amount !== null && balance.applied_amount !== null && balance.available_amount !== null))) {
+      throw new Error("No se pudieron verificar todos los saldos de las notas de crédito. Actualiza la página e inténtalo de nuevo; una nota pudo anularse mientras se cargaba.");
+    }
+    return data;
+  });
+  const creditNoteBalances: Awaited<ReturnType<(typeof balanceRequests)[number]>>[] = [];
+  for (const batch of splitIntoChunks(balanceRequests, 4)) {
+    const results = await Promise.all(batch.map((request) => request()));
+    creditNoteBalances.push(...results);
   }
-  const creditNotes: SupplierCreditNoteRow[] = (creditNoteRows ?? []).flatMap((note) => {
-    if (!note.supplier_id) return [];
-    const amount = supplierDocumentTotal(note);
-    const applied = appliedByCreditNote.get(note.id) ?? 0;
+  const creditNoteBalanceById = new Map(creditNoteBalances.flat().map((balance) => [balance.note_id, balance]));
+  const creditNotes: SupplierCreditNoteRow[] = creditNoteRows.flatMap((note) => {
+    const balance = creditNoteBalanceById.get(note.id);
+    if (!balance || !note.supplier_id || balance.amount === null || balance.applied_amount === null
+      || balance.available_amount === null || balance.available_amount <= 0) return [];
+    const amount = Number(balance.amount);
+    const applied = Number(balance.applied_amount);
     return [{
       id: note.id,
       supplier_id: note.supplier_id,
@@ -117,7 +136,7 @@ export default async function FinancePage() {
       date: note.issue_date,
       amount,
       applied,
-      available: note.record_status === "voided" ? 0 : creditNoteAvailable(amount, applied),
+      available: Number(balance.available_amount),
       currency: note.currency,
       status: creditNoteStatus({ amount, applied, recordStatus: note.record_status }),
       application_id: randomUUID()
@@ -128,16 +147,18 @@ export default async function FinancePage() {
     ...(advanceRows ?? []).filter((advance) => advance.record_status === "active").map((advance) => advance.supplier_id),
     ...creditNotes.filter((note) => note.available > 0).map((note) => note.supplier_id)
   ])];
-  const advancePayableRows = supplierIdsWithAdvances.length
-    ? await fetchAllPages((from, to) => supabase.from("payables")
+  const advancePayableRows = [];
+  // shortcut: no configured proxy URL cap; 40 UUIDs stay conservative, revisit if the deployed proxy limit is documented.
+  for (const supplierIdChunk of splitIntoChunks(supplierIdsWithAdvances, 40)) {
+    advancePayableRows.push(...await fetchAllPages((from, to) => supabase.from("payables")
       .select("id, description, supplier_id, currency, status, amount")
-      .eq("dealer_id", session.profile.dealer_id!)
+      .eq("dealer_id", dealerId)
       .eq("status", "open")
-      .in("supplier_id", supplierIdsWithAdvances)
+      .in("supplier_id", supplierIdChunk)
       .order("created_at")
       .order("id")
-      .range(from, to), "No se pudieron leer las cuentas por pagar elegibles para anticipos.")
-    : [];
+      .range(from, to), "No se pudieron leer las cuentas por pagar elegibles para anticipos."));
+  }
   const movementIds = (txns ?? []).flatMap((transaction) => ["legacy", "manual", "audit_adjustment"].includes(transaction.origin_type) ? [transaction.id] : []);
   const transferIds = [...new Set((txns ?? []).flatMap((transaction) => transaction.transfer_group_id ? [transaction.transfer_group_id] : []))];
   const sourceIds = [...movementIds, ...transferIds];

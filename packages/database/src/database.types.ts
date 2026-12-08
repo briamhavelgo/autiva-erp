@@ -8828,7 +8828,7 @@ export type Database = {
         Returns: { payable_id: string; settled_amount: number }[]
       }
       get_supplier_credit_note_balances: {
-        Args: { p_dealer_id: string; p_supplier_id: string; p_note_ids?: string[] | null }
+        Args: { p_dealer_id: string; p_supplier_id: string | null; p_note_ids?: string[] | null; p_details_only?: boolean }
         Returns: {
           note_id: string | null
           currency: string

@@ -3,10 +3,11 @@ create extension if not exists pgtap with schema extensions;
 -- Notas de crédito y de débito de proveedor: clasificación por NCF, asiento propio, sin cuenta por pagar
 -- para la nota de crédito, aplicación contra cuentas por pagar y anulaciones.
 begin;
-select plan(63);
+select plan(67);
 
 insert into public.dealers (id, name, slug, status) values
-  ('c4e07707-0000-4000-8000-000000000001', 'Notas A', 'notas-a', 'active');
+  ('c4e07707-0000-4000-8000-000000000001', 'Notas A', 'notas-a', 'active'),
+  ('c4e07707-0000-4000-8000-000000000002', 'Notas B', 'notas-b', 'active');
 
 insert into auth.users (
   instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -62,7 +63,8 @@ select is(public.accounting_posting_side('supplier_credit_note', 'bank'), null, 
 
 insert into public.suppliers (id, dealer_id, name) values
   ('c4e07707-0000-4000-8000-000000000301', 'c4e07707-0000-4000-8000-000000000001', 'Proveedor uno'),
-  ('c4e07707-0000-4000-8000-000000000302', 'c4e07707-0000-4000-8000-000000000001', 'Proveedor dos');
+  ('c4e07707-0000-4000-8000-000000000302', 'c4e07707-0000-4000-8000-000000000001', 'Proveedor dos'),
+  ('c4e07707-0000-4000-8000-000000000303', 'c4e07707-0000-4000-8000-000000000002', 'Proveedor ajeno');
 
 create temp view lineas as
 select j.source_type, j.source_id, j.reversal_of, j.status, l.account_id, l.debit, l.credit
@@ -402,7 +404,10 @@ insert into public.supplier_tax_documents (
    'c4e07707/606/balance-usd.pdf', 'application/pdf', 'USD', 1, 4, 'c4e07707-0000-4000-8000-000000000010'),
   ('c4e07707-0000-4000-8000-000000000408', 'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000302',
    'Proveedor dos', 1, 'enc-other-supplier', 'hash-other-supplier', 'B0400000604', 'B0100000601', '2026-11-23', 2, 77.78,
-   'c4e07707/606/other-supplier.pdf', 'application/pdf', 'DOP', 1, 4, 'c4e07707-0000-4000-8000-000000000010');
+   'c4e07707/606/other-supplier.pdf', 'application/pdf', 'DOP', 1, 4, 'c4e07707-0000-4000-8000-000000000010'),
+  ('c4e07707-0000-4000-8000-000000000409', 'c4e07707-0000-4000-8000-000000000002', 'c4e07707-0000-4000-8000-000000000303',
+   'Proveedor ajeno', 1, 'enc-foreign-dealer', 'hash-foreign-dealer', 'B0400000605', 'B0100000601', '2026-11-23', 2, 0,
+   'c4e07707/606/foreign-dealer.pdf', 'application/pdf', 'DOP', 1, 4, 'c4e07707-0000-4000-8000-000000000010');
 
 select public.apply_supplier_credit_note(
   'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000010',
@@ -456,6 +461,44 @@ select is(
   0::bigint,
   'el detalle no devuelve notas de otro proveedor del mismo dealer'
 );
+select is(
+  (select count(*) from public.get_supplier_credit_note_balances(
+    'c4e07707-0000-4000-8000-000000000001',
+    'c4e07707-0000-4000-8000-000000000301',
+    array['c4e07707-0000-4000-8000-000000000406'::uuid], true
+  )),
+  1::bigint,
+  'el modo detalle omite agregados y limita la consulta a los IDs solicitados'
+);
+select is(
+  (select count(*) from public.get_supplier_credit_note_balances(
+    'c4e07707-0000-4000-8000-000000000001',
+    'c4e07707-0000-4000-8000-000000000301',
+    array(select md5('credit-note-batch-' || n)::uuid from generate_series(1, 1001) n)
+      || array['c4e07707-0000-4000-8000-000000000406'::uuid],
+    true
+  ) where note_id is not null),
+  1::bigint,
+  'el modo detalle acepta más de 1,000 IDs y devuelve solo los que pertenecen al proveedor solicitado'
+);
+select is(
+  (select array_agg(note_id order by note_id) from public.get_supplier_credit_note_balances(
+    'c4e07707-0000-4000-8000-000000000001', null,
+    array['c4e07707-0000-4000-8000-000000000406'::uuid,
+          'c4e07707-0000-4000-8000-000000000408'::uuid,
+          'c4e07707-0000-4000-8000-000000000409'::uuid], true
+  ) where note_id is not null),
+  array['c4e07707-0000-4000-8000-000000000406'::uuid,
+        'c4e07707-0000-4000-8000-000000000408'::uuid],
+  'el detalle con proveedor null mezcla proveedores del dealer y excluye IDs de otro dealer'
+);
+select throws_ok(
+  $$select * from public.get_supplier_credit_note_balances(
+    'c4e07707-0000-4000-8000-000000000001', null
+  )$$,
+  '22023', 'Supplier is required unless non-empty detail IDs are requested',
+  'proveedor null se rechaza fuera del modo detalle con IDs'
+);
 select throws_ok(
   $$select * from public.get_supplier_credit_note_balances(
     'c4e07707-0000-4000-8000-000000000002', 'c4e07707-0000-4000-8000-000000000301'
@@ -469,11 +512,11 @@ select throws_ok(
   'la RPC rechaza parámetros incompletos'
 );
 select ok(
-  has_function_privilege('authenticated', 'public.get_supplier_credit_note_balances(uuid,uuid,uuid[])', 'execute'),
+  has_function_privilege('authenticated', 'public.get_supplier_credit_note_balances(uuid,uuid,uuid[],boolean)', 'execute'),
   'authenticated puede leer el saldo para la ficha'
 );
 select ok(
-  not has_function_privilege('anon', 'public.get_supplier_credit_note_balances(uuid,uuid,uuid[])', 'execute'),
+  not has_function_privilege('anon', 'public.get_supplier_credit_note_balances(uuid,uuid,uuid[],boolean)', 'execute'),
   'anon no puede ejecutar la RPC'
 );
 

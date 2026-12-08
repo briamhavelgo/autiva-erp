@@ -1,7 +1,8 @@
 create or replace function public.get_supplier_credit_note_balances(
   p_dealer_id uuid,
   p_supplier_id uuid,
-  p_note_ids uuid[] default null
+  p_note_ids uuid[] default null,
+  p_details_only boolean default false
 )
 returns table (
   note_id uuid,
@@ -16,8 +17,13 @@ security invoker
 set search_path = ''
 as $function$
 begin
-  if p_dealer_id is null or p_supplier_id is null then
+  if p_dealer_id is null then
     raise exception 'Invalid supplier credit note balance parameters' using errcode = '22023';
+  end if;
+  if p_supplier_id is null
+    and (p_details_only is not true or p_note_ids is null or cardinality(p_note_ids) = 0)
+  then
+    raise exception 'Supplier is required unless non-empty detail IDs are requested' using errcode = '22023';
   end if;
   if auth.uid() is null
     or p_dealer_id is distinct from (select public.current_dealer_id())
@@ -36,9 +42,13 @@ begin
         + coalesce(d.other_taxes, 0) + coalesce(d.legal_tip, 0) as amount
     from public.supplier_tax_documents d
     where d.dealer_id = p_dealer_id
-      and d.supplier_id = p_supplier_id
+      and (p_supplier_id is null or d.supplier_id = p_supplier_id)
       and d.document_kind = 'credit_note'
       and d.record_status = 'active'
+      and (
+        p_details_only is not true
+        or (p_note_ids is not null and d.id = any(p_note_ids))
+      )
   ), note_balances as (
     select
       n.id,
@@ -59,6 +69,7 @@ begin
       round(sum(greatest(b.amount - b.applied_amount, 0)), 2) as available_amount,
       0 as row_order
     from note_balances b
+    where p_details_only is not true
     group by b.currency
     having sum(greatest(b.amount - b.applied_amount, 0)) > 0
 
@@ -81,5 +92,5 @@ begin
 end;
 $function$;
 
-revoke all on function public.get_supplier_credit_note_balances(uuid, uuid, uuid[]) from public, anon, authenticated;
-grant execute on function public.get_supplier_credit_note_balances(uuid, uuid, uuid[]) to authenticated;
+revoke all on function public.get_supplier_credit_note_balances(uuid, uuid, uuid[], boolean) from public, anon, authenticated;
+grant execute on function public.get_supplier_credit_note_balances(uuid, uuid, uuid[], boolean) to authenticated;

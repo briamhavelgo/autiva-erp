@@ -12,7 +12,6 @@ import {
   CREDIT_NOTE_STATUS_LABELS,
   CREDIT_NOTE_STATUS_VARIANTS,
   DOCUMENT_KIND_LABELS,
-  creditNoteAvailable,
   creditNoteStatus,
   supplierDocumentTotal,
   type SupplierDocumentKind
@@ -56,7 +55,7 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
   if (!document) notFound();
   const kind = document.document_kind as SupplierDocumentKind;
   const isCreditNote = kind === "credit_note";
-  const payable = document.payables[0];
+  const payable = document.payables[0] ?? null;
   // La nota de crédito no tiene cuenta por pagar; todo lo demás sí.
   if (!payable && !isCreditNote) notFound();
 
@@ -68,22 +67,30 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
       .eq("source_type", "supplier_tax_document")
       .eq("source_id", id)
       .order("entry_no"),
-    supabase.rpc("get_payable_settlement_totals"),
+    payable ? supabase.rpc("get_payable_settlement_totals") : Promise.resolve({ data: [], error: null }),
     document.expense_account_id
       ? supabase.from("accounting_accounts").select("id, code, name").eq("id", document.expense_account_id).eq("dealer_id", dealerId).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
     isCreditNote
       ? supabase.from("payments")
-        .select("id, date, amount, currency, note, record_status, payables(description)")
+        .select("id, date, amount, currency, note, record_status, payables(description)", { count: "exact" })
         .eq("dealer_id", dealerId)
         .eq("credit_note_id", id)
         .order("date")
         .order("created_at")
-      : Promise.resolve({ data: [], error: null })
+        .limit(1000)
+      : Promise.resolve({ data: [], count: null, error: null })
   ]);
   if (entriesResult.error) throw new Error("No se pudo cargar el asiento de la factura.");
   if (totalsResult.error) throw new Error("No se pudieron leer los totales aplicados a las cuentas por pagar.");
-  if (applicationsResult.error) throw new Error("No se pudieron leer las aplicaciones de la nota de crédito.");
+  const creditBalanceResult = isCreditNote && document.record_status !== "voided" && document.supplier_id
+    ? await supabase.rpc("get_supplier_credit_note_balances", {
+      p_dealer_id: dealerId,
+      p_supplier_id: document.supplier_id,
+      p_note_ids: [id],
+      p_details_only: true
+    })
+    : null;
 
   const entries = entriesResult.data ?? [];
   const lineAccountIds = [...new Set(entries.flatMap((entry) => entry.journal_lines.map((line) => line.account_id)))];
@@ -97,13 +104,24 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
   const expenseAccount = accountResult.data ? `${accountResult.data.code} · ${accountResult.data.name}` : null;
   const kindLabel = DOCUMENT_KIND_LABELS[kind];
   const applications = applicationsResult.data ?? [];
+  const applicationsTruncated = isCreditNote && (
+    (applicationsResult.count !== null && applicationsResult.count > applications.length)
+    || applications.length === 1000
+  );
+  const noteBalance = creditBalanceResult?.data?.find((row) =>
+    row.note_id === id && row.amount !== null && row.applied_amount !== null && row.available_amount !== null
+  );
+  const noteBalanceUnavailable = isCreditNote && document.record_status !== "voided"
+    && (!noteBalance || Boolean(creditBalanceResult?.error));
   // Factura o nota de débito: su cuenta por pagar. Nota de crédito: su valor y lo que ya se aplicó a facturas.
-  const amount = payable ? Number(payable.amount) : supplierDocumentTotal(document);
+  const amount = payable ? Number(payable.amount) : isCreditNote && noteBalance ? Number(noteBalance.amount) : supplierDocumentTotal(document);
   const settled = payable
     ? Number((totalsResult.data ?? []).find((row) => row.payable_id === payable.id)?.settled_amount ?? 0)
-    : Math.round(applications.filter((application) => application.record_status === "active").reduce((sum, application) => sum + Number(application.amount) * 100, 0)) / 100;
-  const status = expenseInvoiceStatus({ recordStatus: document.record_status, payableStatus: payable?.status, amount, settled });
-  const noteStatus = isCreditNote ? creditNoteStatus({ amount, applied: settled, recordStatus: document.record_status }) : null;
+    : isCreditNote && noteBalance ? Number(noteBalance.applied_amount) : 0;
+  const status = payable
+    ? expenseInvoiceStatus({ recordStatus: document.record_status, payableStatus: payable.status, amount, settled })
+    : null;
+  const noteStatus = isCreditNote && !noteBalanceUnavailable ? creditNoteStatus({ amount, applied: settled, recordStatus: document.record_status }) : null;
 
   return (
     <div className="space-y-6">
@@ -119,9 +137,14 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
           <CardTitle>{isCreditNote ? "Comprobante y crédito a favor" : "Comprobante y cuenta por pagar"}</CardTitle>
           {noteStatus
             ? <StatusBadge value={noteStatus} labels={CREDIT_NOTE_STATUS_LABELS} variants={CREDIT_NOTE_STATUS_VARIANTS} />
-            : <StatusBadge value={status} labels={EXPENSE_STATUS_LABELS} variants={EXPENSE_STATUS_VARIANTS} />}
+            : noteBalanceUnavailable
+              ? <Badge variant="outline">Saldo no disponible</Badge>
+              : status ? <StatusBadge value={status} labels={EXPENSE_STATUS_LABELS} variants={EXPENSE_STATUS_VARIANTS} /> : null}
         </CardHeader>
         <CardContent>
+          {applicationsTruncated ? <p role="alert" className="mb-4 rounded-md bg-muted p-3 text-sm text-muted-foreground">El historial de aplicaciones está truncado; los saldos mostrados provienen del saldo consolidado.</p> : null}
+          {isCreditNote && applicationsResult.error ? <p role="alert" className="mb-4 rounded-md bg-muted p-3 text-sm text-muted-foreground">No se pudo cargar el historial de aplicaciones; los saldos mostrados provienen del saldo consolidado.</p> : null}
+          {noteBalanceUnavailable ? <p role="alert" className="mb-4 rounded-md bg-muted p-3 text-sm text-muted-foreground">No se pudo cargar el saldo consolidado de esta nota de crédito.</p> : null}
           <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Field label="Fecha del comprobante">{fmtDate(document.issue_date)}</Field>
             {isCreditNote ? (
@@ -134,9 +157,9 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
             <Field label="Tipo de bienes y servicios">{String(document.expense_type).padStart(2, "0")} · {EXPENSE_TYPE_LABELS[document.expense_type] ?? ""}</Field>
             <Field label="Cuenta de gasto">{expenseAccount ?? "-"}</Field>
             <Field label={isCreditNote ? "Total de la nota de crédito" : kind === "debit_note" ? "Total de la nota de débito" : "Total de la factura"}>{fmtMoney(amount, currency)}</Field>
-            <Field label="Aplicado">{fmtMoney(settled, currency)}</Field>
+            <Field label="Aplicado">{noteBalanceUnavailable || document.record_status === "voided" ? "-" : fmtMoney(settled, currency)}</Field>
             <Field label={isCreditNote ? "Crédito disponible" : "Pendiente"}>
-              {status === "voided" ? "-" : fmtMoney(isCreditNote ? creditNoteAvailable(amount, settled) : Math.max(amount - settled, 0), currency)}
+              {document.record_status === "voided" || noteBalanceUnavailable || status === "voided" ? "-" : fmtMoney(isCreditNote && noteBalance ? Number(noteBalance.available_amount) : Math.max(amount - settled, 0), currency)}
             </Field>
             <Field label="Moneda">{currency}</Field>
             {kind === "debit_note" && document.modified_ncf ? <Field label="Factura que modifica"><span className="font-mono text-xs">{document.modified_ncf}</span></Field> : null}
