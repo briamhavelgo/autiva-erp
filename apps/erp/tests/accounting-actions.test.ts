@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   permissionAllowed: true
 }));
 
-type QueryResult = { data?: unknown; error?: { message: string } | null };
+type QueryResult = { data?: unknown; error?: { message: string; code?: string } | null };
 type Query = {
   select: () => Query;
   insert: (row?: unknown) => Query;
@@ -153,6 +153,21 @@ describe("accounting actions", () => {
     const result = await createAccountingAccountAction({}, form({ code: "1100", name: "Caja", type: "asset" }));
     expect(result).toEqual({ success: "Cuenta contable creada", account: { id: "created-1", code: "1100", name: "Caja" } });
     expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({ entity: "accounting_account", entityId: "created-1" }));
+  });
+
+  it("explica en español que el código de cuenta ya existe, sin mostrar el error de Postgres", async () => {
+    mocks.adminFrom.mockImplementation(() => tableMock(() => ({
+      data: null,
+      error: { code: "23505", message: 'duplicate key value violates unique constraint "accounting_accounts_dealer_id_code_key"' }
+    })));
+    const result = await createAccountingAccountAction({}, form({ code: "1100", name: "Caja", type: "asset" }));
+    expect(result).toEqual({ error: "Ya existe una cuenta con el código 1100 en el catálogo. Usa otro código." });
+    expect(mocks.logAudit).not.toHaveBeenCalled();
+  });
+
+  it("deja pasar otros errores de base de datos al crear una cuenta", async () => {
+    mocks.adminFrom.mockImplementation(() => tableMock(() => ({ data: null, error: { code: "23514", message: "otro problema" } })));
+    expect(await createAccountingAccountAction({}, form({ code: "1100", name: "Caja", type: "asset" }))).toEqual({ error: "otro problema" });
   });
 
   it("exige permiso financiero para actualizar cuentas", async () => {
