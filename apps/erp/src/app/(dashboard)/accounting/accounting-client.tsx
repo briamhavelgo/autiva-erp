@@ -10,6 +10,7 @@ import { fmtDate, fmtMoney } from "@/lib/format";
 import { mergeCreatedNames } from "@/lib/quick-create";
 import { useToastAction } from "@/lib/use-toast-action";
 import { canEditModule } from "@/lib/permissions";
+import { isFinanceMovementSource } from "@/lib/journal-source";
 import { EVENT_SOURCE_LABELS, EVENT_TYPE_LABELS, eventSourceLabel } from "@/lib/accounting-recovery";
 import {
   closeAccountingPeriodAction,
@@ -67,6 +68,7 @@ interface JournalEntry {
   created_by_name: string | null;
   status: string;
   reversal_of: string | null;
+  source_type?: string | null;
   vehicle_label: string | null;
   invoice_label: string | null;
   customer_label: string | null;
@@ -325,7 +327,10 @@ function EntryRow({ entry, today, accounts, reasons }: { entry: JournalEntry; to
         <Button type="submit" size="sm" variant="outline" disabled={clone.pending}>Clonar</Button>
       </form>
       {editing && entry.status === "draft" ? <JournalEntryForm accounts={accounts} reasons={reasons} entry={entry} today={today} onCancel={() => setEditing(false)} /> : null}
-      {entry.status === "posted" ? (
+      {entry.status === "posted" && isFinanceMovementSource(entry.source_type) ? (
+        <p className="text-xs text-muted-foreground">Nace de un movimiento de Finanzas: para reversarlo, anula el movimiento (o la transferencia) en Finanzas.</p>
+      ) : null}
+      {entry.status === "posted" && !isFinanceMovementSource(entry.source_type) ? (
         <form action={reverse.submit} className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="entry_id" value={entry.id} />
           <div className="space-y-1">

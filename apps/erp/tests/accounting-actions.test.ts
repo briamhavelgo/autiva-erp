@@ -287,6 +287,29 @@ describe("accounting actions", () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
+  it.each(["manual_transaction", "transaction_transfer"])("no reversa desde Asientos un asiento de origen %s", async (sourceType) => {
+    mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: { source_type: sourceType }, error: null })));
+    const result = await reverseJournalEntryAction({}, form({ entry_id: "entry-1", reversal_date: "2026-03-02", reason: "Error" }));
+    expect(result).toEqual({ error: expect.stringContaining("Anula el movimiento") });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.logAudit).not.toHaveBeenCalled();
+  });
+
+  it("reversa un asiento de otro origen", async () => {
+    mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: { source_type: "manual" }, error: null })));
+    mocks.rpc.mockResolvedValue({ data: "reversal-1", error: null });
+    const result = await reverseJournalEntryAction({}, form({ entry_id: "entry-1", reversal_date: "2026-03-02", reason: "Error" }));
+    expect(result).toEqual({ success: "Asiento reversado" });
+    expect(mocks.rpc).toHaveBeenCalledWith("reverse_journal_entry", { p_entry_id: "entry-1", p_date: "2026-03-02", p_reason: "Error" });
+  });
+
+  it("rechaza reversar un asiento inexistente", async () => {
+    mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: null, error: null })));
+    const result = await reverseJournalEntryAction({}, form({ entry_id: "entry-x", reversal_date: "2026-03-02", reason: "Error" }));
+    expect(result).toEqual({ error: "Asiento no encontrado" });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
   it("exige motivo para cerrar un período", async () => {
     const result = await closeAccountingPeriodAction({}, form({ period_id: "period-1" }));
     expect(result).toEqual({ error: "Motivo de cierre requerido" });
