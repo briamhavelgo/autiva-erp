@@ -103,7 +103,8 @@ describe("movimientos en USD: tasa DOP por USD", () => {
   it("preserva la tasa USD del movimiento guardado si falla el auto-asiento", async () => {
     mocks.adminRpc.mockResolvedValueOnce({ data: null, error: { message: "fallo contable" } });
     const result = await createTransactionAction({}, form({ ...base, exchange_rate: "60.5", counterparty_account_id: "acc-1" }));
-    expect(result).toMatchObject({ posted: false, postingReason: "fallo contable" });
+    // develop traduce el error de Postgres a un mensaje para el usuario (accountingFailureMessage).
+    expect(result).toMatchObject({ posted: false, postingReason: expect.stringContaining("No se pudo contabilizar el evento") });
     expect(inserted).toMatchObject({ currency: "USD", exchange_rate: 60.5 });
   });
 
