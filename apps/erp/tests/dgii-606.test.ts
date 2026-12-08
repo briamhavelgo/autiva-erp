@@ -137,7 +137,7 @@ describe("buildDgii606Text", () => {
         { document_id: "doc-1", paid_at: "2026-10-05", amount_paid: 50, payment_form: 2, exchange_rate: 1, itbis_retained: 2, isr_retention_type: null, isr_retained: 0 },
         { document_id: "doc-1", paid_at: "2026-10-10", amount_paid: 50, payment_form: 2, exchange_rate: 1, itbis_retained: 3, isr_retention_type: null, isr_retained: 0 }
       ]
-    })).toThrow(/varios pagos/);
+    })).toThrow("B0100000001: tiene pagos en fechas distintas y al menos uno con retención del período 202610; el 606 solo admite una fecha por registro.");
   });
 
   it("accepts multiple payment dates when no payment-level retentions are reported", () => {
