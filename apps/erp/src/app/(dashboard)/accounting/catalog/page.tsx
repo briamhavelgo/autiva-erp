@@ -4,7 +4,7 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
-import { canViewModule } from "@/lib/permissions";
+import { canEditModule, canViewModule } from "@/lib/permissions";
 import {
   buildCatalogRows,
   catalogGroupLabel,
@@ -19,6 +19,7 @@ export default async function AccountingCatalogPage({
 }) {
   const session = await requireActiveDealer();
   if (!canViewModule(session.profile.role, "finance")) notFound();
+  const canEdit = canEditModule(session.profile.role, "finance");
   const status = parseCatalogStatus((await searchParams).status);
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
@@ -33,9 +34,11 @@ export default async function AccountingCatalogPage({
     <div className="space-y-6">
       <PageHeader
         title="Catálogo contable"
-        description="Importación de la jerarquía de cuentas por dealer; no reemplaza la aprobación del contador"
+        description={canEdit
+          ? "Importación de la jerarquía de cuentas por dealer; no reemplaza la aprobación del contador"
+          : "Jerarquía de cuentas del dealer. Tu rol solo permite consultarla y exportarla."}
       />
-      <AccountingCatalogImportForm knownAccounts={(accounts ?? []).map(({ code, level }) => ({ code, level }))} />
+      {canEdit ? <AccountingCatalogImportForm knownAccounts={(accounts ?? []).map(({ code, level }) => ({ code, level }))} /> : null}
       <section className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>

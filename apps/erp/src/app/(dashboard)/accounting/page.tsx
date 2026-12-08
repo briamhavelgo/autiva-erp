@@ -5,7 +5,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
-import { canViewModule } from "@/lib/permissions";
+import { canEditModule, canViewModule } from "@/lib/permissions";
 import { AccountingClient } from "./accounting-client";
 
 export default async function AccountingPage() {
@@ -87,9 +87,11 @@ export default async function AccountingPage() {
       )}
       <div className="mb-4 flex flex-wrap gap-2">
         <Button asChild variant="outline" size="sm"><Link href="/accounting/settings">Configuración contable</Link></Button>
-        <Button asChild variant="outline" size="sm"><Link href="/accounting/catalog">Importar catálogo contable</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/catalog">{canEditModule(session.profile.role, "finance") ? "Importar catálogo contable" : "Catálogo contable"}</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/concepts">Conceptos contables</Link></Button>
-        <Button asChild variant="outline" size="sm"><Link href="/accounting/imports">Importar apertura y auxiliares</Link></Button>
+        {canEditModule(session.profile.role, "finance") ? (
+          <Button asChild variant="outline" size="sm"><Link href="/accounting/imports">Importar apertura y auxiliares</Link></Button>
+        ) : null}
         <Button asChild variant="outline" size="sm"><Link href="/accounting/journal">Libro diario</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/ledger">Libro mayor</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/reports">Estados financieros</Link></Button>
