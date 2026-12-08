@@ -260,8 +260,8 @@ const txnColumns = (role: string, accountingAccounts: AccountingAccountOption[],
       <div className="flex flex-wrap items-center gap-1">
         <StatusBadge
           value={t.document_kind && t.document_kind !== "standard" ? t.document_kind : t.type}
-          variants={{ income: "success", expense: "destructive", bank_credit: "success", bank_charge: "destructive" }}
-          labels={{ income: "Ingreso", expense: "Egreso", bank_credit: "Crédito bancario", bank_charge: "Cargo bancario" }}
+          variants={{ income: "success", expense: "destructive", bank_credit: "success", bank_charge: "destructive", check: "destructive", transfer: "destructive" }}
+          labels={{ income: "Ingreso", expense: "Egreso", bank_credit: "Crédito bancario", bank_charge: "Cargo bancario", check: "Cheque", transfer: "Transferencia" }}
           fallback="outline"
         />
         {t.ncf ? <span className="font-mono text-[11px] text-muted-foreground">{t.ncf}</span> : null}
@@ -818,6 +818,9 @@ export function FinanceClient({
                   <Link href="/finance/payment-requests">
                     Solicitudes de pago{pendingPaymentRequestsCount > 0 ? ` (${pendingPaymentRequestsCount})` : ""}
                   </Link>
+                </Button>
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/finance/documents">Cheques y transferencias</Link>
                 </Button>
               </div>
             </RoleGate>

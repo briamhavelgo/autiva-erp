@@ -1,0 +1,191 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import {
+  Input,
+  Label,
+  Select,
+  SelectContent,
+  SelectEmpty,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from "@autiva/ui/components";
+import { FormDialog } from "@/components/form-dialog";
+import { HelpLabel } from "@/components/help-label";
+import type { BankDocumentKind } from "@/lib/bank-documents";
+import { createTransactionAction } from "../actions";
+import {
+  AccountingAccountSelect,
+  TransactionConceptSelect,
+  type AccountingAccountOption,
+  type BankAccountOption
+} from "../finance-forms";
+import { NewTransactionConceptDialog } from "../new-transaction-concept-dialog";
+import { compatibleTransactionConcepts, type TransactionConceptOption } from "../transaction-concepts";
+
+export interface BankDocumentInitial {
+  accountId?: string;
+  amount?: number;
+  beneficiary?: string | null;
+  beneficiaryBank?: string | null;
+  beneficiaryAccount?: string | null;
+  conceptId?: string | null;
+  reference?: string | null;
+  note?: string | null;
+}
+
+/** Registra un cheque o una transferencia (egreso de una cuenta bancaria). También sirve para «Clonar». */
+export function BankDocumentDialog({
+  kind,
+  trigger,
+  title,
+  accounts,
+  nextNumbers,
+  concepts: initialConcepts,
+  accountingAccounts,
+  today,
+  initial
+}: {
+  kind: BankDocumentKind;
+  trigger: ReactNode;
+  title: string;
+  accounts: BankAccountOption[];
+  /** Siguiente número de cheque propuesto por cuenta. */
+  nextNumbers: Record<string, string>;
+  concepts: TransactionConceptOption[];
+  accountingAccounts: AccountingAccountOption[];
+  today: string;
+  initial?: BankDocumentInitial;
+}) {
+  const startAccount = initial?.accountId && accounts.some((a) => a.id === initial.accountId) ? initial.accountId : (accounts[0]?.id ?? "");
+  const [accountId, setAccountId] = useState(startAccount);
+  const [number, setNumber] = useState(kind === "check" ? (nextNumbers[startAccount] ?? "") : "");
+  const [concepts, setConcepts] = useState(initialConcepts);
+  const [conceptId, setConceptId] = useState(initial?.conceptId ?? "");
+  const [conceptDialogOpen, setConceptDialogOpen] = useState(false);
+  const compatible = compatibleTransactionConcepts(concepts, "bank", "expense");
+  const conceptValue = compatible.some((concept) => concept.id === conceptId) ? conceptId : "";
+  const account = accounts.find((a) => a.id === accountId);
+  const idPrefix = `bank-doc-${kind}${initial ? "-clone" : ""}`;
+
+  const reset = (open: boolean) => {
+    if (!open) return;
+    setAccountId(startAccount);
+    setNumber(kind === "check" ? (nextNumbers[startAccount] ?? "") : "");
+    setConceptId(initial?.conceptId ?? "");
+  };
+
+  return (
+    <>
+      <FormDialog
+        title={title}
+        description={kind === "check"
+          ? "Registra el cheque como egreso de la cuenta. Un cheque anulado conserva su número y no se puede reutilizar."
+          : "Registra la transferencia como egreso de la cuenta, con los datos de la cuenta que recibe."}
+        action={createTransactionAction}
+        submitLabel={kind === "check" ? "Registrar cheque" : "Registrar transferencia"}
+        onOpenChange={reset}
+        contentClassName="sm:max-w-xl"
+        trigger={trigger}
+      >
+        <div className="space-y-3">
+          <input type="hidden" name="source" value={accountId ? `bank:${accountId}` : ""} />
+          <input type="hidden" name="type" value="expense" />
+          <input type="hidden" name="document_kind" value={kind} />
+          <div className="grid gap-2">
+            <HelpLabel help="Cuenta bancaria de la que sale el dinero.">Cuenta bancaria *</HelpLabel>
+            <Select
+              value={accountId}
+              onValueChange={(value) => {
+                setAccountId(value);
+                if (kind === "check") setNumber(nextNumbers[value] ?? "");
+              }}
+              required
+            >
+              <SelectTrigger><SelectValue placeholder="Selecciona la cuenta" /></SelectTrigger>
+              <SelectContent>
+                {accounts.length
+                  ? accounts.map((a) => <SelectItem key={a.id} value={a.id}>{a.name} ({a.currency})</SelectItem>)
+                  : <SelectEmpty>No hay cuentas bancarias activas.</SelectEmpty>}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            {kind === "check" ? (
+              <div className="grid gap-2">
+                <HelpLabel htmlFor={`${idPrefix}-number`} help="Se propone el siguiente número de la cuenta; puedes cambiarlo. No se puede repetir en la misma cuenta.">N.º de cheque *</HelpLabel>
+                <Input id={`${idPrefix}-number`} name="document_number" value={number} onChange={(event) => setNumber(event.target.value)} maxLength={100} required />
+              </div>
+            ) : (
+              <div className="grid gap-2">
+                <HelpLabel htmlFor={`${idPrefix}-number`} help="Número de confirmación o de operación de la transferencia (opcional).">N.º de operación</HelpLabel>
+                <Input id={`${idPrefix}-number`} name="document_number" maxLength={100} />
+              </div>
+            )}
+            <div className="grid gap-2">
+              <HelpLabel htmlFor={`${idPrefix}-date`} help="Fecha de emisión del cheque o de la transferencia.">Fecha *</HelpLabel>
+              <Input id={`${idPrefix}-date`} name="date" type="date" defaultValue={today} required />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-2">
+              <HelpLabel htmlFor={`${idPrefix}-beneficiary`} help="A quien se paga: nombre del proveedor o persona.">Beneficiario *</HelpLabel>
+              <Input id={`${idPrefix}-beneficiary`} name="counterparty" defaultValue={initial?.beneficiary ?? ""} maxLength={120} required />
+            </div>
+            <div className="grid gap-2">
+              <HelpLabel htmlFor={`${idPrefix}-amount`} help={`Valor ${kind === "check" ? "del cheque" : "de la transferencia"}${account ? ` en ${account.currency}` : ""}.`}>Monto *</HelpLabel>
+              <Input id={`${idPrefix}-amount`} name="amount" type="number" min={0.01} step="0.01" defaultValue={initial?.amount ?? ""} required />
+            </div>
+          </div>
+          {kind === "transfer" ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-2">
+                <HelpLabel htmlFor={`${idPrefix}-bank`} help="Banco donde el beneficiario recibe la transferencia.">Banco del beneficiario</HelpLabel>
+                <Input id={`${idPrefix}-bank`} name="beneficiary_bank" defaultValue={initial?.beneficiaryBank ?? ""} maxLength={120} />
+              </div>
+              <div className="grid gap-2">
+                <HelpLabel htmlFor={`${idPrefix}-beneficiary-account`} help="Número de la cuenta del beneficiario.">Cuenta del beneficiario</HelpLabel>
+                <Input id={`${idPrefix}-beneficiary-account`} name="beneficiary_account" defaultValue={initial?.beneficiaryAccount ?? ""} maxLength={60} />
+              </div>
+            </div>
+          ) : null}
+          <div className="grid gap-2">
+            <HelpLabel htmlFor={`${idPrefix}-note`} help="Motivo del pago.">Detalle</HelpLabel>
+            <Input id={`${idPrefix}-note`} name="note" defaultValue={initial?.note ?? ""} maxLength={500} />
+          </div>
+          <TransactionConceptSelect
+            concepts={compatible}
+            accounts={accountingAccounts}
+            value={conceptValue}
+            onChange={setConceptId}
+            onCreate={() => setConceptDialogOpen(true)}
+          />
+          {!conceptValue ? (
+            <AccountingAccountSelect
+              name="counterparty_account_id"
+              label="Contrapartida contable"
+              accounts={accountingAccounts}
+              hint="Opcional. Si queda vacía, el movimiento se guardará como «Sin asiento»."
+            />
+          ) : null}
+          <div className="grid gap-2">
+            <Label htmlFor={`${idPrefix}-reference`}>Referencia</Label>
+            <Input id={`${idPrefix}-reference`} name="reference" defaultValue={initial?.reference ?? ""} maxLength={200} />
+          </div>
+        </div>
+      </FormDialog>
+      <NewTransactionConceptDialog
+        open={conceptDialogOpen}
+        onOpenChange={setConceptDialogOpen}
+        defaultScope="gasto"
+        defaultDirection="salida"
+        accounts={accountingAccounts}
+        onCreated={(concept) => {
+          setConcepts((current) => [...current.filter((item) => item.id !== concept.id), concept]);
+          setConceptId(concept.id);
+        }}
+      />
+    </>
+  );
+}

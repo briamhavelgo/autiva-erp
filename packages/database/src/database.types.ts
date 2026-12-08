@@ -7729,6 +7729,10 @@ export type Database = {
           document_kind: string
           document_number: string | null
           ncf: string | null
+          beneficiary_bank: string | null
+          beneficiary_account: string | null
+          delivered_at: string | null
+          delivered_by: string | null
           exchange_rate: number | null
           origin_type: string
           reference: string | null
@@ -7760,6 +7764,10 @@ export type Database = {
           document_kind?: string
           document_number?: string | null
           ncf?: string | null
+          beneficiary_bank?: string | null
+          beneficiary_account?: string | null
+          delivered_at?: string | null
+          delivered_by?: string | null
           exchange_rate?: number | null
           origin_type?: string
           reference?: string | null
@@ -7791,6 +7799,10 @@ export type Database = {
           document_kind?: string
           document_number?: string | null
           ncf?: string | null
+          beneficiary_bank?: string | null
+          beneficiary_account?: string | null
+          delivered_at?: string | null
+          delivered_by?: string | null
           exchange_rate?: number | null
           origin_type?: string
           reference?: string | null
@@ -9785,6 +9797,7 @@ export type Database = {
           type: string
         }
       }
+      deliver_bank_check: { Args: { p_actor_id: string; p_dealer_id: string; p_transaction_id: string }; Returns: string }
       void_transfer: { Args: { p_actor_id: string; p_dealer_id: string; p_group_id: string; p_reason: string }; Returns: undefined }
       transfer_funds: {
         Args: {
