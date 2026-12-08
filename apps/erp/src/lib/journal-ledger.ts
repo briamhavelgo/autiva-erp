@@ -93,6 +93,7 @@ export const SOURCE_TYPE_LABELS: Record<string, string> = {
   supplier_tax_payment: "Pago de compra",
   commission_accrued: "Comisión causada",
   commission_paid: "Comisión pagada",
+  manual_transaction: "Movimiento de banco o caja",
   transaction_transfer: "Transferencia interna",
   credit_note: "Nota de crédito",
   debit_note: "Nota de débito",
