@@ -72,4 +72,27 @@ describe("fetchCashAccountIds", () => {
     const rulesOnly = buildAccountingCashFlowStatement(lines, entries, new Set(["a-1101", "a-1102"]));
     expect(rulesOnly.totalOutflows).toBe(0);
   });
+
+  it("compensa las patas de transferencias entre cuentas de efectivo y conserva contrapartes externas y diferencias en moneda base", () => {
+    const entries = [
+      { id: "internal", source_type: "transaction_transfer" },
+      { id: "external-income", source_type: "manual_transaction" },
+      { id: "external-expense", source_type: "manual_transaction" },
+      { id: "transfer-difference", source_type: "transaction_transfer" }
+    ];
+    const lines = [
+      { entry_id: "internal", account_id: "a-1102", debit: 100, credit: 0, base_debit: 60, base_credit: 0 },
+      { entry_id: "internal", account_id: "a-1104", debit: 0, credit: 100, base_debit: 0, base_credit: 60 },
+      { entry_id: "external-income", account_id: "a-1102", debit: 10, credit: 0, base_debit: 6, base_credit: 0 },
+      { entry_id: "external-expense", account_id: "a-1104", debit: 0, credit: 7, base_debit: 0, base_credit: 4.2 },
+      { entry_id: "transfer-difference", account_id: "a-1102", debit: 100, credit: 0, base_debit: 65, base_credit: 0 },
+      { entry_id: "transfer-difference", account_id: "a-1104", debit: 0, credit: 100, base_debit: 0, base_credit: 60 }
+    ];
+
+    const cashFlow = buildAccountingCashFlowStatement(lines, entries, new Set(["a-1102", "a-1104"]));
+
+    expect(cashFlow.totalInflows).toBe(11);
+    expect(cashFlow.totalOutflows).toBe(4.2);
+    expect(cashFlow.netCashFlow).toBe(6.8);
+  });
 });
