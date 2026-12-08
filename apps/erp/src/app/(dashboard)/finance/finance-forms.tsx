@@ -1261,11 +1261,16 @@ export function VoidTransferButton({ transferGroupId }: { transferGroupId: strin
 export function PostTransactionButton({
   transactionId,
   accounts,
-  defaultAccountId
+  defaultAccountId,
+  currency,
+  exchangeRate
 }: {
   transactionId: string;
   accounts: AccountingAccountOption[];
   defaultAccountId?: string | null;
+  /** Moneda del movimiento: en USD el asiento necesita la tasa DOP por USD. */
+  currency?: string;
+  exchangeRate?: number | null;
 }) {
   return (
     <FormDialog
@@ -1282,6 +1287,21 @@ export function PostTransactionButton({
         accounts={accounts}
         selectedId={defaultAccountId}
       />
+      {currency === "USD" ? (
+        <div className="grid gap-2">
+          <Label htmlFor={`post-rate-${transactionId}`}>Tasa DOP por USD *</Label>
+          <Input
+            id={`post-rate-${transactionId}`}
+            name="exchange_rate"
+            type="number"
+            min="0.000001"
+            step="0.000001"
+            defaultValue={exchangeRate ?? ""}
+            required
+          />
+          <p className="text-xs text-muted-foreground">Es la tasa del día del movimiento; el asiento se convierte a pesos con ella.</p>
+        </div>
+      ) : null}
     </FormDialog>
   );
 }
