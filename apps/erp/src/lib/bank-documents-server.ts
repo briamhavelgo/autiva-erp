@@ -8,6 +8,24 @@ import {
 } from "@/lib/bank-documents";
 
 export const BANK_DOCUMENTS_MAX_ROWS = 5000;
+const BANK_DOCUMENTS_STATUS_SCAN_MAX_ROWS = 20_000;
+const BANK_DOCUMENTS_RECONCILIATION_LINES_MAX_ROWS = 5000;
+export const BANK_DOCUMENTS_LIMIT_MESSAGE =
+  "No se pudo completar la lectura de documentos. Acota por fecha, cuenta u otros filtros e inténtalo de nuevo.";
+
+export class BankDocumentsLimitError extends Error {
+  readonly code = "BANK_DOCUMENTS_LIMIT_EXCEEDED";
+
+  constructor() {
+    super(BANK_DOCUMENTS_LIMIT_MESSAGE);
+    this.name = "BankDocumentsLimitError";
+  }
+}
+
+export function isBankDocumentsLimitError(error: unknown): error is BankDocumentsLimitError {
+  return typeof error === "object" && error !== null && "code" in error &&
+    error.code === "BANK_DOCUMENTS_LIMIT_EXCEEDED";
+}
 
 export interface BankDocumentRow {
   id: string;
@@ -52,6 +70,8 @@ export async function loadBankDocuments(
   dealerId: string,
   filters: BankDocumentFilters = {}
 ): Promise<{ rows: BankDocumentRow[]; truncated: boolean }> {
+  // shortcut: los estados son derivados; migrar a filtros SQL/RPC si el scan acotado de 20.000 filas alcanza este límite.
+  const maxRows = filters.status ? BANK_DOCUMENTS_STATUS_SCAN_MAX_ROWS : BANK_DOCUMENTS_MAX_ROWS;
   const transactions = await readPaginatedRows((offset, end) => {
     let query = supabase.from("transactions")
       .select("id,date,created_at,document_kind,bank_account_id,document_number,reference,counterparty,beneficiary_bank,beneficiary_account,concept_id,amount,currency,note,void_reason,delivered_at,origin_type,record_status,bank_accounts(name),transaction_concepts(name)")
@@ -62,25 +82,27 @@ export async function loadBankDocuments(
     if (filters.from) query = query.gte("date", filters.from);
     if (filters.to) query = query.lte("date", filters.to);
     return query.order("date", { ascending: false }).order("created_at", { ascending: false }).order("id").range(offset, end);
-  }, 1000, BANK_DOCUMENTS_MAX_ROWS);
+  }, 1000, maxRows);
+  if (filters.status && transactions.length > maxRows) throw new BankDocumentsLimitError();
 
-  const truncated = transactions.length > BANK_DOCUMENTS_MAX_ROWS;
-  const capped = truncated ? transactions.slice(0, BANK_DOCUMENTS_MAX_ROWS) : transactions;
+  const candidates = filters.status ? transactions : transactions.slice(0, BANK_DOCUMENTS_MAX_ROWS);
 
-  const lineBatches = await Promise.all(splitIntoChunks(capped.map(({ id }) => id as string), 500).map((ids) =>
-    readPaginatedRows((offset, end) => supabase.from("bank_statement_lines")
+  const lineBatches = await Promise.all(splitIntoChunks(candidates.map(({ id }) => id as string), 500).map(async (ids) => {
+    const lines = await readPaginatedRows((offset, end) => supabase.from("bank_statement_lines")
       .select("id,matched_transaction_id,status")
       .eq("dealer_id", dealerId)
       .in("matched_transaction_id", ids)
       .order("id")
-      .range(offset, end), 1000, BANK_DOCUMENTS_MAX_ROWS)
-  ));
+      .range(offset, end), 1000, BANK_DOCUMENTS_RECONCILIATION_LINES_MAX_ROWS);
+    if (lines.length > BANK_DOCUMENTS_RECONCILIATION_LINES_MAX_ROWS) throw new BankDocumentsLimitError();
+    return lines;
+  }));
   const classifications = classifyBankReconciliation(
-    capped.map(({ id }) => id as string),
+    candidates.map(({ id }) => id as string),
     lineBatches.flat()
   );
 
-  let rows: BankDocumentRow[] = capped.map((row) => {
+  let rows: BankDocumentRow[] = candidates.map((row) => {
     const kind = row.document_kind as BankDocumentKind;
     const deliveredAt = (row.delivered_at as string | null) ?? null;
     return {
@@ -111,6 +133,10 @@ export async function loadBankDocuments(
     };
   });
   if (filters.status) rows = rows.filter((row) => row.status === filters.status);
+  const truncated = filters.status
+    ? rows.length > BANK_DOCUMENTS_MAX_ROWS
+    : transactions.length > BANK_DOCUMENTS_MAX_ROWS;
+  if (truncated) rows = rows.slice(0, BANK_DOCUMENTS_MAX_ROWS);
   return { rows, truncated };
 }
 

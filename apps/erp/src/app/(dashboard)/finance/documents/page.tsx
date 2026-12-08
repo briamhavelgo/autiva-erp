@@ -2,7 +2,13 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
 import { BANK_DOCUMENT_KIND_LABELS, BANK_DOCUMENT_STATUS_LABELS, nextCheckNumber, type BankDocumentKind, type BankDocumentStatus } from "@/lib/bank-documents";
-import { isIsoDate, loadBankDocuments, loadUsedCheckNumbers } from "@/lib/bank-documents-server";
+import {
+  BANK_DOCUMENTS_LIMIT_MESSAGE,
+  isBankDocumentsLimitError,
+  isIsoDate,
+  loadBankDocuments,
+  loadUsedCheckNumbers
+} from "@/lib/bank-documents-server";
 import { DocumentsClient } from "./documents-client";
 
 function pick<T extends string>(value: string | undefined, allowed: Record<T, string>): T | null {
@@ -25,8 +31,14 @@ export default async function BankDocumentsPage({
   const to = isIsoDate(params.to) ? params.to : null;
   const account = params.account && /^[0-9a-f-]{36}$/i.test(params.account) ? params.account : null;
 
-  const [{ rows, truncated }, usedNumbers, { data: accounts }, { data: concepts }, { data: accountingAccounts }] = await Promise.all([
-    loadBankDocuments(supabase, dealerId, { bankAccountId: account, kind, status, from, to }),
+  const documentsPromise = loadBankDocuments(supabase, dealerId, { bankAccountId: account, kind, status, from, to })
+    .then((result) => ({ result, limitExceeded: false }))
+    .catch((error: unknown) => {
+      if (isBankDocumentsLimitError(error)) return { result: null, limitExceeded: true };
+      throw error;
+    });
+  const [{ result: documents, limitExceeded }, usedNumbers, { data: accounts }, { data: concepts }, { data: accountingAccounts }] = await Promise.all([
+    documentsPromise,
     loadUsedCheckNumbers(supabase, dealerId),
     supabase.from("bank_accounts").select("id, name, currency").eq("dealer_id", dealerId).eq("is_active", true).order("name"),
     supabase.from("transaction_concepts").select("id, name, scope, direction, account_id").eq("dealer_id", dealerId).eq("is_active", true).order("name"),
@@ -48,14 +60,15 @@ export default async function BankDocumentsPage({
     <div>
       <PageHeader
         title="Cheques y transferencias"
-        description="Registro de los cheques y transferencias emitidos desde tus cuentas bancarias. Cada uno es un egreso en Finanzas y en el diario."
+        description="Registro de los cheques y transferencias emitidos desde tus cuentas bancarias. Cada uno es un egreso en Finanzas; su asiento contable puede quedar pendiente."
         backHref="/finance"
         backLabel="Volver a Finanzas"
       />
+      {limitExceeded ? <p role="alert" className="mb-4 text-sm text-destructive">{BANK_DOCUMENTS_LIMIT_MESSAGE}</p> : null}
       <DocumentsClient
         role={session.profile.role}
-        rows={rows}
-        truncated={truncated}
+        rows={documents?.rows ?? []}
+        truncated={documents?.truncated ?? false}
         accounts={accounts ?? []}
         nextNumbers={nextNumbers}
         concepts={(concepts ?? []) as never}

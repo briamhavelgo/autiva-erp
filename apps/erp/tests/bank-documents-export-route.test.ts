@@ -66,4 +66,14 @@ describe("exportación de cheques y transferencias", () => {
     loadBankDocumentsMock.mockResolvedValue({ rows: [], truncated: true });
     expect((await GET(url())).status).toBe(413);
   });
+
+  it("explica cómo acotar si la lectura completa supera el límite", async () => {
+    requireActiveDealerMock.mockResolvedValue({ profile: { role: "finance", dealer_id: "dealer-1" } });
+    loadBankDocumentsMock.mockRejectedValue(Object.assign(new Error("database details"), {
+      code: "BANK_DOCUMENTS_LIMIT_EXCEEDED"
+    }));
+    const response = await GET(url("?status=issued"));
+    expect(response.status).toBe(413);
+    expect(await response.text()).toContain("Acota por fecha, cuenta u otros filtros");
+  });
 });

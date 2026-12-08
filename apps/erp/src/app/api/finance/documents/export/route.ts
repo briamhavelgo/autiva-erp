@@ -8,7 +8,12 @@ import {
   type BankDocumentKind,
   type BankDocumentStatus
 } from "@/lib/bank-documents";
-import { BANK_DOCUMENTS_MAX_ROWS, isIsoDate, loadBankDocuments } from "@/lib/bank-documents-server";
+import {
+  BANK_DOCUMENTS_LIMIT_MESSAGE,
+  isBankDocumentsLimitError,
+  isIsoDate,
+  loadBankDocuments
+} from "@/lib/bank-documents-server";
 
 function privateResponse(body: BodyInit | null, init: ResponseInit = {}): Response {
   return new Response(body, {
@@ -49,7 +54,7 @@ export async function GET(request: Request) {
       to: rawTo
     });
     if (truncated) {
-      return privateResponse(`El registro supera el máximo de ${BANK_DOCUMENTS_MAX_ROWS} filas; acota con filtros`, { status: 413 });
+      return privateResponse(BANK_DOCUMENTS_LIMIT_MESSAGE, { status: 413 });
     }
     const csv = toBankDocumentsCsv(rows.map((row) => ({
       date: row.date,
@@ -71,7 +76,8 @@ export async function GET(request: Request) {
         "Content-Disposition": `attachment; filename="cheques-y-transferencias.csv"`
       }
     });
-  } catch {
+  } catch (error) {
+    if (isBankDocumentsLimitError(error)) return privateResponse(BANK_DOCUMENTS_LIMIT_MESSAGE, { status: 413 });
     return privateResponse("No se pudo generar el export", { status: 500 });
   }
 }

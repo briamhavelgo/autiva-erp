@@ -9,6 +9,50 @@
 -- * Los pagos a proveedor hechos con cheque o transferencia desde un banco quedan marcados, sin
 --   generar un segundo asiento (el asiento lo sigue generando el pago).
 
+-- Conciliar los números en la cuenta bancaria antes de reintentar esta migración.
+do $preflight$
+begin
+  if exists (
+    with candidates as (
+      select
+        t.id,
+        t.dealer_id,
+        t.bank_account_id,
+        p.method as kind,
+        nullif(btrim(p.reference), '') as reference
+      from public.transactions t
+      join public.payments p on p.transaction_id = t.id
+      where t.document_kind = 'standard'
+        and t.type = 'expense'
+        and t.bank_account_id is not null
+        and t.cash_box_id is null
+        and p.payable_id is not null
+        and p.method in ('check', 'transfer')
+    ),
+    resulting_checks as (
+      select t.id, t.dealer_id, t.bank_account_id, t.document_number
+      from public.transactions t
+      where t.document_kind = 'check'
+        and t.document_number is not null
+      union all
+      select c.id, c.dealer_id, c.bank_account_id,
+        coalesce(t.document_number, c.reference)
+      from candidates c
+      join public.transactions t on t.id = c.id
+      where c.kind = 'check'
+    )
+    select 1
+    from resulting_checks
+    where document_number is not null
+    group by dealer_id, bank_account_id, document_number
+    having count(distinct id) > 1
+  ) then
+    raise exception 'Bank check number conflicts detected; reconcile duplicate numbers per bank account before retrying this migration'
+      using errcode = '23505';
+  end if;
+end;
+$preflight$;
+
 alter table public.transactions
   add column if not exists beneficiary_bank text,
   add column if not exists beneficiary_account text,
@@ -47,16 +91,12 @@ alter table public.transactions
   );
 
 -- Pagos a proveedor ya registrados con cheque o transferencia desde un banco: se marcan como
--- documento. Si dos cheques repiten número en la misma cuenta, solo el primero lo conserva.
+-- documento; los números explícitos existentes se conservan.
 with candidates as (
   select
     t.id,
     p.method as kind,
-    nullif(btrim(p.reference), '') as reference,
-    row_number() over (
-      partition by t.bank_account_id, nullif(btrim(p.reference), '')
-      order by t.created_at, t.id
-    ) as rn
+    nullif(btrim(p.reference), '') as reference
   from public.transactions t
   join public.payments p on p.transaction_id = t.id
   where t.document_kind = 'standard'
@@ -68,7 +108,10 @@ with candidates as (
 )
 update public.transactions t
 set document_kind = c.kind,
-    document_number = case when c.kind = 'check' and c.rn = 1 then c.reference else t.document_number end
+    document_number = case
+      when c.kind = 'check' then coalesce(t.document_number, c.reference)
+      else t.document_number
+    end
 from candidates c
 where t.id = c.id;
 
