@@ -11,6 +11,8 @@ export type FinanceMovement = {
   ncf?: string | null;
   reference: string | null;
   category: string | null;
+  /** Nombre del concepto del catálogo (`transaction_concepts`) cuando el movimiento tiene `concept_id`. */
+  concept_name?: string | null;
   note: string | null;
   counterparty: string | null;
   record_status: string;
@@ -84,7 +86,7 @@ export function buildFinanceMovementExport(input: {
         type: movementTypeLabel,
         number: movement.document_number ?? movement.ncf ?? "",
         reference: movement.reference ?? "",
-        concept: movement.category ?? movement.note ?? "",
+        concept: movement.concept_name ?? movement.category ?? movement.note ?? "",
         counterparty: movement.counterparty ?? "",
         debit: movement.type === "expense" ? cents / 100 : 0,
         credit: movement.type === "income" ? cents / 100 : 0,
