@@ -46,6 +46,12 @@ interface AccountOption {
   parent_id: string | null;
 }
 
+export function getAccountParentOptions(account: AccountOption, accounts: AccountOption[]) {
+  return accounts.filter((candidate) =>
+    candidate.id !== account.id && (candidate.type === account.type || candidate.id === account.parent_id)
+  );
+}
+
 interface EntryLine {
   account_id: string;
   debit: number;
@@ -425,7 +431,7 @@ function AccountRow({ account, accounts }: { account: AccountOption; accounts: A
               <SelectTrigger id={`account-edit-parent-${account.id}`}><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">Sin padre</SelectItem>
-                {accounts.filter((candidate) => candidate.id !== account.id && candidate.type === account.type).map((candidate) => (
+                {getAccountParentOptions(account, accounts).map((candidate) => (
                   <SelectItem key={candidate.id} value={candidate.id}>{candidate.code} · {candidate.name}</SelectItem>
                 ))}
               </SelectContent>

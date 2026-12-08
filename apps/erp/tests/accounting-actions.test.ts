@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   adminRpc: vi.fn(),
   logAudit: vi.fn(),
   revalidatePath: vi.fn(),
+  accountUpdate: null as unknown,
   permissionAllowed: true
 }));
 
@@ -25,7 +26,7 @@ function tableMock(resultFor: (operation: "select" | "insert" | "update") => Que
   const query: Query = {
     select: () => query,
     insert: () => { operation = "insert"; return query; },
-    update: () => { operation = "update"; return query; },
+    update: (row) => { mocks.accountUpdate = row; operation = "update"; return query; },
     eq: () => query,
     maybeSingle: async () => resultFor(operation),
     single: async () => resultFor(operation)
@@ -78,6 +79,7 @@ describe("accounting actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.permissionAllowed = true;
+    mocks.accountUpdate = null;
     mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: { id: accountA }, error: null })));
     mocks.adminFrom.mockImplementation(() => tableMock((operation) =>
       operation === "insert" ? { data: { id: "created-1" }, error: null } : { data: null, error: null }
@@ -168,6 +170,7 @@ describe("accounting actions", () => {
       mocks.adminFrom.mockImplementation(() => tableMock(() => ({ data: { id: accountA }, error: null })));
       const result = await updateAccountingAccountAction({}, form({ account_id: accountA, name: "Caja Taller 2", parent_id: accountB }));
       expect(result).toEqual({ success: "Cuenta contable actualizada" });
+      expect(mocks.accountUpdate).toEqual({ name: "Caja Taller 2", parent_id: accountB });
     });
 
     it("responde «Cuenta no encontrada» si la cuenta a mover no existe", async () => {
