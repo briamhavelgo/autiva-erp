@@ -28,15 +28,17 @@ function form(entries: Record<string, string>) {
 describe("cheques y transferencias", () => {
   let inserted: Record<string, unknown> | null = null;
   let insertError: { code?: string; message: string } | null = null;
+  let accountCurrency = "DOP";
 
   beforeEach(() => {
     vi.clearAllMocks();
     inserted = null;
     insertError = null;
+    accountCurrency = "DOP";
     mocks.createSupabaseServerClient.mockResolvedValue({
       from: (table: string) => {
         if (table === "bank_accounts") {
-          return { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { currency: "DOP", is_active: true }, error: null }) }) }) }) };
+          return { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { currency: accountCurrency, is_active: true }, error: null }) }) }) }) };
         }
         if (table === "transactions") {
           return {
@@ -73,6 +75,17 @@ describe("cheques y transferencias", () => {
       counterparty: "Proveedor", beneficiary_bank: "Banco BHD", beneficiary_account: "0012345678"
     }));
     expect(inserted).toMatchObject({ document_kind: "transfer", beneficiary_bank: "Banco BHD", beneficiary_account: "0012345678", document_number: null });
+  });
+
+  it("en una cuenta en dólares exige la tasa y la guarda con el cheque", async () => {
+    accountCurrency = "USD";
+    const base = { source: "bank:bank-1", type: "expense", document_kind: "check", amount: "100", document_number: "2001", counterparty: "Proveedor" };
+    expect(await createTransactionAction({}, form(base))).toEqual({
+      error: "Indica la tasa DOP por USD: el asiento de un movimiento en dólares se convierte a pesos con ella."
+    });
+    expect(inserted).toBeNull();
+    expect(await createTransactionAction({}, form({ ...base, exchange_rate: "60.5" }))).toEqual({ success: "Movimiento registrado" });
+    expect(inserted).toMatchObject({ currency: "USD", exchange_rate: 60.5, document_kind: "check", document_number: "2001" });
   });
 
   it("exige número de cheque y beneficiario, y solo permite egresos en cuentas bancarias", async () => {

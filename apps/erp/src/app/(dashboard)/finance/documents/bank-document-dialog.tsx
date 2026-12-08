@@ -138,6 +138,12 @@ export function BankDocumentDialog({
               <Input id={`${idPrefix}-amount`} name="amount" type="number" min={0.01} step="0.01" defaultValue={initial?.amount ?? ""} required />
             </div>
           </div>
+          {account?.currency === "USD" ? (
+            <div className="grid gap-2">
+              <HelpLabel htmlFor={`${idPrefix}-exchange-rate`} help="Pesos dominicanos por cada dólar el día del movimiento. Sin ella no se puede generar el asiento en pesos.">Tasa DOP por USD *</HelpLabel>
+              <Input id={`${idPrefix}-exchange-rate`} name="exchange_rate" type="number" min="0.000001" step="0.000001" required />
+            </div>
+          ) : null}
           {kind === "transfer" ? (
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-2">
