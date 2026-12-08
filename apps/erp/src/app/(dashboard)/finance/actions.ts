@@ -234,7 +234,8 @@ export const createTransactionAction = withPermission("finance", async (formData
     const adminSupabase = createSupabaseAdminClient();
     const { error: postingError } = await adminSupabase.rpc("post_manual_transaction", {
       p_transaction_id: data.id,
-      p_counterparty_account_id: conceptId ? conceptAccountId : null
+      p_counterparty_account_id: conceptId ? conceptAccountId : null,
+      ...(currency === "USD" ? { p_exchange_rate: exchangeRate } : {})
     });
     if (postingError) return {
       success: `Movimiento guardado sin asiento: ${postingError.message}. No es necesario volver a registrarlo.`,
@@ -529,18 +530,10 @@ export const postTransactionAction = withPermission("finance", async (formData: 
   if (entryError) return { error: entryError.message };
   if (existingEntry) return { error: "El movimiento ya está contabilizado" };
 
-  if (usdRate !== null && usdRate !== (transaction.exchange_rate ? Number(transaction.exchange_rate) : null)) {
-    const { error: rateError } = await adminSupabase
-      .from("transactions")
-      .update({ exchange_rate: usdRate })
-      .eq("id", transactionId)
-      .eq("dealer_id", dealerId);
-    if (rateError) return { error: rateError.message };
-  }
-
   const { error } = await adminSupabase.rpc("post_manual_transaction", {
     p_transaction_id: transactionId,
-    p_counterparty_account_id: counterpartyAccountId
+    p_counterparty_account_id: counterpartyAccountId,
+    p_exchange_rate: usdRate
   });
   if (error) return { error: error.message };
   await logAudit({ action: "update", entity: "transaction", entityId: transactionId, meta: { to: "posted", counterpartyAccountId, ...(usdRate !== null ? { exchangeRate: usdRate } : {}) }, dealerId });

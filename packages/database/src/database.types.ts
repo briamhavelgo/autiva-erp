@@ -9779,7 +9779,7 @@ export type Database = {
           supplier_advance_id: string | null
         }
       }
-      post_manual_transaction: { Args: { p_counterparty_account_id: string | null; p_transaction_id: string }; Returns: string }
+      post_manual_transaction: { Args: { p_counterparty_account_id: string | null; p_exchange_rate?: number | null; p_transaction_id: string }; Returns: string }
       create_bank_charge_credit_from_line: {
         Args: {
           p_dealer_id: string

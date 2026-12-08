@@ -82,9 +82,28 @@ describe("movimientos en USD: tasa DOP por USD", () => {
     expect(inserted).toBeUndefined();
   });
 
-  it("guarda el movimiento en dólares con su tasa", async () => {
+  it("preserva la tasa del borrador USD sin asiento", async () => {
     const result = await createTransactionAction({}, form({ ...base, exchange_rate: "60.5" }));
     expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(inserted).toMatchObject({ currency: "USD", exchange_rate: 60.5 });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("el diálogo USD envía la tasa al RPC que contabiliza atómicamente", async () => {
+    const result = await createTransactionAction({}, form({ ...base, exchange_rate: "60.5", counterparty_account_id: "acc-1" }));
+    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(inserted).toMatchObject({ currency: "USD", exchange_rate: 60.5 });
+    expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", {
+      p_transaction_id: "tx-1",
+      p_counterparty_account_id: null,
+      p_exchange_rate: 60.5
+    });
+  });
+
+  it("preserva la tasa USD del movimiento guardado si falla el auto-asiento", async () => {
+    mocks.adminRpc.mockResolvedValueOnce({ data: null, error: { message: "fallo contable" } });
+    const result = await createTransactionAction({}, form({ ...base, exchange_rate: "60.5", counterparty_account_id: "acc-1" }));
+    expect(result).toMatchObject({ posted: false, postingReason: "fallo contable" });
     expect(inserted).toMatchObject({ currency: "USD", exchange_rate: 60.5 });
   });
 
@@ -104,11 +123,15 @@ describe("movimientos en USD: tasa DOP por USD", () => {
     expect(mocks.adminRpc).not.toHaveBeenCalled();
   });
 
-  it("contabilizar guarda la tasa indicada en el movimiento y luego genera el asiento", async () => {
+  it("contabilizar delega la tasa al RPC atómico y no la persiste por separado", async () => {
     const result = await postTransactionAction({}, form({ transaction_id: "tx-1", counterparty_account_id: "acc-1", exchange_rate: "61.25" }));
     expect(result).toEqual({ success: "Movimiento contabilizado" });
-    expect(updated).toEqual({ values: { exchange_rate: 61.25 }, filters: { id: "tx-1", dealer_id: "dealer-1" } });
-    expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", { p_transaction_id: "tx-1", p_counterparty_account_id: "acc-1" });
+    expect(updated).toBeUndefined();
+    expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", {
+      p_transaction_id: "tx-1",
+      p_counterparty_account_id: "acc-1",
+      p_exchange_rate: 61.25
+    });
   });
 
   it("si el movimiento ya tiene tasa, contabiliza sin pedirla ni reescribirla", async () => {
@@ -116,6 +139,10 @@ describe("movimientos en USD: tasa DOP por USD", () => {
     const result = await postTransactionAction({}, form({ transaction_id: "tx-1", counterparty_account_id: "acc-1" }));
     expect(result).toEqual({ success: "Movimiento contabilizado" });
     expect(updated).toBeUndefined();
-    expect(mocks.adminRpc).toHaveBeenCalled();
+    expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", {
+      p_transaction_id: "tx-1",
+      p_counterparty_account_id: "acc-1",
+      p_exchange_rate: 60.5
+    });
   });
 });
