@@ -165,7 +165,11 @@ export const createAccountingAccountAction = withPermission("finance", async (fo
     })
     .select("id")
     .single();
-  if (error) return { error: error.message };
+  if (error) {
+    // unique (dealer_id, code): el error de Postgres no le sirve a un contador.
+    if (error.code === "23505") return { error: `Ya existe una cuenta con el código ${code} en el catálogo. Usa otro código.` };
+    return { error: error.message };
+  }
 
   await logAudit({ action: "create", entity: "accounting_account", entityId: data.id, meta: { code }, dealerId });
   revalidatePath("/accounting");
