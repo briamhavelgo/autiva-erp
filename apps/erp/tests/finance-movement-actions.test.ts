@@ -244,7 +244,7 @@ describe("finance movement accounting actions", () => {
     expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", { p_transaction_id: "transaction-1", p_counterparty_account_id: null });
   });
 
-  it("reporta la causa real del error de contabilización sin UUID ni presentarlo como contabilizado", async () => {
+  it("muestra la explicación conocida del error de contabilización desde un mensaje seguro", async () => {
     mocks.adminRpc.mockResolvedValue({
       data: null,
       error: { message: "Configure la cuenta contable del banco/caja o una regla contable genérica." }
@@ -254,13 +254,32 @@ describe("finance movement accounting actions", () => {
     }));
 
     expect(result).toEqual({
-      success: "Movimiento guardado sin asiento: Configure la cuenta contable del banco/caja o una regla contable genérica. No es necesario volver a registrarlo; contabilízalo desde «Sin asiento» cuando lo resuelvas.",
+      success: "Movimiento guardado sin asiento: Configura la cuenta contable del banco/caja o una regla contable genérica. No es necesario volver a registrarlo; contabilízalo desde «Sin asiento» cuando lo resuelvas.",
       transactionId: "transaction-1",
       posted: false,
-      postingReason: "Configure la cuenta contable del banco/caja o una regla contable genérica."
+      postingReason: "Configura la cuenta contable del banco/caja o una regla contable genérica."
     });
     expect(insertedTransaction).toMatchObject({ concept_id: "concept-1" });
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/finance");
+  });
+
+  it("no expone mensajes crudos del RPC al reportar un error de contabilización desconocido", async () => {
+    const rawError = "No se pudo postear 123e4567-e89b-12d3-a456-426614174000: SELECT secret FROM private_table; stack at internal.post_manual_transaction";
+    mocks.adminRpc.mockResolvedValue({ data: null, error: { message: rawError } });
+    const result = await createTransactionAction({}, form({
+      source: "bank:bank-1", type: "expense", amount: "20", conceptId: "concept-1"
+    }));
+
+    expect(result).toEqual({
+      success: "Movimiento guardado sin asiento: No se pudo contabilizar el evento. Revisa la configuración contable y el período. No es necesario volver a registrarlo; contabilízalo desde «Sin asiento» cuando lo resuelvas.",
+      transactionId: "transaction-1",
+      posted: false,
+      postingReason: "No se pudo contabilizar el evento. Revisa la configuración contable y el período."
+    });
+    expect(JSON.stringify(result)).not.toContain(rawError);
+    expect(JSON.stringify(result)).not.toContain("123e4567-e89b-12d3-a456-426614174000");
+    expect(JSON.stringify(result)).not.toContain("private_table");
+    expect(mocks.adminRpc).toHaveBeenCalledTimes(1);
   });
 
   it("indica la causa legible cuando el concepto aún no tiene cuenta contable asignada", async () => {

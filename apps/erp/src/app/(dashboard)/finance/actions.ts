@@ -16,6 +16,7 @@ import { batchPaymentId } from "@/lib/supplier-payment-batch-ids";
 import { batchTotals, buildBatchRpcLines, parseSupplierPaymentBatch } from "@/lib/supplier-payment-batch";
 import { parseTransactionSource } from "@/lib/transaction-source";
 import { advanceErrorMessage, parseAdvanceApplication, parseSupplierAdvance } from "@/lib/supplier-advance";
+import { accountingFailureMessage, accountingFailureReason } from "@/lib/journal-query";
 
 function isValidDate(value: string) {
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -208,12 +209,15 @@ export const createTransactionAction = withPermission("finance", async (formData
       p_transaction_id: data.id,
       p_counterparty_account_id: conceptId ? conceptAccountId : null
     });
-    if (postingError) return {
-      success: `Movimiento guardado sin asiento: ${postingError.message.replace(/[.\s]+$/, "")}. No es necesario volver a registrarlo; contabilízalo desde «Sin asiento» cuando lo resuelvas.`,
-      transactionId: data.id,
-      posted: false,
-      postingReason: postingError.message
-    };
+    if (postingError) {
+      const postingReason = accountingFailureMessage(accountingFailureReason(postingError.message));
+      return {
+        success: `Movimiento guardado sin asiento: ${postingReason} No es necesario volver a registrarlo; contabilízalo desde «Sin asiento» cuando lo resuelvas.`,
+        transactionId: data.id,
+        posted: false,
+        postingReason
+      };
+    }
   }
   if (conceptId && !conceptAccountId) {
     return {
