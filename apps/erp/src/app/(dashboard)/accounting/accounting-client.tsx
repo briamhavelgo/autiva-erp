@@ -10,6 +10,7 @@ import { fmtDate, fmtMoney } from "@/lib/format";
 import { mergeCreatedNames } from "@/lib/quick-create";
 import { useToastAction } from "@/lib/use-toast-action";
 import { canEditModule } from "@/lib/permissions";
+import { isFinanceMovementSource } from "@/lib/journal-source";
 import { EVENT_SOURCE_LABELS, EVENT_TYPE_LABELS, eventSourceLabel, retryFailedEventsLabel } from "@/lib/accounting-recovery";
 import { rolesForEventType } from "@/lib/accounting-posting";
 import {
@@ -74,6 +75,7 @@ interface JournalEntry {
   created_by_name: string | null;
   status: string;
   reversal_of: string | null;
+  source_type?: string | null;
   vehicle_label: string | null;
   invoice_label: string | null;
   customer_label: string | null;
@@ -118,7 +120,7 @@ const EVENT_TYPES = [
   "sale_credit", "sale_cash", "cost_of_sale", "purchase_credit",
   "supplier_payment_withholding", "customer_collection", "consignment_sale",
   "commission_accrued", "commission_paid", "interest_income", "transfer", "credit_note",
-  "supplier_advance", "supplier_advance_application"
+  "supplier_advance", "supplier_advance_application", "supplier_credit_note"
 ];
 
 const ROLE_LABELS: Record<string, string> = {
@@ -334,7 +336,10 @@ function EntryRow({ entry, today, accounts, reasons, canEdit }: { entry: Journal
         </form>
       ) : null}
       {canEdit && editing && entry.status === "draft" ? <JournalEntryForm accounts={accounts} reasons={reasons} entry={entry} today={today} onCancel={() => setEditing(false)} /> : null}
-      {canEdit && entry.status === "posted" ? (
+      {canEdit && entry.status === "posted" && isFinanceMovementSource(entry.source_type) ? (
+        <p className="text-xs text-muted-foreground">Nace de un movimiento de Finanzas: para reversarlo, anula el movimiento (o la transferencia) en Finanzas.</p>
+      ) : null}
+      {canEdit && entry.status === "posted" && !isFinanceMovementSource(entry.source_type) ? (
         <form action={reverse.submit} className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="entry_id" value={entry.id} />
           <div className="space-y-1">
