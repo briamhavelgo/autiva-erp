@@ -37,3 +37,49 @@ describe("AccountingClient", () => {
     expect(html).toContain("Reintentar el evento fallido");
   });
 });
+
+describe("AccountingClient: períodos, cuentas y asientos", () => {
+  const line = { account_id: "a-1", debit: 100, credit: 0, currency: "DOP", exchange_rate: null, memo: null, code: "1101", name: "Caja General" };
+  const entry = (id: string, no: number, status: string) => ({
+    id, entry_no: no, entry_date: "2026-12-01", description: `Asiento ${no}`, reason: null, document_number: null,
+    created_by_name: "Ana", status, reversal_of: null, vehicle_label: null, invoice_label: null, customer_label: null,
+    lines: [line, { ...line, account_id: "a-2", debit: 0, credit: 100, code: "4101", name: "Ingresos" }]
+  });
+
+  function render(role: string) {
+    return renderToStaticMarkup(
+      <AccountingClient
+        accounts={[
+          { id: "a-1", code: "1101", name: "Caja General", type: "asset", is_active: true, is_postable: true, parent_id: null },
+          { id: "a-2", code: "4101", name: "Ingresos", type: "income", is_active: true, is_postable: true, parent_id: null }
+        ]}
+        periods={[{ id: "p-1", name: "2026", starts_on: "2026-01-01", ends_on: "2026-12-31", status: "open" }]}
+        entries={[entry("e-draft", 1, "draft"), entry("e-posted", 2, "posted")]}
+        reasons={[]}
+        postingRules={[]}
+        accountingEvents={[]}
+        failedAccountingEventsCount={0}
+        role={role}
+      />
+    );
+  }
+
+  const writeControls = [
+    "Crear período", "Cerrar período", "Crear cuenta", "Desactivar", "Guardar asiento",
+    "Contabilizar</button>", "Eliminar</button>", "Clonar</button>", "Reversar</button>"
+  ];
+
+  it("a un usuario de solo lectura le muestra los datos pero ninguno de los controles de escritura", () => {
+    const html = render("viewer");
+    for (const text of ["2026", "1101 · Caja General", "Asiento 1", "Asiento 2", "Abierto"]) expect(html).toContain(text);
+    for (const text of writeControls) expect(html, text).not.toContain(text);
+    expect(html).not.toContain(">Editar<");
+    expect(html).not.toContain("Crea un período abierto");
+  });
+
+  it("a finanzas le muestra todos los controles de escritura", () => {
+    const html = render("finance");
+    for (const text of writeControls) expect(html, text).toContain(text);
+    expect(html).toContain(">Editar<");
+  });
+});
