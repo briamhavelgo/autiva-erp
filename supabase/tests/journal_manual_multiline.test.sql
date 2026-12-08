@@ -1,6 +1,5 @@
-create extension if not exists pgtap with schema extensions;
-
 begin;
+create extension if not exists pgtap with schema extensions;
 select plan(10);
 
 insert into public.dealers (id, name, slug, status)
@@ -138,8 +137,9 @@ values
   ('d2111111-1111-4111-8111-000000000001', 'd2111111-1111-4111-8111-000000000305', 'd2111111-1111-4111-8111-000000000102', 0, 50, 'DOP', 0, 50, 'Crédito');
 update public.journal_entries set status = 'posted' where id = 'd2111111-1111-4111-8111-000000000305';
 
-set local role service_role;
-select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select set_config('request.jwt.claims', '{"sub":"d2111111-1111-4111-8111-000000000901","role":"authenticated"}', true);
+select set_config('request.jwt.claim.sub', 'd2111111-1111-4111-8111-000000000901', true);
+set local role authenticated;
 select lives_ok(
   $$select public.reverse_journal_entry(
     'd2111111-1111-4111-8111-000000000305', '2027-06-01', 'Error de digitación'

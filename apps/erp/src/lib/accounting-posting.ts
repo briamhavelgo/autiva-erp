@@ -68,7 +68,8 @@ export type StandardPostingEventType =
   | "transfer"
   | "credit_note"
   | "supplier_advance"
-  | "supplier_advance_application";
+  | "supplier_advance_application"
+  | "supplier_credit_note";
 
 interface PostingEventBase {
   currency: PostingCurrency;
@@ -156,6 +157,12 @@ const RULES: Record<StandardPostingEventType, readonly RuleLine[]> = {
     { role: "accounts_payable", side: "debit" },
     { role: "supplier_advance", side: "credit" }
   ],
+  // Nota de crédito del proveedor: reversa la compra (baja la deuda y el gasto/inventario y el ITBIS).
+  supplier_credit_note: [
+    { role: "accounts_payable", side: "debit" },
+    { role: "inventory", side: "credit" },
+    { role: "tax_receivable", side: "credit", optional: true }
+  ],
   consignment_sale: [
     { role: "accounts_receivable", side: "debit" },
     { role: "consignment_payable", side: "credit" },
@@ -188,6 +195,23 @@ const RULES: Record<StandardPostingEventType, readonly RuleLine[]> = {
     { role: "accounts_receivable", side: "credit" }
   ]
 };
+
+/**
+ * Roles de cuenta que usa un tipo de evento en sus reglas (en orden de aparición, sin repetir). El rol de
+ * liquidación depende de cómo se cobra o paga, así que se ofrecen los dos: caja y banco. Un tipo desconocido
+ * no tiene roles.
+ */
+export function rolesForEventType(eventType: string): AccountRole[] {
+  if (!Object.prototype.hasOwnProperty.call(RULES, eventType)) return [];
+  const rules = RULES[eventType as StandardPostingEventType];
+  const roles: AccountRole[] = [];
+  for (const rule of rules) {
+    for (const role of rule.role === "settlement" ? (["cash", "bank"] as const) : [rule.role]) {
+      if (!roles.includes(role)) roles.push(role);
+    }
+  }
+  return roles;
+}
 
 /** Normaliza a centavos (mitad hacia arriba); no aprueba la política de redondeo C-04. */
 function parseAmount(value: string, label: string): bigint {
