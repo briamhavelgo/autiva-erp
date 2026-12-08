@@ -425,7 +425,7 @@ function AccountRow({ account, accounts }: { account: AccountOption; accounts: A
               <SelectTrigger id={`account-edit-parent-${account.id}`}><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">Sin padre</SelectItem>
-                {accounts.filter((candidate) => candidate.id !== account.id).map((candidate) => (
+                {accounts.filter((candidate) => candidate.id !== account.id && candidate.type === account.type).map((candidate) => (
                   <SelectItem key={candidate.id} value={candidate.id}>{candidate.code} · {candidate.name}</SelectItem>
                 ))}
               </SelectContent>
@@ -480,6 +480,8 @@ export function AccountingClient({
   const canEditAccounting = canEditModule(role, "finance");
   const [traceFilter, setTraceFilter] = useState("");
   const accountForm = useToastAction(createAccountingAccountAction);
+  const [newAccountType, setNewAccountType] = useState("asset");
+  const [newAccountParent, setNewAccountParent] = useState("none");
   const periodForm = useToastAction(createAccountingPeriodAction);
   const ruleForm = useToastAction(saveAccountingPostingRuleAction);
   const [recoveryState, recoverEvents, recoveryPending] = useActionState(
@@ -543,7 +545,7 @@ export function AccountingClient({
             </div>
             <div className="space-y-1">
               <Label htmlFor="account-type">Tipo</Label>
-              <Select name="type" defaultValue="asset">
+              <Select name="type" value={newAccountType} onValueChange={(value) => { setNewAccountType(value); setNewAccountParent("none"); }}>
                 <SelectTrigger id="account-type"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {Object.entries(ACCOUNT_TYPE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
@@ -552,11 +554,11 @@ export function AccountingClient({
             </div>
             <div className="space-y-1">
               <Label htmlFor="account-parent">Cuenta padre (opcional)</Label>
-              <Select name="parent_id" defaultValue="none">
+              <Select name="parent_id" value={newAccountParent} onValueChange={setNewAccountParent}>
                 <SelectTrigger id="account-parent"><SelectValue placeholder="Sin padre" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">Sin padre</SelectItem>
-                  {accounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>)}
+                  {accounts.filter((account) => account.type === newAccountType).map((account) => <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>

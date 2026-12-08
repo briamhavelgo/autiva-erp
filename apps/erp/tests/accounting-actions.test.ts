@@ -135,6 +135,47 @@ describe("accounting actions", () => {
     expect(mocks.adminFrom).not.toHaveBeenCalled();
   });
 
+  describe("cuenta padre del mismo tipo", () => {
+    const parentRow = { id: accountB, code: "4000", name: "Ingresos", type: "income" };
+
+    function selects(...results: QueryResult[]) {
+      const queue = [...results];
+      mocks.serverFrom.mockImplementation(() => tableMock(() => queue.shift() ?? { data: null, error: null }));
+    }
+
+    it("rechaza crear una cuenta de Activo bajo un padre de Ingreso", async () => {
+      selects({ data: parentRow, error: null });
+      const result = await createAccountingAccountAction({}, form({ code: "1106", name: "Caja Taller", type: "asset", parent_id: accountB })) as { error?: string };
+      expect(result.error).toBe("La cuenta padre 4000 · Ingresos es de tipo Ingreso y esta cuenta es de tipo Activo. Una cuenta debe colgar de otra del mismo tipo.");
+      expect(mocks.adminFrom).not.toHaveBeenCalled();
+    });
+
+    it("permite crear una cuenta bajo un padre del mismo tipo", async () => {
+      selects({ data: { ...parentRow, type: "asset", code: "1100", name: "Efectivo" }, error: null });
+      const result = await createAccountingAccountAction({}, form({ code: "1106", name: "Caja Taller", type: "asset", parent_id: accountB }));
+      expect(result).toMatchObject({ success: "Cuenta contable creada" });
+    });
+
+    it("rechaza mover una cuenta bajo un padre de otro tipo", async () => {
+      selects({ data: parentRow, error: null }, { data: { type: "asset", parent_id: null }, error: null });
+      const result = await updateAccountingAccountAction({}, form({ account_id: accountA, parent_id: accountB })) as { error?: string };
+      expect(result.error).toContain("es de tipo Ingreso y esta cuenta es de tipo Activo");
+      expect(mocks.adminFrom).not.toHaveBeenCalled();
+    });
+
+    it("no bloquea editar una cuenta cuyo padre heredado es de otro tipo si el padre no cambia", async () => {
+      selects({ data: parentRow, error: null }, { data: { type: "asset", parent_id: accountB }, error: null });
+      mocks.adminFrom.mockImplementation(() => tableMock(() => ({ data: { id: accountA }, error: null })));
+      const result = await updateAccountingAccountAction({}, form({ account_id: accountA, name: "Caja Taller 2", parent_id: accountB }));
+      expect(result).toEqual({ success: "Cuenta contable actualizada" });
+    });
+
+    it("responde «Cuenta no encontrada» si la cuenta a mover no existe", async () => {
+      selects({ data: parentRow, error: null }, { data: null, error: null });
+      expect(await updateAccountingAccountAction({}, form({ account_id: accountA, parent_id: accountB }))).toEqual({ error: "Cuenta no encontrada" });
+    });
+  });
+
   it("crea la cuenta con auditoría", async () => {
     const result = await createAccountingAccountAction({}, form({ code: "1100", name: "Caja", type: "asset" }));
     expect(result).toEqual({ success: "Cuenta contable creada", account: { id: "created-1", code: "1100", name: "Caja" } });
