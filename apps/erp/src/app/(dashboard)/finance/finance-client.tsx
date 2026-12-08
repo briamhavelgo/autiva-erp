@@ -480,17 +480,22 @@ const payableColumns = (role: string, cashBoxes: CashBoxOption[], bankAccounts: 
         <RoleGate role={role} module="finance">
           <div className="flex flex-wrap items-center gap-1">
             {isOpen ? (
-              <RecordPayablePayment
-                payableId={p.id}
-                paymentId={p.payment_id}
-                currency={p.currency}
-                remaining={p.remaining}
-                today={p.today}
-                documents={p.taxDocuments}
-                cashBoxes={cashBoxes}
-                bankAccounts={bankAccounts}
-                linkedDocumentId={p.linked_document_id}
-              />
+              <>
+                <RecordPayablePayment
+                  payableId={p.id}
+                  paymentId={p.payment_id}
+                  currency={p.currency}
+                  remaining={p.remaining}
+                  today={p.today}
+                  documents={p.taxDocuments}
+                  cashBoxes={cashBoxes}
+                  bankAccounts={bankAccounts}
+                  linkedDocumentId={p.linked_document_id}
+                />
+                <Button asChild size="sm" variant="outline">
+                  <Link href={`/finance/payment-requests?payable_id=${p.id}`}>Solicitar pago</Link>
+                </Button>
+              </>
             ) : (
               <span className="text-xs text-muted-foreground">{p.status === "cancelled" ? "Cancelada" : "Pagado"}</span>
             )}
@@ -548,7 +553,8 @@ export function FinanceClient({
   today,
   role,
   truncated,
-  listCap
+  listCap,
+  pendingPaymentRequestsCount = 0
 }: {
   accounts: AccountRow[];
   txns: TxnRow[];
@@ -578,6 +584,7 @@ export function FinanceClient({
   /** Listados que traen más filas que el tope: solo se cargan las más recientes. */
   truncated: { transactions: boolean; receivables: boolean; payables: boolean };
   listCap: number;
+  pendingPaymentRequestsCount?: number;
 }) {
   const [commissionFilter, setCommissionFilter] = useState<"pending" | "paid" | "all">("pending");
   const [onlyUnposted, setOnlyUnposted] = useState(false);
@@ -807,6 +814,11 @@ export function FinanceClient({
                   }}
                 />
                 <TransferDialog options={transferOptions} today={today} />
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/finance/payment-requests">
+                    Solicitudes de pago{pendingPaymentRequestsCount > 0 ? ` (${pendingPaymentRequestsCount})` : ""}
+                  </Link>
+                </Button>
               </div>
             </RoleGate>
             </div>
