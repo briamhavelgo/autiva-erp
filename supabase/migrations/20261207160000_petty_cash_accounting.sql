@@ -124,17 +124,17 @@ begin
   end if;
 
   insert into public.journal_entries (
-    dealer_id, period_id, entry_date, source_type, source_id, description, currency, status, created_by
+    dealer_id, entry_date, description, source_type, source_id, created_by
   ) values (
-    p_dealer_id, v_period_id, p_entry_date, p_source_type, p_source_id, p_description, p_currency, 'posted', p_actor_id
+    p_dealer_id, p_entry_date, p_description, p_source_type, p_source_id, p_actor_id
   )
   returning id into v_entry_id;
 
-  insert into public.journal_entry_lines (
-    dealer_id, journal_entry_id, account_id, debit, credit, description
+  insert into public.journal_lines (
+    dealer_id, entry_id, account_id, debit, credit, currency, base_debit, base_credit, exchange_rate, memo
   ) values
-    (p_dealer_id, v_entry_id, p_debit_account_id, p_amount, 0, p_description),
-    (p_dealer_id, v_entry_id, p_credit_account_id, 0, p_amount, p_description);
+    (p_dealer_id, v_entry_id, p_debit_account_id, p_amount, 0, p_currency, p_amount, 0, 1, p_description),
+    (p_dealer_id, v_entry_id, p_credit_account_id, 0, p_amount, p_currency, 0, p_amount, 1, p_description);
 
   return v_entry_id;
 end;
