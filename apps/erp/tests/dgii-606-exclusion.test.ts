@@ -83,7 +83,7 @@ describe("buildDgii606Report: errores por documento", () => {
       { document_id: "doc-good", paid_at: "2026-09-25", amount_paid: 50, payment_form: 2, exchange_rate: 1, itbis_retained: 2, isr_retention_type: null, isr_retained: 0 },
       { document_id: "doc-good", paid_at: "2026-09-28", amount_paid: 50, payment_form: 2, exchange_rate: 1, itbis_retained: 3, isr_retention_type: null, isr_retained: 0 }
     ];
-    expect(() => buildDgii606Report({ ...base, documents: [good, { ...good, id: "doc-other", ncf: "B0100000009", issue_date: "2026-09-23" }], payments })).toThrow(/B0100000001: tiene varios pagos/);
+    expect(() => buildDgii606Report({ ...base, documents: [good, { ...good, id: "doc-other", ncf: "B0100000009", issue_date: "2026-09-23" }], payments })).toThrow("B0100000001: tiene pagos en fechas distintas y al menos uno con retención del período 202609; el 606 solo admite una fecha por registro.");
 
     const { text, excluded } = buildDgii606Report({
       ...base,
@@ -93,6 +93,30 @@ describe("buildDgii606Report: errores por documento", () => {
     });
     expect(text.split("\r\n")[0]).toBe("606|999999992|202609|1");
     expect(excluded.map((item) => item.ncf)).toEqual(["B0100000001"]);
+  });
+
+  it("explica correctamente un solo pago retenido cuando otro pago del período no tuvo retención", () => {
+    const payments = [
+      { document_id: "doc-good", paid_at: "2026-09-25", amount_paid: 50, payment_form: 2, exchange_rate: 1, itbis_retained: 2, isr_retention_type: null, isr_retained: 0 },
+      { document_id: "doc-good", paid_at: "2026-09-28", amount_paid: 50, payment_form: 2, exchange_rate: 1, itbis_retained: 0, isr_retention_type: null, isr_retained: 0 }
+    ];
+
+    try {
+      buildDgii606Report({ ...base, documents: [good], payments });
+      throw new Error("debía fallar");
+    } catch (error) {
+      expect(error).toBeInstanceOf(Dgii606ValidationError);
+      const failure = error as Dgii606ValidationError;
+      expect(failure.documentIssues[0]?.issues[0]).toBe("B0100000001: tiene pagos en fechas distintas y al menos uno con retención del período 202609; el 606 solo admite una fecha por registro.");
+    }
+
+    const { excluded } = buildDgii606Report({
+      ...base,
+      documents: [good, { ...good, id: "doc-other", ncf: "B0100000009", issue_date: "2026-09-23" }],
+      payments,
+      excludedDocumentIds: new Set(["doc-good"])
+    });
+    expect(excluded[0]?.issues[0]).toBe("B0100000001: tiene pagos en fechas distintas y al menos uno con retención del período 202609; el 606 solo admite una fecha por registro.");
   });
 
   it("falla si, tras excluir, no queda ninguna operación", () => {

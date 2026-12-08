@@ -114,7 +114,7 @@ function paymentSummary(payments: Dgii606Payment[], documentId: string, label: s
   const withholdingPayments = monthPayments.filter((payment) => Number(payment.itbis_retained) > 0 || Number(payment.isr_retained) > 0);
   const paymentDates = [...new Set(monthPayments.map((payment) => payment.paid_at))];
   if (withholdingPayments.length > 0 && paymentDates.length > 1) {
-    throw new Dgii606ValidationError([`${label}: tiene varios pagos con retención en fechas distintas del período ${period}; el 606 solo admite una fecha por registro.`]);
+    throw new Dgii606ValidationError([`${label}: tiene pagos en fechas distintas y al menos uno con retención del período ${period}; el 606 solo admite una fecha por registro.`]);
   }
   const isrTypes = [...new Set(withholdingPayments
     .filter((payment) => Number(payment.isr_retained) > 0)

@@ -24,7 +24,7 @@ vi.mock("@autiva/database", () => ({
 }));
 vi.mock("@autiva/database/supabase-admin", () => ({ createSupabaseAdminClient: mocks.createSupabaseAdminClient }));
 
-import { GET } from "@/app/api/ncf/export606/route";
+import { GET, POST } from "@/app/api/ncf/export606/route";
 
 const dealerA = "d9444444-4444-4444-8444-444444444441";
 const dealerB = "d9444444-4444-4444-8444-444444444442";
@@ -50,7 +50,23 @@ function request(query: string, dealerId = dealerA) {
   return GET(new NextRequest(`http://localhost/api/ncf/export606?${query}`));
 }
 
+function postRequest(body: unknown, dealerId = dealerA, role = "manager") {
+  mocks.requireActiveDealer.mockResolvedValue({
+    dealer: { id: dealerId },
+    profile: { id: "d9444444-4444-4444-8444-444444444499", role }
+  });
+  return POST(new NextRequest("http://localhost/api/ncf/export606", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  }));
+}
+
 function setup() {
+  mocks.requireActiveDealer.mockResolvedValue({
+    dealer: { id: dealerA },
+    profile: { id: "d9444444-4444-4444-8444-444444444499", role: "manager" }
+  });
   const serverFrom = vi.fn((table: string) => {
     const query: Record<string, (...args: unknown[]) => unknown> = {};
     for (const method of ["select", "gte", "lt", "order"]) query[method] = () => query;
@@ -184,5 +200,144 @@ describe("GET /api/ncf/export606", () => {
     expect(response.headers.get("Content-Type")).not.toContain("text/plain");
     expect(errorSpy).toHaveBeenCalledWith("No se pudo limpiar el objeto 606 preparado tras fallar el registro del reporte.", { reportId: expect.any(String) });
     errorSpy.mockRestore();
+  });
+});
+
+describe("POST /api/ncf/export606", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.documents = [validDocument()];
+    mocks.dealerFilters = [];
+    mocks.auditError = null;
+    mocks.reportError = null;
+    mocks.cleanupError = null;
+  });
+
+  it("acepta 201 exclusiones y un registro válido, y persiste huella y motivos según contrato", async () => {
+    const { adminFrom } = setup();
+    const excludedIds = Array.from({ length: 201 }, (_, index) => `d9444444-4444-4444-8444-${String(index + 1).padStart(12, "0")}`);
+    mocks.documents = [
+      validDocument(),
+      ...excludedIds.map((id, index) => ({
+        ...validDocument(id),
+        ncf: `B010000${String(index + 2).padStart(4, "0")}`,
+        supplier_document_enc: null,
+        source_file_path: null
+      }))
+    ];
+
+    const preview = await postRequest({ period: "202609", preview: true, excludedIds });
+    const previewBody = await preview.json();
+    expect(preview.status).toBe(200);
+    expect(previewBody.ready).toBe(true);
+    expect(previewBody.records).toBe(1);
+    expect(previewBody.excluded).toHaveLength(201);
+
+    const response = await postRequest({
+      period: "202609",
+      expected_sha256: previewBody.sha256,
+      expected_confirmation_sha256: previewBody.confirmation_sha256,
+      excludedIds
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("606|999999992|202609|1");
+    const reportId = response.headers.get("X-DGII-606-Report-Id");
+    expect(reportId).toBeTruthy();
+    expect(mocks.auditInsert).toHaveBeenCalledWith(expect.objectContaining({
+      entity_id: reportId,
+      meta: expect.objectContaining({
+        event: "export_606_artifact_prepared",
+        period: "202609",
+        records: 1,
+        sha256: previewBody.sha256,
+        confirmation_sha256: previewBody.confirmation_sha256,
+        excluded_documents: previewBody.excluded
+      })
+    }));
+    expect(previewBody.excluded).toHaveLength(201);
+    expect(previewBody.excluded[0].issues).toEqual(expect.arrayContaining([
+      expect.stringMatching(/factura soporte/),
+      expect.stringMatching(/tipo o número de RNC/)
+    ]));
+    expect(mocks.reportInsert).toHaveBeenCalledWith({
+      id: reportId,
+      dealer_id: dealerA,
+      period: "202609",
+      format_version: "DGII-606-2026-02",
+      sha256: previewBody.sha256,
+      record_count: 1,
+      file_path: `${dealerA}/606/${reportId}.txt`,
+      generated_by: "d9444444-4444-4444-8444-444444444499"
+    });
+    expect(adminFrom).toHaveBeenCalledWith("supplier_tax_606_reports");
+  });
+
+  it("rechaza exclusiones malformadas o duplicadas antes de leer datos", async () => {
+    const { serverFrom } = setup();
+
+    const malformed = await postRequest({ period: "202609", preview: true, excludedIds: ["not-a-uuid"] });
+    expect(malformed.status).toBe(400);
+
+    const duplicate = await postRequest({ period: "202609", preview: true, excludedIds: [excludedId, excludedId] });
+    expect(duplicate.status).toBe(400);
+    expect(serverFrom).not.toHaveBeenCalled();
+  });
+
+  it("rechaza cuerpos JSON inválidos", async () => {
+    setup();
+    mocks.requireActiveDealer.mockResolvedValue({
+      dealer: { id: dealerA },
+      profile: { id: "d9444444-4444-4444-8444-444444444499", role: "manager" }
+    });
+    const response = await POST(new NextRequest("http://localhost/api/ncf/export606", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{"
+    }));
+
+    expect(response.status).toBe(400);
+  });
+
+  it("deniega rol de solo lectura antes de leer o persistir", async () => {
+    const { serverFrom, adminFrom } = setup();
+
+    const response = await postRequest({ period: "202609", preview: true }, dealerA, "viewer");
+
+    expect(response.status).toBe(403);
+    expect(serverFrom).not.toHaveBeenCalled();
+    expect(adminFrom).not.toHaveBeenCalled();
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.auditInsert).not.toHaveBeenCalled();
+    expect(mocks.reportInsert).not.toHaveBeenCalled();
+  });
+
+  it("rechaza un cuerpo mayor de 512 KiB antes de leer o persistir", async () => {
+    const { serverFrom, adminFrom } = setup();
+    const body = JSON.stringify({ period: "202609", extra: "x".repeat(512 * 1024) });
+
+    const response = await POST(new NextRequest("http://localhost/api/ncf/export606", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body
+    }));
+
+    expect(response.status).toBe(413);
+    expect(serverFrom).not.toHaveBeenCalled();
+    expect(adminFrom).not.toHaveBeenCalled();
+  });
+
+  it("rechaza UTF-8 inválido antes de leer o persistir", async () => {
+    const { serverFrom, adminFrom } = setup();
+
+    const response = await POST(new NextRequest("http://localhost/api/ncf/export606", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: new Uint8Array([0x7b, 0x22, 0x78, 0x22, 0x3a, 0xc3, 0x28, 0x7d])
+    }));
+
+    expect(response.status).toBe(400);
+    expect(serverFrom).not.toHaveBeenCalled();
+    expect(adminFrom).not.toHaveBeenCalled();
   });
 });

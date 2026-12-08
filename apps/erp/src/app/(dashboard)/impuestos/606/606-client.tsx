@@ -91,6 +91,14 @@ interface Dgii606Preview {
   error?: string;
 }
 
+interface Export606Request {
+  period: string;
+  preview?: boolean;
+  excludedIds?: string[];
+  expected_sha256?: string;
+  expected_confirmation_sha256?: string;
+}
+
 export function Ncf606Client({
   documents,
   payments,
@@ -245,8 +253,17 @@ export function Ncf606Client({
     setPreview(null);
     setSelectedIds([]);
     try {
-      const excludeQuery = excludeIds.length ? `&exclude=${excludeIds.join(",")}` : "";
-      const response = await fetch(`/api/ncf/export606?period=${period.replace("-", "")}&preview=1${excludeQuery}`, { cache: "no-store" });
+      const body: Export606Request = {
+        period: period.replace("-", ""),
+        preview: true,
+        ...(excludeIds.length ? { excludedIds: excludeIds } : {})
+      };
+      const response = await fetch("/api/ncf/export606", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        cache: "no-store"
+      });
       const result = await response.json() as Dgii606Preview;
       if (!response.ok) return toast.error(result.error ?? "No se pudo validar el período 606");
       setExcludedIds(result.ready ? (result.excluded?.map((item) => item.document_id) ?? []) : excludeIds);
@@ -261,12 +278,23 @@ export function Ncf606Client({
   async function download606() {
     if (!period) return toast.error("Selecciona el período del reporte");
     if (!preview?.ready || preview.period !== period.replace("-", "")) return toast.error("Genera una vista previa válida antes de descargar");
+    if (!preview.sha256 || !preview.confirmation_sha256) return toast.error("La vista previa no incluye las huellas requeridas. Genera una nueva.");
     const leftOut = preview.excluded ?? [];
     if (leftOut.length && !window.confirm(`El archivo NO incluye ${leftOut.length} ${leftOut.length === 1 ? "factura con errores" : "facturas con errores"} (${leftOut.map((item) => item.ncf).join(", ")}). Tendrás que corregirlas y declararlas aparte. ¿Descargar de todos modos?`)) return;
     setExporting(true);
     try {
-      const excludeQuery = leftOut.length ? `&exclude=${leftOut.map((item) => item.document_id).join(",")}` : "";
-      const response = await fetch(`/api/ncf/export606?period=${period.replace("-", "")}&expected_sha256=${preview.sha256}&expected_confirmation_sha256=${preview.confirmation_sha256}${excludeQuery}`, { cache: "no-store" });
+      const body: Export606Request = {
+        period: period.replace("-", ""),
+        ...(leftOut.length ? { excludedIds: leftOut.map((item) => item.document_id) } : {}),
+        expected_sha256: preview.sha256,
+        expected_confirmation_sha256: preview.confirmation_sha256
+      };
+      const response = await fetch("/api/ncf/export606", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        cache: "no-store"
+      });
       if (!response.ok) {
         const result = await response.json().catch(() => null) as { error?: string } | null;
         return toast.error(result?.error ?? "No se pudo generar el TXT 606");
