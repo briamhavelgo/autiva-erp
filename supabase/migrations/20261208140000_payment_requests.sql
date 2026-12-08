@@ -163,6 +163,9 @@ create trigger trg_guard_bank_expense_payment_request
   for each row
   execute function public.guard_bank_expense_payment_request();
 
+revoke all on function public.guard_bank_expense_payment_request() from public, anon, authenticated, service_role;
+grant execute on function public.guard_bank_expense_payment_request() to service_role;
+
 -- ---------------------------------------------------------------------------
 -- 5. Helpers y RPCs de control
 -- ---------------------------------------------------------------------------
@@ -799,6 +802,8 @@ begin
       transaction_id = v_tx_id,
       supplier_advance_id = v_advance_id
   where id = v_req.id;
+
+  perform set_config('autiva.payment_request_execution', '', true);
 
   return jsonb_build_object(
     'request_id', v_req.id,

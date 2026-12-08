@@ -105,7 +105,7 @@ export const createPaymentRequestAction = withPermission("finance", async (formD
     p_request_type: requestType,
     p_bank_account_id: bankAccountId,
     p_amount: amount,
-    p_beneficiary_name: beneficiaryName || "Proveedor",
+    p_beneficiary_name: beneficiaryName,
     p_description: description,
     p_requested_payment_date: requestedPaymentDate,
     p_preferred_method: preferredMethod,
