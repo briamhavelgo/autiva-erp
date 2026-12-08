@@ -4291,6 +4291,7 @@ export type Database = {
       }
       payments: {
         Row: {
+          credit_note_id: string | null
           advance_id: string | null
           amortization_id: string | null
           amount: number
@@ -4321,6 +4322,7 @@ export type Database = {
           voided_by: string | null
         }
         Insert: {
+          credit_note_id?: string | null
           amortization_id?: string | null
           amount?: number
           bank_account_id?: string | null
@@ -4350,6 +4352,7 @@ export type Database = {
           voided_by?: string | null
         }
         Update: {
+          credit_note_id?: string | null
           advance_id?: string | null
           amortization_id?: string | null
           amount?: number
@@ -4380,6 +4383,13 @@ export type Database = {
           voided_by?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "payments_credit_note_fkey"
+            columns: ["credit_note_id", "dealer_id"]
+            isOneToOne: false
+            referencedRelation: "supplier_tax_documents"
+            referencedColumns: ["id", "dealer_id"]
+          },
           {
             foreignKeyName: "payments_advance_id_fkey"
             columns: ["advance_id"]
@@ -7439,6 +7449,8 @@ export type Database = {
       }
       supplier_tax_documents: {
         Row: {
+          document_kind: string
+          modified_document_id: string | null
           amount_goods: number
           amount_services: number
           created_at: string
@@ -7480,6 +7492,8 @@ export type Database = {
           voided_by: string | null
         }
         Insert: {
+          document_kind?: string
+          modified_document_id?: string | null
           amount_goods?: number
           amount_services?: number
           created_at?: string
@@ -7521,6 +7535,8 @@ export type Database = {
           voided_by?: string | null
         }
         Update: {
+          document_kind?: string
+          modified_document_id?: string | null
           amount_goods?: number
           amount_services?: number
           created_at?: string
@@ -7562,6 +7578,13 @@ export type Database = {
           voided_by?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "supplier_tax_documents_modified_document_fkey"
+            columns: ["modified_document_id", "dealer_id"]
+            isOneToOne: false
+            referencedRelation: "supplier_tax_documents"
+            referencedColumns: ["id", "dealer_id"]
+          },
           {
             foreignKeyName: "supplier_tax_documents_b17_payment_fkey"
             columns: ["b17_payment_id", "dealer_id"]
@@ -9536,6 +9559,19 @@ export type Database = {
       cancel_sale_order_with_agreements: {
         Args: { p_order_id: string; p_reason: string }
         Returns: undefined
+      }
+      apply_supplier_credit_note: {
+        Args: {
+          p_actor_id: string
+          p_amount: number
+          p_applied_on: string
+          p_dealer_id: string
+          p_note: string | null
+          p_note_id: string
+          p_payable_id: string
+          p_payment_id: string
+        }
+        Returns: string
       }
       apply_supplier_advance: {
         Args: {
