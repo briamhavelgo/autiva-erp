@@ -59,6 +59,11 @@ revoke all on function public.seed_default_transaction_concepts(uuid) from publi
 revoke all on function public.dealers_seed_transaction_concepts() from public, anon, authenticated;
 
 -- Dealers existentes que todavía no tienen ningún concepto (los que ya armaron su catálogo no se tocan).
-select public.seed_default_transaction_concepts(d.id)
-from public.dealers d
-where not exists (select 1 from public.transaction_concepts c where c.dealer_id = d.id);
+-- La CLI ejecuta esta sentencia aislada; el lock y el backfill comparten su transacción.
+do $$
+begin
+  lock table public.transaction_concepts in share row exclusive mode;
+  perform public.seed_default_transaction_concepts(d.id)
+  from public.dealers d
+  where not exists (select 1 from public.transaction_concepts c where c.dealer_id = d.id);
+end $$;
