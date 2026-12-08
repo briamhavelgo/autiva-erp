@@ -564,6 +564,8 @@ declare
   v_total numeric(14, 2);
   v_applied numeric(14, 2);
   v_settled numeric(14, 2);
+  v_invoice_issue_date date;
+  v_invoice_record_status text;
 begin
   if auth.role() <> 'service_role' then
     raise exception 'Only the server finance flow may apply supplier credit notes' using errcode = '42501';
@@ -614,6 +616,20 @@ begin
   end if;
   if p_applied_on < v_note.issue_date then
     raise exception 'La nota de crédito no se puede aplicar antes de su fecha' using errcode = '23514';
+  end if;
+
+  if v_payable.supplier_tax_document_id is not null then
+    select d.issue_date, d.record_status
+    into v_invoice_issue_date, v_invoice_record_status
+    from public.supplier_tax_documents d
+    where d.id = v_payable.supplier_tax_document_id and d.dealer_id = p_dealer_id
+    for share;
+    if not found or v_invoice_record_status is distinct from 'active' then
+      raise exception 'The supplier invoice is not active for this dealer' using errcode = 'P0002';
+    end if;
+    if p_applied_on < v_invoice_issue_date then
+      raise exception 'Application date cannot precede the supplier invoice' using errcode = '23514';
+    end if;
   end if;
 
   v_total := coalesce(v_note.amount_goods, 0) + coalesce(v_note.amount_services, 0)
@@ -667,14 +683,26 @@ returns void language plpgsql security definer set search_path = '' as $function
 declare
   v_doc public.supplier_tax_documents%rowtype;
   v_event uuid;
+  v_locked_payable_id uuid;
+  v_current_payable_id uuid;
 begin
   if length(btrim(coalesce(p_reason, ''))) < 5 then
     raise exception 'Indica una razón de anulación de al menos 5 caracteres.' using errcode = '22023';
   end if;
+  select p.id into v_locked_payable_id
+  from public.payables p
+  where p.supplier_tax_document_id = p_id and p.dealer_id = p_dealer_id for update;
   select * into v_doc from public.supplier_tax_documents
   where id = p_id and dealer_id = p_dealer_id for update;
   if not found or v_doc.record_status <> 'active' then
     raise exception 'Factura fiscal no encontrada o ya anulada.' using errcode = 'P0002';
+  end if;
+  select p.id into v_current_payable_id
+  from public.payables p
+  where p.supplier_tax_document_id = p_id and p.dealer_id = p_dealer_id;
+  if v_locked_payable_id is distinct from v_current_payable_id then
+    raise exception 'Supplier payable changed while voiding; retry the transaction'
+      using errcode = '40001';
   end if;
   if exists (select 1 from public.supplier_tax_document_payments p
     where p.document_id = p_id and p.dealer_id = p_dealer_id and p.record_status = 'active') then
