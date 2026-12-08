@@ -2,9 +2,31 @@ import { describe, expect, it } from "vitest";
 import {
   buildPosting,
   postingKey,
+  rolesForEventType,
   validatePosting,
   type PostingLine
 } from "@/lib/accounting-posting";
+
+import { EVENT_TYPE_LABELS } from "@/lib/accounting-recovery";
+
+describe("rolesForEventType", () => {
+  it("ofrece solo los roles que usa el evento; la liquidación se ofrece como caja o banco", () => {
+    expect(rolesForEventType("transfer")).toEqual(["bank", "cash"]);
+    expect(rolesForEventType("sale_cash")).toEqual(["cash", "bank", "sales_revenue", "tax_payable", "fees_payable"]);
+    expect(rolesForEventType("commission_accrued")).toEqual(["commission_expense", "commission_payable"]);
+    expect(rolesForEventType("commission_accrued")).not.toContain("sales_revenue");
+  });
+
+  it("un tipo desconocido no tiene roles", () => {
+    expect(rolesForEventType("no_existe")).toEqual([]);
+    expect(rolesForEventType("toString")).toEqual([]);
+  });
+
+  it("todos los eventos con etiqueta que se pueden configurar tienen al menos un rol", () => {
+    const configurable = Object.keys(EVENT_TYPE_LABELS).filter((type) => !["source_reversal", "reversal", "adjustment"].includes(type));
+    for (const type of configurable) expect(rolesForEventType(type).length, type).toBeGreaterThan(0);
+  });
+});
 
 function line(overrides: Partial<PostingLine> & Pick<PostingLine, "role">): PostingLine {
   return {
