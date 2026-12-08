@@ -103,3 +103,11 @@ export function canAccessCRMForPlan(role: string | null | undefined, plan: strin
 export function canManageUsers(role: string | null | undefined): boolean {
   return role === "owner" || role === "admin";
 }
+
+export function canApprovePayments(role: string | null | undefined): boolean {
+  return role === "owner" || role === "admin" || role === "manager";
+}
+
+export function canConfigurePaymentPolicy(role: string | null | undefined): boolean {
+  return role === "owner" || role === "admin";
+}

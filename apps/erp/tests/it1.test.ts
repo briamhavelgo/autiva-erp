@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildIr17RetentionSummary, computeIt1Totals, convertTaxAmountToDop, It1ExchangeRateError, TaxReportDataError } from "@/lib/it1";
+import { buildIr17RetentionSummary, computeIt1Totals, computeSalesItbis, convertTaxAmountToDop, It1ExchangeRateError, TaxReportDataError } from "@/lib/it1";
 
 const base = {
   itbisVentas: 180000,
@@ -75,5 +75,49 @@ describe("buildIr17RetentionSummary", () => {
       supplierPayments: [],
       foreignPayments: [{ paymentId: "missing-type", currency: "DOP", exchangeRate: 1, isrRetentionType: null, isrRetained: 100 }]
     })).toThrow("una retención requiere su tipo");
+  });
+});
+
+describe("computeSalesItbis", () => {
+  const invoice = (id: string, itbis: number, extra: Record<string, unknown> = {}) => ({ id, itbis, currency: "DOP", exchangeRate: null, ...extra });
+  const note = (id: string, ecfType: "E33" | "E34", itbis: number, extra: Record<string, unknown> = {}) => ({ id, ecfType, itbis, currency: "DOP", exchangeRate: null, ...extra });
+  const none = new Set<string>();
+
+  it("suma el ITBIS de las facturas emitidas", () => {
+    expect(computeSalesItbis({ invoices: [invoice("a", 180), invoice("b", 36.5)], rejectedInvoiceIds: none, adjustments: [] })).toBe(216.5);
+  });
+
+  it("excluye las facturas cuyo e-CF fue rechazado por la DGII", () => {
+    expect(computeSalesItbis({ invoices: [invoice("a", 180), invoice("b", 36)], rejectedInvoiceIds: new Set(["b"]), adjustments: [] })).toBe(180);
+  });
+
+  it("resta las notas de crédito y suma las de débito", () => {
+    const total = computeSalesItbis({
+      invoices: [invoice("a", 180)],
+      rejectedInvoiceIds: none,
+      adjustments: [note("n1", "E34", 18), note("n2", "E33", 9)]
+    });
+    expect(total).toBe(171);
+  });
+
+  it("puede quedar negativo cuando las notas del mes superan las ventas", () => {
+    expect(computeSalesItbis({ invoices: [], rejectedInvoiceIds: none, adjustments: [note("n1", "E34", 18)] })).toBe(-18);
+  });
+
+  it("convierte a DOP las facturas y notas en USD con la tasa de la factura original", () => {
+    const total = computeSalesItbis({
+      invoices: [invoice("a", 100, { currency: "USD", exchangeRate: 60 })],
+      rejectedInvoiceIds: none,
+      adjustments: [note("n1", "E34", 10, { currency: "USD", exchangeRate: 60 })]
+    });
+    expect(total).toBe(5400);
+  });
+
+  it("falla con una nota en USD sin tasa de cambio", () => {
+    expect(() => computeSalesItbis({ invoices: [], rejectedInvoiceIds: none, adjustments: [note("n1", "E34", 10, { currency: "USD" })] })).toThrow(It1ExchangeRateError);
+  });
+
+  it("no exige tasa para una factura rechazada en USD", () => {
+    expect(computeSalesItbis({ invoices: [invoice("a", 100, { currency: "USD" })], rejectedInvoiceIds: new Set(["a"]), adjustments: [] })).toBe(0);
   });
 });

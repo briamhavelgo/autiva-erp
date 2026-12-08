@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(30);
+select plan(37);
 
 select ok(
   to_regprocedure('public.recover_failed_accounting_events(uuid,integer)') is not null,
@@ -12,6 +12,23 @@ insert into public.dealers (id, name, slug, status)
 values
   ('d2290000-0000-4000-8000-000000000001', 'Recovery A', 'recovery-a', 'active'),
   ('d2290000-0000-4000-8000-000000000002', 'Recovery B', 'recovery-b', 'active');
+
+insert into auth.users (
+  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+  confirmation_token, recovery_token, email_change_token_new, email_change,
+  phone_change_token, email_change_token_current, reauthentication_token,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+) values (
+  '00000000-0000-0000-0000-000000000000', 'd2290000-0000-4000-8000-000000000901',
+  'authenticated', 'authenticated', 'recovery-finance@example.test', '', now(),
+  '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}',
+  '{"full_name":"Recovery Finance"}', now(), now()
+);
+select set_config('autiva.bypass_profile_trigger', 'true', true);
+update public.profiles
+set dealer_id = 'd2290000-0000-4000-8000-000000000001', role = 'finance'
+where id = 'd2290000-0000-4000-8000-000000000901';
+select set_config('autiva.bypass_profile_trigger', 'false', true);
 
 insert into public.dealer_accounting_profiles
   (dealer_id, version, status, legal_name, document_number, framework_code, framework_name, effective_from, approved_at, approver_name, approver_function, evidence_reference)
@@ -30,6 +47,19 @@ select public.enqueue_accounting_event('d2290000-0000-4000-8000-000000000001', '
 select public.enqueue_accounting_event('d2290000-0000-4000-8000-000000000001', 'interest_income', 'recovery_test', 'd2290000-0000-4000-8000-000000000203', '2027-06-03', 'Still outside period', '{"accounts_receivable":100,"interest_income":100}', 'DOP', 1, '{}'::jsonb);
 select public.enqueue_accounting_event('d2290000-0000-4000-8000-000000000002', 'interest_income', 'recovery_test', 'd2290000-0000-4000-8000-000000000204', '2026-06-04', 'Other dealer', '{"accounts_receivable":100,"interest_income":100}', 'DOP', 1, '{}'::jsonb);
 select public.enqueue_accounting_event('d2290000-0000-4000-8000-000000000001', 'interest_income', 'recovery_test_pending', 'd2290000-0000-4000-8000-000000000205', '2026-06-05', 'Pending', '{"accounts_receivable":100,"interest_income":100}', 'DOP', 1, '{}'::jsonb);
+select public.enqueue_accounting_event('d2290000-0000-4000-8000-000000000001', 'interest_income', 'recovery_rule_test', 'd2290000-0000-4000-8000-000000000206', '2026-06-06', 'Rule recovery', '{"accounts_receivable":100,"interest_income":100}', 'DOP', 1, '{}'::jsonb);
+
+select is(
+  public.process_accounting_event((select id from public.accounting_event_outbox where source_type = 'recovery_rule_test' and source_id = 'd2290000-0000-4000-8000-000000000206')),
+  null::uuid,
+  'event without posting rules remains unposted'
+);
+select ok(
+  (select last_error like '%No hay reglas contables para el evento interest_income%'
+   from public.accounting_event_outbox
+   where source_type = 'recovery_rule_test' and source_id = 'd2290000-0000-4000-8000-000000000206'),
+  'event records the missing_rule failure'
+);
 
 select public.process_accounting_event(id)
 from public.accounting_event_outbox
@@ -65,10 +95,40 @@ where source_type = 'recovery_test'
 alter table public.accounting_event_outbox
   enable trigger accounting_event_outbox_updated_at;
 
-insert into public.accounting_posting_rules (dealer_id, event_type, role, account_id)
-values
-  ('d2290000-0000-4000-8000-000000000001', 'interest_income', 'accounts_receivable', 'd2290000-0000-4000-8000-000000000101'),
-  ('d2290000-0000-4000-8000-000000000001', 'interest_income', 'interest_income', 'd2290000-0000-4000-8000-000000000102');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"d2290000-0000-4000-8000-000000000901","role":"authenticated"}', true);
+select set_config('request.jwt.claim.sub', 'd2290000-0000-4000-8000-000000000901', true);
+select is(
+  public.save_accounting_posting_rules(
+    'd2290000-0000-4000-8000-000000000001',
+    '[
+      {"event_type":"interest_income","role":"accounts_receivable","account_id":"d2290000-0000-4000-8000-000000000101"},
+      {"event_type":"interest_income","role":"interest_income","account_id":"d2290000-0000-4000-8000-000000000102"}
+    ]'::jsonb
+  ),
+  2,
+  'finance saves valid rules for the missing-rule event'
+);
+reset role;
+
+select lives_ok(
+  $$select public.process_accounting_event((select id from public.accounting_event_outbox where source_type = 'recovery_rule_test' and source_id = 'd2290000-0000-4000-8000-000000000206'))$$,
+  'the same event posts after finance saves its rules'
+);
+select is(
+  (select count(*) from public.journal_entries where source_type = 'recovery_rule_test' and source_id = 'd2290000-0000-4000-8000-000000000206'),
+  1::bigint,
+  'the recovered event creates one journal entry'
+);
+select lives_ok(
+  $$select public.process_accounting_event((select id from public.accounting_event_outbox where source_type = 'recovery_rule_test' and source_id = 'd2290000-0000-4000-8000-000000000206'))$$,
+  'retrying the recovered event succeeds'
+);
+select is(
+  (select count(*) from public.journal_entries where source_type = 'recovery_rule_test' and source_id = 'd2290000-0000-4000-8000-000000000206'),
+  1::bigint,
+  'retry does not duplicate its journal entry'
+);
 
 select ok(not has_function_privilege('anon', 'public.recover_failed_accounting_events(uuid,integer)', 'EXECUTE'), 'anon cannot call batch recovery');
 select ok(not has_function_privilege('authenticated', 'public.recover_failed_accounting_events(uuid,integer)', 'EXECUTE'), 'authenticated cannot call batch recovery');

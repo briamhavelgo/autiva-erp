@@ -1,5 +1,5 @@
 import { csvRows } from "@/lib/csv";
-import { buildCashFlowStatement, type CashFlowStatement } from "@/lib/bank-reconciliation";
+import { buildCashFlowStatement, type CashFlowMovement, type CashFlowStatement } from "@/lib/bank-reconciliation";
 
 export type AccountingAccountType = "asset" | "liability" | "equity" | "income" | "expense";
 export type AccountingStatement = "all" | "trial_balance" | "income" | "balance" | "cash_flow";
@@ -36,14 +36,31 @@ export function buildAccountingCashFlowStatement(
   cashAccountIds: Set<string>
 ): CashFlowStatement {
   const sourceTypes = new Map(entries.map((entry) => [entry.id, entry.source_type]));
+  const movements: CashFlowMovement[] = [];
+  const transfers = new Map<string, { debitCents: number; creditCents: number }>();
+  for (const line of lines) {
+    if (!cashAccountIds.has(line.account_id)) continue;
+    const debitCents = Math.round((line.base_debit ?? line.debit) * 100);
+    const creditCents = Math.round((line.base_credit ?? line.credit) * 100);
+    if (sourceTypes.get(line.entry_id) !== "transaction_transfer") {
+      movements.push({ sourceType: sourceTypes.get(line.entry_id) ?? null, debitCents, creditCents });
+      continue;
+    }
+    const transfer = transfers.get(line.entry_id) ?? { debitCents: 0, creditCents: 0 };
+    transfer.debitCents += debitCents;
+    transfer.creditCents += creditCents;
+    transfers.set(line.entry_id, transfer);
+  }
+  for (const transfer of transfers.values()) {
+    const internalCents = Math.min(transfer.debitCents, transfer.creditCents);
+    movements.push({
+      sourceType: "transaction_transfer",
+      debitCents: transfer.debitCents - internalCents,
+      creditCents: transfer.creditCents - internalCents
+    });
+  }
   return buildCashFlowStatement(
-    lines
-      .filter((line) => cashAccountIds.has(line.account_id))
-      .map((line) => ({
-        sourceType: sourceTypes.get(line.entry_id) ?? null,
-        debitCents: Math.round((line.base_debit ?? line.debit) * 100),
-        creditCents: Math.round((line.base_credit ?? line.credit) * 100)
-      }))
+    movements
   );
 }
 

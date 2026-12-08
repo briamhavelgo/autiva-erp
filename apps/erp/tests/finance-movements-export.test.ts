@@ -117,4 +117,39 @@ describe("finance monthly movement export", () => {
     });
     expect(toFinanceMovementsCsv(unsafe.rows)).toContain("'=SUM(A1:A2)");
   });
+
+  it("identifica cargos y créditos bancarios y usa NCF cuando no hay document_number", () => {
+    const result = buildFinanceMovementExport({
+      openingBalanceCents: 0,
+      from: "2026-03-01",
+      to: "2026-03-31",
+      priorMovements: [],
+      movements: [
+        movement({ id: "chg", type: "expense", document_kind: "bank_charge", ncf: "B0100000010", amount: 50 }),
+        movement({ id: "crd", type: "income", document_kind: "bank_credit", ncf: null, amount: 75 })
+      ]
+    });
+
+    expect(result.rows.map(({ type, number, debit, credit }) => ({ type, number, debit, credit }))).toEqual([
+      { type: "Cargo bancario", number: "B0100000010", debit: 50, credit: 0 },
+      { type: "Crédito bancario", number: "", debit: 0, credit: 75 }
+    ]);
+  });
+
+  it("muestra el nombre del concepto del catálogo en la columna Concepto, antes que la categoría o la nota", () => {
+    const result = buildFinanceMovementExport({
+      openingBalanceCents: 0,
+      from: "2026-03-01",
+      to: "2026-03-31",
+      priorMovements: [],
+      movements: [
+        movement({ id: "a", created_at: "2026-03-01T09:00:00.000Z", type: "expense", category: null, note: "Detalle libre", concept_name: "Mantenimiento" }),
+        movement({ id: "b", created_at: "2026-03-01T10:00:00.000Z", type: "expense", category: null, note: "Solo nota", concept_name: null }),
+        movement({ id: "c", created_at: "2026-03-01T11:00:00.000Z", type: "expense", category: "Categoría vieja", note: null }),
+        movement({ id: "d", created_at: "2026-03-01T12:00:00.000Z", type: "expense", category: null, note: null })
+      ]
+    });
+
+    expect(result.rows.map(({ concept }) => concept)).toEqual(["Mantenimiento", "Solo nota", "Categoría vieja", ""]);
+  });
 });

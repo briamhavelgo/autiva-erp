@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
-import { readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
+import { CXC_STRICT_MAX_ROWS, FINANCE_LIST_CAP, readCappedRows, readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 import { installmentSettlement } from "@/lib/receivable-installments";
 import { FinanceClient } from "./finance-client";
 import type { PayablePaymentRow } from "./finance-forms";
@@ -17,26 +17,50 @@ export default async function FinancePage() {
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: accounts }, { data: txns }, { data: boxes }, { data: receivables }, { data: amortizations }, { data: payables }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: accountingAccounts }, { data: payablePayments }, { data: paymentEvents }, { data: concepts }, { data: payableSettlementTotals, error: payableSettlementTotalsError }, { data: openSupplierPayables }, { data: paymentBatches }] = await Promise.all([
+  const [{ data: accounts }, { data: txns, truncated: txnsTruncated }, { data: boxes }, { data: receivables, truncated: receivablesTruncated }, { data: payables, truncated: payablesTruncated }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: accountingAccounts }, { data: payablePayments }, { data: paymentEvents }, { data: concepts }, { data: payableSettlementTotals, error: payableSettlementTotalsError }, { data: openSupplierPayables }, { data: paymentBatches }, { count: pendingPaymentRequestsCount }] = await Promise.all([
     supabase.from("bank_accounts").select("*").order("name"),
-    supabase.from("transactions").select("*, bank_accounts(name), cash_boxes(name)").order("created_at", { ascending: false }).limit(100),
+    readCappedRows((from, to) => supabase.from("transactions").select("*, bank_accounts(name), cash_boxes(name)").order("created_at", { ascending: false }).order("id").range(from, to), FINANCE_LIST_CAP),
     supabase.from("cash_boxes").select("*, branches(name)").order("name"),
-    supabase.from("receivables").select("*, sale_orders(order_no, sale_currency), customers(full_name)").order("created_at", { ascending: false }).limit(50),
-    supabase.from("amortizations").select("id, receivable_id, amount, paid_amount, status").order("due_date").order("created_at").order("id"),
-    supabase.from("payables").select("*, suppliers(name)").order("created_at", { ascending: false }).limit(50),
+    readCappedRows((from, to) => supabase.from("receivables").select("*, sale_orders(order_no, sale_currency), customers(full_name)").eq("dealer_id", dealerId).order("created_at", { ascending: false }).order("id").range(from, to), FINANCE_LIST_CAP),
+    readCappedRows((from, to) => supabase.from("payables").select("*, suppliers(name)").order("created_at", { ascending: false }).order("id").range(from, to), FINANCE_LIST_CAP),
     supabase.from("cost_centers").select("id, name").order("name"),
     supabase.from("suppliers").select("id, name").eq("is_active", true).order("name"),
     supabase.from("supplier_tax_documents").select("id, supplier_id, ncf, currency, exchange_rate").eq("record_status", "active").neq("document_kind", "credit_note").order("issue_date", { ascending: false }).limit(500),
     supabase.from("commissions").select("id, rate, amount, currency, status, created_at, sale_order_id, sale_orders(order_no), profiles!commissions_salesperson_id_fkey(full_name)").order("created_at", { ascending: false }).limit(500),
     supabase.from("branches").select("id, name, is_main").order("is_main", { ascending: false }),
-    supabase.from("accounting_accounts").select("id, code, name").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true).eq("is_postable", true).order("code"),
+    supabase.from("accounting_accounts").select("id, code, name").eq("dealer_id", dealerId).eq("is_active", true).eq("is_postable", true).order("code"),
     supabase.from("payments").select("id, payable_id, date, amount, currency, method, reference, bank_account_id, cash_box_id, payment_batch_id").not("payable_id", "is", null).eq("record_status", "active").order("created_at", { ascending: false }).limit(1000),
     supabase.from("supplier_tax_document_payments").select("payment_id, itbis_retained, isr_retained").eq("record_status", "active").not("payment_id", "is", null).limit(1000),
-    supabase.from("transaction_concepts").select("id, name, scope, direction, account_id").eq("dealer_id", session.profile.dealer_id!).eq("is_active", true).order("name"),
+    supabase.from("transaction_concepts").select("id, name, scope, direction, account_id").eq("dealer_id", dealerId).eq("is_active", true).order("name"),
     supabase.rpc("get_payable_settlement_totals"),
     supabase.from("payables").select("id, description, amount, currency, due_date, supplier_id, supplier_tax_document_id, suppliers(name)").eq("status", "open").not("supplier_id", "is", null).order("due_date", { ascending: true, nullsFirst: false }).limit(500),
-    supabase.from("supplier_payment_batches").select("id, total_amount").eq("record_status", "active").order("created_at", { ascending: false }).limit(1000)
+    supabase.from("supplier_payment_batches").select("id, total_amount").eq("record_status", "active").order("created_at", { ascending: false }).limit(1000),
+    supabase.from("payment_requests").select("id", { count: "exact", head: true }).eq("dealer_id", dealerId).in("status", ["requested", "validated"])
   ]);
+
+  // Todas las cuotas de las cuentas visibles, en modo estricto: un fallo o truncamiento no debe mostrar saldos parciales.
+  const receivableIds = (receivables ?? []).map((row) => row.id);
+  const amortizations = (
+    await Promise.all(
+      splitIntoChunks(receivableIds, 200).map((chunk) =>
+        readPaginatedRows(
+          (from, to) =>
+            supabase
+              .from("amortizations")
+              .select("id, receivable_id, amount, paid_amount, status")
+              .eq("dealer_id", dealerId)
+              .in("receivable_id", chunk)
+              .order("due_date")
+              .order("created_at")
+              .order("id")
+              .range(from, to),
+          1000,
+          CXC_STRICT_MAX_ROWS,
+          { failOnIncomplete: true }
+        )
+      )
+    )
+  ).flat();
 
   if (payableSettlementTotalsError) throw new Error("No se pudieron leer los totales aplicados a las cuentas por pagar.");
   const [{ data: advanceRows, error: advanceRowsError }, advanceApplications] = await Promise.all([
@@ -82,7 +106,8 @@ export default async function FinancePage() {
       application_id: randomUUID()
     };
   });
-  const creditNoteRows = await readPaginatedRows(
+  const canSeeCreditNoteDetails = ["owner", "admin", "manager", "finance"].includes(session.profile.role);
+  const creditNoteRows = canSeeCreditNoteDetails ? await readPaginatedRows(
     async (from, to) => {
       const response = await supabase.from("supplier_tax_documents")
         .select("id, supplier_id, supplier_name, ncf, modified_ncf, issue_date, currency, record_status, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip")
@@ -99,7 +124,7 @@ export default async function FinancePage() {
     },
     1000,
     10_000
-  );
+  ) : [];
   if (creditNoteRows.length > 10_000) throw new Error("La consulta supera el máximo de 10000 filas.");
   const balanceRequests = splitIntoChunks(creditNoteRows, 500).map((chunk) => async () => {
     const { data, error } = await supabase.rpc("get_supplier_credit_note_balances", {
@@ -166,6 +191,7 @@ export default async function FinancePage() {
     ? await supabase.from("journal_entries").select("source_type, source_id").eq("dealer_id", session.profile.dealer_id!).eq("status", "posted").in("source_type", ["manual_transaction", "transaction_transfer"]).in("source_id", sourceIds)
     : { data: [] };
   const postedSourceKeys = new Set((postedEntries ?? []).map((entry) => `${entry.source_type}:${entry.source_id}`));
+  const conceptAccountById = new Map((concepts ?? []).map((concept) => [concept.id, concept.account_id]));
 
   const costCenterOptions = costCenters ?? [];
   const supplierOptions = (suppliers ?? []).map((s) => ({ id: s.id, name: s.name }));
@@ -260,10 +286,13 @@ export default async function FinancePage() {
           amount: Number(t.amount),
           currency: t.currency,
           type: t.type,
+          document_kind: t.document_kind,
+          ncf: t.ncf,
           record_status: t.record_status,
           void_reason: t.void_reason,
           origin_type: t.origin_type,
           transfer_group_id: t.transfer_group_id,
+          default_counterparty_account_id: (t.concept_id ? conceptAccountById.get(t.concept_id) : null) ?? t.counterparty_account_id ?? null,
           has_journal_entry: t.origin_type === "transfer_leg"
             ? Boolean(t.transfer_group_id && postedSourceKeys.has(`transaction_transfer:${t.transfer_group_id}`))
             : Boolean(postedSourceKeys.has(`manual_transaction:${t.id}`))
@@ -345,6 +374,9 @@ export default async function FinancePage() {
         cashBoxOptions={cashBoxOptions}
         bankAccountOptions={bankAccountOptions}
         transferOptions={transferOptions}
+        truncated={{ transactions: txnsTruncated, receivables: receivablesTruncated, payables: payablesTruncated }}
+        listCap={FINANCE_LIST_CAP}
+        pendingPaymentRequestsCount={pendingPaymentRequestsCount ?? 0}
         today={today}
       />
     </div>

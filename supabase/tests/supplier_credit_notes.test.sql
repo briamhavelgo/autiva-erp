@@ -1,9 +1,8 @@
-create extension if not exists pgtap with schema extensions;
-
 -- Notas de crédito y de débito de proveedor: clasificación por NCF, asiento propio, sin cuenta por pagar
 -- para la nota de crédito, aplicación contra cuentas por pagar y anulaciones.
 begin;
-select plan(67);
+create extension if not exists pgtap with schema extensions;
+select plan(76);
 
 insert into public.dealers (id, name, slug, status) values
   ('c4e07707-0000-4000-8000-000000000001', 'Notas A', 'notas-a', 'active'),
@@ -232,6 +231,93 @@ insert into public.payables (id, dealer_id, supplier_id, description, amount, cu
   ('c4e07707-0000-4000-8000-000000000503', 'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000301', 'En dólares', 500, 'USD', 'open'),
   ('c4e07707-0000-4000-8000-000000000504', 'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000301', 'Mínima', 20, 'DOP', 'open');
 
+insert into public.supplier_tax_documents (
+  id, dealer_id, supplier_id, supplier_name, supplier_document_type, supplier_document_enc,
+  supplier_document_hash, ncf, issue_date, expense_type, amount_services, source_file_path,
+  source_mime, currency, exchange_rate, default_payment_form, created_by, expense_account_id,
+  due_date, payment_mode
+) values (
+  'c4e07707-0000-4000-8000-000000000406', 'c4e07707-0000-4000-8000-000000000001',
+  'c4e07707-0000-4000-8000-000000000301', 'Proveedor uno', 1, 'enc-p1', 'hash-p1',
+  'B0100000606', '2026-11-18', 2, 100, 'c4e07707/606/factura-futura.pdf',
+  'application/pdf', 'DOP', 1, 4, 'c4e07707-0000-4000-8000-000000000010',
+  'c4e07707-0000-4000-8000-000000000104', '2026-12-18', 'credit'
+);
+insert into public.supplier_tax_documents (
+  id, dealer_id, supplier_id, supplier_name, supplier_document_type, supplier_document_enc,
+  supplier_document_hash, ncf, modified_ncf, issue_date, expense_type, amount_services,
+  source_file_path, source_mime, currency, exchange_rate, default_payment_form, created_by
+) values (
+  'c4e07707-0000-4000-8000-000000000407', 'c4e07707-0000-4000-8000-000000000001',
+  'c4e07707-0000-4000-8000-000000000301', 'Proveedor uno', 1, 'enc-p1', 'hash-p1',
+  'B0400000007', 'B0100000601', '2026-11-16', 2, 100,
+  'c4e07707/606/credito-anterior.pdf', 'application/pdf', 'DOP', 1, 4,
+  'c4e07707-0000-4000-8000-000000000010'
+);
+insert into public.supplier_tax_documents (
+  id, dealer_id, supplier_id, supplier_name, supplier_document_type, supplier_document_enc,
+  supplier_document_hash, ncf, issue_date, expense_type, amount_services, source_file_path,
+  source_mime, currency, exchange_rate, default_payment_form, created_by, expense_account_id,
+  due_date, payment_mode
+) values (
+  'c4e07707-0000-4000-8000-000000000408', 'c4e07707-0000-4000-8000-000000000001',
+  'c4e07707-0000-4000-8000-000000000301', 'Proveedor uno', 1, 'enc-p1', 'hash-p1',
+  'B0100000608', '2026-11-18', 2, 100, 'c4e07707/608/factura-anulada.pdf',
+  'application/pdf', 'DOP', 1, 4, 'c4e07707-0000-4000-8000-000000000010',
+  'c4e07707-0000-4000-8000-000000000104', '2026-12-18', 'credit'
+);
+update public.supplier_tax_documents
+set record_status = 'voided', void_reason = 'Factura anulada', voided_at = now()
+where id = 'c4e07707-0000-4000-8000-000000000408';
+update public.payables set status = 'open'
+where supplier_tax_document_id = 'c4e07707-0000-4000-8000-000000000408';
+select throws_ok(
+  $$select public.apply_supplier_credit_note(
+    'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000010',
+    'c4e07707-0000-4000-8000-000000000a09', 'c4e07707-0000-4000-8000-000000000407',
+    (select id from public.payables where supplier_tax_document_id = 'c4e07707-0000-4000-8000-000000000408'),
+    10, '2026-11-18', null)$$,
+  'P0002', 'The supplier invoice is not active for this dealer',
+  'rechaza aplicar a una CxP ligada a factura anulada'
+);
+select is(
+  (select count(*)::int from public.payments where id = 'c4e07707-0000-4000-8000-000000000a09'),
+  0,
+  'el rechazo de factura anulada no inserta un pago'
+);
+select throws_ok(
+  $$select public.apply_supplier_credit_note(
+    'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000010',
+    'c4e07707-0000-4000-8000-000000000a07', 'c4e07707-0000-4000-8000-000000000407',
+    (select id from public.payables where supplier_tax_document_id = 'c4e07707-0000-4000-8000-000000000406'),
+    10, '2026-11-17', null)$$,
+  '23514', 'Application date cannot precede the supplier invoice',
+  'rechaza aplicar antes de la fecha de la factura aunque la nota ya exista'
+);
+select is(
+  (select count(*)::int from public.payments where id = 'c4e07707-0000-4000-8000-000000000a07'),
+  0,
+  'el rechazo no inserta el pago de aplicacion'
+);
+select is(
+  (select status::text from public.payables where supplier_tax_document_id = 'c4e07707-0000-4000-8000-000000000406'),
+  'open',
+  'el rechazo no altera el estado de la CxP'
+);
+select lives_ok(
+  $$select public.apply_supplier_credit_note(
+    'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000010',
+    'c4e07707-0000-4000-8000-000000000a08', 'c4e07707-0000-4000-8000-000000000407',
+    (select id from public.payables where supplier_tax_document_id = 'c4e07707-0000-4000-8000-000000000406'),
+    10, '2026-11-18', null)$$,
+  'permite aplicar en la fecha de la factura'
+);
+select is(
+  (select date from public.payments where id = 'c4e07707-0000-4000-8000-000000000a08'),
+  '2026-11-18'::date,
+  'registra la fecha de aplicacion valida'
+);
+
 select is(
   public.apply_supplier_credit_note(
     'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000010',
@@ -338,6 +424,33 @@ select throws_ok(
 -- ---------------------------------------------------------------------
 -- G. Anulaciones
 -- ---------------------------------------------------------------------
+select ok(
+  (
+    select
+      position('where p.supplier_tax_document_id = p_id and p.dealer_id = p_dealer_id for update;' in source) > 0
+      and position('where p.supplier_tax_document_id = p_id and p.dealer_id = p_dealer_id for update;' in source)
+        < position('where id = p_id and dealer_id = p_dealer_id for update;' in source)
+    from (
+      select pg_get_functiondef('public.void_supplier_tax_document(uuid,uuid,uuid,text)'::regprocedure) as source
+    ) function_source
+  ),
+  'void locks the linked payable before the supplier invoice'
+);
+select ok(
+  (
+    select
+      position('if v_locked_payable_id is distinct from v_current_payable_id then' in source)
+        > position('where id = p_id and dealer_id = p_dealer_id for update;' in source)
+      and position('if v_locked_payable_id is distinct from v_current_payable_id then' in source)
+        < position('update public.supplier_tax_documents' in source)
+      and position('using errcode = ''40001''' in source)
+        > position('if v_locked_payable_id is distinct from v_current_payable_id then' in source)
+    from (
+      select pg_get_functiondef('public.void_supplier_tax_document(uuid,uuid,uuid,text)'::regprocedure) as source
+    ) function_source
+  ),
+  'void aborts on a payable link change after locking the invoice without relocking the payable'
+);
 select throws_ok(
   $$select public.void_supplier_tax_document('c4e07707-0000-4000-8000-000000000403', 'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000010', 'Nota duplicada')$$,
   '23514', 'No se puede anular la nota de crédito porque tiene aplicaciones activas.',

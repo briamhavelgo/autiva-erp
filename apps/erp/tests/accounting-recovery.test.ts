@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { EVENT_SOURCE_LABELS, EVENT_TYPE_LABELS, eventSourceLabel, formatRecoveryResult, isAccountingRecoveryResult } from "@/lib/accounting-recovery";
+import { EVENT_SOURCE_LABELS, EVENT_TYPE_LABELS, eventSourceLabel, formatRecoveryResult, isAccountingRecoveryResult, retryFailedEventsLabel } from "@/lib/accounting-recovery";
+
+describe("retryFailedEventsLabel", () => {
+  it("dice cuántos eventos procesa la pulsación y avisa cuando hay más que el lote", () => {
+    expect(retryFailedEventsLabel(1)).toBe("Reintentar el evento fallido");
+    expect(retryFailedEventsLabel(6)).toBe("Reintentar los 6 eventos fallidos");
+    expect(retryFailedEventsLabel(25)).toBe("Reintentar los 25 eventos fallidos");
+    expect(retryFailedEventsLabel(31)).toBe("Reintentar 25 de 31 eventos fallidos");
+    expect(retryFailedEventsLabel(31, 10)).toBe("Reintentar 10 de 31 eventos fallidos");
+  });
+});
 
 describe("formatRecoveryResult", () => {
   it("explica límite, concurrencia y que los reintentos posteriores empiezan otra vez por antigüedad", () => {

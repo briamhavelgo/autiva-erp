@@ -27,6 +27,7 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
   const supabase = await createSupabaseServerClient();
 
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
+  let journalReadFailed = false;
   const [{ data: profile }, { data: accounts }, journal, orderRow, vehicleRow] = await Promise.all([
     supabase.from("dealer_accounting_profiles").select("base_currency").eq("dealer_id", dealerId).eq("status", "active").maybeSingle(),
     supabase.from("accounting_accounts").select("id, code, name").eq("dealer_id", dealerId).order("code"),
@@ -36,11 +37,18 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
       sourceType: params.source_type,
       accountId: params.account_id,
       orderId: params.order_id,
-      vehicleId: params.vehicle_id
-    }, page),
+      vehicleId: params.vehicle_id,
+      entryId: params.entry_id
+    }, page).catch(() => {
+      journalReadFailed = true;
+      return { entries: [], total: 0, sources: new Map() };
+    }),
     params.order_id ? supabase.from("sale_orders").select("order_no").eq("dealer_id", dealerId).eq("id", params.order_id).maybeSingle() : Promise.resolve({ data: null }),
     params.vehicle_id ? supabase.from("vehicles").select("stock_no, make, model").eq("dealer_id", dealerId).eq("id", params.vehicle_id).maybeSingle() : Promise.resolve({ data: null })
   ]);
+  if (journalReadFailed) {
+    return <Card><CardContent className="pt-6"><p role="alert">No se pudo cargar el libro diario. Intenta de nuevo más tarde.</p></CardContent></Card>;
+  }
   const currency = profile?.base_currency ?? "DOP";
   const accountsById = new Map((accounts ?? []).map((account) => [account.id as string, account]));
   const totalPages = Math.max(1, Math.ceil(journal.total / JOURNAL_PAGE_SIZE));
@@ -66,6 +74,12 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
           <Button asChild variant="ghost" size="sm"><Link href={href("/accounting/journal", params, { order_id: undefined, vehicle_id: undefined, page: undefined })}>Quitar filtro</Link></Button>
         </div>
       ) : null}
+      {params.entry_id ? (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-3 text-sm">
+          <span>Mostrando solo el asiento: <b>{journal.entries[0]?.description ?? params.entry_id}</b></span>
+          <Button asChild variant="ghost" size="sm"><Link href={href("/accounting/journal", params, { entry_id: undefined, page: undefined })}>Quitar filtro de asiento</Link></Button>
+        </div>
+      ) : null}
 
       <Card>
         <CardHeader><CardTitle>Filtros</CardTitle></CardHeader>
@@ -73,6 +87,7 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
           <form className="grid gap-3 sm:grid-cols-4">
             {params.order_id ? <input type="hidden" name="order_id" value={params.order_id} /> : null}
             {params.vehicle_id ? <input type="hidden" name="vehicle_id" value={params.vehicle_id} /> : null}
+            {params.entry_id ? <input type="hidden" name="entry_id" value={params.entry_id} /> : null}
             <div className="space-y-1"><Label htmlFor="from">Desde</Label><Input id="from" name="from" type="date" defaultValue={params.from} /></div>
             <div className="space-y-1"><Label htmlFor="to">Hasta</Label><Input id="to" name="to" type="date" defaultValue={params.to} /></div>
             <div className="space-y-1">
