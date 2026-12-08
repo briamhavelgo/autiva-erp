@@ -26,7 +26,7 @@ describe("AccountingClient", () => {
     expect(html).toContain("Ingreso de factura");
     expect(html).not.toContain("Guardar regla");
     expect(html).not.toContain("Reintentar</button>");
-    expect(html).not.toContain("Reintentar fallidos (hasta 25)");
+    expect(html).not.toContain("Reintentar el evento fallido");
   });
 
   it("shows retry and rule controls to finance editors", () => {
@@ -34,6 +34,6 @@ describe("AccountingClient", () => {
 
     expect(html).toContain("Guardar regla");
     expect(html).toContain("Reintentar</button>");
-    expect(html).toContain("Reintentar fallidos (hasta 25)");
+    expect(html).toContain("Reintentar el evento fallido");
   });
 });
