@@ -32,7 +32,7 @@ export const importAccountingCatalogAction = withPermission("finance", async (fo
   const supabase = await createSupabaseServerClient();
   const { data: existingAccounts, error: existingError } = await supabase
     .from("accounting_accounts")
-    .select("code, level")
+    .select("code, level, group_key")
     .eq("dealer_id", dealerId);
   if (existingError) return { error: `No se pudo leer el catálogo actual: ${existingError.message}` };
 

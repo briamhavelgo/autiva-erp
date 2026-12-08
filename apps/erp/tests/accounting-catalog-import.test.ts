@@ -158,6 +158,42 @@ describe("parseAccountingCatalogCsv", () => {
     expect(result.rows[0]).toMatchObject({ identifier: "1100.01", level: 3 });
   });
 
+  it("rechaza una cuenta cuyo grupo no coincide con el de su padre del archivo", () => {
+    const result = parseAccountingCatalogCsv(
+      csv(
+        "1,Activo,Activo,1,General,Control,",
+        "1.1,Caja,Activo,2,General,Control,1",
+        "1.2,Ingreso mal ubicado,Ingresos,2,General,Control,1",
+        "1.2.01,Hija correcta de la mal ubicada,Ingresos,3,Detalle,Auxiliar,1.2"
+      )
+    );
+
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]?.line).toBe(4);
+    expect(result.errors[0]?.message).toMatch(/grupo Ingreso de 1\.2 no coincide con el grupo Activo de su cuenta padre 1/i);
+  });
+
+  it("compara el grupo contra las cuentas existentes y respeta las cuentas de orden", () => {
+    const existing = [
+      { code: "1100", level: 2, group_key: "asset" },
+      { code: "9000", level: 1, group_key: "order" },
+      { code: "legacy", level: 1 }
+    ];
+    const result = parseAccountingCatalogCsv(
+      csv(
+        "1100.01,Gasto bajo un activo,Gastos,3,Detalle,Auxiliar,1100",
+        "9000.01,Orden bajo orden,Cuentas de orden,2,Detalle,Auxiliar,9000",
+        "9000.02,Activo bajo orden,Activo,2,Detalle,Auxiliar,9000",
+        "legacy.01,Padre sin grupo conocido,Activo,2,Detalle,Auxiliar,legacy"
+      ),
+      existing
+    );
+
+    expect(result.errors.map((error) => error.line)).toEqual([2, 4]);
+    expect(result.errors[0]?.message).toMatch(/grupo Gasto de 1100\.01 .* grupo Activo/i);
+    expect(result.errors[1]?.message).toMatch(/grupo Activo de 9000\.02 .* grupo Cuenta de orden/i);
+  });
+
   it("no acepta una cuenta como su propio padre", () => {
     const result = parseAccountingCatalogCsv(csv("1,Activo,Activo,2,General,Control,1"));
 

@@ -35,7 +35,7 @@ export default async function AccountingCatalogPage({
         title="Catálogo contable"
         description="Importación de la jerarquía de cuentas por dealer; no reemplaza la aprobación del contador"
       />
-      <AccountingCatalogImportForm knownAccounts={(accounts ?? []).map(({ code, level }) => ({ code, level }))} />
+      <AccountingCatalogImportForm knownAccounts={(accounts ?? []).map(({ code, level, group_key }) => ({ code, level, group_key }))} />
       <section className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
