@@ -274,9 +274,24 @@ export const createBankChargeCreditFromLineAction = withPermission("finance", as
   revalidatePath(`/finance/movements/${data.transaction_id}`);
 
   const label = data.document_kind === "bank_charge" ? "Cargo bancario" : "Crédito bancario";
+  if (data.posted) return { success: `${label} registrado, conciliado y contabilizado` };
+
+  // No se contabilizó: se dice por qué (sin concepto o concepto sin cuenta) y cómo resolverlo, sin pedir registrarlo de nuevo.
+  let reason = "no elegiste un concepto";
+  let nextStep = "Usa «Contabilizar» en el movimiento desde Finanzas y elige la cuenta contable.";
+  if (conceptId) {
+    nextStep = "Asígnale la cuenta en Contabilidad › Conceptos y usa «Contabilizar» en el movimiento desde Finanzas.";
+    const { data: concept } = await admin
+      .from("transaction_concepts")
+      .select("name")
+      .eq("id", conceptId)
+      .eq("dealer_id", dealerId)
+      .maybeSingle();
+    reason = concept?.name
+      ? `el concepto «${concept.name}» aún no tiene cuenta contable asignada`
+      : "el concepto elegido aún no tiene cuenta contable asignada";
+  }
   return {
-    success: data.posted
-      ? `${label} registrado, conciliado y contabilizado`
-      : `${label} registrado y conciliado (pendiente de contabilizar si el concepto no tiene cuenta)`
+    success: `${label} registrado y conciliado, pero sin asiento: ${reason}. ${nextStep} No es necesario volver a registrarlo.`
   };
 });
