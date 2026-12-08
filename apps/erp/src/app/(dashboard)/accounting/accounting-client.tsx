@@ -10,7 +10,8 @@ import { fmtDate, fmtMoney } from "@/lib/format";
 import { mergeCreatedNames } from "@/lib/quick-create";
 import { useToastAction } from "@/lib/use-toast-action";
 import { canEditModule } from "@/lib/permissions";
-import { EVENT_SOURCE_LABELS, EVENT_TYPE_LABELS, eventSourceLabel } from "@/lib/accounting-recovery";
+import { EVENT_SOURCE_LABELS, EVENT_TYPE_LABELS, eventSourceLabel, retryFailedEventsLabel } from "@/lib/accounting-recovery";
+import { rolesForEventType } from "@/lib/accounting-posting";
 import {
   closeAccountingPeriodAction,
   createAccountingAccountAction,
@@ -44,6 +45,12 @@ interface AccountOption {
   is_active: boolean;
   is_postable: boolean;
   parent_id: string | null;
+}
+
+export function getAccountParentOptions(account: AccountOption, accounts: AccountOption[]) {
+  return accounts.filter((candidate) =>
+    candidate.id !== account.id && (candidate.type === account.type || candidate.id === account.parent_id)
+  );
 }
 
 interface EntryLine {
@@ -269,7 +276,7 @@ function JournalEntryForm({
   );
 }
 
-function EntryRow({ entry, today, accounts, reasons }: { entry: JournalEntry; today: string; accounts: AccountOption[]; reasons: string[] }) {
+function EntryRow({ entry, today, accounts, reasons, canEdit }: { entry: JournalEntry; today: string; accounts: AccountOption[]; reasons: string[]; canEdit: boolean }) {
   const post = useToastAction(postJournalEntryAction);
   const reverse = useToastAction(reverseJournalEntryAction);
   const clone = useToastAction(cloneJournalEntryAction);
@@ -305,7 +312,7 @@ function EntryRow({ entry, today, accounts, reasons }: { entry: JournalEntry; to
           </li>
         ))}
       </ul>
-      {entry.status === "draft" ? (
+      {canEdit && entry.status === "draft" ? (
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" variant="outline" onClick={() => setEditing(!editing)}>{editing ? "Cancelar edición" : "Editar"}</Button>
           <form action={post.submit}>
@@ -320,12 +327,14 @@ function EntryRow({ entry, today, accounts, reasons }: { entry: JournalEntry; to
           </form>
         </div>
       ) : null}
-      <form action={clone.submit}>
-        <input type="hidden" name="entry_id" value={entry.id} />
-        <Button type="submit" size="sm" variant="outline" disabled={clone.pending}>Clonar</Button>
-      </form>
-      {editing && entry.status === "draft" ? <JournalEntryForm accounts={accounts} reasons={reasons} entry={entry} today={today} onCancel={() => setEditing(false)} /> : null}
-      {entry.status === "posted" ? (
+      {canEdit ? (
+        <form action={clone.submit}>
+          <input type="hidden" name="entry_id" value={entry.id} />
+          <Button type="submit" size="sm" variant="outline" disabled={clone.pending}>Clonar</Button>
+        </form>
+      ) : null}
+      {canEdit && editing && entry.status === "draft" ? <JournalEntryForm accounts={accounts} reasons={reasons} entry={entry} today={today} onCancel={() => setEditing(false)} /> : null}
+      {canEdit && entry.status === "posted" ? (
         <form action={reverse.submit} className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="entry_id" value={entry.id} />
           <div className="space-y-1">
@@ -343,7 +352,7 @@ function EntryRow({ entry, today, accounts, reasons }: { entry: JournalEntry; to
   );
 }
 
-function PeriodRow({ period }: { period: { id: string; name: string; starts_on: string; ends_on: string; status: string } }) {
+function PeriodRow({ period, canEdit }: { period: { id: string; name: string; starts_on: string; ends_on: string; status: string }; canEdit: boolean }) {
   const close = useToastAction(closeAccountingPeriodAction);
   const reopen = useToastAction(reopenAccountingPeriodAction);
   const isOpen = period.status === "open";
@@ -354,13 +363,15 @@ function PeriodRow({ period }: { period: { id: string; name: string; starts_on: 
         <span>{period.name} · {fmtDate(period.starts_on)} – {fmtDate(period.ends_on)}</span>
         <Badge variant={isOpen ? "default" : "outline"}>{isOpen ? "Abierto" : "Cerrado"}</Badge>
       </div>
-      <form action={isOpen ? close.submit : reopen.submit} className="flex flex-wrap items-end gap-2">
-        <input type="hidden" name="period_id" value={period.id} />
-        <Input name="reason" className="h-8 max-w-sm" placeholder={isOpen ? "Motivo de cierre" : "Motivo de reapertura"} required />
-        <Button type="submit" size="sm" variant="outline" disabled={close.pending || reopen.pending}>
-          {isOpen ? "Cerrar período" : "Reabrir período"}
-        </Button>
-      </form>
+      {canEdit ? (
+        <form action={isOpen ? close.submit : reopen.submit} className="flex flex-wrap items-end gap-2">
+          <input type="hidden" name="period_id" value={period.id} />
+          <Input name="reason" className="h-8 max-w-sm" placeholder={isOpen ? "Motivo de cierre" : "Motivo de reapertura"} required />
+          <Button type="submit" size="sm" variant="outline" disabled={close.pending || reopen.pending}>
+            {isOpen ? "Cerrar período" : "Reabrir período"}
+          </Button>
+        </form>
+      ) : null}
     </li>
   );
 }
@@ -388,7 +399,7 @@ function EventRow({ event, canEdit }: { event: AccountingEvent; canEdit: boolean
   );
 }
 
-function AccountRow({ account, accounts }: { account: AccountOption; accounts: AccountOption[] }) {
+function AccountRow({ account, accounts, canEdit }: { account: AccountOption; accounts: AccountOption[]; canEdit: boolean }) {
   const [editing, setEditing] = useState(false);
   const update = useToastAction(updateAccountingAccountAction);
 
@@ -398,21 +409,25 @@ function AccountRow({ account, accounts }: { account: AccountOption; accounts: A
         <span>{account.code} · {account.name}</span>
         <span className="flex items-center gap-2 text-muted-foreground">
           {ACCOUNT_TYPE_LABELS[account.type] ?? account.type}{account.is_active ? "" : " · inactiva"}
-          <Button type="button" size="sm" variant="outline" onClick={() => setEditing(!editing)}>
-            {editing ? "Cancelar" : "Editar"}
-          </Button>
-          <form action={update.submit} onSubmit={(event) => {
-            if (!window.confirm(`¿${account.is_active ? "Desactivar" : "Reactivar"} ${account.code} · ${account.name}?`)) event.preventDefault();
-          }}>
-            <input type="hidden" name="account_id" value={account.id} />
-            <input type="hidden" name="is_active" value={String(!account.is_active)} />
-            <Button type="submit" size="sm" variant="outline" disabled={update.pending}>
-              {account.is_active ? "Desactivar" : "Reactivar"}
-            </Button>
-          </form>
+          {canEdit ? (
+            <>
+              <Button type="button" size="sm" variant="outline" onClick={() => setEditing(!editing)}>
+                {editing ? "Cancelar" : "Editar"}
+              </Button>
+              <form action={update.submit} onSubmit={(event) => {
+                if (!window.confirm(`¿${account.is_active ? "Desactivar" : "Reactivar"} ${account.code} · ${account.name}?`)) event.preventDefault();
+              }}>
+                <input type="hidden" name="account_id" value={account.id} />
+                <input type="hidden" name="is_active" value={String(!account.is_active)} />
+                <Button type="submit" size="sm" variant="outline" disabled={update.pending}>
+                  {account.is_active ? "Desactivar" : "Reactivar"}
+                </Button>
+              </form>
+            </>
+          ) : null}
         </span>
       </div>
-      {editing ? (
+      {canEdit && editing ? (
         <form action={update.submit} className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="account_id" value={account.id} />
           <div className="space-y-1">
@@ -425,7 +440,7 @@ function AccountRow({ account, accounts }: { account: AccountOption; accounts: A
               <SelectTrigger id={`account-edit-parent-${account.id}`}><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">Sin padre</SelectItem>
-                {accounts.filter((candidate) => candidate.id !== account.id).map((candidate) => (
+                {getAccountParentOptions(account, accounts).map((candidate) => (
                   <SelectItem key={candidate.id} value={candidate.id}>{candidate.code} · {candidate.name}</SelectItem>
                 ))}
               </SelectContent>
@@ -480,8 +495,13 @@ export function AccountingClient({
   const canEditAccounting = canEditModule(role, "finance");
   const [traceFilter, setTraceFilter] = useState("");
   const accountForm = useToastAction(createAccountingAccountAction);
+  const [newAccountType, setNewAccountType] = useState("asset");
+  const [newAccountParent, setNewAccountParent] = useState("none");
   const periodForm = useToastAction(createAccountingPeriodAction);
   const ruleForm = useToastAction(saveAccountingPostingRuleAction);
+  const [ruleEvent, setRuleEvent] = useState("");
+  const [ruleRole, setRuleRole] = useState("");
+  const ruleRoles = rolesForEventType(ruleEvent);
   const [recoveryState, recoverEvents, recoveryPending] = useActionState(
     async (_previous: { error?: string; success?: string }, formData: FormData) => {
       const result = await recoverFailedAccountingEventsAction(_previous, formData);
@@ -507,7 +527,7 @@ export function AccountingClient({
       <Card>
         <CardHeader><CardTitle>Períodos contables</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          <form action={periodForm.submit} className="flex flex-wrap items-end gap-3">
+          {canEditAccounting ? <form action={periodForm.submit} className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
               <Label htmlFor="period-name">Nombre</Label>
               <Input id="period-name" name="name" placeholder="2026" required />
@@ -521,18 +541,18 @@ export function AccountingClient({
               <Input id="period-end" name="ends_on" type="date" required />
             </div>
             <Button type="submit" size="sm" disabled={periodForm.pending}>Crear período</Button>
-          </form>
+          </form> : null}
           <ul className="space-y-2 text-sm">
-            {periods.map((period) => <PeriodRow key={period.id} period={period} />)}
+            {periods.map((period) => <PeriodRow key={period.id} period={period} canEdit={canEditAccounting} />)}
           </ul>
-          {activePeriods.length === 0 ? <p className="text-sm text-muted-foreground">Crea un período abierto antes de contabilizar asientos.</p> : null}
+          {canEditAccounting && activePeriods.length === 0 ? <p className="text-sm text-muted-foreground">Crea un período abierto antes de contabilizar asientos.</p> : null}
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader><CardTitle>Catálogo de cuentas</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          <form action={accountForm.submit} className="flex flex-wrap items-end gap-3">
+          {canEditAccounting ? <form action={accountForm.submit} className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
               <Label htmlFor="account-code">Código</Label>
               <Input id="account-code" name="code" placeholder="1100" required />
@@ -543,7 +563,7 @@ export function AccountingClient({
             </div>
             <div className="space-y-1">
               <Label htmlFor="account-type">Tipo</Label>
-              <Select name="type" defaultValue="asset">
+              <Select name="type" value={newAccountType} onValueChange={(value) => { setNewAccountType(value); setNewAccountParent("none"); }}>
                 <SelectTrigger id="account-type"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {Object.entries(ACCOUNT_TYPE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
@@ -552,11 +572,11 @@ export function AccountingClient({
             </div>
             <div className="space-y-1">
               <Label htmlFor="account-parent">Cuenta padre (opcional)</Label>
-              <Select name="parent_id" defaultValue="none">
+              <Select name="parent_id" value={newAccountParent} onValueChange={setNewAccountParent}>
                 <SelectTrigger id="account-parent"><SelectValue placeholder="Sin padre" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">Sin padre</SelectItem>
-                  {accounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>)}
+                  {accounts.filter((account) => account.type === newAccountType).map((account) => <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -571,9 +591,9 @@ export function AccountingClient({
               </Select>
             </div>
             <Button type="submit" size="sm" disabled={accountForm.pending}>Crear cuenta</Button>
-          </form>
+          </form> : null}
           <ul className="grid gap-2 text-sm sm:grid-cols-2">
-            {accounts.map((account) => <AccountRow key={account.id} account={account} accounts={accounts} />)}
+            {accounts.map((account) => <AccountRow key={account.id} account={account} accounts={accounts} canEdit={canEditAccounting} />)}
           </ul>
         </CardContent>
       </Card>
@@ -584,7 +604,10 @@ export function AccountingClient({
           {canEditAccounting ? <form action={ruleForm.submit} className="grid gap-3 sm:grid-cols-4">
             <div className="space-y-1">
               <Label htmlFor="rule-event">Evento</Label>
-              <Select name="event_type" required>
+              <Select name="event_type" required value={ruleEvent} onValueChange={(value) => {
+                setRuleEvent(value);
+                if (!rolesForEventType(value).includes(ruleRole as never)) setRuleRole("");
+              }}>
                 <SelectTrigger id="rule-event"><SelectValue placeholder="Selecciona" /></SelectTrigger>
                 <SelectContent>
                   {EVENT_TYPES.map((event) => <SelectItem key={event} value={event}>{EVENT_TYPE_LABELS[event] ?? event}</SelectItem>)}
@@ -593,10 +616,10 @@ export function AccountingClient({
             </div>
             <div className="space-y-1">
               <Label htmlFor="rule-role">Rol</Label>
-              <Select name="role" required>
-                <SelectTrigger id="rule-role"><SelectValue placeholder="Selecciona" /></SelectTrigger>
+              <Select name="role" required value={ruleRole} onValueChange={setRuleRole} disabled={!ruleEvent}>
+                <SelectTrigger id="rule-role"><SelectValue placeholder={ruleEvent ? "Selecciona" : "Elige primero el evento"} /></SelectTrigger>
                 <SelectContent>
-                  {Object.entries(ROLE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                  {ruleRoles.map((value) => <SelectItem key={value} value={value}>{ROLE_LABELS[value] ?? value}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -636,7 +659,7 @@ export function AccountingClient({
             {canEditAccounting && failedAccountingEventsCount !== null && failedAccountingEventsCount > 0 ? (
               <form action={recoverEvents}>
                 <Button type="submit" size="sm" variant="outline" disabled={recoveryPending}>
-                  {recoveryPending ? "Procesando lote…" : "Reintentar fallidos (hasta 25)"}
+                  {recoveryPending ? "Procesando lote…" : retryFailedEventsLabel(failedAccountingEventsCount)}
                 </Button>
               </form>
             ) : null}
@@ -653,7 +676,7 @@ export function AccountingClient({
       <Card>
         <CardHeader><CardTitle>Asientos</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          <JournalEntryForm accounts={postableAccounts} reasons={reasons} today={today} />
+          {canEditAccounting ? <JournalEntryForm accounts={postableAccounts} reasons={reasons} today={today} /> : null}
 
           <div className="space-y-1">
             <Label htmlFor="trace-filter">Buscar por vehículo, VIN, factura o cliente</Label>
@@ -667,7 +690,7 @@ export function AccountingClient({
 
           {filteredEntries.length > 0 ? (
             <ul className="space-y-3">
-              {filteredEntries.map((entry) => <EntryRow key={entry.id} entry={entry} today={today} accounts={postableAccounts} reasons={reasons} />)}
+              {filteredEntries.map((entry) => <EntryRow key={entry.id} entry={entry} today={today} accounts={postableAccounts} reasons={reasons} canEdit={canEditAccounting} />)}
             </ul>
           ) : <p className="text-sm text-muted-foreground">No hay asientos que coincidan con el filtro.</p>}
         </CardContent>

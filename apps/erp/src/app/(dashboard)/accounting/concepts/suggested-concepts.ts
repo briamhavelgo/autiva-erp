@@ -7,6 +7,10 @@ export interface SuggestedConceptSeed {
 /**
  * Conceptos iniciales recomendados por Trello #33 y #18 (nacen sin cuenta contable
  * hasta que Finanzas proponga la contrapartida y el contador designado la apruebe).
+ *
+ * Cada dealer nuevo recibe esta misma lista por trigger
+ * (supabase/migrations/20261208180000_seed_default_transaction_concepts.sql): si cambias esta lista,
+ * cambia también esa migración (una prueba verifica que coincidan).
  */
 export const SUGGESTED_TRANSACTION_CONCEPTS: readonly SuggestedConceptSeed[] = [
   { name: "Impuesto a las transferencias (0.15 %)", scope: "banco", direction: "salida" },

@@ -16,6 +16,7 @@ import { batchPaymentId } from "@/lib/supplier-payment-batch-ids";
 import { batchTotals, buildBatchRpcLines, parseSupplierPaymentBatch } from "@/lib/supplier-payment-batch";
 import { parseTransactionSource } from "@/lib/transaction-source";
 import { advanceErrorMessage, parseAdvanceApplication, parseSupplierAdvance } from "@/lib/supplier-advance";
+import { accountingFailureMessage, accountingFailureReason } from "@/lib/journal-query";
 
 function isValidDate(value: string) {
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -164,6 +165,7 @@ export const createTransactionAction = withPermission("finance", async (formData
   // El selector envía "__none" cuando no hay concepto: no es un id (ver optionalAccountId).
   const conceptId = optionalAccountId(formData, "conceptId") ?? "";
   let conceptAccountId: string | null = null;
+  let conceptName = "";
   if (conceptId) {
     const { data: concept, error: conceptError } = await supabase
       .from("transaction_concepts")
@@ -179,6 +181,7 @@ export const createTransactionAction = withPermission("finance", async (formData
       return { error: "El concepto seleccionado no es válido para este movimiento" };
     }
     conceptAccountId = concept.account_id;
+    conceptName = concept.name;
   }
 
   const counterpartyAccountId = conceptId ? null : optionalAccountId(formData, "counterparty_account_id");
@@ -237,16 +240,19 @@ export const createTransactionAction = withPermission("finance", async (formData
       p_counterparty_account_id: conceptId ? conceptAccountId : null,
       ...(currency === "USD" ? { p_exchange_rate: exchangeRate } : {})
     });
-    if (postingError) return {
-      success: `Movimiento guardado sin asiento: ${postingError.message}. No es necesario volver a registrarlo.`,
-      transactionId: data.id,
-      posted: false,
-      postingReason: postingError.message
-    };
+    if (postingError) {
+      const postingReason = accountingFailureMessage(accountingFailureReason(postingError.message));
+      return {
+        success: `Movimiento guardado sin asiento: ${postingReason} No es necesario volver a registrarlo; contabilízalo desde «Sin asiento» cuando lo resuelvas.`,
+        transactionId: data.id,
+        posted: false,
+        postingReason
+      };
+    }
   }
   if (conceptId && !conceptAccountId) {
     return {
-      success: "Movimiento guardado sin asiento: el concepto seleccionado aún no tiene cuenta contable asignada. No es necesario volver a registrarlo.",
+      success: `Movimiento guardado sin asiento: el concepto «${conceptName}» no tiene cuenta contable. Asígnale una en Contabilidad → Conceptos contables y contabiliza el movimiento desde «Sin asiento». No es necesario volver a registrarlo.`,
       transactionId: data.id,
       posted: false,
       postingReason: "El concepto seleccionado aún no tiene cuenta contable asignada"

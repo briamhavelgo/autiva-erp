@@ -611,17 +611,8 @@ export function FinanceClient({
       postingReason?: string;
     };
     if (result.success && result.transactionId) {
-      const posted = result.posted === true;
-      const reasonText = result.postingReason ? `: ${result.postingReason}` : "";
-      setMovementNotice(posted
-        ? "Movimiento guardado y contabilizado."
-        : `Movimiento guardado sin asiento${reasonText}. No es necesario volver a registrarlo.`);
-      if (!posted) {
-        return {
-          ...result,
-          success: `Movimiento guardado sin asiento${reasonText}. No es necesario volver a registrarlo.`
-        };
-      }
+      // El mensaje del servidor ya dice por qué quedó sin asiento; no se reescribe ni se muestra el UUID.
+      setMovementNotice(result.posted === true ? "Movimiento guardado y contabilizado." : result.success);
     }
     return result;
   };
