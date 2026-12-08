@@ -1,0 +1,166 @@
+create extension if not exists pgtap with schema extensions;
+
+begin;
+select plan(12);
+
+insert into public.dealers (id, name, slug, status)
+values ('f2000000-0000-4000-8000-000000000001', 'Petty Cash Dealer', 'petty-cash-dealer', 'active');
+
+insert into auth.users (
+  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+  confirmation_token, recovery_token, email_change_token_new, email_change,
+  phone_change_token, email_change_token_current, reauthentication_token,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+) values
+  ('00000000-0000-0000-0000-000000000000', 'f2000000-0000-4000-8000-000000000011', 'authenticated', 'authenticated', 'custodian@pc.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"Custodian"}', now(), now()),
+  ('00000000-0000-4000-8000-000000000000', 'f2000000-0000-4000-8000-000000000012', 'authenticated', 'authenticated', 'supervisor@pc.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"Supervisor"}', now(), now());
+
+select set_config('autiva.bypass_profile_trigger', 'true', true);
+update public.profiles
+set dealer_id = 'f2000000-0000-4000-8000-000000000001',
+    role = case id when 'f2000000-0000-4000-8000-000000000011' then 'finance'::public.user_role else 'owner'::public.user_role end
+where id in ('f2000000-0000-4000-8000-000000000011', 'f2000000-0000-4000-8000-000000000012');
+select set_config('autiva.bypass_profile_trigger', 'false', true);
+
+insert into public.dealer_accounting_profiles
+  (dealer_id, version, status, legal_name, document_number, framework_code, framework_name, effective_from, approved_at, approver_name, approver_function, evidence_reference)
+values ('f2000000-0000-4000-8000-000000000001', 1, 'active', 'Petty Cash Dealer', '000000002', 'niif_pymes', 'NIIF para Pymes', current_date, now(), 'QA', 'QA', 'test');
+
+insert into public.accounting_accounts (id, dealer_id, code, name, type)
+values
+  ('f2000000-0000-4000-8000-000000000051', 'f2000000-0000-4000-8000-000000000001', '110102', 'Caja Chica DOP', 'asset'::public.accounting_account_type),
+  ('f2000000-0000-4000-8000-000000000052', 'f2000000-0000-4000-8000-000000000001', '110201', 'Banco DOP', 'asset'::public.accounting_account_type),
+  ('f2000000-0000-4000-8000-000000000053', 'f2000000-0000-4000-8000-000000000001', '520101', 'Gastos menores', 'expense'::public.accounting_account_type);
+
+insert into public.accounting_periods (dealer_id, name, starts_on, ends_on)
+values (
+  'f2000000-0000-4000-8000-000000000001',
+  to_char(current_date, 'YYYY-MM'),
+  date_trunc('month', current_date)::date,
+  (date_trunc('month', current_date) + interval '1 month - 1 day')::date
+);
+
+insert into public.bank_accounts (id, dealer_id, name, currency, accounting_account_id, balance, is_active)
+values ('f2000000-0000-4000-8000-000000000101', 'f2000000-0000-4000-8000-000000000001', 'Banco Principal', 'DOP', 'f2000000-0000-4000-8000-000000000052', 50000, true);
+
+insert into public.cash_boxes (id, dealer_id, name, currency, accounting_account_id, balance, opening_balance, is_active, open_at)
+values
+  ('f2000000-0000-4000-8000-000000000102', 'f2000000-0000-4000-8000-000000000001', 'Caja Chica Admin', 'DOP', 'f2000000-0000-4000-8000-000000000051', 10000, 10000, true, now()),
+  ('f2000000-0000-4000-8000-000000000103', 'f2000000-0000-4000-8000-000000000001', 'Caja Sin Cuenta', 'DOP', null, 5000, 5000, true, now());
+
+-- 1: Seguridad service_role
+select set_config('request.jwt.claim.role', 'authenticated', true);
+select throws_ok(
+  $$select public.configure_petty_cash_box(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    'f2000000-0000-4000-8000-000000000102', 'f2000000-0000-4000-8000-000000000011',
+    'f2000000-0000-4000-8000-000000000012', 10000, 2000, 3000, true
+  )$$,
+  '42501', null, 'authenticated caller cannot call configure_petty_cash_box'
+);
+
+-- 2: Caja sin cuenta contable rechazada
+select set_config('request.jwt.claim.role', 'service_role', true);
+select throws_ok(
+  $$select public.configure_petty_cash_box(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012',
+    'f2000000-0000-4000-8000-000000000103', 'f2000000-0000-4000-8000-000000000011',
+    'f2000000-0000-4000-8000-000000000012', 5000, null, null, true
+  )$$,
+  '23514', null, 'cash box without accounting_account_id cannot be configured as petty cash'
+);
+
+-- 3: Configurar caja chica válida
+select lives_ok(
+  $$select public.configure_petty_cash_box(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012',
+    'f2000000-0000-4000-8000-000000000102', 'f2000000-0000-4000-8000-000000000011',
+    'f2000000-0000-4000-8000-000000000012', 10000, 2000, 3000, true
+  )$$,
+  'valid petty cash box is configured'
+);
+
+-- 4: Tope por desembolso rechazado
+select throws_ok(
+  $$select public.create_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_boxes where cash_box_id = 'f2000000-0000-4000-8000-000000000102'),
+    2500, current_date, 'Mensajero', 'Exceso de tope'
+  )$$,
+  '23514', null, 'disbursement exceeding max_disbursement_amount is rejected'
+);
+
+-- 5-6: Vale + devolución de sobrante
+select lives_ok(
+  $$select public.create_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_boxes where cash_box_id = 'f2000000-0000-4000-8000-000000000102'),
+    1500, current_date, 'Mensajero', 'Compra papelería'
+  )$$,
+  'valid disbursement is created'
+);
+
+select lives_ok(
+  $$select public.return_petty_cash_surplus(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    300
+  )$$,
+  'surplus return succeeds'
+);
+
+select is(
+  (select net_amount from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+  1200.00::numeric,
+  'net_amount reflects amount minus returned_amount'
+);
+
+-- 8: Formalización como gasto menor
+select lives_ok(
+  $$select public.formalize_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    'minor_expense', null, 'f2000000-0000-4000-8000-000000000053', null
+  )$$,
+  'formalize_petty_cash_disbursement posts minor expense journal entry'
+);
+
+-- 9-10: Solicitud de reposición y segregación estricta de aprobación
+select lives_ok(
+  $$select public.request_petty_cash_replenishment(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_boxes where cash_box_id = 'f2000000-0000-4000-8000-000000000102')
+  )$$,
+  'replenishment request is created'
+);
+
+select throws_ok(
+  $$select public.decide_petty_cash_replenishment(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_replenishments where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    'approved', null
+  )$$,
+  '42501', null, 'custodian/requester cannot self-approve replenishment'
+);
+
+-- 11-12: Supervisor aprueba y se paga desde banco
+select lives_ok(
+  $$select public.decide_petty_cash_replenishment(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012',
+    (select id from public.petty_cash_replenishments where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    'approved', null
+  )$$,
+  'supervisor approves replenishment'
+);
+
+select lives_ok(
+  $$select public.pay_petty_cash_replenishment(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012',
+    (select id from public.petty_cash_replenishments where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    'f2000000-0000-4000-8000-000000000101', 'TRF-PC-001'
+  )$$,
+  'paying replenishment from bank posts journal entry and marks disbursements replenished'
+);
+
+select * from finish();
+rollback;

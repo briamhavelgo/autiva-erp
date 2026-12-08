@@ -5,12 +5,20 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label }
 import { fmtMoney } from "@/lib/format";
 import { useToastAction } from "@/lib/use-toast-action";
 import {
+  createBankChargeCreditFromLineAction,
   discardBankLineAction,
   importBankStatementAction,
   matchBankLineAction,
   resolveDuplicateBankStatementMatchAction,
   reverseBankImportAction
 } from "./actions";
+
+interface BankConceptOption {
+  id: string;
+  name: string;
+  direction: string;
+  hasAccount: boolean;
+}
 
 interface BankAccountOption {
   id: string;
@@ -71,6 +79,7 @@ export function BankReconciliationClient({
   imports,
   lines,
   conflictGroups,
+  concepts = [],
   canEdit
 }: {
   accounts: BankAccountOption[];
@@ -95,9 +104,11 @@ export function BankReconciliationClient({
   imports: ImportRow[];
   lines: LineRow[];
   conflictGroups: ConflictGroup[];
+  concepts?: BankConceptOption[];
   canEdit: boolean;
 }) {
   const importAction = useToastAction(importBankStatementAction);
+  const chargeCreditAction = useToastAction(createBankChargeCreditFromLineAction);
   const matchAction = useToastAction(matchBankLineAction);
   const discardAction = useToastAction(discardBankLineAction);
   const reverseAction = useToastAction(reverseBankImportAction);
@@ -272,6 +283,26 @@ export function BankReconciliationClient({
                     <Input name="review_note" placeholder="Motivo descarte" className="h-8 w-44" required />
                     <Button type="submit" size="sm" variant="outline" disabled={discardAction.pending}>Descartar</Button>
                   </form>
+                  {canEdit && (line.debitCents > 0 || line.creditCents > 0) ? (
+                    <form action={chargeCreditAction.submit} className="flex flex-wrap items-center gap-2">
+                      <input type="hidden" name="line_id" value={line.id} />
+                      <select name="concept_id" className="h-8 rounded-md border bg-background px-2 text-xs" defaultValue="__none">
+                        <option value="__none">Sin concepto (pendiente)</option>
+                        {concepts
+                          .filter((c) => c.direction === "ambos" || c.direction === (line.debitCents > 0 ? "salida" : "entrada"))
+                          .map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}{c.hasAccount ? "" : " (sin cuenta)"}
+                            </option>
+                          ))}
+                      </select>
+                      <Input name="ncf" placeholder="NCF (opcional)" className="h-8 w-32" maxLength={30} />
+                      <Input name="counterparty" placeholder="Banco / Contraparte" className="h-8 w-36" maxLength={120} />
+                      <Button type="submit" size="sm" variant="secondary" disabled={chargeCreditAction.pending}>
+                        {line.debitCents > 0 ? "Registrar cargo" : "Registrar crédito"}
+                      </Button>
+                    </form>
+                  ) : null}
                 </div>
               ) : null}
             </div>

@@ -101,6 +101,23 @@ export const createTransactionAction = withPermission("finance", async (formData
   if (!source) return { error: "Selecciona la cuenta o caja del movimiento" };
   const type = String(formData.get("type") ?? "");
   if (type !== "income" && type !== "expense") return { error: "Tipo de movimiento inválido" };
+  const documentKind = String(formData.get("document_kind") ?? "standard").trim() || "standard";
+  if (!["standard", "bank_charge", "bank_credit"].includes(documentKind)) {
+    return { error: "Clase de documento financiero inválida" };
+  }
+  if (documentKind !== "standard" && source.kind !== "bank") {
+    return { error: "Los cargos y créditos bancarios solo aplican a cuentas bancarias" };
+  }
+  if (documentKind === "bank_charge" && type !== "expense") {
+    return { error: "Un cargo bancario debe registrarse como egreso" };
+  }
+  if (documentKind === "bank_credit" && type !== "income") {
+    return { error: "Un crédito bancario debe registrarse como ingreso" };
+  }
+  const ncf = String(formData.get("ncf") ?? "").trim().toUpperCase() || null;
+  if (ncf && (ncf.length < 8 || ncf.length > 30)) {
+    return { error: "El NCF debe tener entre 8 y 30 caracteres" };
+  }
   const amount = Number(formData.get("amount") ?? 0);
   if (!Number.isFinite(amount) || amount <= 0) return { error: "Monto inválido" };
   const date = String(formData.get("date") ?? "").trim() || new Date().toISOString().slice(0, 10);
@@ -168,6 +185,8 @@ export const createTransactionAction = withPermission("finance", async (formData
       counterparty: String(formData.get("counterparty") ?? "").trim().slice(0, 120) || null,
       cost_center_id: String(formData.get("cost_center_id") ?? "") || null,
       counterparty_account_id: counterpartyAccountId,
+      ...(documentKind !== "standard" ? { document_kind: documentKind } : {}),
+      ...(ncf ? { ncf } : {}),
       ...(conceptId ? { concept_id: conceptId } : {}),
       document_number: String(formData.get("document_number") ?? "").trim().slice(0, 100) || null,
       reference: String(formData.get("reference") ?? "").trim().slice(0, 200) || null,
@@ -190,16 +209,20 @@ export const createTransactionAction = withPermission("finance", async (formData
       p_counterparty_account_id: conceptId ? conceptAccountId : null
     });
     if (postingError) return {
-      success: `Movimiento guardado sin asiento: ${postingError.message.replace(/[.\s]+$/, "")}. Contabilízalo desde «Sin asiento» cuando lo resuelvas.`,
+      success: `Movimiento guardado sin asiento: ${postingError.message.replace(/[.\s]+$/, "")}. No es necesario volver a registrarlo; contabilízalo desde «Sin asiento» cuando lo resuelvas.`,
       transactionId: data.id,
-      posted: false
+      posted: false,
+      postingReason: postingError.message
     };
   }
-  if (conceptId && !conceptAccountId) return {
-    success: `Movimiento guardado sin asiento: el concepto «${conceptName}» no tiene cuenta contable. Asígnale una en Contabilidad → Conceptos contables y contabiliza el movimiento desde «Sin asiento».`,
-    transactionId: data.id,
-    posted: false
-  };
+  if (conceptId && !conceptAccountId) {
+    return {
+      success: `Movimiento guardado sin asiento: el concepto «${conceptName}» no tiene cuenta contable. Asígnale una en Contabilidad → Conceptos contables y contabiliza el movimiento desde «Sin asiento». No es necesario volver a registrarlo.`,
+      transactionId: data.id,
+      posted: false,
+      postingReason: "El concepto seleccionado aún no tiene cuenta contable asignada"
+    };
+  }
   return conceptId
     ? { success: "Movimiento registrado", transactionId: data.id, posted: true }
     : { success: "Movimiento registrado" };
@@ -384,6 +407,8 @@ export const voidTransactionAction = withPermission("finance", async (formData: 
   if (error) return { error: error.message };
   await logAudit({ action: "update", entity: "transaction", entityId: transactionId, meta: { to: "voided", reason }, dealerId });
   revalidatePath("/finance");
+  revalidatePath(`/finance/movements/${transactionId}`);
+  revalidatePath("/accounting/bank-reconciliation");
   return { success: "Movimiento anulado" };
 });
 

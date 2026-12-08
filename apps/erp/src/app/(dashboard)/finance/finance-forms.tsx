@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { ArrowRightLeft } from "lucide-react";
 import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -713,7 +714,11 @@ export function PayablePaymentsDialog({ payments, remainingLabel }: { payments: 
           {payments.map((payment) => (
             <li key={payment.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
               <div className="min-w-0">
-                <p className="font-medium">{fmtMoney(payment.amount, payment.currency)} · {fmtDate(payment.date)}</p>
+                <p className="font-medium">
+                  <Link className="underline-offset-4 hover:underline" href={`/finance/payables/${payment.id}`}>
+                    {fmtMoney(payment.amount, payment.currency)} · {fmtDate(payment.date)}
+                  </Link>
+                </p>
                 <p className="text-xs text-muted-foreground">
                   {PAYMENT_METHOD_LABELS[payment.method] ?? payment.method}
                   {payment.source ? ` · ${payment.source}` : ""}
@@ -1253,7 +1258,15 @@ export function VoidTransferButton({ transferGroupId }: { transferGroupId: strin
   );
 }
 
-export function PostTransactionButton({ transactionId, accounts }: { transactionId: string; accounts: AccountingAccountOption[] }) {
+export function PostTransactionButton({
+  transactionId,
+  accounts,
+  defaultAccountId
+}: {
+  transactionId: string;
+  accounts: AccountingAccountOption[];
+  defaultAccountId?: string | null;
+}) {
   return (
     <FormDialog
       title="Contabilizar movimiento"
@@ -1263,7 +1276,12 @@ export function PostTransactionButton({ transactionId, accounts }: { transaction
       hiddenInputs={[{ name: "transaction_id", value: transactionId }]}
       trigger={<Button size="sm" variant="outline">Contabilizar</Button>}
     >
-      <AccountingAccountSelect name="counterparty_account_id" label="Contrapartida contable" accounts={accounts} />
+      <AccountingAccountSelect
+        name="counterparty_account_id"
+        label="Contrapartida contable"
+        accounts={accounts}
+        selectedId={defaultAccountId}
+      />
     </FormDialog>
   );
 }

@@ -48,7 +48,7 @@ export async function GET(request: Request) {
     if (!account) return privateResponse("Cuenta no encontrada", { status: 404 });
 
     const transactions = await readPaginatedRows((offset, end) => supabase.from("transactions")
-      .select("id,date,created_at,type,amount,document_number,reference,category,note,counterparty,record_status")
+      .select("id,date,created_at,type,document_kind,amount,document_number,ncf,reference,category,note,counterparty,record_status")
       .eq("dealer_id", dealerId).eq("bank_account_id", accountId)
       .order("date").order("created_at").order("id")
       .range(offset, end), 1000, MAX_ROWS);
