@@ -6,7 +6,7 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label }
 import { PageHeader } from "@/components/page-header";
 import { AccountingReportExportButtons } from "@/components/accounting-report-export-buttons";
 import { fmtDate, fmtMoney } from "@/lib/format";
-import { fetchAccountingReportData } from "@/lib/accounting-report-query";
+import { fetchAccountingReportData, fetchCashAccountIds } from "@/lib/accounting-report-query";
 import { buildAccountingCashFlowStatement, parseAccountingStatement, parseAccountingStructure } from "@/lib/accounting-reports";
 import { canViewModule } from "@/lib/permissions";
 
@@ -16,11 +16,10 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
   if (!canViewModule(session.profile.role, "finance")) notFound();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
-  const [{ data: profile }, { data: cashBankRules }, report] = await Promise.all([
+  const [{ data: profile }, cashAccountIds, report] = await Promise.all([
     supabase.from("dealer_accounting_profiles").select("base_currency")
       .eq("dealer_id", dealerId).eq("status", "active").maybeSingle(),
-    supabase.from("accounting_posting_rules").select("account_id")
-      .eq("dealer_id", dealerId).in("role", ["cash", "bank"]),
+    fetchCashAccountIds(supabase, dealerId),
     fetchAccountingReportData(supabase, dealerId, {
       from: filters.from,
       to: filters.to,
@@ -33,7 +32,6 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
   const { accounts: accountList, entries, lines, trial, income, balance } = report;
   const accountsById = new Map(accountList.map((account) => [account.id, account]));
   const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
-  const cashAccountIds = new Set((cashBankRules ?? []).map((rule) => rule.account_id));
   const cashFlow = buildAccountingCashFlowStatement(lines, entries, cashAccountIds);
 
   return (

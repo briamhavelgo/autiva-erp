@@ -33,6 +33,28 @@ export interface AccountingReportData {
   balance: ReturnType<typeof buildBalanceSheet>;
 }
 
+/**
+ * Cuentas contables que representan efectivo: las de las reglas `cash` y `bank`
+ * más las que cada cuenta bancaria y cada caja tienen ligadas. Sin estas últimas,
+ * el flujo de efectivo ignora los movimientos de cualquier banco o caja que no
+ * use la cuenta de la regla.
+ */
+export async function fetchCashAccountIds(supabase: SupabaseClient, dealerId: string): Promise<Set<string>> {
+  const [rules, banks, boxes] = await Promise.all([
+    supabase.from("accounting_posting_rules").select("account_id").eq("dealer_id", dealerId).in("role", ["cash", "bank"]),
+    supabase.from("bank_accounts").select("accounting_account_id").eq("dealer_id", dealerId),
+    supabase.from("cash_boxes").select("accounting_account_id").eq("dealer_id", dealerId)
+  ]);
+  for (const result of [rules, banks, boxes]) {
+    if (result.error) throw new Error(`No se pudieron cargar las cuentas de efectivo: ${result.error.message}`);
+  }
+  const ids = new Set<string>();
+  for (const row of rules.data ?? []) if (row.account_id) ids.add(row.account_id);
+  for (const row of banks.data ?? []) if (row.accounting_account_id) ids.add(row.accounting_account_id);
+  for (const row of boxes.data ?? []) if (row.accounting_account_id) ids.add(row.accounting_account_id);
+  return ids;
+}
+
 export async function fetchAccountingReportData(
   supabase: SupabaseClient,
   dealerId: string,
