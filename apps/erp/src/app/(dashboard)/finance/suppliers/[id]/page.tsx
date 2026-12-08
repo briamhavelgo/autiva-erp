@@ -26,9 +26,7 @@ import {
   CREDIT_NOTE_STATUS_LABELS,
   CREDIT_NOTE_STATUS_VARIANTS,
   DOCUMENT_KIND_LABELS,
-  creditNoteAvailable,
   creditNoteStatus,
-  supplierDocumentTotal,
   type SupplierDocumentKind
 } from "@/lib/supplier-credit-note";
 import { RecordSupplierBatchPayment, VoidSupplierBatchDialog, type PayableBatchOption } from "../../finance-forms";
@@ -92,21 +90,25 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
   ]);
   if (bankResult.error || documentsResult.error || payablesResult.error || totalsResult.error) throw new Error("No se pudo cargar la ficha del proveedor.");
 
-  // Notas de crédito del proveedor: lo que queda sin aplicar es crédito a su favor.
   const creditNotes = (documentsResult.data ?? []).filter((document) => document.document_kind === "credit_note" && document.record_status === "active");
-  const noteApplications = creditNotes.length
-    ? await supabase.from("payments").select("credit_note_id, amount").eq("dealer_id", dealerId).eq("record_status", "active").in("credit_note_id", creditNotes.map((note) => note.id))
-    : { data: [], error: null };
-  if (noteApplications.error) throw new Error("No se pudieron leer las aplicaciones de las notas de crédito.");
-  const appliedByNote = new Map<string, number>();
-  for (const application of noteApplications.data ?? []) {
-    if (application.credit_note_id) appliedByNote.set(application.credit_note_id, (appliedByNote.get(application.credit_note_id) ?? 0) + Number(application.amount));
+  const creditBalancesResult = await supabase.rpc("get_supplier_credit_note_balances", {
+    p_dealer_id: dealerId,
+    p_supplier_id: id,
+    p_note_ids: creditNotes.map((note) => note.id)
+  });
+  if (creditBalancesResult.error) throw new Error("No se pudieron leer los saldos de las notas de crédito.");
+  const balanceByNote = new Map<string, { amount: number; applied: number }>();
+  for (const row of creditBalancesResult.data ?? []) {
+    if (row.note_id !== null && row.amount !== null && row.applied_amount !== null) {
+      balanceByNote.set(row.note_id, { amount: Number(row.amount), applied: Number(row.applied_amount) });
+    }
   }
-  const creditByCurrency = new Map<string, number>();
-  for (const note of creditNotes) {
-    const available = creditNoteAvailable(supplierDocumentTotal(note), appliedByNote.get(note.id) ?? 0);
-    if (available > 0) creditByCurrency.set(note.currency, Math.round(((creditByCurrency.get(note.currency) ?? 0) + available) * 100) / 100);
-  }
+  if (creditNotes.some((note) => !balanceByNote.has(note.id))) throw new Error("No se pudo cargar el detalle de las notas de crédito.");
+  const creditByCurrency = new Map(
+    (creditBalancesResult.data ?? [])
+      .filter((row) => row.note_id === null && row.available_amount > 0)
+      .map((row) => [row.currency, Number(row.available_amount)] as const)
+  );
 
   const missingLinkedDocumentIds = supplierBatchDocumentIds(
     payablesResult.data ?? [],
@@ -314,7 +316,7 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
                         {document.record_status === "voided"
                           ? <Badge variant="outline">Anulada</Badge>
                           : document.document_kind === "credit_note"
-                            ? <StatusBadge value={creditNoteStatus({ amount: total, applied: appliedByNote.get(document.id) ?? 0, recordStatus: document.record_status })} labels={CREDIT_NOTE_STATUS_LABELS} variants={CREDIT_NOTE_STATUS_VARIANTS} />
+                            ? <StatusBadge value={creditNoteStatus({ amount: balanceByNote.get(document.id)?.amount ?? total, applied: balanceByNote.get(document.id)?.applied ?? 0, recordStatus: document.record_status })} labels={CREDIT_NOTE_STATUS_LABELS} variants={CREDIT_NOTE_STATUS_VARIANTS} />
                           : payable
                             ? <StatusBadge value={payableStatusKey(payable.status, payable.settled)} labels={PAYABLE_STATUS_LABELS} variants={PAYABLE_STATUS_VARIANTS} />
                             : <span className="text-xs text-muted-foreground">Sin cuenta por pagar</span>}
