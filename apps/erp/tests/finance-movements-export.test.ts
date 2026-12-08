@@ -135,4 +135,21 @@ describe("finance monthly movement export", () => {
       { type: "Crédito bancario", number: "", debit: 0, credit: 75 }
     ]);
   });
+
+  it("muestra el nombre del concepto del catálogo en la columna Concepto, antes que la categoría o la nota", () => {
+    const result = buildFinanceMovementExport({
+      openingBalanceCents: 0,
+      from: "2026-03-01",
+      to: "2026-03-31",
+      priorMovements: [],
+      movements: [
+        movement({ id: "a", created_at: "2026-03-01T09:00:00.000Z", type: "expense", category: null, note: "Detalle libre", concept_name: "Mantenimiento" }),
+        movement({ id: "b", created_at: "2026-03-01T10:00:00.000Z", type: "expense", category: null, note: "Solo nota", concept_name: null }),
+        movement({ id: "c", created_at: "2026-03-01T11:00:00.000Z", type: "expense", category: "Categoría vieja", note: null }),
+        movement({ id: "d", created_at: "2026-03-01T12:00:00.000Z", type: "expense", category: null, note: null })
+      ]
+    });
+
+    expect(result.rows.map(({ concept }) => concept)).toEqual(["Mantenimiento", "Solo nota", "Categoría vieja", ""]);
+  });
 });

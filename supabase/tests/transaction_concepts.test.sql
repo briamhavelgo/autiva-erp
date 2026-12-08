@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(38);
+select plan(40);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -222,9 +222,27 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"c3311111-1111-4111-8111-000000000904","role":"authenticated","app_metadata":{"superadmin":true}}', true);
 select set_config('request.jwt.claim.sub', 'c3311111-1111-4111-8111-000000000904', true);
 select is(
-  (select count(*) from public.transaction_concepts),
-  4::bigint,
-  'superadmin can read concepts across dealers'
+  (select count(*) from public.transaction_concepts
+   where id in (
+     'c3311111-1111-4111-8111-000000000201',
+     'c3322222-2222-4222-8222-000000000201'
+   )),
+  2::bigint,
+  'superadmin can read seeded concepts from both dealers'
+);
+select is(
+  (select count(*) from public.transaction_concepts
+   where dealer_id = 'c3311111-1111-4111-8111-000000000001'
+     and id = 'c3311111-1111-4111-8111-000000000201'),
+  1::bigint,
+  'superadmin sees the first dealer concept'
+);
+select is(
+  (select count(*) from public.transaction_concepts
+   where dealer_id = 'c3322222-2222-4222-8222-000000000002'
+     and id = 'c3322222-2222-4222-8222-000000000201'),
+  1::bigint,
+  'superadmin sees the second dealer concept'
 );
 select throws_ok(
   $$insert into public.transaction_concepts (dealer_id, name, scope, direction)
