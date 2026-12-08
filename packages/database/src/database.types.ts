@@ -3948,6 +3948,196 @@ export type Database = {
           },
         ]
       }
+      petty_cash_boxes: {
+        Row: {
+          id: string
+          dealer_id: string
+          cash_box_id: string
+          custodian_profile_id: string
+          supervisor_profile_id: string | null
+          permanent_fund_amount: number
+          max_disbursement_amount: number | null
+          replenishment_threshold_amount: number | null
+          is_active: boolean
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          dealer_id: string
+          cash_box_id: string
+          custodian_profile_id: string
+          supervisor_profile_id?: string | null
+          permanent_fund_amount: number
+          max_disbursement_amount?: number | null
+          replenishment_threshold_amount?: number | null
+          is_active?: boolean
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          dealer_id?: string
+          cash_box_id?: string
+          custodian_profile_id?: string
+          supervisor_profile_id?: string | null
+          permanent_fund_amount?: number
+          max_disbursement_amount?: number | null
+          replenishment_threshold_amount?: number | null
+          is_active?: boolean
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      petty_cash_disbursements: {
+        Row: {
+          id: string
+          dealer_id: string
+          petty_cash_box_id: string
+          cash_box_id: string
+          disbursement_date: string
+          amount: number
+          returned_amount: number
+          net_amount: number
+          currency: Database["public"]["Enums"]["currency"]
+          beneficiary: string
+          description: string
+          status: string
+          formalization_kind: string | null
+          concept_id: string | null
+          expense_account_id: string | null
+          payable_id: string | null
+          supplier_tax_document_id: string | null
+          transaction_id: string | null
+          return_transaction_id: string | null
+          replenishment_id: string | null
+          formalized_by: string | null
+          formalized_at: string | null
+          created_by: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          dealer_id: string
+          petty_cash_box_id: string
+          cash_box_id: string
+          disbursement_date?: string
+          amount: number
+          returned_amount?: number
+          currency?: Database["public"]["Enums"]["currency"]
+          beneficiary: string
+          description: string
+          status?: string
+          formalization_kind?: string | null
+          concept_id?: string | null
+          expense_account_id?: string | null
+          payable_id?: string | null
+          supplier_tax_document_id?: string | null
+          transaction_id?: string | null
+          return_transaction_id?: string | null
+          replenishment_id?: string | null
+          formalized_by?: string | null
+          formalized_at?: string | null
+          created_by: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          dealer_id?: string
+          petty_cash_box_id?: string
+          cash_box_id?: string
+          disbursement_date?: string
+          amount?: number
+          returned_amount?: number
+          currency?: Database["public"]["Enums"]["currency"]
+          beneficiary?: string
+          description?: string
+          status?: string
+          formalization_kind?: string | null
+          concept_id?: string | null
+          expense_account_id?: string | null
+          payable_id?: string | null
+          supplier_tax_document_id?: string | null
+          transaction_id?: string | null
+          return_transaction_id?: string | null
+          replenishment_id?: string | null
+          formalized_by?: string | null
+          formalized_at?: string | null
+          created_by?: string
+          created_at?: string
+        }
+        Relationships: []
+      }
+      petty_cash_replenishments: {
+        Row: {
+          id: string
+          dealer_id: string
+          petty_cash_box_id: string
+          cash_box_id: string
+          request_date: string
+          total_amount: number
+          currency: Database["public"]["Enums"]["currency"]
+          status: string
+          requested_by: string
+          approved_by: string | null
+          approved_at: string | null
+          rejection_reason: string | null
+          bank_account_id: string | null
+          payment_reference: string | null
+          paid_by: string | null
+          paid_at: string | null
+          bank_transaction_id: string | null
+          cash_transaction_id: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          dealer_id: string
+          petty_cash_box_id: string
+          cash_box_id: string
+          request_date?: string
+          total_amount: number
+          currency?: Database["public"]["Enums"]["currency"]
+          status?: string
+          requested_by: string
+          approved_by?: string | null
+          approved_at?: string | null
+          rejection_reason?: string | null
+          bank_account_id?: string | null
+          payment_reference?: string | null
+          paid_by?: string | null
+          paid_at?: string | null
+          bank_transaction_id?: string | null
+          cash_transaction_id?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          dealer_id?: string
+          petty_cash_box_id?: string
+          cash_box_id?: string
+          request_date?: string
+          total_amount?: number
+          currency?: Database["public"]["Enums"]["currency"]
+          status?: string
+          requested_by?: string
+          approved_by?: string | null
+          approved_at?: string | null
+          rejection_reason?: string | null
+          bank_account_id?: string | null
+          payment_reference?: string | null
+          paid_by?: string | null
+          paid_at?: string | null
+          bank_transaction_id?: string | null
+          cash_transaction_id?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
       payments: {
         Row: {
           advance_id: string | null
@@ -9265,6 +9455,81 @@ export type Database = {
       open_cash_box: {
         Args: { p_actor_id: string; p_cash_box_id: string; p_dealer_id: string }
         Returns: undefined
+      }
+      configure_petty_cash_box: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_cash_box_id: string
+          p_custodian_profile_id: string
+          p_supervisor_profile_id: string | null
+          p_permanent_fund_amount: number
+          p_max_disbursement_amount?: number | null
+          p_replenishment_threshold_amount?: number | null
+          p_is_active?: boolean
+        }
+        Returns: string
+      }
+      create_petty_cash_disbursement: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_petty_cash_box_id: string
+          p_amount: number
+          p_disbursement_date: string
+          p_beneficiary: string
+          p_description: string
+        }
+        Returns: string
+      }
+      return_petty_cash_surplus: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_disbursement_id: string
+          p_return_amount: number
+        }
+        Returns: undefined
+      }
+      formalize_petty_cash_disbursement: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_disbursement_id: string
+          p_kind: string
+          p_concept_id?: string | null
+          p_expense_account_id?: string | null
+          p_payable_id?: string | null
+        }
+        Returns: string
+      }
+      request_petty_cash_replenishment: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_petty_cash_box_id: string
+        }
+        Returns: string
+      }
+      decide_petty_cash_replenishment: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_replenishment_id: string
+          p_decision: string
+          p_reason?: string | null
+        }
+        Returns: undefined
+      }
+      pay_petty_cash_replenishment: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_replenishment_id: string
+          p_bank_account_id: string
+          p_payment_reference?: string | null
+        }
+        Returns: string
       }
       post_manual_transaction: { Args: { p_counterparty_account_id: string | null; p_transaction_id: string }; Returns: string }
       create_bank_charge_credit_from_line: {
