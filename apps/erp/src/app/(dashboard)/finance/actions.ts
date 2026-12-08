@@ -182,7 +182,15 @@ export const createTransactionAction = withPermission("finance", async (formData
   }
 
   const counterpartyAccountId = conceptId ? null : optionalAccountId(formData, "counterparty_account_id");
-  const exchangeRate = Number(formData.get("exchange_rate") ?? 0) || null;
+  const rateValue = String(formData.get("exchange_rate") ?? "").trim();
+  const exchangeRate = rateValue ? Number(rateValue) : null;
+  if (exchangeRate !== null && (!Number.isFinite(exchangeRate) || exchangeRate <= 0)) {
+    return { error: "La tasa de cambio debe ser mayor que cero" };
+  }
+  // Un movimiento en USD solo se contabiliza con la tasa DOP por USD del día: se pide antes de guardar.
+  if (currency === "USD" && exchangeRate === null) {
+    return { error: "Indica la tasa DOP por USD: el asiento de un movimiento en dólares se convierte a pesos con ella." };
+  }
   const { data, error } = await supabase
     .from("transactions")
     .insert({
@@ -493,13 +501,22 @@ export const postTransactionAction = withPermission("finance", async (formData: 
   const adminSupabase = createSupabaseAdminClient();
   const { data: transaction, error: transactionError } = await adminSupabase
     .from("transactions")
-    .select("id, record_status, origin_type")
+    .select("id, record_status, origin_type, currency, exchange_rate")
     .eq("id", transactionId)
     .eq("dealer_id", dealerId)
     .maybeSingle();
   if (transactionError || !transaction) return { error: "El movimiento no existe para este concesionario" };
   if (transaction.record_status !== "active") return { error: "No se puede contabilizar un movimiento anulado" };
   if (!counterpartyAccountId) return { error: "Selecciona una cuenta de contrapartida" };
+  const rateValue = String(formData.get("exchange_rate") ?? "").trim();
+  const providedRate = rateValue ? Number(rateValue) : null;
+  if (providedRate !== null && (!Number.isFinite(providedRate) || providedRate <= 0)) {
+    return { error: "La tasa de cambio debe ser mayor que cero" };
+  }
+  const usdRate = transaction.currency === "USD" ? (providedRate ?? (transaction.exchange_rate ? Number(transaction.exchange_rate) : null)) : null;
+  if (transaction.currency === "USD" && usdRate === null) {
+    return { error: "Indica la tasa DOP por USD para contabilizar este movimiento en dólares." };
+  }
   const { data: existingEntry, error: entryError } = await adminSupabase
     .from("journal_entries")
     .select("id")
@@ -512,12 +529,21 @@ export const postTransactionAction = withPermission("finance", async (formData: 
   if (entryError) return { error: entryError.message };
   if (existingEntry) return { error: "El movimiento ya está contabilizado" };
 
+  if (usdRate !== null && usdRate !== (transaction.exchange_rate ? Number(transaction.exchange_rate) : null)) {
+    const { error: rateError } = await adminSupabase
+      .from("transactions")
+      .update({ exchange_rate: usdRate })
+      .eq("id", transactionId)
+      .eq("dealer_id", dealerId);
+    if (rateError) return { error: rateError.message };
+  }
+
   const { error } = await adminSupabase.rpc("post_manual_transaction", {
     p_transaction_id: transactionId,
     p_counterparty_account_id: counterpartyAccountId
   });
   if (error) return { error: error.message };
-  await logAudit({ action: "update", entity: "transaction", entityId: transactionId, meta: { to: "posted", counterpartyAccountId }, dealerId });
+  await logAudit({ action: "update", entity: "transaction", entityId: transactionId, meta: { to: "posted", counterpartyAccountId, ...(usdRate !== null ? { exchangeRate: usdRate } : {}) }, dealerId });
   revalidatePath("/finance");
   return { success: "Movimiento contabilizado" };
 });
