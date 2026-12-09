@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { Button, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { fmtDate, fmtMoney } from "@/lib/format";
@@ -54,10 +54,11 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
     .maybeSingle();
   if (!document) notFound();
   const kind = document.document_kind as SupplierDocumentKind;
+  const isFiscalReceipt = !kind || kind === "invoice" || kind === "debit_note";
   const isCreditNote = kind === "credit_note";
   const payable = document.payables[0] ?? null;
-  // La nota de crédito no tiene cuenta por pagar; todo lo demás sí.
-  if (!payable && !isCreditNote) notFound();
+  // Comprobantes fiscales sin obligación de pago y notas de crédito no tienen cuenta por pagar.
+  if (!payable && !isFiscalReceipt && !isCreditNote) notFound();
 
   const [totalsResult, accountResult, applicationsResult] = await Promise.all([
     payable ? supabase.rpc("get_payable_settlement_totals") : Promise.resolve({ data: [], error: null }),
@@ -118,7 +119,7 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
 
       <Card>
         <CardHeader className="flex-row items-center justify-between gap-3">
-          <CardTitle>{isCreditNote ? "Comprobante y crédito a favor" : "Comprobante y cuenta por pagar"}</CardTitle>
+          <CardTitle>{isCreditNote ? "Comprobante y crédito a favor" : payable ? "Comprobante y cuenta por pagar" : "Comprobante fiscal"}</CardTitle>
           {noteStatus
             ? <StatusBadge value={noteStatus} labels={CREDIT_NOTE_STATUS_LABELS} variants={CREDIT_NOTE_STATUS_VARIANTS} />
             : noteBalanceUnavailable
@@ -141,9 +142,9 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
             <Field label="Tipo de bienes y servicios">{String(document.expense_type).padStart(2, "0")} · {EXPENSE_TYPE_LABELS[document.expense_type] ?? ""}</Field>
             <Field label="Cuenta de gasto">{expenseAccount ?? "-"}</Field>
             <Field label={isCreditNote ? "Total de la nota de crédito" : kind === "debit_note" ? "Total de la nota de débito" : "Total de la factura"}>{fmtMoney(amount, currency)}</Field>
-            <Field label="Aplicado">{noteBalanceUnavailable || document.record_status === "voided" ? "-" : fmtMoney(settled, currency)}</Field>
+            <Field label="Aplicado">{!payable && !isCreditNote || noteBalanceUnavailable || document.record_status === "voided" ? "-" : fmtMoney(settled, currency)}</Field>
             <Field label={isCreditNote ? "Crédito disponible" : "Pendiente"}>
-              {document.record_status === "voided" || noteBalanceUnavailable || status === "voided" ? "-" : fmtMoney(isCreditNote && noteBalance ? Number(noteBalance.available_amount) : Math.max(amount - settled, 0), currency)}
+              {!payable && !isCreditNote || document.record_status === "voided" || noteBalanceUnavailable || status === "voided" ? "-" : fmtMoney(isCreditNote && noteBalance ? Number(noteBalance.available_amount) : Math.max(amount - settled, 0), currency)}
             </Field>
             <Field label="Moneda">{currency}</Field>
             {kind === "debit_note" && document.modified_ncf ? <Field label="Factura que modifica"><span className="font-mono text-xs">{document.modified_ncf}</span></Field> : null}
@@ -153,7 +154,7 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
           ) : null}
           <div className="mt-4 flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm"><Link href="/impuestos/606">Ver en el 606</Link></Button>
-            <Button asChild variant="outline" size="sm"><Link href="/finance">{isCreditNote ? "Aplicar desde Por pagar" : "Cuentas por pagar"}</Link></Button>
+            {payable || isCreditNote ? <Button asChild variant="outline" size="sm"><Link href="/finance">{isCreditNote ? "Aplicar desde Por pagar" : "Cuentas por pagar"}</Link></Button> : null}
           </div>
         </CardContent>
       </Card>

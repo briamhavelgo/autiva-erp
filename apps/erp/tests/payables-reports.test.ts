@@ -386,7 +386,15 @@ describe("notas de crédito de proveedor en los reportes", () => {
     });
 
     expect(rows.map((row) => [row.type, row.balance_amount])).toEqual([["payable", 1000], ["credit_note", 1000], ["credit_note_application", 764]]);
-    expect(rows[1]).toMatchObject({ payable_id: null, debit_amount: 0, credit_amount: 0, description: "Nota de crédito B0400000001 sin aplicar: disponible 64.00 de 300.00" });
+    expect(rows[1]).toMatchObject({
+      payable_id: null,
+      debit_amount: 0,
+      credit_amount: 0,
+      reference: "B0400000001",
+      batch: "",
+      batch_id: null,
+      description: "Nota de crédito B0400000001 sin aplicar: disponible 64.00 de 300.00"
+    });
   });
 
   it("no lista la nota que ya se aplicó por completo y exporta el tipo en español", () => {

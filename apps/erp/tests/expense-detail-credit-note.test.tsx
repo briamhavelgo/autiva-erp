@@ -1,15 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactNode } from "react";
 
-const { dealerMock, serverMock, rpcMock } = vi.hoisted(() => ({
+const { dealerMock, serverMock, rpcMock, panelMock } = vi.hoisted(() => ({
   dealerMock: vi.fn(),
   serverMock: vi.fn(),
-  rpcMock: vi.fn()
+  rpcMock: vi.fn(),
+  panelMock: vi.fn(() => null)
 }));
 
 vi.mock("@autiva/auth", () => ({ requireActiveDealer: dealerMock }));
 vi.mock("@autiva/database", () => ({ createSupabaseServerClient: serverMock }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NEXT_NOT_FOUND"); } }));
+vi.mock("@/components/accounting/journal-entry-panel", () => ({ JournalEntryPanel: panelMock }));
 vi.mock("@autiva/ui/components", () => ({
   Badge: "span",
   Button: "button",
@@ -39,7 +41,26 @@ function text(node: ReactNode): string {
   if (Array.isArray(node)) return node.map(text).join(" ");
   if (typeof node === "string" || typeof node === "number") return String(node);
   if (!isValidElement<{ children?: ReactNode }>(node)) return "";
+  if (typeof node.type === "function") return text(node.type(node.props));
   return text(node.props.children);
+}
+
+function hrefs(node: ReactNode): string[] {
+  if (Array.isArray(node)) return node.flatMap(hrefs);
+  if (!isValidElement<{ children?: ReactNode; href?: string }>(node)) return [];
+  return [
+    ...(typeof node.props.href === "string" ? [node.props.href] : []),
+    ...hrefs(node.props.children)
+  ];
+}
+
+function panelProps(node: ReactNode): unknown[] {
+  if (Array.isArray(node)) return node.flatMap(panelProps);
+  if (!isValidElement<{ children?: ReactNode }>(node)) return [];
+  return [
+    ...(node.type === panelMock ? [node.props] : []),
+    ...panelProps(node.props.children)
+  ];
 }
 
 function configureDb({
@@ -142,5 +163,85 @@ describe("detalle de nota de crédito de proveedor", () => {
     expect(rendered).toContain("Saldo no disponible");
     expect(rendered).toContain("No se pudo cargar el saldo consolidado");
     expect(rendered).not.toContain("detalle sensible de PostgREST");
+  });
+
+  it("muestra el comprobante B01 sin CxP con guiones, sin enlace de deuda y conserva el panel", async () => {
+    const document = {
+      id: "document-b01",
+      ncf: "B0100000001",
+      supplier_name: "Proveedor",
+      issue_date: "2026-12-01",
+      expense_type: 2,
+      currency: "DOP",
+      record_status: "active",
+      document_kind: "invoice",
+      amount_goods: 250,
+      amount_services: 0,
+      itbis_facturado: 25,
+      isc: 0,
+      other_taxes: 0,
+      legal_tip: 0,
+      payables: []
+    };
+    const query = {
+      select: () => query,
+      eq: () => query,
+      maybeSingle: async () => ({ data: document, error: null })
+    };
+    serverMock.mockResolvedValue({ from: () => query, rpc: rpcMock });
+
+    const result = await ExpenseInvoiceDetailPage({ params: Promise.resolve({ id: document.id }) });
+    const rendered = text(result);
+
+    expect(rendered).toContain("Comprobante fiscal");
+    expect(rendered).toContain("275");
+    expect(rendered).toContain("Aplicado -");
+    expect(rendered).toContain("Pendiente -");
+    expect(hrefs(result)).toContain("/impuestos/606");
+    expect(hrefs(result)).not.toContain("/finance");
+    expect(panelProps(result)).toContainEqual({
+      sources: [{ sourceType: "supplier_tax_document", sourceId: document.id }],
+      journalHref: "/accounting/journal"
+    });
+  });
+
+  it("muestra una nota de débito sin CxP como comprobante fiscal y sin enlace de deuda", async () => {
+    const document = {
+      id: "document-b03",
+      ncf: "B0300000001",
+      supplier_name: "Proveedor",
+      issue_date: "2026-12-01",
+      expense_type: 2,
+      currency: "DOP",
+      record_status: "active",
+      document_kind: "debit_note",
+      amount_goods: 300,
+      amount_services: 0,
+      itbis_facturado: 30,
+      isc: 0,
+      other_taxes: 0,
+      legal_tip: 0,
+      payables: []
+    };
+    const query = {
+      select: () => query,
+      eq: () => query,
+      maybeSingle: async () => ({ data: document, error: null })
+    };
+    serverMock.mockResolvedValue({ from: () => query, rpc: rpcMock });
+
+    const result = await ExpenseInvoiceDetailPage({ params: Promise.resolve({ id: document.id }) });
+    const rendered = text(result);
+
+    expect(rendered).toContain("Comprobante fiscal");
+    expect(rendered).toContain("Total de la nota de débito");
+    expect(rendered).toContain("330");
+    expect(rendered).toContain("Aplicado -");
+    expect(rendered).toContain("Pendiente -");
+    expect(hrefs(result)).not.toContain("/finance");
+    expect(panelProps(result)).toContainEqual({
+      sources: [{ sourceType: "supplier_tax_document", sourceId: document.id }],
+      journalHref: "/accounting/journal"
+    });
   });
 });
