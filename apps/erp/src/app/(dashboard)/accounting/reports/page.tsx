@@ -60,7 +60,7 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
               <Label htmlFor="source_type">Origen</Label>
               <select id="source_type" name="source_type" defaultValue={filters.source_type ?? ""} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
                 <option value="">Todos</option>
-                {["invoice_revenue", "invoice_cost", "payment_collection", "supplier_tax_document", "supplier_tax_payment", "consignment_settlement_payment", "commission_accrued", "commission_paid", "transaction_transfer", "opening", "opening_import", "year_close"].map((source) => <option key={source} value={source}>{source}</option>)}
+                {["invoice_revenue", "invoice_cost", "payment_collection", "supplier_tax_document", "supplier_tax_payment", "consignment_settlement_payment", "commission_accrued", "commission_paid", "vehicle_cost_component", "vehicle_cost_cogs_adjustment", "trade_in_received", "transaction_transfer", "opening", "opening_import", "year_close"].map((source) => <option key={source} value={source}>{source}</option>)}
               </select>
             </div>
             <div className="space-y-1">

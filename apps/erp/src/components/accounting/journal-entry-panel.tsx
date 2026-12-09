@@ -19,7 +19,10 @@ const EVENT_LABELS: Record<string, string> = {
   payment_collection: "Cobro",
   payment_supplier: "Pago a suplidor",
   commission_accrued: "Comisión causada",
-  commission_paid: "Comisión pagada"
+  commission_paid: "Comisión pagada",
+  vehicle_cost_capitalized: "Costo capitalizado de vehículo",
+  vehicle_cost_expensed: "Costo directo de vehículo",
+  trade_in_received: "Permuta recibida"
 };
 
 const VALID_EVENT_STATUSES = new Set(["pending", "processed", "failed"]);

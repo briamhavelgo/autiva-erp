@@ -388,8 +388,8 @@ insert into public.supplier_tax_documents (
 );
 select is(
   (select count(*) from public.accounting_event_outbox where source_type = 'supplier_tax_document' and source_id = 'b9444444-4444-4444-8444-000000000611'),
-  0::bigint,
-  'a purchase linked to a purchase order does not duplicate the purchase event'
+  1::bigint,
+  'a purchase linked to a purchase order also posts its purchase_credit event'
 );
 
 insert into public.supplier_tax_document_payments (
