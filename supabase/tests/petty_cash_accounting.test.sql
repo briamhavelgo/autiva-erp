@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(12);
+select plan(13);
 
 insert into public.dealers (id, name, slug, status)
 values ('f2000000-0000-4000-8000-000000000001', 'Petty Cash Dealer', 'petty-cash-dealer', 'active');
@@ -113,6 +113,16 @@ select is(
   (select net_amount from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
   1200.00::numeric,
   'net_amount reflects amount minus returned_amount'
+);
+
+-- 8a: la cuenta del gasto debe ser de tipo gasto (no una cuenta de activo)
+select throws_ok(
+  $$select public.formalize_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    'minor_expense', null, 'f2000000-0000-4000-8000-000000000052', null
+  )$$,
+  '23514', null, 'formalizing against a non-expense account is rejected'
 );
 
 -- 8: Formalización como gasto menor
