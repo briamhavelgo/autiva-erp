@@ -17,16 +17,19 @@ export async function GET(request: Request) {
   const supabase = await createSupabaseServerClient();
   const url = new URL(request.url);
 
-  const [{ data: profile }, cashAccountIds, report] = await Promise.all([
+  const cashAccountIds = await fetchCashAccountIds(supabase, dealerId);
+  const [{ data: profile }, report] = await Promise.all([
     supabase.from("dealer_accounting_profiles").select("base_currency")
       .eq("dealer_id", dealerId).eq("status", "active").maybeSingle(),
-    fetchCashAccountIds(supabase, dealerId),
     fetchAccountingReportData(supabase, dealerId, {
       from: url.searchParams.get("from") ?? undefined,
       to: url.searchParams.get("to") ?? undefined,
       sourceType: url.searchParams.get("source_type") ?? undefined,
       accountId: url.searchParams.get("account_id") ?? undefined,
-      structure: url.searchParams.get("structure")
+      structure: url.searchParams.get("structure"),
+      compareFrom: url.searchParams.get("compare_from") ?? undefined,
+      compareTo: url.searchParams.get("compare_to") ?? undefined,
+      cashAccountIds
     })
   ]);
   const currency = profile?.base_currency ?? "DOP";
