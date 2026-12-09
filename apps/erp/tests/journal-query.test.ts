@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fetchJournalEntriesForSources, fetchJournalPage, fetchLedgerData } from "@/lib/journal-query";
+import { fetchJournalEntriesForSources, fetchJournalPage, fetchLedgerData, accountingFailureMessage, accountingFailureReason } from "@/lib/journal-query";
 
 type Row = Record<string, unknown>;
 
@@ -235,14 +235,24 @@ describe("consultas del diario y mayor", () => {
         { id: "event-rule", dealer_id: "dealer-a", event_type: "sale_credit", source_type: "invoice_revenue", source_id: "invoice-1", status: "failed", attempts: 1, last_error: "No hay reglas contables para el evento sale_credit." },
         { id: "event-account", dealer_id: "dealer-a", event_type: "sale_credit", source_type: "invoice_revenue", source_id: "invoice-1", status: "failed", attempts: 1, last_error: "El evento usa una cuenta inactiva o no imputable." },
         { id: "event-period", dealer_id: "dealer-a", event_type: "sale_credit", source_type: "invoice_revenue", source_id: "invoice-1", status: "failed", attempts: 1, last_error: "No hay un período abierto para la fecha del evento." },
+        { id: "event-cash", dealer_id: "dealer-a", event_type: "customer_collection", source_type: "invoice_revenue", source_id: "invoice-1", status: "failed", attempts: 1, last_error: "Falta la cuenta de caja o banco para el evento customer_collection." },
         { id: "event-unknown", dealer_id: "dealer-a", event_type: "sale_credit", source_type: "invoice_revenue", source_id: "invoice-1", status: "failed", attempts: 1, last_error: "SQL private details" }
       ]
     }) as never, "dealer-a", [{ sourceType: "invoice_revenue", sourceId: "invoice-1" }]);
 
     expect(result[0]?.events.map(({ failureReason }) => failureReason)).toEqual([
-      "missing_rule", "inactive_account", "closed_period", "unknown"
+      "missing_cash_account", "missing_rule", "inactive_account", "closed_period", "unknown"
     ]);
     expect(JSON.stringify(result)).not.toContain("SQL private details");
+  });
+
+  it("explica cuando falta la cuenta de caja o banco en vez de dar el mensaje genérico", () => {
+    const reason = accountingFailureReason("Falta la cuenta de caja o banco para el evento customer_collection.");
+
+    expect(reason).toBe("missing_cash_account");
+    expect(accountingFailureMessage(reason)).toContain("Falta la cuenta contable de la caja o del banco");
+    expect(accountingFailureMessage(reason)).not.toContain("customer_collection");
+    expect(accountingFailureMessage(accountingFailureReason("SQL private details"))).toContain("Revisa la configuración contable y el período");
   });
 
   it("fetchJournalEntriesForSources conserva eventos original y reverso por tipo, sin depender de su orden", async () => {
