@@ -35,7 +35,7 @@ async function duplicateDocumentNotice(
   entryId: string
 ) {
   if (!documentNumber) return "";
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("journal_entries")
     .select("entry_no")
     .eq("dealer_id", dealerId)
@@ -44,6 +44,7 @@ async function duplicateDocumentNotice(
     .neq("id", entryId)
     .order("entry_no", { ascending: true })
     .limit(4);
+  if (error) return ". El asiento sí se guardó, pero no se pudo verificar si el documento está duplicado; no vuelvas a guardarlo.";
   const numbers = Array.isArray(data) ? data.map((row) => row.entry_no) : [];
   if (numbers.length === 0) return "";
   const shown = numbers.slice(0, 3).map((n) => `#${n}`).join(", ");

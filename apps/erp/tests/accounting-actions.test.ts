@@ -266,6 +266,48 @@ describe("accounting actions", () => {
       expect(result).toEqual({ success: expect.stringMatching(/^Borrador actualizado\. Aviso: .*«FAC-77».*#8/) });
     });
 
+    it("confirma el alta guardada si falla la verificación de duplicados, sin exponer el error", async () => {
+      const filters: Array<[string, string, unknown]> = [];
+      mocks.serverFrom.mockImplementation((table: string) => {
+        const query = {
+          select: vi.fn(() => query),
+          eq: vi.fn((column: string, value: unknown) => { filters.push([table, column, value]); return query; }),
+          is: vi.fn(() => query),
+          neq: vi.fn(() => query),
+          order: vi.fn(() => query),
+          limit: vi.fn(async () => ({ data: null, error: { message: "private database detail" } }))
+        };
+        return query;
+      });
+
+      const result = await createJournalEntryAction({}, form({ ...base, document_number: "FAC-77" }));
+
+      expect(result).toEqual({
+        success: "Asiento creado en borrador. El asiento sí se guardó, pero no se pudo verificar si el documento está duplicado; no vuelvas a guardarlo."
+      });
+      expect(JSON.stringify(result)).not.toContain("private database detail");
+      expect(filters).toContainEqual(["journal_entries", "dealer_id", "e6111111-1111-4111-8111-000000000001"]);
+      expect(mocks.rpc).toHaveBeenCalledWith("create_journal_entry", expect.anything());
+    });
+
+    it("confirma la edición guardada si falla la verificación de duplicados", async () => {
+      let calls = 0;
+      mocks.serverFrom.mockImplementation(() => tableMock(() => {
+        calls += 1;
+        return calls === 1
+          ? { data: { id: "entry-1" }, error: null }
+          : { data: null, error: { message: "private database detail" } };
+      }));
+
+      const result = await updateJournalEntryAction({}, form({ ...base, entry_id: "entry-1", document_number: "FAC-77" }));
+
+      expect(result).toEqual({
+        success: "Borrador actualizado. El asiento sí se guardó, pero no se pudo verificar si el documento está duplicado; no vuelvas a guardarlo."
+      });
+      expect(JSON.stringify(result)).not.toContain("private database detail");
+      expect(mocks.rpc).toHaveBeenCalledWith("update_journal_entry_draft", expect.anything());
+    });
+
     it("no avisa sin número de documento ni cuando no hay repetidos", async () => {
       mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: [{ entry_no: 8 }], error: null })));
       await expect(createJournalEntryAction({}, form(base))).resolves.toEqual({ success: "Asiento creado en borrador" });
