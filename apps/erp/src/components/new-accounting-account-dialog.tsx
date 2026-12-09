@@ -11,12 +11,14 @@ export interface QuickAccountingAccount {
   name: string;
 }
 
-const ACCOUNT_TYPES: ReadonlyArray<{ value: string; label: string }> = [
+const ACCOUNT_GROUPS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "asset", label: "Activo" },
   { value: "liability", label: "Pasivo" },
   { value: "equity", label: "Patrimonio" },
   { value: "income", label: "Ingreso" },
-  { value: "expense", label: "Gasto" }
+  { value: "cost", label: "Costo" },
+  { value: "expense", label: "Gasto" },
+  { value: "order", label: "De orden" }
 ];
 
 /**
@@ -54,11 +56,11 @@ export function NewAccountingAccountDialog({
         </div>
       </div>
       <div className="grid gap-2">
-        <Label>Tipo *</Label>
-        <Select name="type" defaultValue="expense">
+        <Label>Grupo *</Label>
+        <Select name="group_key" defaultValue="expense">
           <SelectTrigger aria-label="Tipo de cuenta"><SelectValue /></SelectTrigger>
           <SelectContent>
-            {ACCOUNT_TYPES.map((type) => <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>)}
+            {ACCOUNT_GROUPS.map((group) => <SelectItem key={group.value} value={group.value}>{group.label}</SelectItem>)}
           </SelectContent>
         </Select>
       </div>

@@ -40,18 +40,20 @@ export interface AccountingReportData {
  * use la cuenta de la regla.
  */
 export async function fetchCashAccountIds(supabase: SupabaseClient, dealerId: string): Promise<Set<string>> {
-  const [rules, banks, boxes] = await Promise.all([
+  const [rules, banks, boxes, cashAccounts] = await Promise.all([
     supabase.from("accounting_posting_rules").select("account_id").eq("dealer_id", dealerId).in("role", ["cash", "bank"]),
     supabase.from("bank_accounts").select("accounting_account_id").eq("dealer_id", dealerId),
-    supabase.from("cash_boxes").select("accounting_account_id").eq("dealer_id", dealerId)
+    supabase.from("cash_boxes").select("accounting_account_id").eq("dealer_id", dealerId),
+    supabase.from("accounting_accounts").select("id").eq("dealer_id", dealerId).eq("cash_flow_category", "cash")
   ]);
-  for (const result of [rules, banks, boxes]) {
+  for (const result of [rules, banks, boxes, cashAccounts]) {
     if (result.error) throw new Error(`No se pudieron cargar las cuentas de efectivo: ${result.error.message}`);
   }
   const ids = new Set<string>();
   for (const row of rules.data ?? []) if (row.account_id) ids.add(row.account_id);
   for (const row of banks.data ?? []) if (row.accounting_account_id) ids.add(row.accounting_account_id);
   for (const row of boxes.data ?? []) if (row.accounting_account_id) ids.add(row.accounting_account_id);
+  for (const row of cashAccounts.data ?? []) if (row.id) ids.add(row.id);
   return ids;
 }
 
@@ -62,7 +64,7 @@ export async function fetchAccountingReportData(
 ): Promise<AccountingReportData> {
   const { data: accounts, error: accountsError } = await supabase
     .from("accounting_accounts")
-    .select("id, code, name, type")
+    .select("id, code, name, type, group_key, is_current, cash_flow_category")
     .eq("dealer_id", dealerId)
     .order("code");
   if (accountsError) throw new Error(`No se pudo cargar el catálogo contable: ${accountsError.message}`);

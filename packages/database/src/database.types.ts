@@ -203,6 +203,7 @@ export type Database = {
       }
       accounting_accounts: {
         Row: {
+          cash_flow_category: string
           category: string
           code: string
           created_at: string
@@ -211,6 +212,7 @@ export type Database = {
           group_key: string
           id: string
           is_active: boolean
+          is_current: boolean | null
           is_postable: boolean
           level: number
           name: string
@@ -218,6 +220,7 @@ export type Database = {
           type: Database["public"]["Enums"]["accounting_account_type"]
         }
         Insert: {
+          cash_flow_category?: string
           category?: string
           code: string
           created_at?: string
@@ -226,6 +229,7 @@ export type Database = {
           group_key?: string
           id?: string
           is_active?: boolean
+          is_current?: boolean | null
           is_postable?: boolean
           level?: number
           name: string
@@ -233,6 +237,7 @@ export type Database = {
           type: Database["public"]["Enums"]["accounting_account_type"]
         }
         Update: {
+          cash_flow_category?: string
           category?: string
           code?: string
           created_at?: string
@@ -241,6 +246,7 @@ export type Database = {
           group_key?: string
           id?: string
           is_active?: boolean
+          is_current?: boolean | null
           is_postable?: boolean
           level?: number
           name?: string
@@ -9122,6 +9128,16 @@ export type Database = {
       decide_transaction_concept_account: {
         Args: { p_proposal_id: string; p_decision: string; p_reason?: string | null }
         Returns: undefined
+      }
+      clone_accounting_account: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_source_account_id: string
+          p_new_code: string
+          p_new_name: string
+        }
+        Returns: string
       }
       import_accounting_accounts: { Args: { p_dealer_id: string; p_rows: Json }; Returns: number }
       post_journal_entry: { Args: { p_entry_id: string }; Returns: string }

@@ -16,8 +16,19 @@ import { formatRecoveryResult, isAccountingRecoveryResult, type AccountingRecove
 import { accountingFailureMessage, accountingFailureReason } from "@/lib/journal-query";
 import { FINANCE_MOVEMENT_REVERSAL_MESSAGE, isFinanceMovementSource } from "@/lib/journal-source";
 
-const ACCOUNT_TYPES = ["asset", "liability", "equity", "income", "expense"] as const;
+type AccountType = "asset" | "liability" | "equity" | "income" | "expense";
+const ACCOUNT_GROUPS = ["asset", "liability", "equity", "income", "expense", "cost", "order"] as const;
+const CASH_FLOW_CATEGORIES = ["cash", "operating", "investing", "financing", "none"] as const;
 const CURRENCIES = ["DOP", "USD"] as const;
+
+type AccountGroup = (typeof ACCOUNT_GROUPS)[number];
+type CashFlowCategory = (typeof CASH_FLOW_CATEGORIES)[number];
+
+function accountTypeForGroup(group: AccountGroup): AccountType {
+  if (group === "order") return "asset";
+  if (group === "cost") return "expense";
+  return group;
+}
 
 function isIsoDate(value: string) {
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -157,40 +168,56 @@ export const importAccountingAuxiliariesAction = withPermission("finance", async
   return { success: `Auxiliares importados al ${period.ends_on}: ${parsed.rows.length} línea(s)` };
 });
 
-const ACCOUNT_TYPE_LABELS: Record<string, string> = {
-  asset: "Activo", liability: "Pasivo", equity: "Patrimonio", income: "Ingreso", expense: "Gasto"
+const ACCOUNT_GROUP_LABELS: Record<string, string> = {
+  asset: "Activo",
+  liability: "Pasivo",
+  equity: "Patrimonio",
+  income: "Ingreso",
+  expense: "Gasto",
+  cost: "Costo",
+  order: "De orden"
 };
 
-// Una cuenta cuelga de otra del mismo tipo: un Activo bajo Ingresos descuadra los estados financieros.
-function parentTypeMismatch(parent: { code: string; name: string; type: string }, childType: string): string | null {
-  if (parent.type === childType) return null;
-  const label = (type: string) => ACCOUNT_TYPE_LABELS[type] ?? type;
-  return `La cuenta padre ${parent.code} · ${parent.name} es de tipo ${label(parent.type)} y esta cuenta es de tipo ${label(childType)}. ` +
+// Una cuenta cuelga de otra del mismo grupo: mezclar grupos descuadra los estados financieros.
+function parentGroupMismatch(parent: { code: string; name: string; group_key?: string | null; type?: string | null }, childGroup: string): string | null {
+  const parentGroup = parent.group_key ?? parent.type ?? "";
+  if (parentGroup === childGroup) return null;
+  const label = (group: string) => ACCOUNT_GROUP_LABELS[group] ?? group;
+  return `La cuenta padre ${parent.code} · ${parent.name} es de tipo ${label(parentGroup)} y esta cuenta es de tipo ${label(childGroup)}. ` +
     "Una cuenta debe colgar de otra del mismo tipo.";
 }
 
-export const createAccountingAccountAction =withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const createAccountingAccountAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
   const code = String(formData.get("code") ?? "").trim();
   const name = String(formData.get("name") ?? "").trim();
-  const type = String(formData.get("type") ?? "");
+  const rawGroup = String(formData.get("group_key") ?? formData.get("type") ?? "").trim();
   const parentValue = String(formData.get("parent_id") ?? "").trim();
   const parentId = parentValue && parentValue !== "none" ? parentValue : null;
   const isPostable = formData.get("is_postable") !== "false";
+  const rawCashFlow = String(formData.get("cash_flow_category") ?? "none").trim();
+  const rawIsCurrent = formData.get("is_current");
   if (!code) return { error: "Código requerido" };
   if (!name) return { error: "Nombre requerido" };
-  if (!ACCOUNT_TYPES.includes(type as (typeof ACCOUNT_TYPES)[number])) return { error: "Tipo de cuenta inválido" };
+  if (!ACCOUNT_GROUPS.includes(rawGroup as AccountGroup)) return { error: "Tipo de cuenta inválido" };
+  if (!CASH_FLOW_CATEGORIES.includes(rawCashFlow as CashFlowCategory)) return { error: "Clasificación de flujo de efectivo inválida" };
+
+  const groupKey = rawGroup as AccountGroup;
+  const type = accountTypeForGroup(groupKey);
+  const isCurrent = groupKey === "asset" || groupKey === "liability"
+    ? rawIsCurrent !== "false"
+    : null;
 
   const supabase = await createSupabaseServerClient();
   if (parentId) {
     const { data: parent } = await supabase
       .from("accounting_accounts")
-      .select("id, code, name, type")
+      .select("id, code, name, type, group_key")
       .eq("id", parentId)
       .eq("dealer_id", dealerId)
       .maybeSingle();
     if (!parent) return { error: "Cuenta padre no encontrada" };
-    const typeError = parentTypeMismatch(parent, type);
-    if (typeError) return { error: typeError };
+    const groupError = parentGroupMismatch(parent, groupKey);
+    if (groupError) return { error: groupError };
   }
 
   const { data, error } = await createSupabaseAdminClient()
@@ -199,9 +226,12 @@ export const createAccountingAccountAction =withPermission("finance", async (for
       dealer_id: dealerId,
       code,
       name,
-      type: type as (typeof ACCOUNT_TYPES)[number],
+      type,
+      group_key: groupKey,
       parent_id: parentId,
       is_postable: isPostable,
+      is_current: isCurrent,
+      cash_flow_category: rawCashFlow as CashFlowCategory,
       created_by: userId
     })
     .select("id")
@@ -212,9 +242,18 @@ export const createAccountingAccountAction =withPermission("finance", async (for
     return { error: error.message };
   }
 
-  await logAudit({ action: "create", entity: "accounting_account", entityId: data.id, meta: { code }, dealerId });
+  await logAudit({
+    action: "create",
+    entity: "accounting_account",
+    entityId: data.id,
+    meta: { code, group_key: groupKey, is_current: isCurrent, cash_flow_category: rawCashFlow },
+    dealerId,
+    actorId: userId
+  });
   revalidatePath("/accounting");
+  revalidatePath("/accounting/catalog");
   revalidatePath("/accounting/concepts");
+  revalidatePath("/accounting/reports");
   revalidatePath("/finance");
   // Con la cuenta nueva el formulario que la pidió (alta rápida) la agrega a su selector sin recargar la página.
   return { success: "Cuenta contable creada", account: { id: data.id, code, name } };
@@ -227,38 +266,65 @@ export const updateAccountingAccountAction = withPermission("finance", async (fo
   const parentId = formData.has("parent_id") ? (parentValue && parentValue !== "none" ? parentValue : null) : undefined;
   const postableValue = formData.get("is_postable");
   const activeValue = formData.get("is_active");
+  const currentValue = formData.get("is_current");
+  const cashFlowValue = formData.has("cash_flow_category") ? String(formData.get("cash_flow_category") ?? "").trim() : undefined;
   if (!accountId) return { error: "Cuenta no encontrada" };
   if (name !== undefined && !name) return { error: "Nombre requerido" };
   if (postableValue !== null && postableValue !== "true" && postableValue !== "false") return { error: "Valor de cuenta imputable inválido" };
   if (activeValue !== null && activeValue !== "true" && activeValue !== "false") return { error: "Estado de cuenta inválido" };
+  if (currentValue !== null && currentValue !== "true" && currentValue !== "false") return { error: "Valor de corriente inválido" };
+  if (cashFlowValue !== undefined && !CASH_FLOW_CATEGORIES.includes(cashFlowValue as CashFlowCategory)) {
+    return { error: "Clasificación de flujo de efectivo inválida" };
+  }
 
   const updates: Record<string, string | boolean | null> = {};
   if (name !== undefined) updates.name = name;
   if (parentId !== undefined) updates.parent_id = parentId;
   if (postableValue !== null) updates.is_postable = postableValue === "true";
   if (activeValue !== null) updates.is_active = activeValue === "true";
-  if (Object.keys(updates).length === 0) return { error: "No hay cambios para guardar" };
+  if (cashFlowValue !== undefined) updates.cash_flow_category = cashFlowValue;
 
   const supabase = await createSupabaseServerClient();
+  let own: { type: string; group_key?: string | null; parent_id: string | null } | null = null;
   if (parentId) {
     const { data: parent } = await supabase
       .from("accounting_accounts")
-      .select("id, code, name, type")
+      .select("id, code, name, type, group_key")
       .eq("id", parentId)
       .eq("dealer_id", dealerId)
       .maybeSingle();
     if (!parent) return { error: "Cuenta padre no encontrada" };
-    const { data: own } = await supabase
+    const { data: ownRow } = await supabase
       .from("accounting_accounts")
-      .select("type, parent_id")
+      .select("type, group_key, parent_id")
       .eq("id", accountId)
       .eq("dealer_id", dealerId)
       .maybeSingle();
-    if (!own) return { error: "Cuenta no encontrada" };
+    if (!ownRow) return { error: "Cuenta no encontrada" };
+    own = ownRow;
     // Solo se valida si el padre cambia: editar el nombre de una cuenta con un padre heredado de otro tipo no debe bloquearse.
-    const typeError = own.parent_id === parentId ? null : parentTypeMismatch(parent, own.type);
-    if (typeError) return { error: typeError };
+    const ownGroup = ownRow.group_key ?? ownRow.type;
+    const groupError = ownRow.parent_id === parentId ? null : parentGroupMismatch(parent, ownGroup);
+    if (groupError) return { error: groupError };
   }
+
+  if (currentValue !== null) {
+    if (!own) {
+      const { data: ownRow } = await supabase
+        .from("accounting_accounts")
+        .select("type, group_key, parent_id")
+        .eq("id", accountId)
+        .eq("dealer_id", dealerId)
+        .maybeSingle();
+      if (!ownRow) return { error: "Cuenta no encontrada" };
+      own = ownRow;
+    }
+    const ownGroup = own.group_key ?? own.type;
+    if (ownGroup === "asset" || ownGroup === "liability") {
+      updates.is_current = currentValue === "true";
+    }
+  }
+  if (Object.keys(updates).length === 0) return { error: "No hay cambios para guardar" };
 
   const { data, error } = await createSupabaseAdminClient()
     .from("accounting_accounts")
@@ -271,8 +337,8 @@ export const updateAccountingAccountAction = withPermission("finance", async (fo
     if (error.message.includes("No se puede desactivar una cuenta usada por una regla")) {
       return { error: "No se puede desactivar esta cuenta porque una regla de contabilización la utiliza." };
     }
-    if (error.message.includes("No se puede cambiar el código o tipo")) {
-      return { error: "No se puede cambiar el código o tipo de una cuenta que ya tiene movimientos." };
+    if (error.message.includes("No se puede cambiar el código")) {
+      return { error: "No se puede cambiar el código, tipo o grupo de una cuenta que ya tiene movimientos." };
     }
     return { error: error.message };
   }
@@ -280,7 +346,35 @@ export const updateAccountingAccountAction = withPermission("finance", async (fo
 
   await logAudit({ action: "update", entity: "accounting_account", entityId: accountId, meta: updates, dealerId, actorId: userId });
   revalidatePath("/accounting");
+  revalidatePath("/accounting/catalog");
+  revalidatePath("/accounting/reports");
   return { success: "Cuenta contable actualizada" };
+});
+
+export const cloneAccountingAccountAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const sourceAccountId = String(formData.get("source_account_id") ?? "").trim();
+  const code = String(formData.get("code") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim();
+  if (!sourceAccountId) return { error: "Cuenta origen requerida" };
+  if (!code) return { error: "Código nuevo requerido" };
+  if (!name) return { error: "Nombre nuevo requerido" };
+
+  const { error } = await createSupabaseAdminClient().rpc("clone_accounting_account", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_source_account_id: sourceAccountId,
+    p_new_code: code,
+    p_new_name: name
+  });
+  if (error) {
+    if (error.code === "23505") return { error: `Ya existe una cuenta con el código ${code} en el catálogo. Usa otro código.` };
+    return { error: error.message };
+  }
+
+  revalidatePath("/accounting");
+  revalidatePath("/accounting/catalog");
+  revalidatePath("/accounting/reports");
+  return { success: `Cuenta ${code} · ${name} clonada` };
 });
 
 export const createAccountingPeriodAction = withPermission("finance", async (formData: FormData, dealerId: string) => {

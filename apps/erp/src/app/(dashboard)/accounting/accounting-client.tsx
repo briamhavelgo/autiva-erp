@@ -15,6 +15,7 @@ import { EVENT_SOURCE_LABELS, EVENT_TYPE_LABELS, eventSourceLabel, retryFailedEv
 import { rolesForEventType } from "@/lib/accounting-posting";
 import {
   closeAccountingPeriodAction,
+  cloneAccountingAccountAction,
   createAccountingAccountAction,
   createAccountingPeriodAction,
   createJournalEntryAction,
@@ -30,12 +31,22 @@ import {
   updateJournalEntryAction
 } from "./actions";
 
-const ACCOUNT_TYPE_LABELS: Record<string, string> = {
+const ACCOUNT_GROUP_LABELS: Record<string, string> = {
   asset: "Activo",
   liability: "Pasivo",
   equity: "Patrimonio",
   income: "Ingreso",
-  expense: "Gasto"
+  cost: "Costo",
+  expense: "Gasto",
+  order: "De orden"
+};
+
+const CASH_FLOW_LABELS: Record<string, string> = {
+  none: "Ninguno",
+  cash: "Efectivo / Equivalente",
+  operating: "Operativo",
+  investing: "Inversión",
+  financing: "Financiero"
 };
 
 interface AccountOption {
@@ -43,14 +54,18 @@ interface AccountOption {
   code: string;
   name: string;
   type: string;
+  group_key?: string;
   is_active: boolean;
   is_postable: boolean;
+  is_current?: boolean | null;
+  cash_flow_category?: string;
   parent_id: string | null;
 }
 
 export function getAccountParentOptions(account: AccountOption, accounts: AccountOption[]) {
+  const accountGroup = account.group_key ?? account.type;
   return accounts.filter((candidate) =>
-    candidate.id !== account.id && (candidate.type === account.type || candidate.id === account.parent_id)
+    candidate.id !== account.id && ((candidate.group_key ?? candidate.type) === accountGroup || candidate.id === account.parent_id)
   );
 }
 
@@ -406,18 +421,30 @@ function EventRow({ event, canEdit }: { event: AccountingEvent; canEdit: boolean
 
 function AccountRow({ account, accounts, canEdit }: { account: AccountOption; accounts: AccountOption[]; canEdit: boolean }) {
   const [editing, setEditing] = useState(false);
+  const [cloning, setCloning] = useState(false);
   const update = useToastAction(updateAccountingAccountAction);
+  const clone = useToastAction(cloneAccountingAccountAction);
+  const accountGroup = account.group_key ?? account.type;
+  const supportsCurrent = accountGroup === "asset" || accountGroup === "liability";
 
   return (
     <li className="space-y-2 rounded-lg border p-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span>{account.code} · {account.name}</span>
-        <span className="flex items-center gap-2 text-muted-foreground">
-          {ACCOUNT_TYPE_LABELS[account.type] ?? account.type}{account.is_active ? "" : " · inactiva"}
+        <span className="flex flex-wrap items-center gap-2 text-muted-foreground">
+          <span>
+            {ACCOUNT_GROUP_LABELS[accountGroup] ?? account.type}
+            {supportsCurrent ? (account.is_current === false ? " · no corriente" : " · corriente") : ""}
+            {account.cash_flow_category && account.cash_flow_category !== "none" ? ` · ${CASH_FLOW_LABELS[account.cash_flow_category] ?? account.cash_flow_category}` : ""}
+            {account.is_active ? "" : " · inactiva"}
+          </span>
           {canEdit ? (
             <>
-              <Button type="button" size="sm" variant="outline" onClick={() => setEditing(!editing)}>
+              <Button type="button" size="sm" variant="outline" onClick={() => { setEditing(!editing); setCloning(false); }}>
                 {editing ? "Cancelar" : "Editar"}
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => { setCloning(!cloning); setEditing(false); }}>
+                {cloning ? "Cerrar" : "Clonar"}
               </Button>
               <form action={update.submit} onSubmit={(event) => {
                 if (!window.confirm(`¿${account.is_active ? "Desactivar" : "Reactivar"} ${account.code} · ${account.name}?`)) event.preventDefault();
@@ -432,8 +459,22 @@ function AccountRow({ account, accounts, canEdit }: { account: AccountOption; ac
           ) : null}
         </span>
       </div>
+      {canEdit && cloning ? (
+        <form action={clone.submit} className="flex flex-wrap items-end gap-2 border-t pt-2">
+          <input type="hidden" name="source_account_id" value={account.id} />
+          <div className="space-y-1">
+            <Label htmlFor={`account-clone-code-${account.id}`}>Nuevo código</Label>
+            <Input id={`account-clone-code-${account.id}`} name="code" defaultValue={`${account.code}-C`} required />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`account-clone-name-${account.id}`}>Nuevo nombre</Label>
+            <Input id={`account-clone-name-${account.id}`} name="name" defaultValue={`${account.name} (copia)`} required />
+          </div>
+          <Button type="submit" size="sm" disabled={clone.pending}>Clonar cuenta</Button>
+        </form>
+      ) : null}
       {canEdit && editing ? (
-        <form action={update.submit} className="flex flex-wrap items-end gap-2">
+        <form action={update.submit} className="flex flex-wrap items-end gap-2 border-t pt-2">
           <input type="hidden" name="account_id" value={account.id} />
           <div className="space-y-1">
             <Label htmlFor={`account-edit-name-${account.id}`}>Nombre</Label>
@@ -458,6 +499,29 @@ function AccountRow({ account, accounts, canEdit }: { account: AccountOption; ac
               <SelectContent>
                 <SelectItem value="true">Sí</SelectItem>
                 <SelectItem value="false">No</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          {supportsCurrent ? (
+            <div className="space-y-1">
+              <Label htmlFor={`account-edit-current-${account.id}`}>Clasificación</Label>
+              <Select name="is_current" defaultValue={String(account.is_current ?? true)}>
+                <SelectTrigger id={`account-edit-current-${account.id}`}><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="true">Corriente</SelectItem>
+                  <SelectItem value="false">No corriente</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
+          <div className="space-y-1">
+            <Label htmlFor={`account-edit-cashflow-${account.id}`}>Flujo de efectivo</Label>
+            <Select name="cash_flow_category" defaultValue={account.cash_flow_category || "none"}>
+              <SelectTrigger id={`account-edit-cashflow-${account.id}`}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {Object.entries(CASH_FLOW_LABELS).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>{label}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -555,7 +619,13 @@ export function AccountingClient({
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>Catálogo de cuentas</CardTitle></CardHeader>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>Catálogo de cuentas</CardTitle>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm" variant="outline"><a href="/api/accounting/catalog/export?format=pdf&status=all">Exportar PDF</a></Button>
+            <Button asChild size="sm" variant="outline"><a href="/api/accounting/catalog/export?format=xlsx&status=all">Exportar Excel</a></Button>
+          </div>
+        </CardHeader>
         <CardContent className="space-y-4">
           {canEditAccounting ? <form action={accountForm.submit} className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
@@ -567,11 +637,11 @@ export function AccountingClient({
               <Input id="account-name" name="name" placeholder="Caja" required />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="account-type">Tipo</Label>
-              <Select name="type" value={newAccountType} onValueChange={(value) => { setNewAccountType(value); setNewAccountParent("none"); }}>
+              <Label htmlFor="account-type">Grupo</Label>
+              <Select name="group_key" value={newAccountType} onValueChange={(value) => { setNewAccountType(value); setNewAccountParent("none"); }}>
                 <SelectTrigger id="account-type"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {Object.entries(ACCOUNT_TYPE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                  {Object.entries(ACCOUNT_GROUP_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -581,7 +651,7 @@ export function AccountingClient({
                 <SelectTrigger id="account-parent"><SelectValue placeholder="Sin padre" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">Sin padre</SelectItem>
-                  {accounts.filter((account) => account.type === newAccountType).map((account) => <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>)}
+                  {(accounts ?? []).filter((account) => (account.group_key ?? account.type) === newAccountType).map((account) => <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -592,6 +662,27 @@ export function AccountingClient({
                 <SelectContent>
                   <SelectItem value="true">Sí</SelectItem>
                   <SelectItem value="false">No</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {newAccountType === "asset" || newAccountType === "liability" ? (
+              <div className="space-y-1">
+                <Label htmlFor="account-current">Clasificación</Label>
+                <Select name="is_current" defaultValue="true">
+                  <SelectTrigger id="account-current"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="true">Corriente</SelectItem>
+                    <SelectItem value="false">No corriente</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+            <div className="space-y-1">
+              <Label htmlFor="account-cashflow">Flujo de efectivo</Label>
+              <Select name="cash_flow_category" defaultValue="none">
+                <SelectTrigger id="account-cashflow"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {Object.entries(CASH_FLOW_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>

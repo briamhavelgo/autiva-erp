@@ -23,6 +23,12 @@ export function parseAccountingStructure(value: string | null | undefined): Acco
   return value === "simple" || value === "detailed" ? value : "detailed";
 }
 
+const NIC7_CASH_FLOW_LABELS: Record<string, string> = {
+  operating: "Actividades de operación",
+  investing: "Actividades de inversión",
+  financing: "Actividades de financiamiento"
+};
+
 export function buildAccountingCashFlowStatement(
   lines: Array<{
     entry_id: string;
@@ -33,9 +39,20 @@ export function buildAccountingCashFlowStatement(
     base_credit?: number;
   }>,
   entries: Array<{ id: string; source_type: string | null }>,
-  cashAccountIds: Set<string>
+  cashAccountIds: Set<string>,
+  accounts: AccountingAccountMeta[] = []
 ): CashFlowStatement {
   const sourceTypes = new Map(entries.map((entry) => [entry.id, entry.source_type]));
+  const accountById = new Map(accounts.map((account) => [account.id, account]));
+  const entryCounterparts = new Map<string, Set<string>>();
+  for (const line of lines) {
+    if (cashAccountIds.has(line.account_id)) continue;
+    const category = accountById.get(line.account_id)?.cash_flow_category;
+    if (!category || category === "none" || category === "cash") continue;
+    const set = entryCounterparts.get(line.entry_id) ?? new Set<string>();
+    set.add(category);
+    entryCounterparts.set(line.entry_id, set);
+  }
   const movements: CashFlowMovement[] = [];
   const transfers = new Map<string, { debitCents: number; creditCents: number }>();
   for (const line of lines) {
@@ -47,7 +64,9 @@ export function buildAccountingCashFlowStatement(
       || sourceType === "petty_cash_replenishment"
       || sourceType === "petty_cash_replenishment:reversal";
     if (!isInternalTransfer) {
-      movements.push({ sourceType, debitCents, creditCents });
+      const cats = entryCounterparts.get(line.entry_id);
+      const nic7Category = cats && cats.size === 1 ? NIC7_CASH_FLOW_LABELS[[...cats][0]!] : undefined;
+      movements.push({ sourceType: nic7Category ?? sourceType, debitCents, creditCents });
       continue;
     }
     const transfer = transfers.get(line.entry_id) ?? { debitCents: 0, creditCents: 0 };
@@ -73,6 +92,9 @@ export interface AccountingAccountMeta {
   code: string;
   name: string;
   type: AccountingAccountType;
+  group_key?: string | null;
+  is_current?: boolean | null;
+  cash_flow_category?: string | null;
 }
 
 export interface AccountingReportLine {
@@ -103,12 +125,22 @@ export interface BalanceSheetRow {
 
 export interface BalanceSheet {
   assetRows: BalanceSheetRow[];
+  currentAssets?: BalanceSheetRow[];
+  nonCurrentAssets?: BalanceSheetRow[];
   liabilityRows: BalanceSheetRow[];
+  currentLiabilities?: BalanceSheetRow[];
+  nonCurrentLiabilities?: BalanceSheetRow[];
   equityRows: BalanceSheetRow[];
+  orderRows?: BalanceSheetRow[];
   assets: number;
+  currentAssetsTotal?: number;
+  nonCurrentAssetsTotal?: number;
   liabilities: number;
+  currentLiabilitiesTotal?: number;
+  nonCurrentLiabilitiesTotal?: number;
   equity: number;
   netIncome: number;
+  orderTotal?: number;
   balanced: boolean;
 }
 
@@ -164,8 +196,9 @@ export function buildIncomeStatement(
       if (value !== 0n) {
         expenses.push({ account, amount: amount(value) });
         expenseTotal += value;
-        // shortcut: clasificación por convención de códigos del seed, cambiar a campo explícito cuando el contador apruebe grupos propios
-        if (account.code.startsWith("51")) costOfSales += value;
+        if (account.group_key === "cost" || (!account.group_key && account.code.startsWith("51")) || (account.group_key === "expense" && account.code.startsWith("51"))) {
+          costOfSales += value;
+        }
       }
     }
   }
@@ -302,26 +335,57 @@ export function toAccountingStatementsCsv(report: {
 export function buildBalanceSheet(accounts: AccountingAccountMeta[], lines: AccountingReportLine[]): BalanceSheet {
   const { byId, result } = balances(accounts, lines);
   const assets: BalanceSheetRow[] = [];
+  const currentAssets: BalanceSheetRow[] = [];
+  const nonCurrentAssets: BalanceSheetRow[] = [];
   const liabilities: BalanceSheetRow[] = [];
+  const currentLiabilities: BalanceSheetRow[] = [];
+  const nonCurrentLiabilities: BalanceSheetRow[] = [];
   const equity: BalanceSheetRow[] = [];
+  const orderRows: BalanceSheetRow[] = [];
   let assetTotal = 0n;
+  let currentAssetsCents = 0n;
+  let nonCurrentAssetsCents = 0n;
   let liabilityTotal = 0n;
+  let currentLiabilitiesCents = 0n;
+  let nonCurrentLiabilitiesCents = 0n;
   let equityTotal = 0n;
   let incomeTotal = 0n;
   let expenseTotal = 0n;
+  let orderCents = 0n;
 
   for (const [accountId, net] of result) {
     const account = byId.get(accountId)!;
-    if (account.type === "asset") {
+    if (account.group_key === "order") {
       if (net !== 0n) {
-        assets.push({ account, balance: amount(net) });
+        orderRows.push({ account, balance: amount(net) });
+        orderCents += net;
+      }
+    } else if (account.type === "asset") {
+      if (net !== 0n) {
+        const row = { account, balance: amount(net) };
+        assets.push(row);
         assetTotal += net;
+        if (account.is_current === false) {
+          nonCurrentAssets.push(row);
+          nonCurrentAssetsCents += net;
+        } else {
+          currentAssets.push(row);
+          currentAssetsCents += net;
+        }
       }
     } else if (account.type === "liability") {
       const value = -net;
       if (value !== 0n) {
-        liabilities.push({ account, balance: amount(value) });
+        const row = { account, balance: amount(value) };
+        liabilities.push(row);
         liabilityTotal += value;
+        if (account.is_current === false) {
+          nonCurrentLiabilities.push(row);
+          nonCurrentLiabilitiesCents += value;
+        } else {
+          currentLiabilities.push(row);
+          currentLiabilitiesCents += value;
+        }
       }
     } else if (account.type === "equity") {
       const value = -net;
@@ -336,20 +400,36 @@ export function buildBalanceSheet(accounts: AccountingAccountMeta[], lines: Acco
     }
   }
 
-  assets.sort((a, b) => a.account.code.localeCompare(b.account.code));
-  liabilities.sort((a, b) => a.account.code.localeCompare(b.account.code));
-  equity.sort((a, b) => a.account.code.localeCompare(b.account.code));
+  const sortByCode = (a: BalanceSheetRow, b: BalanceSheetRow) => a.account.code.localeCompare(b.account.code);
+  assets.sort(sortByCode);
+  currentAssets.sort(sortByCode);
+  nonCurrentAssets.sort(sortByCode);
+  liabilities.sort(sortByCode);
+  currentLiabilities.sort(sortByCode);
+  nonCurrentLiabilities.sort(sortByCode);
+  equity.sort(sortByCode);
+  orderRows.sort(sortByCode);
 
   const netIncome = incomeTotal - expenseTotal;
   const equityWithResult = equityTotal + netIncome;
   return {
     assetRows: assets,
+    currentAssets,
+    nonCurrentAssets,
     liabilityRows: liabilities,
+    currentLiabilities,
+    nonCurrentLiabilities,
     equityRows: equity,
+    orderRows,
     assets: amount(assetTotal),
+    currentAssetsTotal: amount(currentAssetsCents),
+    nonCurrentAssetsTotal: amount(nonCurrentAssetsCents),
     liabilities: amount(liabilityTotal),
+    currentLiabilitiesTotal: amount(currentLiabilitiesCents),
+    nonCurrentLiabilitiesTotal: amount(nonCurrentLiabilitiesCents),
     equity: amount(equityWithResult),
     netIncome: amount(netIncome),
+    orderTotal: amount(orderCents),
     balanced: assetTotal === liabilityTotal + equityWithResult
   };
 }

@@ -25,7 +25,7 @@ export default async function AccountingCatalogPage({
   const supabase = await createSupabaseServerClient();
   const baseQuery = supabase
     .from("accounting_accounts")
-    .select("id, parent_id, code, name, group_key, level, category, is_postable, is_active")
+    .select("id, parent_id, code, name, group_key, level, category, is_postable, is_active, is_current, cash_flow_category")
     .eq("dealer_id", dealerId);
   const { data: accounts, error } = await (status === "active" ? baseQuery.eq("is_active", true) : baseQuery).order("code");
   const rows = buildCatalogRows(accounts ?? [], status);

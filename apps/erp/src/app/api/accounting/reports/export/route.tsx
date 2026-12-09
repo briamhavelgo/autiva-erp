@@ -31,7 +31,7 @@ export async function GET(request: Request) {
   ]);
   const currency = profile?.base_currency ?? "DOP";
   const statement = parseAccountingStatement(url.searchParams.get("statement"));
-  const cashFlow = buildAccountingCashFlowStatement(report.lines, report.entries, cashAccountIds);
+  const cashFlow = buildAccountingCashFlowStatement(report.lines, report.entries, cashAccountIds, report.accounts);
   if (url.searchParams.get("format") === "xlsx") {
     const workbook = buildAccountingReportXlsx(report, currency, {
       statement,
