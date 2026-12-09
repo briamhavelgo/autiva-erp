@@ -7,10 +7,11 @@ const mocks = vi.hoisted(() => ({
   adminRpc: vi.fn(),
   logAudit: vi.fn(),
   revalidatePath: vi.fn(),
+  accountUpdate: null as unknown,
   permissionAllowed: true
 }));
 
-type QueryResult = { data?: unknown; error?: { message: string } | null };
+type QueryResult = { data?: unknown; error?: { message: string; code?: string } | null };
 type Query = {
   select: () => Query;
   insert: (row?: unknown) => Query;
@@ -29,7 +30,7 @@ function tableMock(resultFor: (operation: "select" | "insert" | "update") => Que
   const query: Query = {
     select: () => query,
     insert: () => { operation = "insert"; return query; },
-    update: () => { operation = "update"; return query; },
+    update: (row) => { mocks.accountUpdate = row; operation = "update"; return query; },
     eq: () => query,
     is: () => query,
     neq: () => query,
@@ -69,6 +70,7 @@ import {
   reopenAccountingPeriodAction,
   retryAccountingEventAction,
   reverseJournalEntryAction,
+  saveAccountingPostingRuleAction,
   updateJournalEntryAction,
   updateAccountingAccountAction
 } from "@/app/(dashboard)/accounting/actions";
@@ -86,12 +88,26 @@ describe("accounting actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.permissionAllowed = true;
+    mocks.accountUpdate = null;
     mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: { id: accountA }, error: null })));
     mocks.adminFrom.mockImplementation(() => tableMock((operation) =>
       operation === "insert" ? { data: { id: "created-1" }, error: null } : { data: null, error: null }
     ));
     mocks.rpc.mockResolvedValue({ data: "entry-1", error: null });
     mocks.adminRpc.mockResolvedValue({ data: "entry-1", error: null });
+  });
+
+  it("guarda una regla solo si el rol corresponde al evento", async () => {
+    const result = await saveAccountingPostingRuleAction({}, form({ event_type: "transfer", role: "sales_revenue", account_id: accountA }));
+    expect(result).toEqual({ error: "El rol elegido no se usa en las reglas de ese evento. Elige uno de los roles que ofrece la lista." });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+
+    const saved = await saveAccountingPostingRuleAction({}, form({ event_type: "transfer", role: "bank", account_id: accountA }));
+    expect(saved).toEqual({ success: "Regla guardada" });
+    expect(mocks.adminRpc).toHaveBeenCalledWith("save_accounting_posting_rules", {
+      p_dealer_id: "e6111111-1111-4111-8111-000000000001",
+      p_rows: [{ event_type: "transfer", role: "bank", account_id: accountA }]
+    });
   });
 
   it("rechaza un tipo de cuenta inválido", async () => {
@@ -143,10 +159,67 @@ describe("accounting actions", () => {
     expect(mocks.adminFrom).not.toHaveBeenCalled();
   });
 
+  describe("cuenta padre del mismo tipo", () => {
+    const parentRow = { id: accountB, code: "4000", name: "Ingresos", type: "income" };
+
+    function selects(...results: QueryResult[]) {
+      const queue = [...results];
+      mocks.serverFrom.mockImplementation(() => tableMock(() => queue.shift() ?? { data: null, error: null }));
+    }
+
+    it("rechaza crear una cuenta de Activo bajo un padre de Ingreso", async () => {
+      selects({ data: parentRow, error: null });
+      const result = await createAccountingAccountAction({}, form({ code: "1106", name: "Caja Taller", type: "asset", parent_id: accountB })) as { error?: string };
+      expect(result.error).toBe("La cuenta padre 4000 · Ingresos es de tipo Ingreso y esta cuenta es de tipo Activo. Una cuenta debe colgar de otra del mismo tipo.");
+      expect(mocks.adminFrom).not.toHaveBeenCalled();
+    });
+
+    it("permite crear una cuenta bajo un padre del mismo tipo", async () => {
+      selects({ data: { ...parentRow, type: "asset", code: "1100", name: "Efectivo" }, error: null });
+      const result = await createAccountingAccountAction({}, form({ code: "1106", name: "Caja Taller", type: "asset", parent_id: accountB }));
+      expect(result).toMatchObject({ success: "Cuenta contable creada" });
+    });
+
+    it("rechaza mover una cuenta bajo un padre de otro tipo", async () => {
+      selects({ data: parentRow, error: null }, { data: { type: "asset", parent_id: null }, error: null });
+      const result = await updateAccountingAccountAction({}, form({ account_id: accountA, parent_id: accountB })) as { error?: string };
+      expect(result.error).toContain("es de tipo Ingreso y esta cuenta es de tipo Activo");
+      expect(mocks.adminFrom).not.toHaveBeenCalled();
+    });
+
+    it("no bloquea editar una cuenta cuyo padre heredado es de otro tipo si el padre no cambia", async () => {
+      selects({ data: parentRow, error: null }, { data: { type: "asset", parent_id: accountB }, error: null });
+      mocks.adminFrom.mockImplementation(() => tableMock(() => ({ data: { id: accountA }, error: null })));
+      const result = await updateAccountingAccountAction({}, form({ account_id: accountA, name: "Caja Taller 2", parent_id: accountB }));
+      expect(result).toEqual({ success: "Cuenta contable actualizada" });
+      expect(mocks.accountUpdate).toEqual({ name: "Caja Taller 2", parent_id: accountB });
+    });
+
+    it("responde «Cuenta no encontrada» si la cuenta a mover no existe", async () => {
+      selects({ data: parentRow, error: null }, { data: null, error: null });
+      expect(await updateAccountingAccountAction({}, form({ account_id: accountA, parent_id: accountB }))).toEqual({ error: "Cuenta no encontrada" });
+    });
+  });
+
   it("crea la cuenta con auditoría", async () => {
     const result = await createAccountingAccountAction({}, form({ code: "1100", name: "Caja", type: "asset" }));
     expect(result).toEqual({ success: "Cuenta contable creada", account: { id: "created-1", code: "1100", name: "Caja" } });
     expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({ entity: "accounting_account", entityId: "created-1" }));
+  });
+
+  it("explica en español que el código de cuenta ya existe, sin mostrar el error de Postgres", async () => {
+    mocks.adminFrom.mockImplementation(() => tableMock(() => ({
+      data: null,
+      error: { code: "23505", message: 'duplicate key value violates unique constraint "accounting_accounts_dealer_id_code_key"' }
+    })));
+    const result = await createAccountingAccountAction({}, form({ code: "1100", name: "Caja", type: "asset" }));
+    expect(result).toEqual({ error: "Ya existe una cuenta con el código 1100 en el catálogo. Usa otro código." });
+    expect(mocks.logAudit).not.toHaveBeenCalled();
+  });
+
+  it("deja pasar otros errores de base de datos al crear una cuenta", async () => {
+    mocks.adminFrom.mockImplementation(() => tableMock(() => ({ data: null, error: { code: "23514", message: "otro problema" } })));
+    expect(await createAccountingAccountAction({}, form({ code: "1100", name: "Caja", type: "asset" }))).toEqual({ error: "otro problema" });
   });
 
   it("exige permiso financiero para actualizar cuentas", async () => {
@@ -383,6 +456,29 @@ describe("accounting actions", () => {
   it("exige motivo para reversar", async () => {
     const result = await reverseJournalEntryAction({}, form({ entry_id: "entry-1", reversal_date: "2026-03-02" }));
     expect(result).toEqual({ error: "Motivo del reverso requerido" });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it.each(["manual_transaction", "transaction_transfer"])("no reversa desde Asientos un asiento de origen %s", async (sourceType) => {
+    mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: { source_type: sourceType }, error: null })));
+    const result = await reverseJournalEntryAction({}, form({ entry_id: "entry-1", reversal_date: "2026-03-02", reason: "Error" }));
+    expect(result).toEqual({ error: expect.stringContaining("Anula el movimiento") });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.logAudit).not.toHaveBeenCalled();
+  });
+
+  it("reversa un asiento de otro origen", async () => {
+    mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: { source_type: "manual" }, error: null })));
+    mocks.rpc.mockResolvedValue({ data: "reversal-1", error: null });
+    const result = await reverseJournalEntryAction({}, form({ entry_id: "entry-1", reversal_date: "2026-03-02", reason: "Error" }));
+    expect(result).toEqual({ success: "Asiento reversado" });
+    expect(mocks.rpc).toHaveBeenCalledWith("reverse_journal_entry", { p_entry_id: "entry-1", p_date: "2026-03-02", p_reason: "Error" });
+  });
+
+  it("rechaza reversar un asiento inexistente", async () => {
+    mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: null, error: null })));
+    const result = await reverseJournalEntryAction({}, form({ entry_id: "entry-x", reversal_date: "2026-03-02", reason: "Error" }));
+    expect(result).toEqual({ error: "Asiento no encontrado" });
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 

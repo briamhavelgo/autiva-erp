@@ -112,7 +112,7 @@ export function DeclaracionesClient({ summary }: { summary: DeclaracionesSummary
           {it1Totals ? (
             <dl className="space-y-1 text-sm">
               <div className="flex justify-between"><dt>ITBIS cobrado en ventas<span className="block text-xs text-muted-foreground">Neto de notas de crédito; sin e-CF rechazados</span></dt><dd>{formatDop(summary.itbisVentas)}</dd></div>
-              <div className="flex justify-between"><dt>ITBIS facturado en compras</dt><dd>{formatDop(summary.itbisComprasFacturado)}</dd></div>
+              <div className="flex justify-between"><dt>ITBIS facturado en compras<span className="block text-xs text-muted-foreground">Neto de notas de crédito de proveedores</span></dt><dd>{formatDop(summary.itbisComprasFacturado)}</dd></div>
               <div className="flex justify-between text-muted-foreground"><dt>ITBIS adelantar (crédito)</dt><dd>{formatDop(it1Totals.itbisAdelantar)}</dd></div>
               <div className="flex justify-between"><dt>ITBIS proporcionalidad</dt><dd>{formatDop(summary.itbisProporcionalidad)}</dd></div>
               <div className="flex justify-between"><dt>ITBIS llevado al costo</dt><dd>{formatDop(summary.itbisLlevadoAlCosto)}</dd></div>

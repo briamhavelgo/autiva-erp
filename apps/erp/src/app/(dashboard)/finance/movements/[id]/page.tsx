@@ -10,7 +10,9 @@ import { canViewModule } from "@/lib/permissions";
 
 const KIND_LABELS: Record<string, string> = {
   bank_charge: "Cargo bancario",
-  bank_credit: "Crédito bancario"
+  bank_credit: "Crédito bancario",
+  check: "Cheque",
+  transfer: "Transferencia"
 };
 
 export default async function FinanceMovementDetailPage({
@@ -28,7 +30,7 @@ export default async function FinanceMovementDetailPage({
   const { data: movement } = await supabase
     .from("transactions")
     .select(
-      "id, date, type, document_kind, amount, currency, document_number, ncf, reference, category, counterparty, note, origin_type, transfer_group_id, record_status, void_reason, bank_accounts(name), cash_boxes(name), transaction_concepts(name)"
+      "id, date, type, document_kind, amount, currency, document_number, ncf, reference, category, counterparty, beneficiary_bank, beneficiary_account, delivered_at, note, origin_type, transfer_group_id, record_status, void_reason, bank_accounts(name), cash_boxes(name), transaction_concepts(name)"
     )
     .eq("id", id)
     .eq("dealer_id", dealerId)
@@ -64,13 +66,17 @@ export default async function FinanceMovementDetailPage({
                 bank_charge: "destructive",
                 bank_credit: "success",
                 income: "success",
-                expense: "destructive"
+                expense: "destructive",
+                check: "destructive",
+                transfer: "destructive"
               }}
               labels={{
                 bank_charge: "Cargo bancario",
                 bank_credit: "Crédito bancario",
                 income: "Ingreso",
-                expense: "Egreso"
+                expense: "Egreso",
+                check: "Cheque",
+                transfer: "Transferencia"
               }}
               fallback="outline"
             />
@@ -107,6 +113,24 @@ export default async function FinanceMovementDetailPage({
             <p className="text-xs text-muted-foreground">Número de documento</p>
             <p className="font-medium">{movement.document_number ?? "-"}</p>
           </div>
+          {movement.document_kind === "transfer" ? (
+            <>
+              <div>
+                <p className="text-xs text-muted-foreground">Banco del beneficiario</p>
+                <p className="font-medium">{movement.beneficiary_bank ?? "-"}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Cuenta del beneficiario</p>
+                <p className="font-medium">{movement.beneficiary_account ?? "-"}</p>
+              </div>
+            </>
+          ) : null}
+          {movement.document_kind === "check" && movement.delivered_at ? (
+            <div>
+              <p className="text-xs text-muted-foreground">Entregado</p>
+              <p className="font-medium">{fmtDate(movement.delivered_at.slice(0, 10))}</p>
+            </div>
+          ) : null}
           {movement.note ? (
             <div className="sm:col-span-2 lg:col-span-3">
               <p className="text-xs text-muted-foreground">Nota</p>

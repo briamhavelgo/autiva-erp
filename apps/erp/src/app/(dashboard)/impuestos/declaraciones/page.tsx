@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { canEditModule } from "@/lib/permissions";
 import { PageHeader } from "@/components/page-header";
 import { readPaginatedRows } from "@/lib/read-paginated-rows";
-import { buildIr17RetentionSummary, computeSalesItbis, convertTaxAmountToDop } from "@/lib/it1";
+import { buildIr17RetentionSummary, computePurchaseItbis, computeSalesItbis, convertTaxAmountToDop } from "@/lib/it1";
 import { dgii608PeriodRange } from "@/lib/dgii-608";
 import { DeclaracionesClient } from "./declaraciones-client";
 
@@ -16,7 +16,7 @@ type InvoiceTaxRow = { id: string; itbis: number; currency: Currency; sale_order
 type RejectedTransmissionRow = { id: string; invoice_id: string };
 type AdjustmentTaxRow = { id: string; ecf_type: string; itbis: number; currency: Currency; original_invoice_id: string };
 type AdjustmentInvoiceRateRow = { id: string; sale_orders: { exchange_rate: number | null } | null };
-type SupplierDocumentTaxRow = { id: string; currency: Currency; exchange_rate: number; itbis_facturado: number; itbis_to_cost: number; itbis_proportionality: number; itbis_perceived: number; isr_perceived: number };
+type SupplierDocumentTaxRow = { id: string; ncf: string; document_kind: string; currency: Currency; exchange_rate: number; itbis_facturado: number; itbis_to_cost: number; itbis_proportionality: number; itbis_perceived: number; isr_perceived: number };
 type SupplierRetentionRow = { id: string; payment_id: string | null; exchange_rate: number; itbis_retained: number; isr_retention_type: number | null; isr_retained: number; supplier_tax_documents: { currency: Currency } | null };
 type AmortizationTaxRow = { id: string; itbis_retained: number; currency: Currency; receivables: { sale_orders: { exchange_rate: number | null } | null } | null };
 type ForeignRetentionRow = { id: string; payment_id: string | null; currency: Currency; exchange_rate: number; isr_retention_type: number | null; isr_retained: number };
@@ -69,7 +69,7 @@ export default async function DeclaracionesPage({ searchParams }: { searchParams
       .order("id")
       .range(from, to), PAGE_SIZE, MAX_ROWS, { failOnIncomplete: true }),
     readPaginatedRows<SupplierDocumentTaxRow>((from, to) => supabase.from("supplier_tax_documents")
-      .select("id, currency, exchange_rate, itbis_facturado, itbis_to_cost, itbis_proportionality, itbis_perceived, isr_perceived")
+      .select("id, ncf, document_kind, currency, exchange_rate, itbis_facturado, itbis_to_cost, itbis_proportionality, itbis_perceived, isr_perceived")
       .eq("dealer_id", dealerId)
       .eq("record_status", "active")
       .gte("issue_date", startDate)
@@ -150,17 +150,33 @@ export default async function DeclaracionesPage({ searchParams }: { searchParams
   };
   let it1Values = emptyIt1;
   let it1Error: string | null = null;
+  const hasUnclassifiedCreditNote = documents.some((row) =>
+    row.document_kind === "invoice" && (row.ncf.startsWith("B04") || row.ncf.startsWith("E34"))
+  );
   try {
+    if (hasUnclassifiedCreditNote) {
+      throw new Error("Hay notas B04/E34 activas clasificadas como factura en este período. Contabilidad debe conciliarlas y obtener aprobación antes de calcular o presentar el IT-1; no se reclasificaron automáticamente.");
+    }
+    const purchaseItbis = computePurchaseItbis(documents.map((row) => ({
+      id: row.id,
+      documentKind: row.document_kind,
+      currency: row.currency,
+      exchangeRate: row.exchange_rate,
+      itbisFacturado: row.itbis_facturado,
+      itbisToCost: row.itbis_to_cost,
+      itbisProportionality: row.itbis_proportionality,
+      itbisPerceived: row.itbis_perceived
+    })));
     it1Values = {
       itbisVentas: computeSalesItbis({
         invoices: invoices.map((row) => ({ id: row.id, itbis: row.itbis, currency: row.currency, exchangeRate: row.sale_orders?.exchange_rate ?? null })),
         rejectedInvoiceIds: new Set(rejectedTransmissions.map((row) => row.invoice_id)),
         adjustments: adjustments.map((row) => ({ id: row.id, ecfType: row.ecf_type === "E34" ? "E34" as const : "E33" as const, itbis: Number(row.itbis), currency: row.currency, exchangeRate: adjustmentRates.get(row.original_invoice_id) ?? null }))
       }),
-      itbisComprasFacturado: sum(documents, (row) => convertTaxAmountToDop(row.itbis_facturado, row.currency, row.exchange_rate, `Compra ${row.id}`)),
-      itbisLlevadoAlCosto: sum(documents, (row) => convertTaxAmountToDop(row.itbis_to_cost, row.currency, row.exchange_rate, `Compra ${row.id}`)),
-      itbisProporcionalidad: sum(documents, (row) => convertTaxAmountToDop(row.itbis_proportionality, row.currency, row.exchange_rate, `Compra ${row.id}`)),
-      itbisPercibido: sum(documents, (row) => convertTaxAmountToDop(row.itbis_perceived, row.currency, row.exchange_rate, `Compra ${row.id}`)),
+      itbisComprasFacturado: purchaseItbis.facturado,
+      itbisLlevadoAlCosto: purchaseItbis.llevadoAlCosto,
+      itbisProporcionalidad: purchaseItbis.proporcionalidad,
+      itbisPercibido: purchaseItbis.percibido,
       itbisRetenidoPorTerceros: sum(amortizations, (row) => convertTaxAmountToDop(row.itbis_retained, row.currency, row.receivables?.sale_orders?.exchange_rate ?? null, `Cobro ${row.id}`))
     };
   } catch (error) {

@@ -87,6 +87,21 @@ describe("JournalEntryPanel", () => {
     )).toBe(true);
   });
 
+  it.each(["petty_cash_disbursement", "petty_cash_replenishment"])("muestra el asiento de caja chica (%s)", async (sourceType) => {
+    fetchJournalEntriesMock.mockResolvedValue([{
+      entries: [{ ...entry, sourceType, sourceId: "petty-1" }],
+      reversalOf: null,
+      events: []
+    }]);
+    const panel = await JournalEntryPanel({
+      sources: [{ sourceType, sourceId: "petty-1" }],
+      journalHref: "/accounting/journal"
+    });
+
+    expect(panel).not.toBeNull();
+    expect(treeText(panel)).toContain("Asiento contable");
+  });
+
   it("muestra el asiento de un movimiento manual de banco o caja (cargo o crédito bancario)", async () => {
     fetchJournalEntriesMock.mockResolvedValue([{
       entries: [{ ...entry, sourceType: "manual_transaction", sourceId: "transaction-1" }],

@@ -72,6 +72,8 @@ describe("origen del asiento", () => {
   it("etiquetas conocidas y desconocidas", () => {
     expect(sourceTypeLabel("invoice_revenue")).toBe("Factura de venta");
     expect(sourceTypeLabel("manual_transaction")).toBe("Movimiento de banco o caja");
+    expect(sourceTypeLabel("petty_cash_disbursement")).toBe("Vale de caja chica");
+    expect(sourceTypeLabel("petty_cash_replenishment")).toBe("Reposición de caja chica");
     expect(sourceTypeLabel(null)).toBe("Manual");
     expect(sourceTypeLabel("otro_origen")).toBe("otro_origen");
   });
