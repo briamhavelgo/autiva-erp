@@ -491,6 +491,9 @@ select is(
 
 -- El saldo agregado incluye todas las notas, pero excluye las anuladas y
 -- permanece aislado al dealer aunque exceda las 100 filas visibles en ficha.
+insert into public.suppliers (id, dealer_id, name) values
+  ('c4e07707-0000-4000-8000-000000000304', 'c4e07707-0000-4000-8000-000000000001', 'Proveedor saldo');
+
 insert into public.supplier_tax_documents (
   id, dealer_id, supplier_id, supplier_name, supplier_document_type, supplier_document_enc,
   supplier_document_hash, ncf, modified_ncf, issue_date, expense_type, amount_services,
@@ -498,7 +501,7 @@ insert into public.supplier_tax_documents (
 )
 select
   md5('supplier-credit-balance-' || n)::uuid, 'c4e07707-0000-4000-8000-000000000001',
-  'c4e07707-0000-4000-8000-000000000301', 'Proveedor uno', 1, 'enc-balance-' || n,
+  'c4e07707-0000-4000-8000-000000000304', 'Proveedor saldo', 1, 'enc-balance-' || n,
   'hash-balance-' || n, 'B04' || lpad(n::text, 10, '0'), 'B0100000601', '2026-11-23', 2, 1,
   'c4e07707/606/balance-' || n || '.pdf', 'application/pdf', 'DOP', 1, 4,
   'c4e07707-0000-4000-8000-000000000010'
@@ -509,11 +512,11 @@ insert into public.supplier_tax_documents (
   supplier_document_hash, ncf, modified_ncf, issue_date, expense_type, amount_services,
   source_file_path, source_mime, currency, exchange_rate, default_payment_form, created_by
 ) values
-  ('c4e07707-0000-4000-8000-000000000606', 'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000301',
-   'Proveedor uno', 1, 'enc-balance-active', 'hash-balance-active', 'B0400000602', 'B0100000601', '2026-11-23', 2, 10.02,
+  ('c4e07707-0000-4000-8000-000000000606', 'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000304',
+   'Proveedor saldo', 1, 'enc-balance-active', 'hash-balance-active', 'B0400000602', 'B0100000601', '2026-11-23', 2, 10.02,
    'c4e07707/606/balance-active.pdf', 'application/pdf', 'DOP', 1, 4, 'c4e07707-0000-4000-8000-000000000010'),
-  ('c4e07707-0000-4000-8000-000000000607', 'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000301',
-   'Proveedor uno', 1, 'enc-balance-usd', 'hash-balance-usd', 'B0400000603', 'B0100000601', '2026-11-23', 2, 2.35,
+  ('c4e07707-0000-4000-8000-000000000607', 'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000304',
+   'Proveedor saldo', 1, 'enc-balance-usd', 'hash-balance-usd', 'B0400000603', 'B0100000601', '2026-11-23', 2, 2.35,
    'c4e07707/606/balance-usd.pdf', 'application/pdf', 'USD', 1, 4, 'c4e07707-0000-4000-8000-000000000010'),
   ('c4e07707-0000-4000-8000-000000000608', 'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000302',
    'Proveedor dos', 1, 'enc-other-supplier', 'hash-other-supplier', 'B0400000604', 'B0100000601', '2026-11-23', 2, 77.78,
@@ -522,10 +525,14 @@ insert into public.supplier_tax_documents (
    'Proveedor ajeno', 1, 'enc-foreign-dealer', 'hash-foreign-dealer', 'B0400000605', 'B0100000601', '2026-11-23', 2, 0,
    'c4e07707/606/foreign-dealer.pdf', 'application/pdf', 'DOP', 1, 4, 'c4e07707-0000-4000-8000-000000000010');
 
+insert into public.payables (id, dealer_id, supplier_id, description, amount, currency, status) values
+  ('c4e07707-0000-4000-8000-000000000505', 'c4e07707-0000-4000-8000-000000000001',
+   'c4e07707-0000-4000-8000-000000000304', 'Saldo de nota', 100, 'DOP', 'open');
+
 select public.apply_supplier_credit_note(
   'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000010',
   'c4e07707-0000-4000-8000-000000000a07', 'c4e07707-0000-4000-8000-000000000606',
-  'c4e07707-0000-4000-8000-000000000501', 10.01, '2026-11-23', null
+  'c4e07707-0000-4000-8000-000000000505', 10.01, '2026-11-23', null
 );
 
 select public.void_supplier_tax_document(
@@ -537,14 +544,14 @@ set local role authenticated;
 set local request.jwt.claim.sub = 'c4e07707-0000-4000-8000-000000000010';
 select is(
   (select available_amount from public.get_supplier_credit_note_balances(
-    'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000301'
+    'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000304'
   ) where currency = 'DOP'),
   100.01::numeric,
   'el saldo suma todas las notas activas, aplica centavos y excluye anuladas y otros proveedores'
 );
 select is(
   (select available_amount from public.get_supplier_credit_note_balances(
-    'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000301'
+    'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000304'
   ) where currency = 'USD'),
   2.35::numeric,
   'el saldo se agrupa por moneda'
@@ -552,7 +559,7 @@ select is(
 select is(
   (select applied_amount || ':' || available_amount
    from public.get_supplier_credit_note_balances(
-     'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000301',
+     'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000304',
      array['c4e07707-0000-4000-8000-000000000606'::uuid]
    ) where note_id = 'c4e07707-0000-4000-8000-000000000606'),
   '10.01:0.01',
@@ -568,7 +575,7 @@ select is(
 );
 select is(
   (select count(*) from public.get_supplier_credit_note_balances(
-    'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000301',
+    'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000304',
     array['c4e07707-0000-4000-8000-000000000608'::uuid]
   ) where note_id is not null),
   0::bigint,
@@ -577,7 +584,7 @@ select is(
 select is(
   (select count(*) from public.get_supplier_credit_note_balances(
     'c4e07707-0000-4000-8000-000000000001',
-    'c4e07707-0000-4000-8000-000000000301',
+    'c4e07707-0000-4000-8000-000000000304',
     array['c4e07707-0000-4000-8000-000000000606'::uuid], true
   )),
   1::bigint,
@@ -586,7 +593,7 @@ select is(
 select is(
   (select count(*) from public.get_supplier_credit_note_balances(
     'c4e07707-0000-4000-8000-000000000001',
-    'c4e07707-0000-4000-8000-000000000301',
+    'c4e07707-0000-4000-8000-000000000304',
     array(select md5('credit-note-batch-' || n)::uuid from generate_series(1, 1001) n)
       || array['c4e07707-0000-4000-8000-000000000606'::uuid],
     true
