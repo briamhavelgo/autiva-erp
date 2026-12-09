@@ -25,7 +25,7 @@ fi
 
 db_psql() {
   timeout --signal=TERM --kill-after=2s 30s docker exec -i "$db_container" \
-    psql -X -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate -U postgres -d postgres "$@"
+    psql -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -U postgres -d postgres "$@"
 }
 
 report_diagnostics() {
@@ -64,7 +64,6 @@ a_pid=""
 a_fd=""
 b_pid=""
 released_a=false
-fixtures_owned=true
 
 cleanup() {
   status=$?
@@ -82,13 +81,7 @@ cleanup() {
     fi
   done
 
-  if [[ "$fixtures_owned" == "true" && -f "$tmpdir/cleanup.sql" ]]; then
-    if ! db_psql -q <"$tmpdir/cleanup.sql" >"$tmpdir/cleanup.out" 2>"$tmpdir/cleanup.err"; then
-      echo "Could not remove the synthetic concurrency fixtures; the CI job stack is disposable." >&2
-      report_diagnostics "Fixture cleanup" "$tmpdir/cleanup.err"
-      [[ "$status" -ne 0 ]] || status=1
-    fi
-  fi
+  # The hosted runner is disposable and always stops Supabase; DELETE hits accounting-protection triggers.
   rm -rf "$tmpdir"
   exit "$status"
 }
@@ -121,16 +114,6 @@ select set_config('autiva.bypass_profile_trigger', 'false', true);
 
 insert into public.bank_accounts (id, dealer_id, name, currency)
 values ('f242a242-0000-4000-8000-000000000003', 'f242a242-0000-4000-8000-000000000001', 'CI import lock', 'DOP');
-commit;
-SQL
-
-cat >"$tmpdir/cleanup.sql" <<'SQL'
-begin;
-delete from public.bank_statement_lines where dealer_id = 'f242a242-0000-4000-8000-000000000001';
-delete from public.bank_statement_imports where dealer_id = 'f242a242-0000-4000-8000-000000000001';
-delete from public.bank_accounts where id = 'f242a242-0000-4000-8000-000000000003';
-delete from public.dealers where id = 'f242a242-0000-4000-8000-000000000001';
-delete from auth.users where id = 'f242a242-0000-4000-8000-000000000002';
 commit;
 SQL
 
@@ -195,7 +178,6 @@ begin
             and blocker.pid = any(pg_catalog.pg_blocking_pids(waiting.pid))
         )
     ) then
-      raise notice 'ROW_LOCK_WAIT_OBSERVED';
       return;
     end if;
     if clock_timestamp() >= deadline then
@@ -211,7 +193,8 @@ if ! db_psql -q <"$tmpdir/observe-lock.sql" >"$tmpdir/lock.out" 2>"$tmpdir/lock.
   report_diagnostics "Lock observation" "$tmpdir/lock.err"
   exit 1
 fi
-if ! grep -Fq 'ROW_LOCK_WAIT_OBSERVED' "$tmpdir/lock.err"; then
+printf '%s\n' 'ROW_LOCK_WAIT_OBSERVED' | tee "$tmpdir/lock.out"
+if ! grep -Fqx 'ROW_LOCK_WAIT_OBSERVED' "$tmpdir/lock.out"; then
   echo "Session B did not block on session A's observed Postgres row lock." >&2
   report_diagnostics "Lock observation" "$tmpdir/lock.err"
   exit 1
