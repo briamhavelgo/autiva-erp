@@ -95,6 +95,8 @@ export const SOURCE_TYPE_LABELS: Record<string, string> = {
   commission_paid: "Comisión pagada",
   manual_transaction: "Movimiento de banco o caja",
   transaction_transfer: "Transferencia interna",
+  petty_cash_disbursement: "Vale de caja chica",
+  petty_cash_replenishment: "Reposición de caja chica",
   credit_note: "Nota de crédito",
   debit_note: "Nota de débito",
   opening_import: "Apertura importada",
