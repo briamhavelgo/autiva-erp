@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   serverFrom: vi.fn(),
+  adminFrom: vi.fn(),
   logAudit: vi.fn(),
   revalidatePath: vi.fn()
 }));
@@ -12,7 +13,7 @@ vi.mock("@autiva/database", () => ({
   createSupabaseServerClient: vi.fn(async () => ({ from: mocks.serverFrom }))
 }));
 vi.mock("@autiva/database/supabase-admin", () => ({
-  createSupabaseAdminClient: () => ({ rpc: mocks.rpc })
+  createSupabaseAdminClient: () => ({ rpc: mocks.rpc, from: mocks.adminFrom })
 }));
 vi.mock("@autiva/auth", () => ({ logAudit: mocks.logAudit }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -29,10 +30,12 @@ const CREDITO = "2026-12-09,CREDITO CENTAVOS,REF-2,,99.99,";
 
 function setup({
   account = { id: "bank-1", currency: "DOP" },
-  rpc = { data: null, error: null }
+  rpc = { data: null, error: null },
+  savedImport = { data: { total_lines: 1 }, error: null }
 }: {
   account?: { id: string; currency: string } | null;
-  rpc?: { data: unknown; error: { message: string } | null };
+  rpc?: { data: unknown; error: { message: string; code?: string } | null };
+  savedImport?: { data: { total_lines: number } | null; error: { message: string } | null };
 } = {}) {
   const accountQuery = {
     select: vi.fn(),
@@ -43,7 +46,15 @@ function setup({
   accountQuery.eq.mockReturnValue(accountQuery);
   mocks.serverFrom.mockReturnValue(accountQuery);
   mocks.rpc.mockResolvedValue(rpc);
-  return { accountQuery };
+  const savedImportQuery = {
+    select: vi.fn(),
+    eq: vi.fn(),
+    maybeSingle: vi.fn().mockResolvedValue(savedImport)
+  };
+  savedImportQuery.select.mockReturnValue(savedImportQuery);
+  savedImportQuery.eq.mockReturnValue(savedImportQuery);
+  mocks.adminFrom.mockReturnValue(savedImportQuery);
+  return { accountQuery, savedImportQuery };
 }
 
 function form(content: string, bankAccountId = "bank-1") {
@@ -53,16 +64,8 @@ function form(content: string, bankAccountId = "bank-1") {
   return data;
 }
 
-function successfulRpc(content: string, counts = { totalLines: 1, skippedExistingLines: 1 }) {
-  return {
-    data: {
-      success: "Extracto importado (1 líneas nuevas; 1 ya estaban importadas)",
-      importId: "import-new",
-      fileSha256: createHash("sha256").update(content, "utf8").digest("hex"),
-      ...counts
-    },
-    error: null
-  };
+function successfulRpc() {
+  return { data: "import-new", error: null };
 }
 
 describe("importar extracto bancario mediante RPC atómico", () => {
@@ -70,40 +73,46 @@ describe("importar extracto bancario mediante RPC atómico", () => {
     vi.clearAllMocks();
     const { accountQuery } = setup();
     const content = [HEADER, CARGO, CREDITO].join("\n");
-    mocks.rpc.mockResolvedValue(successfulRpc(content));
+    mocks.rpc.mockResolvedValue(successfulRpc());
 
     const result = await importBankStatementAction({}, form(content));
 
-    expect(result).toEqual({ success: "Extracto importado (1 líneas nuevas; 1 ya estaban importadas)" });
+    expect(result).toEqual({ success: "Extracto importado (1 nueva; 1 omitida por duplicado)" });
     expect(mocks.serverFrom).toHaveBeenCalledExactlyOnceWith("bank_accounts");
     expect(accountQuery.eq.mock.calls).toEqual([
       ["id", "bank-1"],
       ["dealer_id", "dealer-1"]
     ]);
-    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("import_bank_statement", expect.objectContaining({
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("import_bank_statement_atomic", expect.objectContaining({
       p_dealer_id: "dealer-1",
+      p_actor_id: "user-1",
       p_bank_account_id: "bank-1",
       p_file_name: "extracto.csv",
-      p_file_content: content,
-      p_currency: "DOP",
+      p_file_sha256: createHash("sha256").update(content, "utf8").digest("hex"),
       p_timezone: "America/Santo_Domingo",
-      p_imported_by: "user-1"
+    }));
+    expect(mocks.adminFrom).toHaveBeenCalledExactlyOnceWith("bank_statement_imports");
+    const [, savedIdFilter] = mocks.adminFrom.mock.results[0]!.value.eq.mock.calls[0]!;
+    const [, savedDealerFilter] = mocks.adminFrom.mock.results[0]!.value.eq.mock.calls[1]!;
+    expect([savedIdFilter, savedDealerFilter]).toEqual(["import-new", "dealer-1"]);
+    expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({
+      meta: expect.objectContaining({ total_lines: 1 })
     }));
     const [, rpcArgs] = mocks.rpc.mock.calls[0]!;
     expect(rpcArgs.p_lines).toHaveLength(2);
     expect(rpcArgs.p_lines[0]).toMatchObject({
-      lineNo: 1,
+      line_no: 1,
       description: "CARGO CENTAVOS",
       reference: "REF-1",
-      debitCents: 5555,
-      creditCents: 0
+      debit_cents: 5555,
+      credit_cents: 0
     });
     expect(rpcArgs.p_lines[1]).toMatchObject({
-      lineNo: 2,
+      line_no: 2,
       description: "CREDITO CENTAVOS",
       reference: "REF-2",
-      debitCents: 0,
-      creditCents: 9999
+      debit_cents: 0,
+      credit_cents: 9999
     });
     expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({
       action: "create",
@@ -113,7 +122,6 @@ describe("importar extracto bancario mediante RPC atómico", () => {
       meta: expect.objectContaining({
         bank_account_id: "bank-1",
         total_lines: 1,
-        skipped_existing_lines: 1,
         file_sha256: createHash("sha256").update(content, "utf8").digest("hex")
       })
     }));
@@ -124,14 +132,14 @@ describe("importar extracto bancario mediante RPC atómico", () => {
     vi.clearAllMocks();
     setup({
       rpc: {
-        data: { error: "Este extracto ya fue importado previamente para la cuenta seleccionada (SHA-256 duplicado)." },
-        error: null
+        data: null,
+        error: { code: "23505", message: "internal duplicate details" }
       }
     });
 
     const result = await importBankStatementAction({}, form([HEADER, CARGO].join("\n")));
 
-    expect(result).toEqual({ error: "Este extracto ya fue importado previamente para la cuenta seleccionada (SHA-256 duplicado)." });
+    expect(result).toEqual({ error: "Este extracto ya fue importado previamente para la cuenta seleccionada." });
     expect(mocks.rpc).toHaveBeenCalledOnce();
     expect(mocks.logAudit).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
@@ -141,14 +149,14 @@ describe("importar extracto bancario mediante RPC atómico", () => {
     vi.clearAllMocks();
     setup({
       rpc: {
-        data: { error: "Todas las líneas de este extracto ya estaban importadas para la cuenta seleccionada." },
-        error: null
+        data: null,
+        error: { code: "P0003", message: "internal no-new-lines details" }
       }
     });
 
     const result = await importBankStatementAction({}, form([HEADER, CARGO].join("\n")));
 
-    expect(result).toEqual({ error: "Todas las líneas de este extracto ya estaban importadas para la cuenta seleccionada." });
+    expect(result).toEqual({ error: "El extracto no contiene líneas nuevas para importar." });
     expect(mocks.rpc).toHaveBeenCalledOnce();
     expect(mocks.logAudit).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
@@ -156,7 +164,7 @@ describe("importar extracto bancario mediante RPC atómico", () => {
 
   it("no expone errores internos de la RPC", async () => {
     vi.clearAllMocks();
-    setup({ rpc: { data: null, error: { message: "permission denied on bank_statement_lines" } } });
+    setup({ rpc: { data: null, error: { code: "XX000", message: "permission denied on bank_statement_lines" } } });
 
     const result = await importBankStatementAction({}, form([HEADER, CARGO].join("\n")));
 
@@ -165,9 +173,25 @@ describe("importar extracto bancario mediante RPC atómico", () => {
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
+  it("si falla la lectura del total después de guardar, informa éxito sin conteos ni reintento", async () => {
+    vi.clearAllMocks();
+    const content = [HEADER, CARGO, CREDITO].join("\n");
+    setup({
+      rpc: successfulRpc(),
+      savedImport: { data: null, error: { message: "read failed" } }
+    });
+
+    const result = await importBankStatementAction({}, form(content));
+
+    expect(result).toEqual({ success: "Extracto importado." });
+    expect(mocks.rpc).toHaveBeenCalledOnce();
+    expect(mocks.logAudit).toHaveBeenCalledOnce();
+    expect(mocks.revalidatePath).toHaveBeenCalledOnce();
+  });
+
   it("rechaza una respuesta exitosa incompleta sin confiar en su forma", async () => {
     vi.clearAllMocks();
-    setup({ rpc: { data: { success: "Importado" }, error: null } });
+    setup({ rpc: { data: null, error: null } });
 
     const result = await importBankStatementAction({}, form([HEADER, CARGO].join("\n")));
 
