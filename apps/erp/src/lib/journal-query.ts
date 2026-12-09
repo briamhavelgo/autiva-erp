@@ -248,8 +248,22 @@ export async function resolveSources(
   }
   for (const type of ["commission_accrued", "commission_paid"]) {
     for (const batch of chunks(byType.get(type) ?? [])) {
-      const { data } = await supabase.from("commissions").select("id, sale_order_id").eq("dealer_id", dealerId).in("id", batch);
-      for (const row of data ?? []) orderOf.set(key(type, row.id as string), { orderId: (row.sale_order_id as string | null) ?? null, reference: null });
+      const { data } = await supabase.from("commissions").select("id, sale_order_id, payment_source_id").eq("dealer_id", dealerId).or(`id.in.(${batch.join(",")}),payment_source_id.in.(${batch.join(",")})`);
+      for (const row of data ?? []) {
+        const sourceKey = type === "commission_paid" && row.payment_source_id ? (row.payment_source_id as string) : (row.id as string);
+        orderOf.set(key(type, sourceKey), { orderId: (row.sale_order_id as string | null) ?? null, reference: null });
+      }
+    }
+  }
+  for (const batch of chunks(byType.get("consignment_settlement_payment") ?? [])) {
+    const { data } = await supabase
+      .from("consignment_settlement_payments")
+      .select("id, consignment_settlements(sale_order_id)")
+      .eq("dealer_id", dealerId)
+      .in("id", batch);
+    for (const row of data ?? []) {
+      const settlement = Array.isArray(row.consignment_settlements) ? row.consignment_settlements[0] : row.consignment_settlements;
+      orderOf.set(key("consignment_settlement_payment", row.id as string), { orderId: (settlement?.sale_order_id as string | null) ?? null, reference: null });
     }
   }
 

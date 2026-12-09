@@ -46,6 +46,7 @@ export const EVENT_TYPE_LABELS: Record<string, string> = {
   supplier_payment_withholding: "Pago a proveedor con retención",
   customer_collection: "Cobro de cliente",
   consignment_sale: "Venta en consignación",
+  consignment_settlement_payment: "Pago a propietario de consignación",
   commission_accrued: "Comisión devengada",
   commission_paid: "Comisión pagada",
   interest_income: "Ingreso por interés",
@@ -64,6 +65,7 @@ export const EVENT_SOURCE_LABELS: Record<string, string> = {
   supplier_payment: "Pago a proveedor",
   customer_collection: "Cobro de cliente",
   consignment: "Consignación",
+  consignment_settlement_payment: "Pago a propietario de consignación",
   commission: "Comisión",
   transfer: "Transferencia"
 };

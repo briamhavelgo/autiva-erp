@@ -20,6 +20,7 @@ import {
   toggleCashBoxActiveAction,
   transferFundsAction,
   updateCashBoxAction,
+  voidCommissionPaymentAction,
   voidReceiptAction,
   voidSupplierBatchAction,
   voidSupplierPaymentAction,
@@ -1361,16 +1362,130 @@ export function TransferDialog({ options, today }: { options: TransferOption[]; 
   );
 }
 
-export function CommissionPayButton({ commissionId }: { commissionId: string }) {
-  const pay = useToastAction(payCommissionAction);
+export function CommissionPayButton({
+  commission,
+  cashBoxes,
+  bankAccounts,
+  today
+}: {
+  commission: { id: string; salesperson: string | null; order_no: string | null; amount: number; currency: string };
+  cashBoxes: CashBoxOption[];
+  bankAccounts: { id: string; name: string; currency: string }[];
+  today: string;
+}) {
+  const [method, setMethod] = useState<"cash" | "transfer" | "check">("cash");
+  const boxes = cashBoxes.filter((b) => b.currency === commission.currency);
+  const banks = bankAccounts.filter((b) => b.currency === commission.currency);
+  const prefix = `comm-pay-${commission.id}`;
+  const label = [commission.salesperson, commission.order_no].filter(Boolean).join(" · ") || "vendedor";
+
   return (
-    <ConfirmDialog
-      title="Marcar comisión como pagada"
-      description="Registra la liquidación de la comisión al vendedor. Queda en la auditoría y no se puede deshacer."
-      confirmLabel="Marcar pagada"
-      action={pay.submit}
-      hiddenInputs={[{ name: "commission_id", value: commissionId }]}
-      trigger={<Button type="button" size="sm" variant="outline" disabled={pay.pending}>Pagar</Button>}
-    />
+    <FormDialog
+      title="Pagar comisión"
+      description={`Registra el pago de ${fmtMoney(commission.amount, commission.currency)} a ${label} desde una caja abierta o cuenta bancaria.`}
+      submitLabel="Registrar pago"
+      action={payCommissionAction}
+      hiddenInputs={[{ name: "commission_id", value: commission.id }]}
+      trigger={<Button type="button" size="sm" variant="outline">Pagar</Button>}
+    >
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-2">
+            <Label htmlFor={`${prefix}-date`}>Fecha *</Label>
+            <Input id={`${prefix}-date`} name="payment_date" type="date" max={today} defaultValue={today} required />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor={`${prefix}-method`}>Medio *</Label>
+            <Select name="method" value={method} onValueChange={(v) => setMethod(v as "cash" | "transfer" | "check")}>
+              <SelectTrigger id={`${prefix}-method`}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="cash">Efectivo (caja)</SelectItem>
+                <SelectItem value="transfer">Transferencia (banco)</SelectItem>
+                <SelectItem value="check">Cheque (banco)</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        {method === "cash" ? (
+          <div className="grid gap-2">
+            <Label htmlFor={`${prefix}-box`}>Caja *</Label>
+            <Select name="cash_box_id" required>
+              <SelectTrigger id={`${prefix}-box`}><SelectValue placeholder="Selecciona una caja" /></SelectTrigger>
+              <SelectContent>
+                {boxes.length ? boxes.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>) : <SelectEmpty>No hay cajas abiertas en {commission.currency}.</SelectEmpty>}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : (
+          <div className="grid gap-2">
+            <Label htmlFor={`${prefix}-bank`}>Cuenta bancaria *</Label>
+            <Select name="bank_account_id" required>
+              <SelectTrigger id={`${prefix}-bank`}><SelectValue placeholder="Selecciona una cuenta" /></SelectTrigger>
+              <SelectContent>
+                {banks.length ? banks.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>) : <SelectEmpty>No hay cuentas activas en {commission.currency}.</SelectEmpty>}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+        {commission.currency === "USD" ? (
+          <div className="grid gap-2">
+            <Label htmlFor={`${prefix}-rate`}>Tasa DOP por USD *</Label>
+            <Input id={`${prefix}-rate`} name="exchange_rate" type="number" min="0.000001" step="0.000001" required />
+          </div>
+        ) : null}
+        <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-2">
+            <Label htmlFor={`${prefix}-ref`}>Referencia</Label>
+            <Input id={`${prefix}-ref`} name="reference" maxLength={120} />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor={`${prefix}-note`}>Nota</Label>
+            <Input id={`${prefix}-note`} name="note" maxLength={500} />
+          </div>
+        </div>
+      </div>
+    </FormDialog>
+  );
+}
+
+export function VoidCommissionPaymentButton({
+  commission,
+  cashBoxes
+}: {
+  commission: { id: string; amount: number; currency: string; payment_method: string | null; cash_box_id: string | null };
+  cashBoxes: CashBoxOption[];
+}) {
+  const reversalBoxes = cashBoxes.filter((b) => b.currency === commission.currency);
+  const needsReversalBox = commission.payment_method === "cash"
+    && !cashBoxes.some((b) => b.id === commission.cash_box_id);
+  const prefix = `comm-void-${commission.id}`;
+
+  return (
+    <FormDialog
+      title="Anular pago de comisión"
+      description={`Reversa el pago de ${fmtMoney(commission.amount, commission.currency)} en caja o banco y su asiento contable, devolviendo la comisión a pendiente.`}
+      submitLabel="Anular pago"
+      action={voidCommissionPaymentAction}
+      hiddenInputs={[{ name: "commission_id", value: commission.id }]}
+      trigger={<Button type="button" size="sm" variant="destructive">Anular pago</Button>}
+    >
+      <div className="space-y-3">
+        {needsReversalBox ? (
+          <div className="grid gap-2">
+            <Label htmlFor={`${prefix}-box`}>Caja de reversa *</Label>
+            <Select name="reversal_cash_box_id" required>
+              <SelectTrigger id={`${prefix}-box`}><SelectValue placeholder="Selecciona una caja abierta" /></SelectTrigger>
+              <SelectContent>
+                {reversalBoxes.length ? reversalBoxes.map((b) => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>) : <SelectEmpty>No hay cajas abiertas en {commission.currency}.</SelectEmpty>}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
+        <div className="grid gap-2">
+          <Label htmlFor={`${prefix}-reason`}>Motivo de anulación *</Label>
+          <Input id={`${prefix}-reason`} name="reason" minLength={5} maxLength={500} required />
+        </div>
+      </div>
+    </FormDialog>
   );
 }

@@ -13,6 +13,7 @@ const EVENT_LABELS: Record<string, string> = {
   sale_cash: "Venta al contado",
   sale_credit: "Venta a crédito",
   consignment_sale: "Venta en consignación",
+  consignment_settlement_payment: "Pago a propietario de consignación",
   source_reversal: "Reverso",
   cost_of_sale: "Costo de venta",
   payment_collection: "Cobro",

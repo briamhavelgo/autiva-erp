@@ -29,8 +29,25 @@ values
   ('b9444444-4444-4444-8444-000000000112', 'b9444444-4444-4444-8444-000000000001', '1100-C', 'Caja', 'asset'),
   ('b9444444-4444-4444-8444-000000000113', 'b9444444-4444-4444-8444-000000000001', '4200', 'Ingresos por interés', 'income');
 
+insert into auth.users (
+  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+  confirmation_token, recovery_token, email_change_token_new, email_change,
+  phone_change_token, email_change_token_current, reauthentication_token,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+) values (
+  '00000000-0000-0000-0000-000000000000', 'b9444444-4444-4444-8444-000000000011',
+  'authenticated', 'authenticated', 'posting-fin@example.test', '', now(), '', '', '', '', '', '', '',
+  '{"provider":"email","providers":["email"]}', '{"full_name":"Posting Fin"}', now(), now()
+);
+select set_config('autiva.bypass_profile_trigger', 'true', true);
+update public.profiles set dealer_id = 'b9444444-4444-4444-8444-000000000001', role = 'finance'
+where id = 'b9444444-4444-4444-8444-000000000011';
+select set_config('autiva.bypass_profile_trigger', 'false', true);
+
 insert into public.bank_accounts (id, dealer_id, name, currency)
 values ('b9444444-4444-4444-8444-000000000701', 'b9444444-4444-4444-8444-000000000001', 'Banco Posting', 'DOP');
+insert into public.cash_boxes (id, dealer_id, name, currency, balance, opening_balance, open_at)
+values ('b9444444-4444-4444-8444-000000000702', 'b9444444-4444-4444-8444-000000000001', 'Caja Posting', 'DOP', 5000, 5000, now());
 
 insert into public.accounting_periods (dealer_id, name, starts_on, ends_on, status)
 values ('b9444444-4444-4444-8444-000000000001', '2026', '2026-01-01', '2026-12-31', 'open');
@@ -395,8 +412,16 @@ select is(
   'posted',
   'commission accrual trigger posts the expense'
 );
-update public.commissions set status = 'paid', paid_at = now()
-where id = 'b9444444-4444-4444-8444-000000000603';
+set local role service_role;
+select public.pay_commission(
+  'b9444444-4444-4444-8444-000000000001',
+  'b9444444-4444-4444-8444-000000000011',
+  'b9444444-4444-4444-8444-000000000603',
+  '2026-11-11',
+  'cash',
+  'b9444444-4444-4444-8444-000000000702'
+);
+reset role;
 select is(
   (select status from public.journal_entries where source_type = 'commission_paid' and source_id = 'b9444444-4444-4444-8444-000000000603'),
   'posted',

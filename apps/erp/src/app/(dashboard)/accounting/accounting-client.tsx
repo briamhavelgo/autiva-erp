@@ -133,7 +133,7 @@ interface AccountingEvent {
 
 const EVENT_TYPES = [
   "sale_credit", "sale_cash", "cost_of_sale", "purchase_credit",
-  "supplier_payment_withholding", "customer_collection", "consignment_sale",
+  "supplier_payment_withholding", "customer_collection", "consignment_sale", "consignment_settlement_payment",
   "commission_accrued", "commission_paid", "interest_income", "transfer", "credit_note",
   "supplier_advance", "supplier_advance_application", "supplier_credit_note"
 ];

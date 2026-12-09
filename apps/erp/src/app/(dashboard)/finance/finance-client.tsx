@@ -23,6 +23,7 @@ import {
   RecordSupplierBatchPayment,
   ReceiptDialog,
   TransferDialog,
+  VoidCommissionPaymentButton,
   VoidTransactionButton,
   VoidTransferButton,
   PostTransactionButton,
@@ -118,6 +119,13 @@ export interface CommissionRow {
   currency: string;
   status: string;
   created_at: string;
+  payment_method: string | null;
+  payment_date: string | null;
+  cash_box_id: string | null;
+  bank_account_id: string | null;
+  payment_reference: string | null;
+  payment_note: string | null;
+  void_reason: string | null;
 }
 
 export interface PayableRow {
@@ -409,7 +417,12 @@ const receivableColumns = (role: string, cashBoxes: CashBoxOption[], bankAccount
   }
 ];
 
-const commissionColumns = (role: string): Column<CommissionRow>[] => [
+const commissionColumns = (
+  role: string,
+  cashBoxes: CashBoxOption[],
+  bankAccounts: BankAccountOption[],
+  today: string
+): Column<CommissionRow>[] => [
   {
     key: "order_no",
     header: "Orden",
@@ -432,12 +445,22 @@ const commissionColumns = (role: string): Column<CommissionRow>[] => [
     header: "Estado",
     sortValue: (c) => c.status,
     cell: (c) => (
-      <StatusBadge
-        value={c.status}
-        variants={{ paid: "success", pending: "warning" }}
-        labels={{ paid: "Pagada", pending: "Pendiente" }}
-        fallback="outline"
-      />
+      <div className="space-y-1">
+        <StatusBadge
+          value={c.status}
+          variants={{ paid: "success", pending: "warning" }}
+          labels={{ paid: "Pagada", pending: "Pendiente" }}
+          fallback="outline"
+        />
+        {c.status === "paid" && c.payment_date ? (
+          <div className="text-[11px] text-muted-foreground">
+            {fmtDate(c.payment_date)}{c.payment_reference ? ` · Ref. ${c.payment_reference}` : ""}
+          </div>
+        ) : null}
+        {c.status === "pending" && c.void_reason ? (
+          <div className="text-[11px] text-destructive">Último pago anulado: {c.void_reason}</div>
+        ) : null}
+      </div>
     )
   },
   {
@@ -446,10 +469,17 @@ const commissionColumns = (role: string): Column<CommissionRow>[] => [
     cell: (c) =>
       c.status !== "paid" ? (
         <RoleGate role={role} module="finance">
-          <CommissionPayButton commissionId={c.id} />
+          <CommissionPayButton
+            commission={c}
+            cashBoxes={cashBoxes}
+            bankAccounts={bankAccounts}
+            today={today}
+          />
         </RoleGate>
       ) : (
-        <span className="text-xs text-muted-foreground">Pagada</span>
+        <RoleGate role={role} module="finance">
+          <VoidCommissionPaymentButton commission={c} cashBoxes={cashBoxes} />
+        </RoleGate>
       )
   }
 ];
@@ -995,7 +1025,7 @@ export function FinanceClient({
       <TabsContent value="commissions" className="space-y-4">
         <DataTable
           data={visibleCommissions}
-          columns={commissionColumns(role)}
+          columns={commissionColumns(role, cashBoxOptions, bankAccountOptions, today)}
           searchKeys={["salesperson", "order_no"]}
           searchPlaceholder="Buscar vendedor u orden…"
           emptyTitle={commissionFilter === "pending" ? "Sin comisiones pendientes" : "Sin comisiones"}
