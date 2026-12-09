@@ -42,8 +42,12 @@ export function buildAccountingCashFlowStatement(
     if (!cashAccountIds.has(line.account_id)) continue;
     const debitCents = Math.round((line.base_debit ?? line.debit) * 100);
     const creditCents = Math.round((line.base_credit ?? line.credit) * 100);
-    if (sourceTypes.get(line.entry_id) !== "transaction_transfer") {
-      movements.push({ sourceType: sourceTypes.get(line.entry_id) ?? null, debitCents, creditCents });
+    const sourceType = sourceTypes.get(line.entry_id) ?? null;
+    const isInternalTransfer = sourceType === "transaction_transfer"
+      || sourceType === "petty_cash_replenishment"
+      || sourceType === "petty_cash_replenishment:reversal";
+    if (!isInternalTransfer) {
+      movements.push({ sourceType, debitCents, creditCents });
       continue;
     }
     const transfer = transfers.get(line.entry_id) ?? { debitCents: 0, creditCents: 0 };
