@@ -509,22 +509,22 @@ insert into public.supplier_tax_documents (
   supplier_document_hash, ncf, modified_ncf, issue_date, expense_type, amount_services,
   source_file_path, source_mime, currency, exchange_rate, default_payment_form, created_by
 ) values
-  ('c4e07707-0000-4000-8000-000000000406', 'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000301',
+  ('c4e07707-0000-4000-8000-000000000606', 'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000301',
    'Proveedor uno', 1, 'enc-balance-active', 'hash-balance-active', 'B0400000602', 'B0100000601', '2026-11-23', 2, 10.02,
    'c4e07707/606/balance-active.pdf', 'application/pdf', 'DOP', 1, 4, 'c4e07707-0000-4000-8000-000000000010'),
-  ('c4e07707-0000-4000-8000-000000000407', 'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000301',
+  ('c4e07707-0000-4000-8000-000000000607', 'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000301',
    'Proveedor uno', 1, 'enc-balance-usd', 'hash-balance-usd', 'B0400000603', 'B0100000601', '2026-11-23', 2, 2.35,
    'c4e07707/606/balance-usd.pdf', 'application/pdf', 'USD', 1, 4, 'c4e07707-0000-4000-8000-000000000010'),
-  ('c4e07707-0000-4000-8000-000000000408', 'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000302',
+  ('c4e07707-0000-4000-8000-000000000608', 'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000302',
    'Proveedor dos', 1, 'enc-other-supplier', 'hash-other-supplier', 'B0400000604', 'B0100000601', '2026-11-23', 2, 77.78,
    'c4e07707/606/other-supplier.pdf', 'application/pdf', 'DOP', 1, 4, 'c4e07707-0000-4000-8000-000000000010'),
-  ('c4e07707-0000-4000-8000-000000000409', 'c4e07707-0000-4000-8000-000000000002', 'c4e07707-0000-4000-8000-000000000303',
+  ('c4e07707-0000-4000-8000-000000000609', 'c4e07707-0000-4000-8000-000000000002', 'c4e07707-0000-4000-8000-000000000303',
    'Proveedor ajeno', 1, 'enc-foreign-dealer', 'hash-foreign-dealer', 'B0400000605', 'B0100000601', '2026-11-23', 2, 0,
    'c4e07707/606/foreign-dealer.pdf', 'application/pdf', 'DOP', 1, 4, 'c4e07707-0000-4000-8000-000000000010');
 
 select public.apply_supplier_credit_note(
   'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000010',
-  'c4e07707-0000-4000-8000-000000000a07', 'c4e07707-0000-4000-8000-000000000406',
+  'c4e07707-0000-4000-8000-000000000a07', 'c4e07707-0000-4000-8000-000000000606',
   'c4e07707-0000-4000-8000-000000000501', 10.01, '2026-11-23', null
 );
 
@@ -553,8 +553,8 @@ select is(
   (select applied_amount || ':' || available_amount
    from public.get_supplier_credit_note_balances(
      'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000301',
-     array['c4e07707-0000-4000-8000-000000000406'::uuid]
-   ) where note_id = 'c4e07707-0000-4000-8000-000000000406'),
+     array['c4e07707-0000-4000-8000-000000000606'::uuid]
+   ) where note_id = 'c4e07707-0000-4000-8000-000000000606'),
   '10.01:0.01',
   'el detalle por nota refleja aplicaciones activas con precisión de centavos'
 );
@@ -569,7 +569,7 @@ select is(
 select is(
   (select count(*) from public.get_supplier_credit_note_balances(
     'c4e07707-0000-4000-8000-000000000001', 'c4e07707-0000-4000-8000-000000000301',
-    array['c4e07707-0000-4000-8000-000000000408'::uuid]
+    array['c4e07707-0000-4000-8000-000000000608'::uuid]
   ) where note_id is not null),
   0::bigint,
   'el detalle no devuelve notas de otro proveedor del mismo dealer'
@@ -578,7 +578,7 @@ select is(
   (select count(*) from public.get_supplier_credit_note_balances(
     'c4e07707-0000-4000-8000-000000000001',
     'c4e07707-0000-4000-8000-000000000301',
-    array['c4e07707-0000-4000-8000-000000000406'::uuid], true
+    array['c4e07707-0000-4000-8000-000000000606'::uuid], true
   )),
   1::bigint,
   'el modo detalle omite agregados y limita la consulta a los IDs solicitados'
@@ -588,7 +588,7 @@ select is(
     'c4e07707-0000-4000-8000-000000000001',
     'c4e07707-0000-4000-8000-000000000301',
     array(select md5('credit-note-batch-' || n)::uuid from generate_series(1, 1001) n)
-      || array['c4e07707-0000-4000-8000-000000000406'::uuid],
+      || array['c4e07707-0000-4000-8000-000000000606'::uuid],
     true
   ) where note_id is not null),
   1::bigint,
@@ -597,12 +597,12 @@ select is(
 select is(
   (select array_agg(note_id order by note_id) from public.get_supplier_credit_note_balances(
     'c4e07707-0000-4000-8000-000000000001', null,
-    array['c4e07707-0000-4000-8000-000000000406'::uuid,
-          'c4e07707-0000-4000-8000-000000000408'::uuid,
-          'c4e07707-0000-4000-8000-000000000409'::uuid], true
+    array['c4e07707-0000-4000-8000-000000000606'::uuid,
+          'c4e07707-0000-4000-8000-000000000608'::uuid,
+          'c4e07707-0000-4000-8000-000000000609'::uuid], true
   ) where note_id is not null),
-  array['c4e07707-0000-4000-8000-000000000406'::uuid,
-        'c4e07707-0000-4000-8000-000000000408'::uuid],
+  array['c4e07707-0000-4000-8000-000000000606'::uuid,
+        'c4e07707-0000-4000-8000-000000000608'::uuid],
   'el detalle con proveedor null mezcla proveedores del dealer y excluye IDs de otro dealer'
 );
 select throws_ok(
