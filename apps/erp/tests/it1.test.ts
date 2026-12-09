@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildIr17RetentionSummary, computeIt1Totals, computeSalesItbis, convertTaxAmountToDop, It1ExchangeRateError, TaxReportDataError } from "@/lib/it1";
+import { buildIr17RetentionSummary, computeIt1Totals, computePurchaseItbis, computeSalesItbis, convertTaxAmountToDop, It1ExchangeRateError, TaxReportDataError } from "@/lib/it1";
 
 const base = {
   itbisVentas: 180000,
@@ -119,5 +119,51 @@ describe("computeSalesItbis", () => {
 
   it("no exige tasa para una factura rechazada en USD", () => {
     expect(computeSalesItbis({ invoices: [invoice("a", 100, { currency: "USD" })], rejectedInvoiceIds: new Set(["a"]), adjustments: [] })).toBe(0);
+  });
+});
+
+describe("computePurchaseItbis", () => {
+  const purchase = (id: string, documentKind: string, itbisFacturado: number, overrides: Partial<Parameters<typeof computePurchaseItbis>[0][number]> = {}) => ({
+    id,
+    documentKind,
+    currency: "DOP",
+    exchangeRate: 1,
+    itbisFacturado,
+    itbisToCost: 0,
+    itbisProportionality: 0,
+    itbisPerceived: 0,
+    ...overrides
+  });
+
+  it("suma facturas y notas de débito y resta las notas de crédito del proveedor", () => {
+    const totals = computePurchaseItbis([
+      purchase("f1", "invoice", 1000),
+      purchase("d1", "debit_note", 90),
+      purchase("c1", "credit_note", 180)
+    ]);
+
+    expect(totals.facturado).toBe(910);
+  });
+
+  it("la nota de crédito resta también lo llevado al costo, la proporcionalidad y lo percibido", () => {
+    const totals = computePurchaseItbis([
+      purchase("f1", "invoice", 1000, { itbisToCost: 100, itbisProportionality: 50, itbisPerceived: 20 }),
+      purchase("c1", "credit_note", 180, { itbisToCost: 20, itbisProportionality: 10, itbisPerceived: 5 })
+    ]);
+
+    expect(totals).toEqual({ facturado: 820, llevadoAlCosto: 80, proporcionalidad: 40, percibido: 15 });
+  });
+
+  it("convierte las notas en USD con su tasa y falla si falta", () => {
+    const usd = purchase("c1", "credit_note", 10, { currency: "USD", exchangeRate: 58.5 });
+    expect(computePurchaseItbis([usd]).facturado).toBe(-585);
+    expect(() => computePurchaseItbis([{ ...usd, exchangeRate: null }])).toThrow(It1ExchangeRateError);
+  });
+
+  it("una nota de crédito mayor que las compras deja el crédito de compras en cero o negativo", () => {
+    const totals = computePurchaseItbis([purchase("f1", "invoice", 100), purchase("c1", "credit_note", 180)]);
+
+    expect(totals.facturado).toBe(-80);
+    expect(computeIt1Totals({ itbisVentas: 0, itbisComprasFacturado: totals.facturado, itbisLlevadoAlCosto: 0, itbisProporcionalidad: 0, itbisPercibido: 0, itbisRetenidoPorTerceros: 0 })).toEqual({ itbisAdelantar: -80, itbisAPagar: 80, saldoAFavor: 0 });
   });
 });

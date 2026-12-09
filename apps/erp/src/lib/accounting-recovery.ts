@@ -15,6 +15,16 @@ export function isAccountingRecoveryResult(value: unknown): value is AccountingR
       .every((key) => key in value);
 }
 
+/**
+ * Texto del botón «Reintentar fallidos»: dice cuántos eventos procesará esta pulsación. El lote procesa
+ * hasta `limit` por vez; si hay más, el texto avisa que hay que volver a pulsarlo.
+ */
+export function retryFailedEventsLabel(failed: number, limit = 25): string {
+  if (failed <= 1) return "Reintentar el evento fallido";
+  if (failed <= limit) return `Reintentar los ${failed} eventos fallidos`;
+  return `Reintentar ${limit} de ${failed} eventos fallidos`;
+}
+
 export function formatRecoveryResult(result: AccountingRecoveryResult): string {
   if (result.skipped_concurrent > 0) {
     return `Se intentaron ${result.attempted} eventos y se recuperaron ${result.recovered}; ${result.skipped_concurrent} quedaron omitidos por otro procesamiento. Quedan ${result.still_failed} fallidos.${result.not_attempted_limit > 0 ? ` Hay ${result.not_attempted_limit} sin intentar por el límite; ejecuta otro lote para continuar.` : ""}`;
@@ -42,7 +52,8 @@ export const EVENT_TYPE_LABELS: Record<string, string> = {
   transfer: "Transferencia",
   credit_note: "Nota de crédito",
   supplier_advance: "Anticipo a proveedor",
-  supplier_advance_application: "Aplicación de anticipo a proveedor"
+  supplier_advance_application: "Aplicación de anticipo a proveedor",
+  supplier_credit_note: "Nota de crédito de proveedor"
 };
 
 export const EVENT_SOURCE_LABELS: Record<string, string> = {

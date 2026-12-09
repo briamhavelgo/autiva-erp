@@ -4,12 +4,20 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { Button } from "@autiva/ui/components";
 import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
-import { canViewModule } from "@/lib/permissions";
+import { canEditModule, canViewModule } from "@/lib/permissions";
 import { AccountingAuxiliaryImportForm, AccountingOpeningImportForm } from "./import-forms";
 
 export default async function AccountingImportsPage() {
   const session = await requireActiveDealer();
   if (!canViewModule(session.profile.role, "finance")) notFound();
+  if (!canEditModule(session.profile.role, "finance")) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Importaciones contables" description="Tu rol solo permite consultar la contabilidad; las importaciones las hace el equipo de finanzas." />
+        <Button asChild variant="outline" size="sm"><Link href="/accounting">Volver a contabilidad</Link></Button>
+      </div>
+    );
+  }
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
   const [{ data: accounts }, { data: periods }] = await Promise.all([

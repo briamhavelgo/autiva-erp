@@ -4291,6 +4291,7 @@ export type Database = {
       }
       payments: {
         Row: {
+          credit_note_id: string | null
           advance_id: string | null
           amortization_id: string | null
           amount: number
@@ -4321,6 +4322,7 @@ export type Database = {
           voided_by: string | null
         }
         Insert: {
+          credit_note_id?: string | null
           amortization_id?: string | null
           amount?: number
           bank_account_id?: string | null
@@ -4350,6 +4352,7 @@ export type Database = {
           voided_by?: string | null
         }
         Update: {
+          credit_note_id?: string | null
           advance_id?: string | null
           amortization_id?: string | null
           amount?: number
@@ -4380,6 +4383,13 @@ export type Database = {
           voided_by?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "payments_credit_note_fkey"
+            columns: ["credit_note_id", "dealer_id"]
+            isOneToOne: false
+            referencedRelation: "supplier_tax_documents"
+            referencedColumns: ["id", "dealer_id"]
+          },
           {
             foreignKeyName: "payments_advance_id_fkey"
             columns: ["advance_id"]
@@ -7439,6 +7449,8 @@ export type Database = {
       }
       supplier_tax_documents: {
         Row: {
+          document_kind: string
+          modified_document_id: string | null
           amount_goods: number
           amount_services: number
           created_at: string
@@ -7480,6 +7492,8 @@ export type Database = {
           voided_by: string | null
         }
         Insert: {
+          document_kind?: string
+          modified_document_id?: string | null
           amount_goods?: number
           amount_services?: number
           created_at?: string
@@ -7521,6 +7535,8 @@ export type Database = {
           voided_by?: string | null
         }
         Update: {
+          document_kind?: string
+          modified_document_id?: string | null
           amount_goods?: number
           amount_services?: number
           created_at?: string
@@ -7562,6 +7578,13 @@ export type Database = {
           voided_by?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "supplier_tax_documents_modified_document_fkey"
+            columns: ["modified_document_id", "dealer_id"]
+            isOneToOne: false
+            referencedRelation: "supplier_tax_documents"
+            referencedColumns: ["id", "dealer_id"]
+          },
           {
             foreignKeyName: "supplier_tax_documents_b17_payment_fkey"
             columns: ["b17_payment_id", "dealer_id"]
@@ -7729,6 +7752,10 @@ export type Database = {
           document_kind: string
           document_number: string | null
           ncf: string | null
+          beneficiary_bank: string | null
+          beneficiary_account: string | null
+          delivered_at: string | null
+          delivered_by: string | null
           exchange_rate: number | null
           origin_type: string
           reference: string | null
@@ -7760,6 +7787,10 @@ export type Database = {
           document_kind?: string
           document_number?: string | null
           ncf?: string | null
+          beneficiary_bank?: string | null
+          beneficiary_account?: string | null
+          delivered_at?: string | null
+          delivered_by?: string | null
           exchange_rate?: number | null
           origin_type?: string
           reference?: string | null
@@ -7791,6 +7822,10 @@ export type Database = {
           document_kind?: string
           document_number?: string | null
           ncf?: string | null
+          beneficiary_bank?: string | null
+          beneficiary_account?: string | null
+          delivered_at?: string | null
+          delivered_by?: string | null
           exchange_rate?: number | null
           origin_type?: string
           reference?: string | null
@@ -9305,6 +9340,16 @@ export type Database = {
         Args: never
         Returns: { payable_id: string; settled_amount: number }[]
       }
+      get_supplier_credit_note_balances: {
+        Args: { p_dealer_id: string; p_supplier_id: string | null; p_note_ids?: string[] | null; p_details_only?: boolean }
+        Returns: {
+          note_id: string | null
+          currency: string
+          amount: number | null
+          applied_amount: number | null
+          available_amount: number
+        }[]
+      }
       dealer_create_user: {
         Args: { p_email: string; p_full_name?: string; p_password: string; p_role?: string }
         Returns: string
@@ -9537,6 +9582,19 @@ export type Database = {
         Args: { p_order_id: string; p_reason: string }
         Returns: undefined
       }
+      apply_supplier_credit_note: {
+        Args: {
+          p_actor_id: string
+          p_amount: number
+          p_applied_on: string
+          p_dealer_id: string
+          p_note: string | null
+          p_note_id: string
+          p_payable_id: string
+          p_payment_id: string
+        }
+        Returns: string
+      }
       apply_supplier_advance: {
         Args: {
           p_actor_id: string
@@ -9767,7 +9825,7 @@ export type Database = {
           supplier_advance_id: string | null
         }
       }
-      post_manual_transaction: { Args: { p_counterparty_account_id: string | null; p_transaction_id: string }; Returns: string }
+      post_manual_transaction: { Args: { p_counterparty_account_id: string | null; p_exchange_rate?: number | null; p_transaction_id: string }; Returns: string }
       create_bank_charge_credit_from_line: {
         Args: {
           p_dealer_id: string
@@ -9785,6 +9843,7 @@ export type Database = {
           type: string
         }
       }
+      deliver_bank_check: { Args: { p_actor_id: string; p_dealer_id: string; p_transaction_id: string }; Returns: string }
       void_transfer: { Args: { p_actor_id: string; p_dealer_id: string; p_group_id: string; p_reason: string }; Returns: undefined }
       transfer_funds: {
         Args: {

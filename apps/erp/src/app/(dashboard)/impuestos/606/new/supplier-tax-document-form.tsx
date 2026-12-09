@@ -11,6 +11,7 @@ import { fmtMoney } from "@/lib/format";
 import { PAYMENT_TERMS } from "@/lib/expense-invoices";
 import { supplierProposal } from "@/lib/supplier-profile";
 import { QUICK_PAYMENT_METHODS } from "@/lib/supplier-payment";
+import { DOCUMENT_KIND_LABELS, supplierDocumentKind } from "@/lib/supplier-credit-note";
 import type { PendingVehiclePurchase, VehiclePurchasePrefill } from "@/lib/vehicle-purchase-606";
 import { createSupplierTaxDocumentAction } from "../actions";
 
@@ -114,6 +115,11 @@ export function SupplierTaxDocumentForm({
   const [expenseType, setExpenseType] = useState(String(prefill?.expenseType ?? 2));
   const [proposalNote, setProposalNote] = useState<string | null>(null);
   const [payMethod, setPayMethod] = useState("transfer");
+  // El NCF decide si es factura o nota: la base lo clasifica igual al guardar.
+  const [ncf, setNcf] = useState(prefill?.ncf ?? "");
+  const documentKind = supplierDocumentKind(ncf);
+  const isNote = documentKind !== "invoice";
+  const isCreditNote = documentKind === "credit_note";
 
   useEffect(() => {
     if (state.success) router.replace(expense ? "/finance/expenses" : "/impuestos/606");
@@ -188,12 +194,20 @@ export function SupplierTaxDocumentForm({
           </div>
           <div className="grid gap-2">
             <HelpLabel htmlFor="invoice-ncf" help="Escribe la secuencia completa del comprobante recibido.">NCF o e-NCF *</HelpLabel>
-            <Input id="invoice-ncf" name="ncf" placeholder="B0100000001 o E3100000000001" defaultValue={prefill?.ncf ?? ""} required />
+            <Input id="invoice-ncf" name="ncf" placeholder="B0100000001 o E3100000000001" value={ncf} onChange={(event) => setNcf(event.target.value.toUpperCase())} required />
           </div>
           <div className="grid gap-2">
-            <HelpLabel htmlFor="modified-ncf" help="Completa este campo para una nota de crédito o débito que modifica otra factura.">NCF modificado (si es nota)</HelpLabel>
-            <Input id="modified-ncf" name="modified_ncf" placeholder="Factura afectada" />
+            <HelpLabel htmlFor="modified-ncf" help="Obligatorio en una nota de crédito (B04, E34) o de débito (B03, E33): es la factura que modifica.">{isNote ? "NCF modificado *" : "NCF modificado (si es nota)"}</HelpLabel>
+            <Input id="modified-ncf" name="modified_ncf" placeholder="Factura afectada" required={isNote} />
           </div>
+          {isNote ? (
+            <p className="rounded-md border border-info/30 bg-info/5 p-3 text-sm md:col-span-2">
+              <b>{DOCUMENT_KIND_LABELS[documentKind]}.</b>{" "}
+              {isCreditNote
+                ? "No crea cuenta por pagar: reversa la compra y queda como crédito a favor del proveedor, que aplicas a sus cuentas por pagar desde Finanzas → Por pagar. Registra los importes en positivo."
+                : "Se registra como una compra más: crea su propia cuenta por pagar y su asiento. Registra los importes en positivo."}
+            </p>
+          ) : null}
           <div className="grid gap-2">
             <HelpLabel htmlFor="issue-date" help="Fecha de emisión que aparece en la factura del proveedor.">Fecha del comprobante *</HelpLabel>
             <Input id="issue-date" name="issue_date" type="date" defaultValue={prefill?.issueDate ?? ""} required />
@@ -286,8 +300,9 @@ export function SupplierTaxDocumentForm({
           <div>
             <h2 className="font-semibold">Cuenta de gasto y pago</h2>
             <p className="text-sm text-muted-foreground">
-              Al guardar se crea la cuenta por pagar por el total de la factura y el asiento: la cuenta de gasto y el ITBIS adelantado contra cuentas por pagar.
-              Las retenciones se aplican al pagar.
+              {isCreditNote
+                ? "Al guardar se registra el asiento inverso de la compra: cuentas por pagar contra la cuenta de gasto y el ITBIS adelantado. No se crea cuenta por pagar ni condición de pago."
+                : "Al guardar se crea la cuenta por pagar por el total de la factura y el asiento: la cuenta de gasto y el ITBIS adelantado contra cuentas por pagar. Las retenciones se aplican al pagar."}
             </p>
           </div>
           <div className="grid gap-4 md:grid-cols-2">
@@ -302,16 +317,18 @@ export function SupplierTaxDocumentForm({
                 </SelectContent>
               </Select>
             </div>
-            <div className="grid gap-2">
-              <HelpLabel help="De contado vence el día de la factura. A crédito, cuenta los días desde la fecha del comprobante.">Condición de pago *</HelpLabel>
-              <Select name="payment_terms" value={paymentTerms} onValueChange={setPaymentTerms}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {PAYMENT_TERMS.map((term) => <SelectItem key={term.value} value={term.value}>{term.label}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            {paymentTerms === "cash" ? (
+            {isCreditNote ? null : (
+              <div className="grid gap-2">
+                <HelpLabel help="De contado vence el día de la factura. A crédito, cuenta los días desde la fecha del comprobante.">Condición de pago *</HelpLabel>
+                <Select name="payment_terms" value={paymentTerms} onValueChange={setPaymentTerms}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {PAYMENT_TERMS.map((term) => <SelectItem key={term.value} value={term.value}>{term.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            {!isCreditNote && paymentTerms === "cash" ? (
               <div className="grid gap-3 rounded-md border bg-muted/30 p-3 md:col-span-2">
                 <label className="flex items-center gap-2 text-sm font-medium">
                   <input type="checkbox" name="pay_now" value="1" defaultChecked className="h-4 w-4 rounded border-primary" />
@@ -362,7 +379,7 @@ export function SupplierTaxDocumentForm({
                 <p className="text-xs text-muted-foreground">Sin retenciones: si la factura lleva retención, déjala a crédito y regístrala al pagar desde Por pagar.</p>
               </div>
             ) : null}
-            {paymentTerms === "custom" ? (
+            {!isCreditNote && paymentTerms === "custom" ? (
               <div className="grid gap-2">
                 <HelpLabel htmlFor="due-date" help="Fecha límite para pagar la factura.">Vence *</HelpLabel>
                 <Input id="due-date" name="due_date" type="date" required />
@@ -373,7 +390,7 @@ export function SupplierTaxDocumentForm({
       ) : null}
 
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" disabled={pending}>{pending ? "Guardando…" : expense ? "Registrar factura de gasto" : "Guardar factura de proveedor"}</Button>
+        <Button type="submit" disabled={pending}>{pending ? "Guardando…" : isNote ? `Registrar ${DOCUMENT_KIND_LABELS[documentKind].toLowerCase()}` : expense ? "Registrar factura de gasto" : "Guardar factura de proveedor"}</Button>
         <Button type="button" variant="outline" onClick={() => router.back()}>Volver</Button>
       </div>
     </form>

@@ -17,7 +17,63 @@ function renderAccountingClient(role: string) {
   );
 }
 
+function entryFrom(sourceType: string | null) {
+  return {
+    id: "entry-1",
+    entry_no: 39,
+    entry_date: "2026-12-01",
+    description: "Pago a proveedor",
+    reason: null,
+    document_number: null,
+    created_by_name: null,
+    status: "posted",
+    reversal_of: null,
+    source_type: sourceType,
+    vehicle_label: null,
+    invoice_label: null,
+    customer_label: null,
+    lines: [{ debit: 2000, credit: 0, currency: "DOP", exchange_rate: null, memo: null, code: "1100", name: "Caja" }]
+  };
+}
+
+function renderWithEntry(sourceType: string | null, role = "finance") {
+  return renderToStaticMarkup(
+    <AccountingClient
+      accounts={[]}
+      periods={[]}
+      entries={[entryFrom(sourceType)] as never}
+      reasons={[]}
+      postingRules={[]}
+      accountingEvents={[]}
+      failedAccountingEventsCount={0}
+      role={role}
+    />
+  );
+}
+
 describe("AccountingClient", () => {
+  it("oculta Reversar en asientos que nacen de un movimiento de Finanzas y explica cómo anularlos", () => {
+    for (const sourceType of ["manual_transaction", "transaction_transfer"]) {
+      const html = renderWithEntry(sourceType);
+      expect(html).not.toContain("Reversar</button>");
+      expect(html).toContain("anula el movimiento");
+    }
+  });
+
+  it("el viewer no ve Reversar ni la nota de anular en Finanzas", () => {
+    for (const sourceType of ["manual_transaction", "manual"]) {
+      const html = renderWithEntry(sourceType, "viewer");
+      expect(html).not.toContain("Reversar</button>");
+      expect(html).not.toContain("anula el movimiento");
+    }
+  });
+
+  it("mantiene Reversar en asientos de otro origen", () => {
+    const html = renderWithEntry("manual");
+    expect(html).toContain("Reversar</button>");
+    expect(html).not.toContain("anula el movimiento");
+  });
+
   it("keeps accounting rules and events readable but hides write controls from viewers", () => {
     const html = renderAccountingClient("viewer");
 
@@ -26,7 +82,7 @@ describe("AccountingClient", () => {
     expect(html).toContain("Ingreso de factura");
     expect(html).not.toContain("Guardar regla");
     expect(html).not.toContain("Reintentar</button>");
-    expect(html).not.toContain("Reintentar fallidos (hasta 25)");
+    expect(html).not.toContain("Reintentar el evento fallido");
   });
 
   it("shows retry and rule controls to finance editors", () => {
@@ -34,7 +90,7 @@ describe("AccountingClient", () => {
 
     expect(html).toContain("Guardar regla");
     expect(html).toContain("Reintentar</button>");
-    expect(html).toContain("Reintentar fallidos (hasta 25)");
+    expect(html).toContain("Reintentar el evento fallido");
   });
 });
 

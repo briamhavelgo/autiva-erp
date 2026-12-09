@@ -43,7 +43,17 @@ export interface AccountingCatalogParseResult {
 export interface KnownAccountingAccount {
   code: string;
   level: number;
+  group_key?: string | null;
 }
+
+const GROUP_DISPLAY: Record<string, string> = {
+  asset: "Activo",
+  liability: "Pasivo",
+  equity: "Patrimonio",
+  income: "Ingreso",
+  expense: "Gasto",
+  order: "Cuenta de orden"
+};
 
 const HEADER_KEYS = ["identificador", "nombre", "grupo", "nivel", "tipo", "categoria", "cuenta padre"] as const;
 const HEADER_LABELS: Record<(typeof HEADER_KEYS)[number], string> = {
@@ -264,6 +274,9 @@ export function parseAccountingCatalogCsv(
   const levels = new Map<string, number>();
   for (const account of existingAccounts) levels.set(account.code.toLowerCase(), account.level);
   for (const row of rows) levels.set(row.identifier.toLowerCase(), row.level);
+  const groups = new Map<string, string>();
+  for (const account of existingAccounts) if (account.group_key) groups.set(account.code.toLowerCase(), account.group_key);
+  for (const row of rows) groups.set(row.identifier.toLowerCase(), row.group_key);
 
   for (const row of rows) {
     const line = rowLines.get(row.identifier.toLowerCase()) ?? 1;
@@ -286,6 +299,15 @@ export function parseAccountingCatalogCsv(
       errors.push({
         line,
         message: `El nivel ${row.level} de ${row.identifier} no coincide con el nivel de su cuenta padre (esperado ${parentLevel + 1}).`
+      });
+      continue;
+    }
+    const parentGroup = groups.get(row.parent_identifier.toLowerCase());
+    if (parentGroup && parentGroup !== row.group_key) {
+      const label = (group: string) => GROUP_DISPLAY[group] ?? group;
+      errors.push({
+        line,
+        message: `El grupo ${label(row.group_key)} de ${row.identifier} no coincide con el grupo ${label(parentGroup)} de su cuenta padre ${row.parent_identifier}. Una cuenta debe colgar de otra del mismo grupo.`
       });
     }
   }

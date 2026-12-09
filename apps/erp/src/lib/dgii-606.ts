@@ -37,6 +37,7 @@ export interface Dgii606Payment {
 }
 
 import { validateDocument } from "./document-validation";
+import { supplierDocumentKind } from "./supplier-credit-note";
 
 /** Errores de un documento concreto del 606; permiten excluirlo del archivo y seguir con el resto. */
 export type Dgii606DocumentIssue = {
@@ -176,6 +177,8 @@ export function buildDgii606Report(input: {
     if (!document.source_file_path && !document.ncf.startsWith("B17")) issues.push(`${document.ncf}: adjunta la factura soporte antes de exportar.`);
     if (!isValidDgiiNcf(document.ncf)) issues.push(`${document.ncf}: NCF inválido.`);
     if (document.modified_ncf && !isValidDgiiNcf(document.modified_ncf)) issues.push(`${document.ncf}: el NCF modificado es inválido.`);
+    // Toda nota (crédito o débito) debe decir qué comprobante modifica; la nota de crédito va con importes positivos y la DGII la resta.
+    if (supplierDocumentKind(document.ncf) !== "invoice" && !document.modified_ncf) issues.push(`${document.ncf}: la nota requiere el NCF de la factura que modifica.`);
     if (document.ncf.startsWith("E") && document.ecf_status !== "accepted") issues.push(`${document.ncf}: verifica en DGII que el e-CF esté aceptado y actualiza su estado con el botón «Estado e-CF» de la lista.`);
     if (!document.ncf.startsWith("B17") && (!document.supplier_document || ![1, 2].includes(document.supplier_document_type ?? 0))) {
       issues.push(`${document.ncf}: falta tipo o número de RNC/cédula del proveedor.`);
@@ -253,4 +256,21 @@ export function buildDgii606Report(input: {
   if (!rows.length) throw new Dgii606ValidationError([`No hay operaciones 606 para ${input.period}. Si el período es informativo, preséntalo en cero desde la OFV.`]);
   if (rows.length > 10_000) throw new Dgii606ValidationError(["El 606 admite hasta 10,000 registros por archivo."]);
   return { text: [`606|${issuerDocument}|${input.period}|${rows.length}`, ...rows].join("\r\n") + "\r\n", excluded };
+}
+
+/**
+ * Resumen del TXT 606 para la vista previa: registros, monto facturado e ITBIS en DOP.
+ * El 606 lleva las notas de crédito con importes positivos y la DGII las resta; aquí también se restan,
+ * para que el total de la vista previa sea el neto del período.
+ */
+export function summarizeDgii606Text(text: string): { records: number; totalAmount: number; itbis: number } {
+  const rows = text.trimEnd().split(/\r?\n/).slice(1).map((row) => row.split("|"));
+  let totalCents = 0;
+  let itbisCents = 0;
+  for (const row of rows) {
+    const sign = supplierDocumentKind(row[3] ?? "") === "credit_note" ? -1 : 1;
+    totalCents += sign * Math.round(Number(row[9] ?? 0) * 100);
+    itbisCents += sign * Math.round(Number(row[10] ?? 0) * 100);
+  }
+  return { records: rows.length, totalAmount: totalCents / 100, itbis: itbisCents / 100 };
 }
