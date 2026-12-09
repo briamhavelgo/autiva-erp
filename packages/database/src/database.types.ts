@@ -862,6 +862,96 @@ export type Database = {
           },
         ]
       }
+      bank_reconciliations: {
+        Row: {
+          bank_account_id: string
+          book_balance_cents: number
+          closed_at: string | null
+          closed_by: string | null
+          created_at: string
+          cutoff_date: string
+          dealer_id: string
+          id: string
+          in_transit_cents: number
+          period_month: string
+          reconciled_cents: number
+          reopen_reason: string | null
+          reopened_at: string | null
+          reopened_by: string | null
+          statement_balance_cents: number | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          bank_account_id: string
+          book_balance_cents?: number
+          closed_at?: string | null
+          closed_by?: string | null
+          created_at?: string
+          cutoff_date: string
+          dealer_id: string
+          id?: string
+          in_transit_cents?: number
+          period_month: string
+          reconciled_cents?: number
+          reopen_reason?: string | null
+          reopened_at?: string | null
+          reopened_by?: string | null
+          statement_balance_cents?: number | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          bank_account_id?: string
+          book_balance_cents?: number
+          closed_at?: string | null
+          closed_by?: string | null
+          created_at?: string
+          cutoff_date?: string
+          dealer_id?: string
+          id?: string
+          in_transit_cents?: number
+          period_month?: string
+          reconciled_cents?: number
+          reopen_reason?: string | null
+          reopened_at?: string | null
+          reopened_by?: string | null
+          statement_balance_cents?: number | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      bank_statement_line_matches: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          id: string
+          matched_amount_cents: number
+          statement_line_id: string
+          transaction_id: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          id?: string
+          matched_amount_cents: number
+          statement_line_id: string
+          transaction_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          id?: string
+          matched_amount_cents?: number
+          statement_line_id?: string
+          transaction_id?: string
+        }
+        Relationships: []
+      }
       bank_statement_imports: {
         Row: {
           bank_account_id: string
@@ -9949,6 +10039,67 @@ export type Database = {
         }
       }
       post_manual_transaction: { Args: { p_counterparty_account_id: string | null; p_exchange_rate?: number | null; p_transaction_id: string }; Returns: string }
+      import_bank_statement_atomic: {
+        Args: {
+          p_actor_id: string
+          p_bank_account_id: string
+          p_dealer_id: string
+          p_file_name: string
+          p_file_sha256: string
+          p_lines: Json
+          p_timezone: string
+        }
+        Returns: string
+      }
+      reverse_bank_statement_import_atomic: {
+        Args: {
+          p_actor_id: string
+          p_dealer_id: string
+          p_import_id: string
+          p_reason: string
+        }
+        Returns: undefined
+      }
+      match_bank_statement_lines: {
+        Args: {
+          p_actor_id: string
+          p_dealer_id: string
+          p_line_ids: string[]
+          p_note?: string | null
+          p_transaction_ids: string[]
+        }
+        Returns: undefined
+      }
+      unmatch_bank_statement_line: {
+        Args: {
+          p_actor_id: string
+          p_dealer_id: string
+          p_line_id: string
+          p_reason?: string | null
+        }
+        Returns: undefined
+      }
+      close_bank_reconciliation: {
+        Args: {
+          p_actor_id: string
+          p_bank_account_id: string
+          p_cutoff_date: string
+          p_dealer_id: string
+          p_period_month: string
+          p_statement_balance_cents?: number | null
+        }
+        Returns: string
+      }
+      reopen_bank_reconciliation: {
+        Args: {
+          p_actor_id: string
+          p_bank_account_id: string
+          p_dealer_id: string
+          p_period_month: string
+          p_reason: string
+        }
+        Returns: undefined
+      }
       create_bank_charge_credit_from_line: {
         Args: {
           p_dealer_id: string

@@ -1,16 +1,20 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@autiva/ui/components";
 import { fmtMoney } from "@/lib/format";
 import { useToastAction } from "@/lib/use-toast-action";
 import {
+  closeBankReconciliationAction,
   createBankChargeCreditFromLineAction,
   discardBankLineAction,
   importBankStatementAction,
   matchBankLineAction,
+  reopenBankReconciliationAction,
   resolveDuplicateBankStatementMatchAction,
-  reverseBankImportAction
+  reverseBankImportAction,
+  unmatchBankLineAction
 } from "./actions";
 
 interface BankConceptOption {
@@ -80,7 +84,10 @@ export function BankReconciliationClient({
   lines,
   conflictGroups,
   concepts = [],
-  canEdit
+  canEdit,
+  reconciliation = { status: "open", cutoffDate: exportTo, statementBalanceCents: null, reopenReason: null },
+  criteria = { dayTolerance: 3, matchByReference: false, amountToleranceCents: 0 },
+  unmatchedTransactions = []
 }: {
   accounts: BankAccountOption[];
   selectedAccountId: string;
@@ -106,23 +113,69 @@ export function BankReconciliationClient({
   conflictGroups: ConflictGroup[];
   concepts?: BankConceptOption[];
   canEdit: boolean;
+  reconciliation?: {
+    status: "open" | "closed";
+    cutoffDate: string;
+    statementBalanceCents: number | null;
+    reopenReason: string | null;
+  };
+  criteria?: {
+    dayTolerance: number;
+    matchByReference: boolean;
+    amountToleranceCents: number;
+  };
+  unmatchedTransactions?: Array<{
+    id: string;
+    date: string;
+    type: string;
+    amountCents: number;
+    note: string | null;
+    counterparty: string | null;
+  }>;
 }) {
   const importAction = useToastAction(importBankStatementAction);
   const chargeCreditAction = useToastAction(createBankChargeCreditFromLineAction);
   const matchAction = useToastAction(matchBankLineAction);
+  const unmatchAction = useToastAction(unmatchBankLineAction);
   const discardAction = useToastAction(discardBankLineAction);
   const reverseAction = useToastAction(reverseBankImportAction);
   const resolveConflictAction = useToastAction(resolveDuplicateBankStatementMatchAction);
-  const exportUrl = (format: "csv" | "xlsx") =>
+  const closeAction = useToastAction(closeBankReconciliationAction);
+  const reopenAction = useToastAction(reopenBankReconciliationAction);
+  const [selectedLineIds, setSelectedLineIds] = useState<string[]>([]);
+  const [selectedTxIds, setSelectedTxIds] = useState<string[]>([]);
+
+  const isClosed = reconciliation.status === "closed";
+  const pendingLines = lines.filter((l) => l.status === "unmatched");
+  const selectedLinesCents = pendingLines
+    .filter((l) => selectedLineIds.includes(l.id))
+    .reduce((sum, l) => sum + (l.creditCents > 0 ? l.creditCents : -l.debitCents), 0);
+  const selectedTxsCents = unmatchedTransactions
+    .filter((t) => selectedTxIds.includes(t.id))
+    .reduce((sum, t) => sum + (t.type === "income" ? t.amountCents : -t.amountCents), 0);
+  const canManualMatch = canEdit && !isClosed && selectedLineIds.length > 0 && selectedTxIds.length > 0
+    && (selectedLineIds.length === 1 || selectedTxIds.length === 1)
+    && selectedLinesCents === selectedTxsCents;
+
+  const toggleId = (list: string[], id: string, setter: (next: string[]) => void) => {
+    setter(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  };
+
+  const reportUrl = (format: "pdf" | "xlsx" | "csv") =>
+    `/api/accounting/bank-reconciliation/export?bank_account_id=${encodeURIComponent(selectedAccountId)}&month=${encodeURIComponent(month)}&format=${format}`;
+  const movementsExportUrl = (format: "csv" | "xlsx") =>
     `/api/finance/movements/export?bank_account_id=${encodeURIComponent(selectedAccountId)}&from=${exportFrom}&to=${exportTo}&format=${format}`;
 
   return (
     <div className="space-y-6">
       <Card>
-        <CardHeader><CardTitle>Cuenta y período</CardTitle></CardHeader>
-        <CardContent className="space-y-3">
-          <form method="get" action="/accounting/bank-reconciliation" className="grid gap-3 sm:grid-cols-3">
-            <div className="space-y-1">
+        <CardHeader className="flex flex-row items-center justify-between gap-2">
+          <CardTitle>Cuenta, período y criterios</CardTitle>
+          <Badge variant={isClosed ? "default" : "outline"}>{isClosed ? "Mes cerrado" : "Mes abierto"}</Badge>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <form method="get" action="/accounting/bank-reconciliation" className="grid gap-3 sm:grid-cols-6">
+            <div className="space-y-1 sm:col-span-2">
               <Label htmlFor="filter_bank_account_id">Cuenta bancaria</Label>
               <select id="filter_bank_account_id" name="bank_account_id" defaultValue={selectedAccountId}
                 className="h-9 w-full rounded-md border bg-background px-2 text-sm">
@@ -130,12 +183,56 @@ export function BankReconciliationClient({
               </select>
             </div>
             <div className="space-y-1"><Label htmlFor="month">Mes</Label><Input id="month" name="month" type="month" defaultValue={month} /></div>
-            <div className="flex items-end"><Button type="submit" size="sm">Aplicar</Button></div>
+            <div className="space-y-1"><Label htmlFor="days">Tolerancia días</Label><Input id="days" name="days" type="number" min={0} max={30} defaultValue={criteria.dayTolerance} /></div>
+            <div className="space-y-1"><Label htmlFor="amount_tol">Tolerancia monto</Label><Input id="amount_tol" name="amount_tol" type="number" min={0} step="0.01" defaultValue={(criteria.amountToleranceCents / 100).toFixed(2)} /></div>
+            <div className="flex flex-col justify-end gap-2">
+              <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" name="ref" value="1" defaultChecked={criteria.matchByReference} />
+                Ref. coincidente
+              </label>
+              <Button type="submit" size="sm">Aplicar</Button>
+            </div>
           </form>
           <div className="flex flex-wrap gap-2">
-            <Button asChild size="sm" variant="outline"><a href={exportUrl("xlsx")}>Exportar Excel</a></Button>
-            <Button asChild size="sm" variant="outline"><a href={exportUrl("csv")}>Exportar CSV</a></Button>
+            {selectedAccountId ? (
+              <>
+                <Button asChild size="sm" variant="default"><a href={reportUrl("pdf")}>Reporte PDF (firmas)</a></Button>
+                <Button asChild size="sm" variant="outline"><a href={reportUrl("xlsx")}>Conciliación Excel</a></Button>
+                <Button asChild size="sm" variant="outline"><a href={reportUrl("csv")}>Conciliación CSV</a></Button>
+              </>
+            ) : null}
+            <Button asChild size="sm" variant="outline"><a href={movementsExportUrl("xlsx")}>Movimientos Excel</a></Button>
+            <Button asChild size="sm" variant="outline"><a href={movementsExportUrl("csv")}>Movimientos CSV</a></Button>
           </div>
+          {canEdit && selectedAccountId ? (
+            <div className="rounded-lg border p-3">
+              {!isClosed ? (
+                <form action={closeAction.submit} className="flex flex-wrap items-end gap-3">
+                  <input type="hidden" name="bank_account_id" value={selectedAccountId} />
+                  <input type="hidden" name="period_month" value={month} />
+                  <div className="space-y-1">
+                    <Label htmlFor="cutoff_date">Fecha de corte *</Label>
+                    <Input id="cutoff_date" name="cutoff_date" type="date" min={exportFrom} max={exportTo} defaultValue={reconciliation.cutoffDate} required className="h-8" />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="statement_balance">Saldo según banco</Label>
+                    <Input id="statement_balance" name="statement_balance" type="number" step="0.01" defaultValue={reconciliation.statementBalanceCents != null ? (reconciliation.statementBalanceCents / 100).toFixed(2) : summary.statementBalance != null ? summary.statementBalance.toFixed(2) : ""} className="h-8 w-40" />
+                  </div>
+                  <Button type="submit" size="sm" disabled={closeAction.pending}>Cerrar conciliación del mes</Button>
+                </form>
+              ) : (
+                <form action={reopenAction.submit} className="flex flex-wrap items-end gap-3">
+                  <input type="hidden" name="bank_account_id" value={selectedAccountId} />
+                  <input type="hidden" name="period_month" value={month} />
+                  <div className="space-y-1">
+                    <Label htmlFor="reopen_reason">Motivo para reabrir {month} *</Label>
+                    <Input id="reopen_reason" name="reason" minLength={5} placeholder="Ej. Ajuste en extracto del banco" required className="h-8 w-72" />
+                  </div>
+                  <Button type="submit" size="sm" variant="outline" disabled={reopenAction.pending}>Reabrir mes</Button>
+                </form>
+              )}
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -187,11 +284,11 @@ export function BankReconciliationClient({
         </Card>
       ) : null}
 
-      {canEdit ? (
+      {canEdit && !isClosed ? (
       <Card>
         <CardHeader><CardTitle>Importar extracto bancario (CSV)</CardTitle></CardHeader>
         <CardContent>
-          <form action={importAction.submit} className="grid gap-3 sm:grid-cols-3">
+          <form action={importAction.submit} className="grid gap-3 sm:grid-cols-4">
             <div className="space-y-1">
               <Label htmlFor="bank_account_id">Cuenta bancaria</Label>
               <select
@@ -204,6 +301,14 @@ export function BankReconciliationClient({
                 {accounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>{acc.name} ({acc.currency})</option>
                 ))}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="date_format">Formato de fecha</Label>
+              <select id="date_format" name="date_format" defaultValue="auto" className="flex h-9 w-full rounded-md border bg-background px-2 text-sm">
+                <option value="auto">Automático (DD/MM/AAAA o AAAA-MM-DD)</option>
+                <option value="dmy">Día/Mes/Año (DD/MM/AAAA)</option>
+                <option value="mdy">Mes/Día/Año (MM/DD/AAAA)</option>
               </select>
             </div>
             <div className="space-y-1">
@@ -232,7 +337,7 @@ export function BankReconciliationClient({
               </div>
               <div className="flex items-center gap-2">
                 <Badge variant={imp.status === "reversed" ? "destructive" : "outline"}>{STATUS_LABELS[imp.status] ?? imp.status}</Badge>
-                {canEdit && imp.status !== "reversed" ? (
+                {canEdit && !isClosed && imp.status !== "reversed" ? (
                   <form action={reverseAction.submit} className="flex items-center gap-2">
                     <input type="hidden" name="import_id" value={imp.id} />
                     <Input name="reversal_reason" placeholder="Motivo reverso" className="h-8 w-40" required />
@@ -244,6 +349,54 @@ export function BankReconciliationClient({
           ))}
         </CardContent>
       </Card>
+
+      {canEdit && !isClosed && pendingLines.length > 0 && unmatchedTransactions.length > 0 ? (
+        <Card>
+          <CardHeader><CardTitle>Emparejamiento manual (1:1, 1:N o N:1)</CardTitle></CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-1">
+                <p className="font-medium">Líneas pendientes ({pendingLines.length})</p>
+                <div className="max-h-48 space-y-1 overflow-y-auto rounded-md border p-2">
+                  {pendingLines.map((line) => (
+                    <label key={line.id} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="flex items-center gap-2">
+                        <input type="checkbox" checked={selectedLineIds.includes(line.id)} onChange={() => toggleId(selectedLineIds, line.id, setSelectedLineIds)} />
+                        {line.postedOn} · {line.description}
+                      </span>
+                      <span className="font-mono">{fmtMoney((line.creditCents > 0 ? line.creditCents : -line.debitCents) / 100, line.currency)}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-1">
+                <p className="font-medium">Movimientos sin conciliar ({unmatchedTransactions.length})</p>
+                <div className="max-h-48 space-y-1 overflow-y-auto rounded-md border p-2">
+                  {unmatchedTransactions.map((tx) => (
+                    <label key={tx.id} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="flex items-center gap-2">
+                        <input type="checkbox" checked={selectedTxIds.includes(tx.id)} onChange={() => toggleId(selectedTxIds, tx.id, setSelectedTxIds)} />
+                        {tx.date} · {tx.counterparty ?? tx.note ?? "Movimiento"}
+                      </span>
+                      <span className="font-mono">{fmtMoney((tx.type === "income" ? tx.amountCents : -tx.amountCents) / 100, summary.currency)}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <form action={matchAction.submit} className="flex flex-wrap items-center justify-between gap-2">
+              {selectedLineIds.map((id) => <input key={`l-${id}`} type="hidden" name="line_ids" value={id} />)}
+              {selectedTxIds.map((id) => <input key={`t-${id}`} type="hidden" name="transaction_ids" value={id} />)}
+              <span className="text-xs text-muted-foreground">
+                Líneas: {fmtMoney(selectedLinesCents / 100, summary.currency)} · Movimientos: {fmtMoney(selectedTxsCents / 100, summary.currency)} · Diferencia: {fmtMoney((selectedLinesCents - selectedTxsCents) / 100, summary.currency)}
+              </span>
+              <Button type="submit" size="sm" disabled={!canManualMatch || matchAction.pending}>
+                Conciliar selección
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader><CardTitle>Movimientos del extracto</CardTitle></CardHeader>
@@ -265,7 +418,13 @@ export function BankReconciliationClient({
                   <Badge variant="outline">{STATUS_LABELS[line.status] ?? line.status}</Badge>
                 </div>
               </div>
-              {canEdit && line.status === "unmatched" ? (
+              {canEdit && !isClosed && (line.status === "matched" || line.status === "discarded") ? (
+                <form action={unmatchAction.submit} className="flex items-center gap-2">
+                  <input type="hidden" name="line_id" value={line.id} />
+                  <Button type="submit" size="sm" variant="outline" disabled={unmatchAction.pending}>Deshacer</Button>
+                </form>
+              ) : null}
+              {canEdit && !isClosed && line.status === "unmatched" ? (
                 <div className="flex flex-wrap gap-2">
                   {line.candidates.length > 0 ? (
                     <form action={matchAction.submit} className="flex flex-wrap items-center gap-2">

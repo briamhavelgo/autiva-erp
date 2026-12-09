@@ -21,7 +21,7 @@ function query(result: unknown, onUpdate: (value: unknown) => void) {
 vi.mock("@autiva/database", () => ({
   createSupabaseServerClient: vi.fn(async () => ({ rpc: mocks.rpc }))
 }));
-vi.mock("@autiva/database/supabase-admin", () => ({ createSupabaseAdminClient: () => ({ from: mocks.adminFrom }) }));
+vi.mock("@autiva/database/supabase-admin", () => ({ createSupabaseAdminClient: () => ({ from: mocks.adminFrom, rpc: mocks.rpc }) }));
 vi.mock("@autiva/auth", () => ({ logAudit: mocks.logAudit }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/lib/server-action", () => ({
@@ -40,48 +40,32 @@ describe("bank reconciliation actions", () => {
 
   it("rechaza conciliar una transacción anulada sin mutar la línea", async () => {
     vi.clearAllMocks();
-    const updates: unknown[] = [];
-    mocks.adminFrom.mockImplementation((table: string) => query(
-      table === "bank_statement_lines"
-        ? { id: "line-1", bank_account_id: "bank-1", status: "unmatched" }
-        : { id: "tx-1", bank_account_id: "bank-1", record_status: "voided" },
-      (value) => updates.push(value)
-    ));
+    mocks.rpc.mockResolvedValue({
+      error: { code: "23514", message: "No se puede conciliar una transacción anulada." }
+    });
     const formData = new FormData();
-    formData.set("line_id", "line-1");
-    formData.set("transaction_id", "tx-1");
+    formData.set("line_id", "11111111-1111-4111-8111-111111111111");
+    formData.set("transaction_id", "22222222-2222-4222-8222-222222222222");
 
     const result = await matchBankLineAction({}, formData);
 
-    expect(result).toEqual({ error: "No se puede conciliar una transacción anulada" });
-    expect(updates).toEqual([]);
+    expect(result).toEqual({ error: "No se puede conciliar una transacción anulada." });
     expect(mocks.logAudit).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
   it("explica que el movimiento ya está conciliado con otra línea cuando la base lo rechaza", async () => {
     vi.clearAllMocks();
-    mocks.adminFrom.mockImplementation((table: string) => {
-      const row = table === "bank_statement_lines"
-        ? { id: "line-2", bank_account_id: "bank-1", status: "unmatched" }
-        : { id: "tx-1", bank_account_id: "bank-1", record_status: "active" };
-      const self: any = {
-        select: () => self,
-        update: () => self,
-        eq: () => self,
-        maybeSingle: async () => ({ data: row, error: null }),
-        then: (resolve: (value: unknown) => void) =>
-          resolve({ error: { code: "23505", message: "The transaction is already matched with another statement line" } })
-      };
-      return self;
+    mocks.rpc.mockResolvedValue({
+      error: { code: "23505", message: "Uno de los movimientos ya está conciliado con otra línea." }
     });
     const formData = new FormData();
-    formData.set("line_id", "line-2");
-    formData.set("transaction_id", "tx-1");
+    formData.set("line_id", "11111111-1111-4111-8111-111111111112");
+    formData.set("transaction_id", "22222222-2222-4222-8222-222222222222");
 
     const result = await matchBankLineAction({}, formData);
 
-    expect(result).toEqual({ error: "Ese movimiento ya está conciliado con otra línea del extracto" });
+    expect(result).toEqual({ error: "Uno de los movimientos ya está conciliado con otra línea." });
     expect(mocks.logAudit).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });

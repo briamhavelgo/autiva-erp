@@ -36,6 +36,9 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
   const params = await searchParams;
   const { month, from, to } = monthRange(params.month);
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
+  const dayTolerance = Math.min(30, Math.max(0, Number.parseInt(params.days ?? "3", 10) || 3));
+  const matchByReference = params.ref === "1";
+  const amountToleranceCents = Math.max(0, Math.round((Number(params.amount_tol ?? "0") || 0) * 100));
   const session = await requireActiveDealer();
   if (!canViewModule(session.profile.role, "finance")) notFound();
   const canEdit = canEditModule(session.profile.role, "finance");
@@ -61,7 +64,7 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
   const selectedAccountId = selectedAccount?.id ?? "";
   const candidateEnd = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 3)).toISOString().slice(0, 10);
 
-  const [{ data: imports }, { data: lines, count: lineCount }, { data: latestStatementLine }, transactions] =
+  const [{ data: imports }, { data: lines, count: lineCount }, { data: latestStatementLine }, { data: reconciliationRow }, transactions] =
     selectedAccountId
       ? await Promise.all([
           supabase.from("bank_statement_imports")
@@ -78,12 +81,16 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
             .eq("dealer_id", dealerId).eq("bank_account_id", selectedAccountId)
             .gte("posted_on", from).lte("posted_on", to).not("balance_cents", "is", null)
             .order("posted_on", { ascending: false }).order("line_no", { ascending: false }).limit(1).maybeSingle(),
+          supabase.from("bank_reconciliations")
+            .select("status, cutoff_date, statement_balance_cents, reopen_reason")
+            .eq("dealer_id", dealerId).eq("bank_account_id", selectedAccountId).eq("period_month", month)
+            .maybeSingle(),
           readPaginatedRows((offset, end) => supabase.from("transactions")
             .select("id, bank_account_id, type, amount, currency, date, created_at, note, counterparty, record_status")
             .eq("dealer_id", dealerId).eq("bank_account_id", selectedAccountId).lte("date", candidateEnd)
             .order("date").order("created_at").order("id").range(offset, end), 1000, MAX_ROWS)
         ])
-      : [{ data: [] }, { data: [], count: 0 }, { data: null }, []];
+      : [{ data: [] }, { data: [], count: 0 }, { data: null }, { data: null }, []];
 
   if (hasExceededRowLimit([transactions.length], MAX_ROWS)) {
     return (
@@ -105,13 +112,21 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
     import_id: string;
   }[] = [];
   const transactionIdBatches = splitIntoChunks(transactions.map(({ id }) => id), 500);
+  const bridgeMatchedIds = new Set<string>();
   for (const ids of transactionIdBatches) {
     const remainingRows = MAX_ROWS - matchedLines.length;
-    const rows = await readPaginatedRows((offset, end) => supabase.from("bank_statement_lines")
-      .select("id, matched_transaction_id, status, posted_on, reference, import_id")
-      .eq("dealer_id", dealerId).in("matched_transaction_id", ids).eq("status", "matched")
-      .order("id").range(offset, end), 1000, Math.max(1, remainingRows));
+    const [rows, { data: bridgeRows }] = await Promise.all([
+      readPaginatedRows((offset, end) => supabase.from("bank_statement_lines")
+        .select("id, matched_transaction_id, status, posted_on, reference, import_id")
+        .eq("dealer_id", dealerId).in("matched_transaction_id", ids).eq("status", "matched")
+        .order("id").range(offset, end), 1000, Math.max(1, remainingRows)),
+      supabase.from("bank_statement_line_matches")
+        .select("transaction_id")
+        .eq("dealer_id", dealerId)
+        .in("transaction_id", ids)
+    ]);
     matchedLines.push(...rows);
+    for (const b of bridgeRows ?? []) bridgeMatchedIds.add(b.transaction_id);
     if (hasExceededRowLimit([matchedLines.length], MAX_ROWS)) break;
   }
   if (hasExceededRowLimit([matchedLines.length], MAX_ROWS)) {
@@ -125,8 +140,11 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
     );
   }
 
-  const classifications = classifyBankReconciliation(transactions.map(({ id }) => id), matchedLines);
-  const matchedTransactionIds = new Set(matchedLines.map(({ matched_transaction_id }) => matched_transaction_id));
+  const classifications = classifyBankReconciliation(transactions.map(({ id }) => id), matchedLines, bridgeMatchedIds);
+  const matchedTransactionIds = new Set([
+    ...matchedLines.map(({ matched_transaction_id }) => matched_transaction_id).filter(Boolean) as string[],
+    ...bridgeMatchedIds
+  ]);
   const activeTransactions = transactions.filter((tx) => tx.record_status === "active");
   const closingBookBalance = (selectedAccount?.opening_balance_cents ?? 0)
     + activeTransactions.filter((tx) => tx.date <= to)
@@ -161,7 +179,8 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
     dealerId,
     bankAccountId: selectedAccountId,
     lines: (lines ?? []).map((line) => ({
-      id: line.id, postedOn: line.posted_on, debitCents: line.debit_cents, creditCents: line.credit_cents,
+      id: line.id, postedOn: line.posted_on, description: line.description, reference: line.reference,
+      debitCents: line.debit_cents, creditCents: line.credit_cents,
       currency: line.currency as SupportedCurrency, status: line.status
     })),
     transactions: candidates.map((tx) => ({
@@ -170,7 +189,8 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
       amountCents: Math.round(Number(tx.amount) * 100), currency: tx.currency as SupportedCurrency,
       date: tx.date, note: tx.note, counterparty: tx.counterparty,
       recordStatus: tx.record_status, reconciled: matchedTransactionIds.has(tx.id)
-    }))
+    })),
+    criteria: { dayTolerance, matchByReference, amountToleranceCents }
   });
   const suggestionsByLineId = new Map(suggestions.map((suggestion) => [suggestion.lineId, suggestion]));
   const totalPages = Math.max(1, Math.ceil((lineCount ?? 0) / PAGE_SIZE));
@@ -198,6 +218,21 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
           currency: selectedAccount?.currency ?? "DOP"
         }}
         canEdit={canEdit}
+        reconciliation={{
+          status: reconciliationRow?.status === "closed" ? "closed" : "open",
+          cutoffDate: reconciliationRow?.cutoff_date ?? to,
+          statementBalanceCents: reconciliationRow?.statement_balance_cents ?? null,
+          reopenReason: reconciliationRow?.reopen_reason ?? null
+        }}
+        criteria={{ dayTolerance, matchByReference, amountToleranceCents }}
+        unmatchedTransactions={candidates.map((tx) => ({
+          id: tx.id,
+          date: tx.date,
+          type: tx.type,
+          amountCents: Math.round(Number(tx.amount) * 100),
+          note: tx.note,
+          counterparty: tx.counterparty
+        }))}
         page={page}
         totalPages={totalPages}
         totalLines={lineCount ?? 0}
