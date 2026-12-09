@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const { dealerMock, serverMock, rpcMock, panelMock } = vi.hoisted(() => ({
   dealerMock: vi.fn(),
@@ -38,11 +39,7 @@ vi.mock("@/lib/format", () => ({
 import ExpenseInvoiceDetailPage from "@/app/(dashboard)/finance/expenses/[id]/page";
 
 function text(node: ReactNode): string {
-  if (Array.isArray(node)) return node.map(text).join(" ");
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (!isValidElement<{ children?: ReactNode }>(node)) return "";
-  if (typeof node.type === "function") return text(node.type(node.props));
-  return text(node.props.children);
+  return renderToStaticMarkup(node).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 }
 
 function hrefs(node: ReactNode): string[] {
