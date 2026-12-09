@@ -62,6 +62,7 @@ export type StandardPostingEventType =
   | "supplier_payment_withholding"
   | "customer_collection"
   | "consignment_sale"
+  | "consignment_settlement_payment"
   | "commission_accrued"
   | "commission_paid"
   | "interest_income"
@@ -169,6 +170,10 @@ const RULES: Record<StandardPostingEventType, readonly RuleLine[]> = {
     { role: "commission_income", side: "credit" },
     { role: "tax_payable", side: "credit", optional: true },
     { role: "fees_payable", side: "credit", optional: true }
+  ],
+  consignment_settlement_payment: [
+    { role: "consignment_payable", side: "debit" },
+    { role: "settlement", side: "credit" }
   ],
   commission_accrued: [
     { role: "commission_expense", side: "debit" },

@@ -466,6 +466,12 @@ function SettlementPayFields({ settlement, cashBoxes, bankAccounts, today }: { s
           </Select>
         </div>
       )}
+      {settlement.currency === "USD" ? (
+        <div className="grid gap-2">
+          <HelpLabel htmlFor={prefix + "-rate"} help="Tasa de cambio DOP por USD para registrar el asiento contable en moneda base.">Tasa DOP por USD *</HelpLabel>
+          <Input id={prefix + "-rate"} name="exchange_rate" type="number" min="0.000001" step="0.000001" required />
+        </div>
+      ) : null}
       <div className="grid gap-2">
         <HelpLabel htmlFor={prefix + "-note"} help="Referencia opcional: número de transferencia, cheque o recibo.">Nota</HelpLabel>
         <Textarea id={prefix + "-note"} name="note" rows={2} maxLength={500} />

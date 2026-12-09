@@ -61,13 +61,13 @@ describe("parseSettlementPayment", () => {
     if (!r.ok) return;
     expect(r.payment).toEqual({
       payment_id: PAYMENT_ID, settlement_id: "s-1", amount: 400000, payment_date: "2026-11-12", method: "cash",
-      cash_box_id: "box-1", bank_account_id: null, note: "Adelanto"
+      cash_box_id: "box-1", bank_account_id: null, exchange_rate: null, note: "Adelanto"
     });
   });
 
-  it("una transferencia usa la cuenta bancaria y descarta la caja", () => {
-    const r = parseSettlementPayment(toForm({ payment_id: PAYMENT_ID, settlement_id: "s-1", amount: "550000", method: "transfer", bank_account_id: "bank-1", cash_box_id: "box-1" }), TODAY);
-    expect(r.ok && r.payment).toMatchObject({ method: "transfer", cash_box_id: null, bank_account_id: "bank-1", payment_date: TODAY });
+  it("una transferencia usa la cuenta bancaria, descarta la caja y acepta tasa USD", () => {
+    const r = parseSettlementPayment(toForm({ payment_id: PAYMENT_ID, settlement_id: "s-1", amount: "550000", method: "transfer", bank_account_id: "bank-1", cash_box_id: "box-1", exchange_rate: "60.5" }), TODAY);
+    expect(r.ok && r.payment).toMatchObject({ method: "transfer", cash_box_id: null, bank_account_id: "bank-1", exchange_rate: 60.5, payment_date: TODAY });
   });
 
   it.each([
