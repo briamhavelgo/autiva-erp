@@ -51,11 +51,12 @@ function chunks<T>(items: T[], size = CHUNK): T[][] {
 }
 
 type JournalSource = { sourceType: string; sourceId: string };
-export type AccountingFailureReason = "missing_rule" | "inactive_account" | "closed_period" | "missing_manual_account" | "unknown";
+export type AccountingFailureReason = "missing_rule" | "inactive_account" | "closed_period" | "missing_manual_account" | "missing_cash_account" | "unknown";
 
 export function accountingFailureReason(lastError: unknown): AccountingFailureReason {
   if (typeof lastError !== "string") return "unknown";
   if (lastError.includes("Configure la cuenta contable del banco/caja o una regla contable genérica")) return "missing_manual_account";
+  if (lastError.includes("Falta la cuenta de caja o banco para el evento")) return "missing_cash_account";
   if (lastError.includes("No hay reglas contables para el evento")) return "missing_rule";
   if (lastError.includes("cuenta inactiva") && lastError.includes("no imputable")) return "inactive_account";
   if (["evento", "reverso", "asiento"].some((target) => lastError.includes("No hay un período abierto para la fecha del " + target)) || lastError.includes("No hay un período contable abierto para la fecha del movimiento")) return "closed_period";
@@ -68,6 +69,7 @@ export function accountingFailureMessage(reason: AccountingFailureReason): strin
     case "inactive_account": return "La regla contable usa una cuenta inactiva o no imputable.";
     case "closed_period": return "No hay un período contable abierto para la fecha del documento.";
     case "missing_manual_account": return "Configura la cuenta contable del banco/caja o una regla contable genérica.";
+    case "missing_cash_account": return "Falta la cuenta contable de la caja o del banco: asígnala a la caja o cuenta bancaria, o crea la regla de caja o banco para este evento.";
     default: return "No se pudo contabilizar el evento. Revisa la configuración contable y el período.";
   }
 }
