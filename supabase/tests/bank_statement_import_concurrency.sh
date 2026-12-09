@@ -1,0 +1,229 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${GITHUB_ACTIONS:-}" != "true" || "${CI:-}" != "true" ]]; then
+  echo "This concurrency probe is restricted to the ephemeral GitHub Actions database job." >&2
+  exit 2
+fi
+
+project_id="$(sed -n 's/^project_id = "\([^"]*\)"/\1/p' config.toml)"
+if [[ "$project_id" != "autiva" ]]; then
+  echo "The concurrency probe requires config.toml project_id=autiva." >&2
+  exit 2
+fi
+
+expected_container="supabase_db_${project_id}"
+db_container="$(docker ps --filter "name=^/${expected_container}$" --format '{{.ID}}')"
+if [[ -z "$db_container" || "$db_container" == *$'\n'* ]]; then
+  echo "Expected exactly one running database container for the isolated CI project." >&2
+  exit 1
+fi
+if [[ "$(docker inspect --format '{{.Name}}|{{.State.Status}}' "$db_container")" != "/${expected_container}|running" ]]; then
+  echo "The selected ephemeral database container is not the expected running project." >&2
+  exit 1
+fi
+
+db_psql() {
+  timeout --signal=TERM --kill-after=2s 30s docker exec -i "$db_container" \
+    psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"
+}
+
+identity="$(db_psql -qAt -c "select current_database() || '|' || current_user")"
+if [[ "$identity" != "postgres|postgres" ]]; then
+  echo "The selected container did not expose the expected local postgres database." >&2
+  exit 1
+fi
+fixtures_exist="$(db_psql -qAt -c "
+select exists(select 1 from public.dealers where id = 'f242a242-0000-4000-8000-000000000001')
+    or exists(select 1 from auth.users where id = 'f242a242-0000-4000-8000-000000000002')
+    or exists(select 1 from public.bank_accounts where id = 'f242a242-0000-4000-8000-000000000003')")"
+if [[ "$fixtures_exist" != "f" ]]; then
+  echo "Synthetic fixture identifiers already exist; refusing to touch pre-existing rows." >&2
+  exit 1
+fi
+
+tmpdir="$(mktemp -d)"
+a_pid=""
+a_fd=""
+b_pid=""
+released_a=false
+fixtures_owned=true
+
+cleanup() {
+  status=$?
+  trap - EXIT INT TERM
+
+  if [[ -n "$a_fd" ]]; then
+    if [[ "$released_a" != "true" ]]; then
+      printf 'ROLLBACK;\n' >&"$a_fd" 2>/dev/null || true
+    fi
+    exec {a_fd}>&- || true
+  fi
+  for pid in "$b_pid" "$a_pid"; do
+    if [[ -n "$pid" ]]; then
+      wait "$pid" 2>/dev/null || true
+    fi
+  done
+
+  if [[ "$fixtures_owned" == "true" && -f "$tmpdir/cleanup.sql" ]]; then
+    if ! db_psql -q -f "$tmpdir/cleanup.sql" >/dev/null 2>&1; then
+      echo "Could not remove the synthetic concurrency fixtures; the CI job stack is disposable." >&2
+      [[ "$status" -ne 0 ]] || status=1
+    fi
+  fi
+  rm -rf "$tmpdir"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+cat >"$tmpdir/setup.sql" <<'SQL'
+begin;
+insert into public.dealers (id, name, slug, status)
+values ('f242a242-0000-4000-8000-000000000001', 'Import concurrency CI', 'ci-import-concurrency-242', 'active');
+
+insert into auth.users (
+  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+  confirmation_token, recovery_token, email_change_token_new, email_change,
+  phone_change_token, email_change_token_current, reauthentication_token,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+) values (
+  '00000000-0000-0000-0000-000000000000',
+  'f242a242-0000-4000-8000-000000000002',
+  'authenticated', 'authenticated', 'bank-import-lock-242@example.test', '', now(),
+  '', '', '', '', '', '', '',
+  '{"provider":"email","providers":["email"]}', '{"full_name":"Bank Import Concurrency CI"}', now(), now()
+);
+select set_config('autiva.bypass_profile_trigger', 'true', true);
+update public.profiles
+set dealer_id = 'f242a242-0000-4000-8000-000000000001', role = 'owner'
+where id = 'f242a242-0000-4000-8000-000000000002';
+select set_config('autiva.bypass_profile_trigger', 'false', true);
+
+insert into public.bank_accounts (id, dealer_id, name, currency)
+values ('f242a242-0000-4000-8000-000000000003', 'f242a242-0000-4000-8000-000000000001', 'CI import lock', 'DOP');
+commit;
+SQL
+
+cat >"$tmpdir/cleanup.sql" <<'SQL'
+begin;
+delete from public.bank_statement_lines where dealer_id = 'f242a242-0000-4000-8000-000000000001';
+delete from public.bank_statement_imports where dealer_id = 'f242a242-0000-4000-8000-000000000001';
+delete from public.bank_accounts where id = 'f242a242-0000-4000-8000-000000000003';
+delete from public.dealers where id = 'f242a242-0000-4000-8000-000000000001';
+delete from auth.users where id = 'f242a242-0000-4000-8000-000000000002';
+commit;
+SQL
+
+db_psql -q -f "$tmpdir/setup.sql" >/dev/null 2>&1 || {
+  echo "Could not create synthetic fixtures in the ephemeral database." >&2
+  exit 1
+}
+
+coproc IMPORT_A { db_psql -qAt >"$tmpdir/a.out" 2>&1; }
+a_pid="$IMPORT_A_PID"
+a_fd="${IMPORT_A[1]}"
+exec {IMPORT_A[0]}<&-
+
+printf '%s\n' \
+  'begin;' \
+  "set local statement_timeout = '12s';" \
+  'set local role service_role;' \
+  "set local application_name = 'autiva-import-lock-a';" \
+  "select public.import_bank_statement('f242a242-0000-4000-8000-000000000001', 'f242a242-0000-4000-8000-000000000003', 'ci-import-lock-a.csv', 'ci-lock-content-A-242', 'DOP', 'America/Santo_Domingo', 'f242a242-0000-4000-8000-000000000002', '[{\"lineNo\":1,\"postedOn\":\"2026-12-09\",\"description\":\"CI LOCK LINE 242\",\"reference\":\"CI-LOCK-242\",\"debitCents\":5555,\"creditCents\":0,\"balanceCents\":12345,\"currency\":\"DOP\",\"lineFingerprint\":\"ci-lock-242-line\"}]'::jsonb)->>'success';" \
+  >&"$a_fd"
+
+ready_deadline=$((SECONDS + 10))
+while ! grep -Fqx 'Extracto importado (1 líneas)' "$tmpdir/a.out"; do
+  if ! kill -0 "$a_pid" 2>/dev/null || (( SECONDS >= ready_deadline )); then
+    echo "Session A did not finish its import while keeping the transaction open." >&2
+    exit 1
+  fi
+  sleep 0.05
+done
+
+(
+  printf '%s\n' \
+    'begin;' \
+    "set local statement_timeout = '12s';" \
+    'set local role service_role;' \
+    "set local application_name = 'autiva-import-lock-b';" \
+    "select public.import_bank_statement('f242a242-0000-4000-8000-000000000001', 'f242a242-0000-4000-8000-000000000003', 'ci-import-lock-b.csv', 'ci-lock-content-B-242', 'DOP', 'America/Santo_Domingo', 'f242a242-0000-4000-8000-000000000002', '[{\"lineNo\":1,\"postedOn\":\"2026-12-09\",\"description\":\"CI LOCK LINE 242\",\"reference\":\"CI-LOCK-242\",\"debitCents\":5555,\"creditCents\":0,\"balanceCents\":12345,\"currency\":\"DOP\",\"lineFingerprint\":\"ci-lock-242-line\"}]'::jsonb)->>'error';" \
+    'commit;'
+) | db_psql -qAt >"$tmpdir/b.out" 2>&1 &
+b_pid=$!
+
+cat >"$tmpdir/observe-lock.sql" <<'SQL'
+set statement_timeout = '12s';
+do $$
+declare
+  deadline timestamptz := clock_timestamp() + interval '10 seconds';
+begin
+  loop
+    perform pg_catalog.pg_stat_clear_snapshot();
+    if exists (
+      select 1
+      from pg_catalog.pg_stat_activity waiting
+      where waiting.application_name = 'autiva-import-lock-b'
+        and waiting.state = 'active'
+        and waiting.wait_event_type = 'Lock'
+        and exists (
+          select 1
+          from pg_catalog.pg_stat_activity blocker
+          where blocker.application_name = 'autiva-import-lock-a'
+            and blocker.pid = any(pg_catalog.pg_blocking_pids(waiting.pid))
+        )
+    ) then
+      raise notice 'ROW_LOCK_WAIT_OBSERVED';
+      return;
+    end if;
+    if clock_timestamp() >= deadline then
+      raise exception 'Timed out waiting for session B to block on session A row lock';
+    end if;
+    perform pg_catalog.pg_sleep(0.05);
+  end loop;
+end
+$$;
+SQL
+if ! db_psql -q -f "$tmpdir/observe-lock.sql" >"$tmpdir/lock.out" 2>&1 \
+  || ! grep -Fq 'ROW_LOCK_WAIT_OBSERVED' "$tmpdir/lock.out"; then
+  echo "Session B did not block on session A's observed Postgres row lock." >&2
+  exit 1
+fi
+
+printf 'commit;\n' >&"$a_fd"
+released_a=true
+exec {a_fd}>&-
+a_fd=""
+if ! wait "$a_pid"; then
+  echo "Session A failed to commit the first import." >&2
+  exit 1
+fi
+a_pid=""
+if ! wait "$b_pid"; then
+  echo "Session B failed after the blocking transaction was released." >&2
+  exit 1
+fi
+b_pid=""
+
+if ! grep -Fqx 'Todas las líneas de este extracto ya estaban importadas para la cuenta seleccionada.' "$tmpdir/b.out"; then
+  echo "Session B did not return the expected all-lines-already-imported message." >&2
+  exit 1
+fi
+
+actual="$(db_psql -qAt -c "
+select format('%s|%s|%s|%s',
+  (select count(*) from public.bank_statement_imports where dealer_id = 'f242a242-0000-4000-8000-000000000001' and file_name = 'ci-import-lock-a.csv'),
+  (select count(*) from public.bank_statement_imports where dealer_id = 'f242a242-0000-4000-8000-000000000001' and file_name = 'ci-import-lock-b.csv'),
+  (select count(*) from public.bank_statement_lines where dealer_id = 'f242a242-0000-4000-8000-000000000001' and line_fingerprint = 'ci-lock-242-line'),
+  (coalesce((select file_sha256 = encode(extensions.digest(convert_to('ci-lock-content-A-242', 'UTF8'), 'sha256'), 'hex')
+    and file_sha256 <> encode(extensions.digest(convert_to('ci-lock-content-B-242', 'UTF8'), 'sha256'), 'hex')
+    from public.bank_statement_imports where dealer_id = 'f242a242-0000-4000-8000-000000000001' and file_name = 'ci-import-lock-a.csv'), false))::text
+)")"
+if [[ "$actual" != "1|0|1|true" ]]; then
+  echo "Unexpected final concurrency fixture cardinality or file hashes." >&2
+  exit 1
+fi
+
+echo "Observed B blocked by A's row lock; A imported, B deduplicated, final imports/lines=1/1."

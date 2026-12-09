@@ -69,6 +69,9 @@ jobs:
       - name: Run pgTAP suites
         working-directory: supabase
         run: supabase test db
+      - name: Verify atomic bank import concurrency
+        working-directory: supabase
+        run: bash tests/bank_statement_import_concurrency.sh
       - name: Stop Supabase
         if: always()
         working-directory: supabase
