@@ -10,6 +10,7 @@ import { validateDocument } from "@/lib/document-validation";
 import { isValidDgiiNcf } from "@/lib/dgii-606";
 import { manualSupplierDocumentNcfError } from "@/lib/manual-supplier-document";
 import { resolvePaymentTerms } from "@/lib/expense-invoices";
+import { supplierDocumentKind, supplierNoteFormError } from "@/lib/supplier-credit-note";
 import { QUICK_PAYMENT_METHODS, resolvePaymentSource, supplierPaymentErrorMessage } from "@/lib/supplier-payment";
 import type { ActionResult } from "@/lib/use-toast-action";
 import { z } from "zod";
@@ -121,6 +122,9 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
   const document = parsed.data;
   if (!isValidDgiiNcf(ncf)) return { error: "NCF inválido" };
   if (modifiedNcf && !isValidDgiiNcf(modifiedNcf)) return { error: "NCF modificado inválido" };
+  const noteError = supplierNoteFormError({ ncf, modifiedNcf, supplierId: document.supplier_id, purchaseOrderId: document.purchase_order_id });
+  if (noteError) return { error: noteError };
+  const isCreditNote = supplierDocumentKind(ncf) === "credit_note";
   if (!validDate(document.issue_date)) return { error: "La fecha del comprobante no es válida" };
   const manualNcfError = manualSupplierDocumentNcfError(ncf);
   if (manualNcfError) return { error: manualNcfError };
@@ -176,14 +180,17 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
 
   // Factura de gasto (Finanzas → Facturas de gasto): además del comprobante lleva la cuenta de gasto y la condición de pago,
   // y la base crea la cuenta por pagar enlazada en el mismo INSERT.
-  let expense: { accountId: string; paymentMode: "credit" | "cash"; dueDate: string } | null = null;
+  // La nota de crédito no tiene condición de pago ni vencimiento: no crea cuenta por pagar.
+  let expense: { accountId: string; paymentMode: "credit" | "cash" | null; dueDate: string | null } | null = null;
   let quickPayment: { form: number; method: string; bankAccountId: string | null; cashBoxId: string | null; reference: string | null } | null = null;
   if (formText(formData, "expense_mode") === "1") {
     if (document.purchase_order_id) return { error: "Las compras de vehículos con orden de compra se registran desde Impuestos → 606" };
     if (!document.supplier_id) return { error: "Elige o crea el proveedor: sin él no se puede pagar la factura" };
     const accountId = nullableUuid(formText(formData, "expense_account_id"));
     if (!accountId || !z.string().uuid().safeParse(accountId).success) return { error: "Elige la cuenta de gasto" };
-    const terms = resolvePaymentTerms(formText(formData, "payment_terms"), document.issue_date, formText(formData, "due_date"));
+    const terms = isCreditNote
+      ? { ok: true as const, paymentMode: null, dueDate: null }
+      : resolvePaymentTerms(formText(formData, "payment_terms"), document.issue_date, formText(formData, "due_date"));
     if (!terms.ok) return { error: terms.error };
     const { data: account } = await supabase.from("accounting_accounts")
       .select("id, type, is_active, is_postable")
@@ -302,6 +309,7 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
     await logAudit({ action: "create", entity: "supplier_payable_payment", entityId: paymentId, meta: { payable_id: payable.id, document_id: id, amount: Number(payable.amount), method: quickPayment.method, from: "expense_cash" }, dealerId });
     return { success: "Factura de gasto registrada y pagada" };
   }
+  if (isCreditNote) return { success: "Nota de crédito registrada: queda como crédito a favor del proveedor. Aplícala desde Finanzas → Por pagar" };
   return { success: expense ? "Factura de gasto registrada" : "Factura de proveedor registrada" };
 });
 

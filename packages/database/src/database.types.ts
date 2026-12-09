@@ -9340,6 +9340,16 @@ export type Database = {
         Args: never
         Returns: { payable_id: string; settled_amount: number }[]
       }
+      get_supplier_credit_note_balances: {
+        Args: { p_dealer_id: string; p_supplier_id: string | null; p_note_ids?: string[] | null; p_details_only?: boolean }
+        Returns: {
+          note_id: string | null
+          currency: string
+          amount: number | null
+          applied_amount: number | null
+          available_amount: number
+        }[]
+      }
       dealer_create_user: {
         Args: { p_email: string; p_full_name?: string; p_password: string; p_role?: string }
         Returns: string
