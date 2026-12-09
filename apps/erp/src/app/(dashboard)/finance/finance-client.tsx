@@ -74,6 +74,7 @@ export interface TxnRow {
   origin_type: string;
   transfer_group_id: string | null;
   default_counterparty_account_id?: string | null;
+  exchange_rate?: number | null;
   has_journal_entry: boolean;
 }
 
@@ -261,8 +262,8 @@ const txnColumns = (role: string, accountingAccounts: AccountingAccountOption[],
       <div className="flex flex-wrap items-center gap-1">
         <StatusBadge
           value={t.document_kind && t.document_kind !== "standard" ? t.document_kind : t.type}
-          variants={{ income: "success", expense: "destructive", bank_credit: "success", bank_charge: "destructive" }}
-          labels={{ income: "Ingreso", expense: "Egreso", bank_credit: "Crédito bancario", bank_charge: "Cargo bancario" }}
+          variants={{ income: "success", expense: "destructive", bank_credit: "success", bank_charge: "destructive", check: "destructive", transfer: "destructive" }}
+          labels={{ income: "Ingreso", expense: "Egreso", bank_credit: "Crédito bancario", bank_charge: "Cargo bancario", check: "Cheque", transfer: "Transferencia" }}
           fallback="outline"
         />
         {t.ncf ? <span className="font-mono text-[11px] text-muted-foreground">{t.ncf}</span> : null}
@@ -294,6 +295,8 @@ const txnColumns = (role: string, accountingAccounts: AccountingAccountOption[],
             transactionId={t.id}
             accounts={accountingAccounts}
             defaultAccountId={t.default_counterparty_account_id}
+            currency={t.currency}
+            exchangeRate={t.exchange_rate}
           />
         ) : t.origin_type === "transfer_leg" && t.transfer_group_id ? (
           t.type === "expense" ? <VoidTransferButton transferGroupId={t.transfer_group_id} /> : <span className="text-xs text-muted-foreground">Anulación desde la otra pata</span>
@@ -593,6 +596,7 @@ export function FinanceClient({
   const [onlyUnposted, setOnlyUnposted] = useState(false);
   const [concepts, setConcepts] = useState(initialConcepts);
   const [movementSource, setMovementSource] = useState("");
+  const movementCurrency = transferOptions.find((option) => option.value === movementSource)?.currency;
   const [movementDocumentKind, setMovementDocumentKind] = useState<"standard" | "bank_charge" | "bank_credit">("standard");
   const [movementType, setMovementType] = useState<"income" | "expense">("income");
   const [selectedConceptId, setSelectedConceptId] = useState("");
@@ -768,6 +772,12 @@ export function FinanceClient({
                         <Input id="tx-counterparty" name="counterparty" maxLength={120} />
                       </div>
                     </div>
+                    {movementCurrency === "USD" ? (
+                      <div className="grid gap-2">
+                        <HelpLabel htmlFor="tx-exchange-rate" help="Pesos dominicanos por cada dólar el día del movimiento. Sin ella no se puede generar el asiento en pesos.">Tasa DOP por USD *</HelpLabel>
+                        <Input id="tx-exchange-rate" name="exchange_rate" type="number" min="0.000001" step="0.000001" required />
+                      </div>
+                    ) : null}
                     <div className="grid gap-2">
                       <HelpLabel help="Centro de costo al que se imputa el movimiento.">Centro de costo</HelpLabel>
                       <Select name="cost_center_id">
@@ -812,6 +822,9 @@ export function FinanceClient({
                   <Link href="/finance/payment-requests">
                     Solicitudes de pago{pendingPaymentRequestsCount > 0 ? ` (${pendingPaymentRequestsCount})` : ""}
                   </Link>
+                </Button>
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/finance/documents">Cheques y transferencias</Link>
                 </Button>
               </div>
             </RoleGate>
