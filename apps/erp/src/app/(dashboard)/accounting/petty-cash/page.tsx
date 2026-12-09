@@ -165,7 +165,7 @@ export default async function PettyCashPage({
           id: p.id,
           label: `${p.description} (${p.currency} ${Number(p.amount).toFixed(2)})`
         }))}
-        bankOptions={(bankAccounts ?? []).map((b) => ({ id: b.id, name: `${b.name} (${b.currency})` }))}
+        bankOptions={(bankAccounts ?? []).map((b) => ({ id: b.id, name: `${b.name} (${b.currency})`, currency: b.currency }))}
       />
     </div>
   );
