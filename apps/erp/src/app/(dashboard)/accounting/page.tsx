@@ -87,6 +87,7 @@ export default async function AccountingPage() {
       )}
       <div className="mb-4 flex flex-wrap gap-2">
         <Button asChild variant="outline" size="sm"><Link href="/accounting/settings">Configuración contable</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/periods">Períodos y cierre anual</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/catalog">{canEditModule(session.profile.role, "finance") ? "Importar catálogo contable" : "Catálogo contable"}</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/concepts">Conceptos contables</Link></Button>
         {canEditModule(session.profile.role, "finance") ? (

@@ -123,6 +123,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           dealer_id: string
+          default_result_account_id: string | null
           document_number: string
           document_type: string
           effective_from: string | null
@@ -149,6 +150,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           dealer_id: string
+          default_result_account_id?: string | null
           document_number: string
           document_type?: string
           effective_from?: string | null
@@ -374,8 +376,11 @@ export type Database = {
           dealer_id: string
           ends_on: string
           id: string
+          is_adjustment: boolean
           name: string
           reopen_reason: string | null
+          scheduled_close_on: string | null
+          scheduled_open_on: string | null
           starts_on: string
           status: string
         }
@@ -387,8 +392,11 @@ export type Database = {
           dealer_id: string
           ends_on: string
           id?: string
+          is_adjustment?: boolean
           name: string
           reopen_reason?: string | null
+          scheduled_close_on?: string | null
+          scheduled_open_on?: string | null
           starts_on: string
           status?: string
         }
@@ -400,8 +408,11 @@ export type Database = {
           dealer_id?: string
           ends_on?: string
           id?: string
+          is_adjustment?: boolean
           name?: string
           reopen_reason?: string | null
+          scheduled_close_on?: string | null
+          scheduled_open_on?: string | null
           starts_on?: string
           status?: string
         }
@@ -9138,6 +9149,34 @@ export type Database = {
           p_new_name: string
         }
         Returns: string
+      }
+      close_accounting_year: {
+        Args: {
+          p_dealer_id: string
+          p_year: number
+          p_result_account_id: string
+          p_reason: string
+          p_actor_id?: string | null
+          p_close_open_periods?: boolean
+        }
+        Returns: string
+      }
+      generate_fiscal_year_periods: {
+        Args: {
+          p_dealer_id: string
+          p_actor_id: string
+          p_fiscal_year: number
+          p_include_adjustment?: boolean
+        }
+        Returns: number
+      }
+      preview_accounting_year_close: {
+        Args: {
+          p_dealer_id: string
+          p_fiscal_year: number
+          p_result_account_id: string
+        }
+        Returns: Json
       }
       import_accounting_accounts: { Args: { p_dealer_id: string; p_rows: Json }; Returns: number }
       post_journal_entry: { Args: { p_entry_id: string }; Returns: string }
