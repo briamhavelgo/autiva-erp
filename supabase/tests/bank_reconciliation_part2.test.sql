@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(25);
+select plan(30);
 
 insert into public.dealers (id, name, slug, status)
 values ('c3200000-0000-4000-8000-000000000001', 'Rec32 Dealer', 'rec32-dealer', 'active');
@@ -40,7 +40,7 @@ select lives_ok(
     'c3200000-0000-4000-8000-000000000010',
     'c3200000-0000-4000-8000-000000000101',
     'extracto.csv',
-    repeat('a', 64),
+    encode(extensions.digest(convert_to('contenido-base', 'UTF8'), 'sha256'), 'hex'),
     'America/Santo_Domingo',
     '[
       {"line_no":1,"posted_on":"2026-11-10","description":"Depósito consolidado","reference":"DEP1","debit_cents":0,"credit_cents":100000,"balance_cents":10100000,"line_fingerprint":"f1"},
@@ -49,6 +49,12 @@ select lives_ok(
     ]'::jsonb
   )::text, false)$$,
   'import_bank_statement_atomic crea cabecera y 3 líneas'
+);
+
+select is(
+  (select file_sha256 from public.bank_statement_imports where id = current_setting('t.imp')::uuid),
+  encode(extensions.digest(convert_to('contenido-base', 'UTF8'), 'sha256'), 'hex'),
+  'el RPC conserva el SHA-256 del contenido exacto'
 );
 
 select is(
@@ -63,7 +69,7 @@ select throws_ok(
     'c3200000-0000-4000-8000-000000000010',
     'c3200000-0000-4000-8000-000000000101',
     'mismo-sha.csv',
-    repeat('a', 64),
+    encode(extensions.digest(convert_to('contenido-base', 'UTF8'), 'sha256'), 'hex'),
     'America/Santo_Domingo',
     '[{"line_no":1,"posted_on":"2026-11-10","description":"Otro","debit_cents":0,"credit_cents":100,"line_fingerprint":"sha-dup"}]'::jsonb
   )$$,
@@ -112,6 +118,13 @@ select is(
   1,
   'la deduplicación multiset conserva solo el excedente de ocurrencias'
 );
+
+update public.bank_statement_lines
+set status = 'discarded',
+    reviewed_by = 'c3200000-0000-4000-8000-000000000010',
+    reviewed_at = now(),
+    review_note = 'Duplicado multiset no conciliado'
+where import_id = current_setting('t.multi_imp')::uuid;
 
 select set_config('t.pipe_imp', public.import_bank_statement_atomic(
   'c3200000-0000-4000-8000-000000000001',
@@ -263,6 +276,43 @@ select is(
   (select status from public.bank_statement_imports where id = current_setting('t.imp')::uuid),
   'reconciled',
   'la importación del mes cerrado pasa a reconciled'
+);
+
+select throws_ok(
+  $$select public.import_bank_statement_atomic(
+    'c3200000-0000-4000-8000-000000000001',
+    'c3200000-0000-4000-8000-000000000010',
+    'c3200000-0000-4000-8000-000000000101',
+    'negative-debit.csv',
+    repeat('n', 64),
+    'America/Santo_Domingo',
+    '[{"line_no":1,"posted_on":"2026-11-15","description":"D��bito negativo","debit_cents":-1,"credit_cents":1,"line_fingerprint":"negative-debit"}]'::jsonb
+  )$$,
+  '22023', null,
+  'el RPC rechaza d��bito negativo con cr��dito positivo'
+);
+select throws_ok(
+  $$select public.import_bank_statement_atomic(
+    'c3200000-0000-4000-8000-000000000001',
+    'c3200000-0000-4000-8000-000000000010',
+    'c3200000-0000-4000-8000-000000000101',
+    'negative-credit.csv',
+    repeat('o', 64),
+    'America/Santo_Domingo',
+    '[{"line_no":1,"posted_on":"2026-11-15","description":"Cr��dito negativo","debit_cents":1,"credit_cents":-1,"line_fingerprint":"negative-credit"}]'::jsonb
+  )$$,
+  '22023', null,
+  'el RPC rechaza cr��dito negativo con d��bito positivo'
+);
+select is(
+  (select count(*)::int from public.bank_statement_imports where file_name in ('negative-debit.csv', 'negative-credit.csv')),
+  0,
+  'los importes negativos no dejan cabeceras de importaci��n'
+);
+select is(
+  (select count(*)::int from public.bank_statement_lines where line_fingerprint in ('negative-debit', 'negative-credit')),
+  0,
+  'los importes negativos no dejan l��neas de extracto'
 );
 
 select set_config('t.mixed_imp', public.import_bank_statement_atomic(

@@ -53,7 +53,9 @@ begin
   for v_line in select value from jsonb_array_elements(p_lines) loop
     v_debit := coalesce((v_line->>'debit_cents')::bigint, 0);
     v_credit := coalesce((v_line->>'credit_cents')::bigint, 0);
-    if (v_debit > 0 and v_credit > 0) or (v_debit <= 0 and v_credit <= 0) then
+    if v_debit < 0 or v_credit < 0
+      or (v_debit > 0 and v_credit > 0)
+      or (v_debit = 0 and v_credit = 0) then
       raise exception 'Cada línea debe tener un monto positivo en débito o en crédito.' using errcode = '22023';
     end if;
   end loop;

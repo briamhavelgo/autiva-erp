@@ -364,7 +364,7 @@ export function BankReconciliationClient({
                         <input type="checkbox" checked={selectedLineIds.includes(line.id)} onChange={() => toggleId(selectedLineIds, line.id, setSelectedLineIds)} />
                         {line.postedOn} · {line.description}
                       </span>
-                      <span className="font-mono">{fmtMoney((line.creditCents > 0 ? line.creditCents : -line.debitCents) / 100, line.currency)}</span>
+                      <span className="font-mono">{fmtMoneyDecimal((line.creditCents > 0 ? line.creditCents : -line.debitCents) / 100, line.currency)}</span>
                     </label>
                   ))}
                 </div>
@@ -378,7 +378,7 @@ export function BankReconciliationClient({
                         <input type="checkbox" checked={selectedTxIds.includes(tx.id)} onChange={() => toggleId(selectedTxIds, tx.id, setSelectedTxIds)} />
                         {tx.date} · {tx.counterparty ?? tx.note ?? "Movimiento"}
                       </span>
-                      <span className="font-mono">{fmtMoney((tx.type === "income" ? tx.amountCents : -tx.amountCents) / 100, summary.currency)}</span>
+                      <span className="font-mono">{fmtMoneyDecimal((tx.type === "income" ? tx.amountCents : -tx.amountCents) / 100, summary.currency)}</span>
                     </label>
                   ))}
                 </div>
@@ -388,7 +388,7 @@ export function BankReconciliationClient({
               {selectedLineIds.map((id) => <input key={`l-${id}`} type="hidden" name="line_ids" value={id} />)}
               {selectedTxIds.map((id) => <input key={`t-${id}`} type="hidden" name="transaction_ids" value={id} />)}
               <span className="text-xs text-muted-foreground">
-                Líneas: {fmtMoney(selectedLinesCents / 100, summary.currency)} · Movimientos: {fmtMoney(selectedTxsCents / 100, summary.currency)} · Diferencia: {fmtMoney((selectedLinesCents - selectedTxsCents) / 100, summary.currency)}
+                Líneas: {fmtMoneyDecimal(selectedLinesCents / 100, summary.currency)} · Movimientos: {fmtMoneyDecimal(selectedTxsCents / 100, summary.currency)} · Diferencia: {fmtMoneyDecimal((selectedLinesCents - selectedTxsCents) / 100, summary.currency)}
               </span>
               <Button type="submit" size="sm" disabled={!canManualMatch || matchAction.pending}>
                 Conciliar selección

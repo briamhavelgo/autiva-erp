@@ -132,12 +132,13 @@ printf '%s\n' \
   'begin;' \
   "set local statement_timeout = '12s';" \
   'set local role service_role;' \
+  "do \$\$ begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true); end \$\$;" \
   "set local application_name = 'autiva-import-lock-a';" \
-  "select public.import_bank_statement('f242a242-0000-4000-8000-000000000001', 'f242a242-0000-4000-8000-000000000003', 'ci-import-lock-a.csv', 'ci-lock-content-A-242', 'DOP', 'America/Santo_Domingo', 'f242a242-0000-4000-8000-000000000002', '[{\"lineNo\":1,\"postedOn\":\"2026-12-09\",\"description\":\"CI LOCK LINE 242\",\"reference\":\"CI-LOCK-242\",\"debitCents\":5555,\"creditCents\":0,\"balanceCents\":12345,\"currency\":\"DOP\",\"lineFingerprint\":\"ci-lock-242-line\"}]'::jsonb)->>'success';" \
+  "select public.import_bank_statement_atomic('f242a242-0000-4000-8000-000000000001', 'f242a242-0000-4000-8000-000000000002', 'f242a242-0000-4000-8000-000000000003', 'ci-import-lock-a.csv', encode(extensions.digest(convert_to('ci-lock-content-A-242', 'UTF8'), 'sha256'), 'hex'), 'America/Santo_Domingo', '[{\"line_no\":1,\"posted_on\":\"2026-12-09\",\"description\":\"CI LOCK LINE 242\",\"reference\":\"CI-LOCK-242\",\"debit_cents\":5555,\"credit_cents\":0,\"balance_cents\":12345,\"line_fingerprint\":\"ci-lock-242-line\"}]'::jsonb);" \
   >&"$a_fd"
 
 ready_deadline=$((SECONDS + 10))
-while ! grep -Fqx 'Extracto importado (1 líneas)' "$tmpdir/a.out"; do
+while ! grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' "$tmpdir/a.out"; do
   if ! kill -0 "$a_pid" 2>/dev/null || (( SECONDS >= ready_deadline )); then
     echo "Session A did not finish its import while keeping the transaction open." >&2
     report_diagnostics "Session A" "$tmpdir/a.err"
@@ -145,14 +146,21 @@ while ! grep -Fqx 'Extracto importado (1 líneas)' "$tmpdir/a.out"; do
   fi
   sleep 0.05
 done
+a_import_id="$(grep -Eo '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' "$tmpdir/a.out")"
+if [[ "$(wc -l <"$tmpdir/a.out")" -ne 1 || "$a_import_id" != "$(tr -d '\r\n' <"$tmpdir/a.out")" ]]; then
+  echo "Session A did not return exactly one import UUID." >&2
+  report_diagnostics "Session A" "$tmpdir/a.err"
+  exit 1
+fi
 
 (
   printf '%s\n' \
     'begin;' \
     "set local statement_timeout = '12s';" \
     'set local role service_role;' \
+    "do \$\$ begin perform set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true); end \$\$;" \
     "set local application_name = 'autiva-import-lock-b';" \
-    "select public.import_bank_statement('f242a242-0000-4000-8000-000000000001', 'f242a242-0000-4000-8000-000000000003', 'ci-import-lock-b.csv', 'ci-lock-content-B-242', 'DOP', 'America/Santo_Domingo', 'f242a242-0000-4000-8000-000000000002', '[{\"lineNo\":1,\"postedOn\":\"2026-12-09\",\"description\":\"CI LOCK LINE 242\",\"reference\":\"CI-LOCK-242\",\"debitCents\":5555,\"creditCents\":0,\"balanceCents\":12345,\"currency\":\"DOP\",\"lineFingerprint\":\"ci-lock-242-line\"}]'::jsonb)->>'error';" \
+    "select public.import_bank_statement_atomic('f242a242-0000-4000-8000-000000000001', 'f242a242-0000-4000-8000-000000000002', 'f242a242-0000-4000-8000-000000000003', 'ci-import-lock-b.csv', encode(extensions.digest(convert_to('ci-lock-content-B-242', 'UTF8'), 'sha256'), 'hex'), 'America/Santo_Domingo', '[{\"line_no\":1,\"posted_on\":\"2026-12-09\",\"description\":\"CI LOCK LINE 242\",\"reference\":\"CI-LOCK-242\",\"debit_cents\":5555,\"credit_cents\":0,\"balance_cents\":12345,\"currency\":\"DOP\",\"line_fingerprint\":\"ci-lock-242-line\"}]'::jsonb);" \
     'commit;'
 ) | db_psql -qAt >"$tmpdir/b.out" 2>"$tmpdir/b.err" &
 b_pid=$!
@@ -210,24 +218,28 @@ if ! wait "$a_pid"; then
   exit 1
 fi
 a_pid=""
-if ! wait "$b_pid"; then
-  echo "Session B failed after the blocking transaction was released." >&2
+if wait "$b_pid"; then
+  echo "Session B unexpectedly succeeded after A committed." >&2
   report_diagnostics "Session B" "$tmpdir/b.err"
   exit 1
+else
+  b_status=$?
 fi
 b_pid=""
 
-if ! grep -Fqx 'Todas las líneas de este extracto ya estaban importadas para la cuenta seleccionada.' "$tmpdir/b.out"; then
-  echo "Session B did not return the expected all-lines-already-imported message." >&2
+if [[ "$b_status" -ne 3 ]] ||
+  [[ "$(grep -Ec '^ERROR:[[:space:]]+P0003: El extracto no contiene líneas nuevas para importar\.$' "$tmpdir/b.err" || true)" -ne 1 ]] ||
+  { grep -q '^ERROR:' "$tmpdir/b.err" && [[ "$(grep -c '^ERROR:' "$tmpdir/b.err")" -ne 1 ]]; }; then
+  echo "Session B did not fail solely with SQLSTATE P0003 and the exact no-new-lines message." >&2
   report_diagnostics "Session B" "$tmpdir/b.err"
   exit 1
 fi
 
 actual="$(db_psql -qAt -c "
 select format('%s|%s|%s|%s',
-  (select count(*) from public.bank_statement_imports where dealer_id = 'f242a242-0000-4000-8000-000000000001' and file_name = 'ci-import-lock-a.csv'),
+  (select count(*) from public.bank_statement_imports where dealer_id = 'f242a242-0000-4000-8000-000000000001' and file_name = 'ci-import-lock-a.csv' and id = '$a_import_id' and total_lines = 1),
   (select count(*) from public.bank_statement_imports where dealer_id = 'f242a242-0000-4000-8000-000000000001' and file_name = 'ci-import-lock-b.csv'),
-  (select count(*) from public.bank_statement_lines where dealer_id = 'f242a242-0000-4000-8000-000000000001' and line_fingerprint = 'ci-lock-242-line'),
+  (select count(*) from public.bank_statement_lines where dealer_id = 'f242a242-0000-4000-8000-000000000001' and import_id = '$a_import_id' and line_fingerprint = 'ci-lock-242-line'),
   (coalesce((select file_sha256 = encode(extensions.digest(convert_to('ci-lock-content-A-242', 'UTF8'), 'sha256'), 'hex')
     and file_sha256 <> encode(extensions.digest(convert_to('ci-lock-content-B-242', 'UTF8'), 'sha256'), 'hex')
     from public.bank_statement_imports where dealer_id = 'f242a242-0000-4000-8000-000000000001' and file_name = 'ci-import-lock-a.csv'), false))::text
@@ -237,4 +249,4 @@ if [[ "$actual" != "1|0|1|true" ]]; then
   exit 1
 fi
 
-echo "Observed B blocked by A's row lock; A imported, B deduplicated, final imports/lines=1/1."
+echo "Observed B blocked by A's row lock; A returned import $a_import_id, B raised P0003 for no new lines; final imports/lines=1/1."
