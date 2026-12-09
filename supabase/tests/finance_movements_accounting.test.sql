@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(39);
+select plan(56);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -52,9 +52,127 @@ insert into public.cash_boxes (id, dealer_id, name, currency, balance, opening_b
 values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000122', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'Caja sin ajuste', 'DOP', 50, 50, now(), 'aaaaaaaa-aaaa-4aaa-8aaa-000000000111');
 insert into public.transactions (id, dealer_id, bank_account_id, type, amount, currency, date, origin_type, counterparty_account_id)
 values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000130', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000120', 'expense', 10, 'DOP', current_date, 'manual', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000112');
+insert into public.transactions (
+  id, dealer_id, bank_account_id, type, amount, currency, date, origin_type, counterparty_account_id, exchange_rate
+) values (
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000000135', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101',
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000000124', 'expense', 10, 'USD', current_date, 'manual',
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000000112', null
+), (
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000000136', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101',
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000000124', 'expense', 10, 'USD', current_date, 'manual',
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000000112', 58.5
+), (
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000000137', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101',
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000000124', 'expense', 100000, 'USD', current_date, 'manual',
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000000112', null
+);
 
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+
+select throws_ok(
+  $$select public.post_manual_transaction(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000136',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000112',
+    0.0000001
+  )$$,
+  '23514', null, 'a positive rate rounded to zero is rejected after updating the row'
+);
+select is(
+  (select exchange_rate from public.transactions where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000136'),
+  58.5::numeric,
+  'post-update validation failure restores the prior persisted rate'
+);
+select lives_ok(
+  $$select public.post_manual_transaction(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000135',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000112',
+    61.25
+  )$$,
+  'USD manual transaction posts with its rate atomically'
+);
+select is(
+  (select exchange_rate from public.transactions where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000135'),
+  61.25::numeric,
+  'posting persists the supplied rate on the transaction'
+);
+select is(
+  (select min(l.exchange_rate) from public.journal_lines l join public.journal_entries e on e.id = l.entry_id
+   where e.source_type = 'manual_transaction' and e.source_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000135'),
+  61.25::numeric,
+  'posted journal lines use the supplied rate'
+);
+select is(
+  (select sum(l.base_debit) from public.journal_lines l join public.journal_entries e on e.id = l.entry_id
+   where e.source_type = 'manual_transaction' and e.source_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000135'
+     and l.account_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000112'),
+  612.50::numeric,
+  'USD posting converts using the same persisted rate'
+);
+select lives_ok(
+  $$select public.post_manual_transaction(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000135',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000111',
+    70
+  )$$,
+  'three-argument retry with changed inputs remains idempotent'
+);
+select is(
+  (select exchange_rate from public.transactions where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000135'),
+  61.25::numeric,
+  'an idempotent retry cannot overwrite the rate used by the posted entry'
+);
+select is(
+  (select counterparty_account_id from public.transactions where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000135'),
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000000112'::uuid,
+  'the three-argument retry cannot overwrite the posted counterparty'
+);
+select is(
+  (select count(*) from public.journal_entries
+   where source_type = 'manual_transaction' and source_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000135'
+     and reversal_of is null),
+  1::bigint,
+  'USD posting retries do not create a second journal entry'
+);
+select lives_ok(
+  $$select public.post_manual_transaction(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000135',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000111'
+  )$$,
+  'two-argument retry remains idempotent'
+);
+select is(
+  (select counterparty_account_id from public.transactions where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000135'),
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000000112'::uuid,
+  'the compatible two-argument retry cannot overwrite the posted counterparty'
+);
+select lives_ok(
+  $$select public.post_manual_transaction(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000137',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000112',
+    61.1234567
+  )$$,
+  'USD 100,000 posts with a rate having more than six decimals'
+);
+select is(
+  (select exchange_rate from public.transactions where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000137'),
+  61.123457::numeric,
+  'the stored USD rate is rounded to six decimal places'
+);
+select is(
+  (select sum(l.base_debit) from public.journal_lines l join public.journal_entries e on e.id = l.entry_id
+   where e.source_type = 'manual_transaction' and e.source_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000137'
+     and l.account_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000112'),
+  6112345.70::numeric,
+  'the USD base amount uses the persisted six-decimal rate'
+);
+select is(
+  (select min(l.exchange_rate) from public.journal_lines l join public.journal_entries e on e.id = l.entry_id
+   where e.source_type = 'manual_transaction' and e.source_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000137'),
+  (select exchange_rate from public.transactions where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000137'),
+  'journal line rate matches the persisted transaction rate'
+);
 
 select lives_ok(
   $$select public.post_manual_transaction('aaaaaaaa-aaaa-4aaa-8aaa-000000000130', null)$$,
@@ -337,6 +455,10 @@ select is(
 select ok(
   not has_function_privilege('authenticated', 'public.post_manual_transaction(uuid, uuid)', 'execute'),
   'authenticated users cannot post manual entries directly'
+);
+select ok(
+  not has_function_privilege('authenticated', 'public.post_manual_transaction(uuid, uuid, numeric)', 'execute'),
+  'authenticated users cannot execute the atomic USD posting RPC'
 );
 select ok(
   has_column_privilege('authenticated', 'public.cash_boxes', 'accounting_account_id', 'UPDATE')
