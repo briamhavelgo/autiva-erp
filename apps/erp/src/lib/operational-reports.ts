@@ -1044,8 +1044,43 @@ export async function fetchConsignmentsReport(supabase: SupabaseClient, dealerId
     return query.range(from, to);
   });
 
+  const consignmentIds = consignments.map((c) => c.id);
+  const settlementByConsignment = new Map<string, { id: string; owner_amount: number }>();
+  for (let i = 0; i < consignmentIds.length; i += 200) {
+    const chunk = consignmentIds.slice(i, i + 200);
+    const { data: settlements, error: settlementError } = await supabase
+      .from("consignment_settlements")
+      .select("id, consignment_id, owner_amount")
+      .eq("dealer_id", dealerId)
+      .neq("status", "void")
+      .in("consignment_id", chunk);
+    if (settlementError) throw new Error("No se pudieron leer las liquidaciones de consignación.");
+    for (const s of settlements ?? []) {
+      settlementByConsignment.set(s.consignment_id, { id: s.id, owner_amount: Number(s.owner_amount) });
+    }
+  }
+  const settlementIds = [...settlementByConsignment.values()].map((s) => s.id);
+  const paidBySettlement = new Map<string, number>();
+  for (let i = 0; i < settlementIds.length; i += 200) {
+    const chunk = settlementIds.slice(i, i + 200);
+    const { data: payments, error: paymentError } = await supabase
+      .from("consignment_settlement_payments")
+      .select("settlement_id, amount")
+      .eq("dealer_id", dealerId)
+      .eq("status", "active")
+      .in("settlement_id", chunk);
+    if (paymentError) throw new Error("No se pudieron leer los pagos de consignación.");
+    for (const p of payments ?? []) {
+      paidBySettlement.set(p.settlement_id, (paidBySettlement.get(p.settlement_id) ?? 0) + Number(p.amount));
+    }
+  }
+
   const rows = consignments.map((consignment) => {
     const vehicle = firstRelation(consignment.vehicles);
+    const settlement = settlementByConsignment.get(consignment.id);
+    const ownerBalance = settlement
+      ? Math.max(0, Math.round((settlement.owner_amount - (paidBySettlement.get(settlement.id) ?? 0)) * 100) / 100)
+      : null;
     return {
       id: consignment.id,
       vin: vehicle?.vin ?? "",
@@ -1057,7 +1092,7 @@ export async function fetchConsignmentsReport(supabase: SupabaseClient, dealerId
       price_currency: vehicle?.list_currency ?? consignment.agreed_currency,
       commission_amount: consignment.commission_amount,
       status: consignment.status,
-      owner_balance_amount: null
+      owner_balance_amount: ownerBalance
     };
   });
 

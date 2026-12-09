@@ -26,7 +26,7 @@ export default async function FinancePage() {
     supabase.from("cost_centers").select("id, name").order("name"),
     supabase.from("suppliers").select("id, name").eq("is_active", true).order("name"),
     supabase.from("supplier_tax_documents").select("id, supplier_id, ncf, currency, exchange_rate").eq("record_status", "active").neq("document_kind", "credit_note").order("issue_date", { ascending: false }).limit(500),
-    supabase.from("commissions").select("id, rate, amount, currency, status, created_at, sale_order_id, sale_orders(order_no), profiles!commissions_salesperson_id_fkey(full_name)").order("created_at", { ascending: false }).limit(500),
+    supabase.from("commissions").select("id, rate, amount, currency, status, created_at, sale_order_id, payment_method, payment_date, cash_box_id, bank_account_id, payment_reference, payment_note, void_reason, sale_orders(order_no), profiles!commissions_salesperson_id_fkey(full_name)").order("created_at", { ascending: false }).limit(500),
     supabase.from("branches").select("id, name, is_main").order("is_main", { ascending: false }),
     supabase.from("accounting_accounts").select("id, code, name").eq("dealer_id", dealerId).eq("is_active", true).eq("is_postable", true).order("code"),
     supabase.from("payments").select("id, payable_id, date, amount, currency, method, reference, bank_account_id, cash_box_id, payment_batch_id").not("payable_id", "is", null).eq("record_status", "active").order("created_at", { ascending: false }).limit(1000),
@@ -338,7 +338,14 @@ export default async function FinancePage() {
           amount: Number(c.amount),
           currency: c.currency,
           status: c.status,
-          created_at: c.created_at
+          created_at: c.created_at,
+          payment_method: c.payment_method,
+          payment_date: c.payment_date,
+          cash_box_id: c.cash_box_id,
+          bank_account_id: c.bank_account_id,
+          payment_reference: c.payment_reference,
+          payment_note: c.payment_note,
+          void_reason: c.void_reason
         }))}
         payables={(payables ?? []).map((p) => {
           const paid = paidByPayable.get(p.id) ?? 0;

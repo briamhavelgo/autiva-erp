@@ -79,7 +79,7 @@ select set_config('t.sid', public.create_consignment_settlement(
 reset role;
 
 select ok(
-  not has_function_privilege('authenticated', 'public.pay_consignment_settlement(uuid, uuid, uuid, uuid, numeric, date, text, uuid, uuid, text)', 'execute'),
+  not has_function_privilege('authenticated', 'public.pay_consignment_settlement(uuid, uuid, uuid, uuid, numeric, date, text, uuid, uuid, text, numeric)', 'execute'),
   'los usuarios autenticados no registran pagos directamente'
 );
 select is(

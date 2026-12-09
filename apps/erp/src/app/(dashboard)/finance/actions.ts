@@ -16,7 +16,8 @@ import { batchPaymentId } from "@/lib/supplier-payment-batch-ids";
 import { batchTotals, buildBatchRpcLines, parseSupplierPaymentBatch } from "@/lib/supplier-payment-batch";
 import { parseTransactionSource } from "@/lib/transaction-source";
 import { advanceErrorMessage, parseAdvanceApplication, parseSupplierAdvance } from "@/lib/supplier-advance";
-import { creditNoteErrorMessage, parseCreditNoteApplication } from "@/lib/supplier-credit-note";
+import { parseCreditNoteApplication, creditNoteErrorMessage } from "@/lib/supplier-credit-note";
+import { commissionErrorMessage, parseCommissionPayment, todayInDealerZone } from "@/lib/commission-payment";
 import { accountingFailureMessage, accountingFailureReason } from "@/lib/journal-query";
 
 function isValidDate(value: string) {
@@ -1061,25 +1062,67 @@ export const voidReceiptAction = withPermission("finance", async (formData: Form
   };
 });
 
-export const payCommissionAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
-  const commissionId = String(formData.get("commission_id") ?? "");
-  if (!commissionId) return { error: "Comisión requerida" };
+export const payCommissionAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const parsed = parseCommissionPayment(formData, todayInDealerZone());
+  if (!parsed.ok) return { error: parsed.error };
+  const p = parsed.payment;
 
-  const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase
-    .from("commissions")
-    .update({ status: "paid", paid_at: new Date().toISOString() })
-    .eq("id", commissionId)
-    .eq("dealer_id", dealerId)
-    .eq("status", "pending")
-    .select("id");
-  if (error) return { error: error.message };
-  if (!data || data.length === 0) return { error: "La comisión no existe o ya está pagada" };
+  const admin = createSupabaseAdminClient();
+  const { error } = await admin.rpc("pay_commission", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_commission_id: p.commission_id,
+    p_payment_date: p.payment_date,
+    p_method: p.method,
+    p_cash_box_id: p.cash_box_id,
+    p_bank_account_id: p.bank_account_id,
+    p_exchange_rate: p.exchange_rate,
+    p_reference: p.reference,
+    p_note: p.note
+  });
+  if (error) return { error: commissionErrorMessage(error, "No se pudo registrar el pago de la comisión.") };
 
-  await logAudit({ action: "update", entity: "commission", entityId: commissionId, meta: { to: "paid" }, dealerId });
+  await logAudit({
+    action: "update",
+    entity: "commission",
+    entityId: p.commission_id,
+    meta: { to: "paid", method: p.method, payment_date: p.payment_date },
+    dealerId
+  });
   revalidatePath("/finance");
   revalidatePath("/sales");
-  return { success: "Comisión marcada como pagada" };
+  revalidatePath("/accounting");
+  return { success: "Comisión pagada y contabilizada" };
+});
+
+export const voidCommissionPaymentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const commissionId = String(formData.get("commission_id") ?? "").trim();
+  const reason = String(formData.get("reason") ?? "").trim();
+  const reversalCashBoxId = String(formData.get("reversal_cash_box_id") ?? "").trim() || null;
+  if (!commissionId) return { error: "Comisión requerida" };
+  if (reason.length < 5) return { error: "Indica un motivo de anulación de al menos cinco caracteres" };
+
+  const admin = createSupabaseAdminClient();
+  const { error } = await admin.rpc("void_commission_payment", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_commission_id: commissionId,
+    p_reason: reason,
+    p_reversal_cash_box_id: reversalCashBoxId
+  });
+  if (error) return { error: commissionErrorMessage(error, "No se pudo anular el pago de la comisión.") };
+
+  await logAudit({
+    action: "status_change",
+    entity: "commission",
+    entityId: commissionId,
+    meta: { to: "pending", void_reason: reason },
+    dealerId
+  });
+  revalidatePath("/finance");
+  revalidatePath("/sales");
+  revalidatePath("/accounting");
+  return { success: "Pago de comisión anulado y reversado" };
 });
 
 // Entrega un anticipo a un proveedor: sale de un banco o de una caja y queda como saldo a su favor.

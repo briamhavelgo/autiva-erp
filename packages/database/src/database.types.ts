@@ -1204,39 +1204,78 @@ export type Database = {
       commissions: {
         Row: {
           amount: number
+          bank_account_id: string | null
+          cash_box_id: string | null
           created_at: string
           currency: Database["public"]["Enums"]["currency"]
           dealer_id: string
+          exchange_rate: number
           id: string
           paid_at: string | null
+          paid_by: string | null
+          payment_date: string | null
+          payment_method: string | null
+          payment_note: string | null
+          payment_reference: string | null
+          payment_source_id: string | null
           rate: number
           sale_order_id: string
           salesperson_id: string | null
           status: string
+          transaction_id: string | null
+          void_reason: string | null
+          voided_at: string | null
+          voided_by: string | null
         }
         Insert: {
           amount?: number
+          bank_account_id?: string | null
+          cash_box_id?: string | null
           created_at?: string
           currency?: Database["public"]["Enums"]["currency"]
           dealer_id: string
+          exchange_rate?: number
           id?: string
           paid_at?: string | null
+          paid_by?: string | null
+          payment_date?: string | null
+          payment_method?: string | null
+          payment_note?: string | null
+          payment_reference?: string | null
+          payment_source_id?: string | null
           rate?: number
           sale_order_id: string
           salesperson_id?: string | null
           status?: string
+          transaction_id?: string | null
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
         }
         Update: {
           amount?: number
+          bank_account_id?: string | null
+          cash_box_id?: string | null
           created_at?: string
           currency?: Database["public"]["Enums"]["currency"]
           dealer_id?: string
+          exchange_rate?: number
           id?: string
           paid_at?: string | null
+          paid_by?: string | null
+          payment_date?: string | null
+          payment_method?: string | null
+          payment_note?: string | null
+          payment_reference?: string | null
+          payment_source_id?: string | null
           rate?: number
           sale_order_id?: string
           salesperson_id?: string | null
           status?: string
+          transaction_id?: string | null
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
         }
         Relationships: [
           {
@@ -1271,6 +1310,7 @@ export type Database = {
           created_by: string | null
           currency: Database["public"]["Enums"]["currency"]
           dealer_id: string
+          exchange_rate: number
           id: string
           method: string
           note: string | null
@@ -1291,6 +1331,7 @@ export type Database = {
           created_by?: string | null
           currency: Database["public"]["Enums"]["currency"]
           dealer_id: string
+          exchange_rate?: number
           id: string
           method: string
           note?: string | null
@@ -1311,6 +1352,7 @@ export type Database = {
           created_by?: string | null
           currency?: Database["public"]["Enums"]["currency"]
           dealer_id?: string
+          exchange_rate?: number
           id?: string
           method?: string
           note?: string | null
@@ -9275,6 +9317,7 @@ export type Database = {
           p_bank_account_id: string | null
           p_cash_box_id: string | null
           p_dealer_id: string
+          p_exchange_rate?: number | null
           p_method: string
           p_note: string | null
           p_payment_date: string
@@ -9282,6 +9325,31 @@ export type Database = {
           p_settlement_id: string
         }
         Returns: string
+      }
+      pay_commission: {
+        Args: {
+          p_actor_id: string
+          p_bank_account_id?: string | null
+          p_cash_box_id?: string | null
+          p_commission_id: string
+          p_dealer_id: string
+          p_exchange_rate?: number | null
+          p_method: string
+          p_note?: string | null
+          p_payment_date: string
+          p_reference?: string | null
+        }
+        Returns: string
+      }
+      void_commission_payment: {
+        Args: {
+          p_actor_id: string
+          p_commission_id: string
+          p_dealer_id: string
+          p_reason: string
+          p_reversal_cash_box_id?: string | null
+        }
+        Returns: undefined
       }
       void_consignment_settlement: {
         Args: {

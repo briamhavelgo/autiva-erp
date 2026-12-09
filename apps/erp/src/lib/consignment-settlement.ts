@@ -66,6 +66,7 @@ export interface SettlementPaymentInput {
   method: "cash" | "transfer" | "check";
   cash_box_id: string | null;
   bank_account_id: string | null;
+  exchange_rate: number | null;
   note: string | null;
 }
 
@@ -140,6 +141,14 @@ export function parseSettlementPayment(
   const note = text(form.get("note"));
   if (note.length > 500) return { ok: false, error: "La nota no puede superar 500 caracteres" };
 
+  const rawRate = text(form.get("exchange_rate"));
+  let exchangeRate: number | null = null;
+  if (rawRate) {
+    const parsedRate = Number(rawRate);
+    if (!Number.isFinite(parsedRate) || parsedRate <= 0) return { ok: false, error: "La tasa DOP por USD debe ser mayor que cero" };
+    exchangeRate = Math.round(parsedRate * 1_000_000) / 1_000_000;
+  }
+
   return {
     ok: true,
     payment: {
@@ -150,6 +159,7 @@ export function parseSettlementPayment(
       method,
       cash_box_id: method === "cash" ? cashBox : null,
       bank_account_id: method === "cash" ? null : bank,
+      exchange_rate: exchangeRate,
       note: note || null
     }
   };
