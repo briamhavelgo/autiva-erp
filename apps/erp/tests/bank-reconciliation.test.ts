@@ -130,6 +130,17 @@ describe("líneas de extracto ya importadas (H-3)", () => {
     expect(result.skipped).toBe(1);
   });
 
+  it("no confunde campos distintos que contienen | al deduplicar un solapamiento", () => {
+    const first = line({ description: "CARGO|SERVICIO", reference: "REF" });
+    const second = line({ description: "CARGO", reference: "SERVICIO|REF" });
+
+    const result = splitNewStatementLines([first, second], [first]);
+
+    expect(statementLineContentKey(first)).not.toBe(statementLineContentKey(second));
+    expect(result.fresh).toEqual([second]);
+    expect(result.skipped).toBe(1);
+  });
+
   it("respeta las repeticiones legítimas: dos cargos idénticos con uno ya importado deja entrar el segundo", () => {
     const result = splitNewStatementLines([line(), line()], [line()]);
     expect(result.fresh).toHaveLength(1);

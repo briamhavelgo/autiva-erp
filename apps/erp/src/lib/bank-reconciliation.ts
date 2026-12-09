@@ -240,7 +240,7 @@ type StatementLineContent = {
 
 /** Clave del contenido de una línea, sin su posición en el archivo: el mismo movimiento en otro extracto da la misma clave. */
 export function statementLineContentKey(line: StatementLineContent): string {
-  return [line.postedOn, line.description.trim(), (line.reference ?? "").trim(), line.debitCents, line.creditCents, line.currency].join("|");
+  return JSON.stringify([line.postedOn, line.description.trim(), (line.reference ?? "").trim(), line.debitCents, line.creditCents, line.currency]);
 }
 
 /**
