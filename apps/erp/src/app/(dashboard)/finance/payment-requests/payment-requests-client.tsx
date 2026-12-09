@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@autiva/ui/components";
-import { fmtDate, fmtMoney } from "@/lib/format";
+import { fmtDate, fmtMoneyDecimal } from "@/lib/format";
 import { ISR_RETENTION_TYPES } from "@/lib/supplier-payment";
 import { useToastAction } from "@/lib/use-toast-action";
 import {
@@ -217,7 +217,7 @@ export function PaymentRequestsClient({
                   >
                     {payables.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.description} · Disp. {fmtMoney(p.remaining, p.currency)}
+                        {p.description} · Disp. {fmtMoneyDecimal(p.remaining, p.currency)}
                       </option>
                     ))}
                   </select>
@@ -373,7 +373,7 @@ export function PaymentRequestsClient({
                     ) : null}
                     <div>
                       <p className="font-medium">
-                        #{req.requestNo} · {TYPE_LABELS[req.requestType]} · {req.beneficiaryName} · {fmtMoney(req.amount, req.currency)}
+                        #{req.requestNo} · {TYPE_LABELS[req.requestType]} · {req.beneficiaryName} · {fmtMoneyDecimal(req.amount, req.currency)}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         Banco: {req.bankAccountName} · Fecha sol.: {fmtDate(req.requestedPaymentDate)} · Solicitó: {req.requestedByName}

@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components"
 import { JournalEntryPanel } from "@/components/accounting/journal-entry-panel";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
-import { fmtDate, fmtMoney } from "@/lib/format";
+import { fmtDate, fmtMoneyDecimal } from "@/lib/format";
 import { canViewModule } from "@/lib/permissions";
 
 const KIND_LABELS: Record<string, string> = {
@@ -50,7 +50,7 @@ export default async function FinanceMovementDetailPage({
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`${kindLabel} · ${fmtMoney(Number(movement.amount), movement.currency)}`}
+        title={`${kindLabel} · ${fmtMoneyDecimal(Number(movement.amount), movement.currency)}`}
         description={`Fecha ${fmtDate(movement.date)} · ${sourceName}`}
         backHref="/finance"
         backLabel="Volver a Finanzas"
