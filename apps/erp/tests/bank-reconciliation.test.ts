@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCashFlowStatement, parseBankStatementCsv, suggestBankMatches } from "@/lib/bank-reconciliation";
+import { buildCashFlowStatement, parseBankStatementCsv, splitNewStatementLines, statementLineContentKey, suggestBankMatches } from "@/lib/bank-reconciliation";
 
 describe("bank reconciliation and cash flow (#48)", () => {
   it("parses valid CSV with comma or semicolon delimiters and computes deterministic SHA-256", () => {
@@ -104,5 +104,41 @@ describe("bank reconciliation and cash flow (#48)", () => {
     ]);
 
     expect(statement.rows).toEqual([{ category: "Anticipos a proveedores", inflows: 250, outflows: 0, net: 250 }]);
+  });
+});
+
+describe("líneas de extracto ya importadas (H-3)", () => {
+  const line = (over: Partial<{ postedOn: string; description: string; reference: string | null; debitCents: number; creditCents: number }> = {}) => ({
+    postedOn: "2026-12-09", description: "CARGO", reference: "REF-1", debitCents: 5555, creditCents: 0, currency: "DOP", ...over
+  });
+
+  it("la clave no depende de la posición de la línea ni de espacios sobrantes", () => {
+    expect(statementLineContentKey(line())).toBe(statementLineContentKey(line({ description: " CARGO " })));
+    expect(statementLineContentKey(line())).not.toBe(statementLineContentKey(line({ debitCents: 5556 })));
+  });
+
+  it("descarta todas las líneas cuando el extracto ya está en la cuenta", () => {
+    const result = splitNewStatementLines([line(), line({ reference: "REF-2", creditCents: 9999, debitCents: 0 })], [line(), line({ reference: "REF-2", creditCents: 9999, debitCents: 0 })]);
+    expect(result.fresh).toEqual([]);
+    expect(result.skipped).toBe(2);
+  });
+
+  it("solo deja pasar los movimientos nuevos de un extracto que se solapa", () => {
+    const nuevo = line({ postedOn: "2026-12-10", reference: "REF-3" });
+    const result = splitNewStatementLines([line(), nuevo], [line()]);
+    expect(result.fresh).toEqual([nuevo]);
+    expect(result.skipped).toBe(1);
+  });
+
+  it("respeta las repeticiones legítimas: dos cargos idénticos con uno ya importado deja entrar el segundo", () => {
+    const result = splitNewStatementLines([line(), line()], [line()]);
+    expect(result.fresh).toHaveLength(1);
+    expect(result.skipped).toBe(1);
+  });
+
+  it("sin líneas existentes entran todas", () => {
+    const result = splitNewStatementLines([line(), line({ reference: "REF-9" })], []);
+    expect(result.fresh).toHaveLength(2);
+    expect(result.skipped).toBe(0);
   });
 });

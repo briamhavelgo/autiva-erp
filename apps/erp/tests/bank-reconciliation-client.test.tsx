@@ -60,3 +60,31 @@ describe("BankReconciliationClient duplicate matches", () => {
     expect(readOnly).toContain("Solo lectura: solicita a un usuario con permisos de finanzas que resuelva el conflicto.");
   });
 });
+
+describe("BankReconciliationClient importes (H-4)", () => {
+  it("muestra los centavos de las líneas y de los saldos en vez de redondear a pesos", () => {
+    const html = renderToStaticMarkup(createElement(BankReconciliationClient, {
+      ...props,
+      canEdit: true,
+      conflictGroups: [],
+      summary: { ...props.summary, closingBookBalance: 1250.75, currentBookBalance: 1250.75, statementBalance: 99750.32 },
+      lines: [{
+        id: "line-4",
+        postedOn: "2026-06-02",
+        description: "CARGO CENTAVOS",
+        reference: "REF-4",
+        debitCents: 5555,
+        creditCents: 0,
+        currency: "DOP",
+        status: "unmatched",
+        reviewNote: null,
+        suggestionStatus: "none" as const,
+        candidates: []
+      }]
+    }));
+    expect(html).toMatch(/55[.,]55/);
+    expect(html).toMatch(/99[.,]750[.,]32/);
+    expect(html).toMatch(/1[.,]250[.,]75/);
+    expect(html).not.toContain("RD$56<");
+  });
+});
