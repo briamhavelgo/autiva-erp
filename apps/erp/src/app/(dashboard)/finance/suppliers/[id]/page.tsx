@@ -22,6 +22,13 @@ import {
   SUPPLIER_TYPES,
   supplierBalancesForHistory
 } from "@/lib/supplier-profile";
+import {
+  CREDIT_NOTE_STATUS_LABELS,
+  CREDIT_NOTE_STATUS_VARIANTS,
+  DOCUMENT_KIND_LABELS,
+  creditNoteStatus,
+  type SupplierDocumentKind
+} from "@/lib/supplier-credit-note";
 import { RecordSupplierBatchPayment, VoidSupplierBatchDialog, type PayableBatchOption } from "../../finance-forms";
 import { SupplierProfileDialog } from "../supplier-profile-dialog";
 
@@ -34,7 +41,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-const BANK_ROLES = ["owner", "admin", "manager", "finance"];
+const SUPPLIER_FINANCIAL_DETAIL_ROLES = ["owner", "admin", "manager", "finance"];
 const PAYABLE_HISTORY_LIMIT = 200;
 const PAYMENT_HISTORY_LIMIT = 500;
 
@@ -60,18 +67,21 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
   const { data: supplier } = await supabase.from("suppliers").select("*").eq("id", id).eq("dealer_id", dealerId).maybeSingle();
   if (!supplier) notFound();
 
-  const canSeeBank = BANK_ROLES.includes(role);
+  const canSeeBank = SUPPLIER_FINANCIAL_DETAIL_ROLES.includes(role);
+  const canSeeTaxDocuments = SUPPLIER_FINANCIAL_DETAIL_ROLES.includes(role);
   const [bankResult, documentsResult, payablesResult, totalsResult] = await Promise.all([
     canSeeBank
       ? supabase.from("supplier_bank_accounts").select("bank_name, account_number, account_type").eq("supplier_id", id).eq("dealer_id", dealerId).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
-    supabase
-      .from("supplier_tax_documents")
-      .select("id, ncf, issue_date, currency, exchange_rate, record_status, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip")
-      .eq("dealer_id", dealerId)
-      .eq("supplier_id", id)
-      .order("issue_date", { ascending: false })
-      .limit(100),
+    canSeeTaxDocuments
+      ? supabase
+          .from("supplier_tax_documents")
+          .select("id, ncf, issue_date, currency, exchange_rate, record_status, document_kind, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip")
+          .eq("dealer_id", dealerId)
+          .eq("supplier_id", id)
+          .order("issue_date", { ascending: false })
+          .limit(100)
+      : Promise.resolve({ data: [], error: null }),
     supabase
       .from("payables")
       .select("id, description, amount, currency, status, due_date, supplier_tax_document_id", { count: "exact" })
@@ -83,11 +93,33 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
   ]);
   if (bankResult.error || documentsResult.error || payablesResult.error || totalsResult.error) throw new Error("No se pudo cargar la ficha del proveedor.");
 
+  const creditNotes = (documentsResult.data ?? []).filter((document) => document.document_kind === "credit_note" && document.record_status === "active");
+  const creditBalancesResult = canSeeTaxDocuments
+    ? await supabase.rpc("get_supplier_credit_note_balances", {
+      p_dealer_id: dealerId,
+      p_supplier_id: id,
+      p_note_ids: creditNotes.map((note) => note.id)
+    })
+    : { data: [], error: null };
+  if (creditBalancesResult.error) throw new Error("No se pudieron leer los saldos de las notas de crédito.");
+  const balanceByNote = new Map<string, { amount: number; applied: number }>();
+  for (const row of creditBalancesResult.data ?? []) {
+    if (row.note_id !== null && row.amount !== null && row.applied_amount !== null) {
+      balanceByNote.set(row.note_id, { amount: Number(row.amount), applied: Number(row.applied_amount) });
+    }
+  }
+  if (creditNotes.some((note) => !balanceByNote.has(note.id))) throw new Error("No se pudo cargar el detalle de las notas de crédito.");
+  const creditByCurrency = new Map(
+    (creditBalancesResult.data ?? [])
+      .filter((row) => row.note_id === null && row.available_amount > 0)
+      .map((row) => [row.currency, Number(row.available_amount)] as const)
+  );
+
   const missingLinkedDocumentIds = supplierBatchDocumentIds(
     payablesResult.data ?? [],
     (documentsResult.data ?? []).map((document) => document.id)
   );
-  const linkedDocumentsResult = missingLinkedDocumentIds.length
+  const linkedDocumentsResult = canSeeTaxDocuments && missingLinkedDocumentIds.length
     ? await supabase
         .from("supplier_tax_documents")
         .select("id, ncf, issue_date, currency, exchange_rate, record_status, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip")
@@ -249,6 +281,13 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
             <p className="text-sm text-muted-foreground">No debe nada: no tiene cuentas por pagar abiertas.</p>
           )}
           <p className="mt-1 text-xs text-muted-foreground">Es la suma de lo pendiente de sus cuentas por pagar abiertas; coincide con Finanzas → Por pagar.</p>
+          {creditByCurrency.size ? (
+            <p className="mt-3 text-sm">
+              <span className="font-medium">Crédito a favor por notas de crédito sin aplicar:</span>{" "}
+              {[...creditByCurrency].map(([currency, amount]) => fmtMoney(amount, currency)).join(" · ")}
+              <span className="block text-xs text-muted-foreground">No está descontado del saldo de arriba: se descuenta al aplicar la nota a una cuenta por pagar (Finanzas → Por pagar).</span>
+            </p>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -273,16 +312,21 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
                   return (
                     <TableRow key={document.id}>
                       <TableCell>{fmtDate(document.issue_date)}</TableCell>
-                      <TableCell className="font-mono text-xs">{document.ncf}</TableCell>
-                      <TableCell className="text-right">{fmtMoney(total, document.currency)}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {document.ncf}
+                        {document.document_kind !== "invoice" ? <Badge variant="outline" className="ml-2">{DOCUMENT_KIND_LABELS[document.document_kind as SupplierDocumentKind]}</Badge> : null}
+                      </TableCell>
+                      <TableCell className="text-right">{document.document_kind === "credit_note" ? `-${fmtMoney(total, document.currency)}` : fmtMoney(total, document.currency)}</TableCell>
                       <TableCell>
                         {document.record_status === "voided"
                           ? <Badge variant="outline">Anulada</Badge>
+                          : document.document_kind === "credit_note"
+                            ? <StatusBadge value={creditNoteStatus({ amount: balanceByNote.get(document.id)?.amount ?? total, applied: balanceByNote.get(document.id)?.applied ?? 0, recordStatus: document.record_status })} labels={CREDIT_NOTE_STATUS_LABELS} variants={CREDIT_NOTE_STATUS_VARIANTS} />
                           : payable
                             ? <StatusBadge value={payableStatusKey(payable.status, payable.settled)} labels={PAYABLE_STATUS_LABELS} variants={PAYABLE_STATUS_VARIANTS} />
                             : <span className="text-xs text-muted-foreground">Sin cuenta por pagar</span>}
                       </TableCell>
-                      <TableCell>{payable ? <Button asChild variant="link" size="sm"><Link href={`/finance/expenses/${document.id}`}>Ver</Link></Button> : null}</TableCell>
+                      <TableCell>{payable || document.document_kind === "credit_note" ? <Button asChild variant="link" size="sm"><Link href={`/finance/expenses/${document.id}`}>Ver</Link></Button> : null}</TableCell>
                     </TableRow>
                   );
                 }) : (

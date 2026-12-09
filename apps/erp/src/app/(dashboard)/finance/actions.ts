@@ -16,6 +16,7 @@ import { batchPaymentId } from "@/lib/supplier-payment-batch-ids";
 import { batchTotals, buildBatchRpcLines, parseSupplierPaymentBatch } from "@/lib/supplier-payment-batch";
 import { parseTransactionSource } from "@/lib/transaction-source";
 import { advanceErrorMessage, parseAdvanceApplication, parseSupplierAdvance } from "@/lib/supplier-advance";
+import { creditNoteErrorMessage, parseCreditNoteApplication } from "@/lib/supplier-credit-note";
 import { accountingFailureMessage, accountingFailureReason } from "@/lib/journal-query";
 
 function isValidDate(value: string) {
@@ -1110,4 +1111,39 @@ export const voidSupplierAdvanceAction = withPermission("finance", async (formDa
   await logAudit({ action: "status_change", entity: "supplier_advance", entityId: advanceId, meta: { record_status: "voided", reason }, dealerId });
   revalidatePath("/finance");
   return { success: "Anticipo anulado: el dinero vuelve al banco o a la caja" };
+});
+
+// Aplica una nota de crédito de proveedor a una cuenta por pagar del mismo proveedor y moneda. No mueve dinero ni genera
+// asiento propio: el asiento ya se hizo al registrar la nota; aquí solo baja el saldo de la cuenta por pagar.
+export const applySupplierCreditNoteAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const raw: Record<string, string> = {};
+  for (const [key, value] of formData.entries()) if (typeof value === "string") raw[key] = value;
+  const parsed = parseCreditNoteApplication(raw);
+  if (!parsed.ok) return { error: parsed.error };
+  const application = parsed.data;
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("apply_supplier_credit_note", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_payment_id: application.paymentId,
+    p_note_id: application.creditNoteId,
+    p_payable_id: application.payableId,
+    p_amount: application.amount,
+    p_applied_on: application.appliedOn,
+    p_note: application.note
+  });
+  if (error) return { error: creditNoteErrorMessage(error, "No se pudo aplicar la nota de crédito") };
+
+  await logAudit({
+    action: "create",
+    entity: "supplier_credit_note_application",
+    entityId: application.paymentId,
+    meta: { credit_note_id: application.creditNoteId, payable_id: application.payableId, amount: application.amount },
+    dealerId
+  });
+  revalidatePath("/finance");
+  revalidatePath("/finance/expenses");
+  revalidatePath("/finance/suppliers");
+  return { success: "Nota de crédito aplicada a la cuenta por pagar" };
 });

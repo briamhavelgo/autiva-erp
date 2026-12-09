@@ -40,6 +40,7 @@ import {
 import { createBankAccountAction, createCashBoxAction, createPayableAction, createTransactionAction, updateBankAccountAction } from "./actions";
 import { NewTransactionConceptDialog } from "./new-transaction-concept-dialog";
 import { SupplierAdvancesSection, type AdvancePayableOption, type SupplierAdvanceRow } from "./supplier-advances-section";
+import { SupplierCreditNotesSection, type SupplierCreditNoteRow } from "./supplier-credit-notes-section";
 import { compatibleTransactionConcepts, shouldPreselectConcept, type TransactionConceptOption } from "./transaction-concepts";
 
 export interface AccountRow {
@@ -536,6 +537,7 @@ export function FinanceClient({
   payables,
   advances,
   advancePayables,
+  creditNotes,
   newAdvanceId,
   batchPayables,
   batchId,
@@ -563,6 +565,7 @@ export function FinanceClient({
   payables: PayableRow[];
   advances: SupplierAdvanceRow[];
   advancePayables: AdvancePayableOption[];
+  creditNotes: SupplierCreditNoteRow[];
   newAdvanceId: string;
   /** Cuentas por pagar abiertas con proveedor, para pagar varias con un solo pago. */
   batchPayables: PayableBatchOption[];
@@ -973,6 +976,7 @@ export function FinanceClient({
           newAdvanceId={newAdvanceId}
           today={today}
         />
+        <SupplierCreditNotesSection role={role} notes={creditNotes} payables={advancePayables} today={today} />
       </TabsContent>
 
       <TabsContent value="commissions" className="space-y-4">
