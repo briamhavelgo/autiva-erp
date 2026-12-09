@@ -66,18 +66,50 @@ export const importBankStatementAction = withPermission("finance", async (formDa
     }))
   });
   if (error || !createdImportId) {
+    if (error?.code === "23505") {
+      return { error: "Este extracto ya fue importado previamente para la cuenta seleccionada." };
+    }
+    if (error?.code === "P0003") {
+      return { error: "El extracto no contiene líneas nuevas para importar." };
+    }
     return { error: reconciliationErrorMessage(error ?? {}, "No se pudo importar el extracto bancario.") };
+  }
+
+  let totalLines: number | null = null;
+  try {
+    const { data, error: countError } = await admin
+      .from("bank_statement_imports")
+      .select("total_lines")
+      .eq("id", createdImportId)
+      .eq("dealer_id", dealerId)
+      .maybeSingle();
+    if (!countError && data && Number.isSafeInteger(data.total_lines) && data.total_lines >= 0) {
+      totalLines = data.total_lines;
+    }
+  } catch {
+    // The import is committed; a failed count lookup must not suggest retrying it.
   }
 
   await logAudit({
     action: "create",
     entity: "bank_statement_import",
     entityId: createdImportId,
-    meta: { bank_account_id: bankAccountId, total_lines: parsed.lines.length, file_sha256: parsed.fileSha256 },
+    meta: {
+      bank_account_id: bankAccountId,
+      ...(totalLines === null ? {} : { total_lines: totalLines }),
+      file_sha256: parsed.fileSha256
+    },
     dealerId
   });
   revalidatePath("/accounting/bank-reconciliation");
-  return { success: `Extracto importado (${parsed.lines.length} líneas)` };
+  if (totalLines === null) return { success: "Extracto importado." };
+
+  const skippedLines = Math.max(0, parsed.lines.length - totalLines);
+  return {
+    success: skippedLines > 0
+      ? `Extracto importado (${totalLines} ${totalLines === 1 ? "nueva" : "nuevas"}; ${skippedLines} ${skippedLines === 1 ? "omitida" : "omitidas"} por duplicado)`
+      : `Extracto importado (${totalLines} ${totalLines === 1 ? "línea" : "líneas"})`
+  };
 });
 
 export const matchBankLineAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {

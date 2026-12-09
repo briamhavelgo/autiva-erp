@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@autiva/ui/components";
-import { fmtMoney } from "@/lib/format";
+import { fmtMoneyDecimal } from "@/lib/format";
 import { useToastAction } from "@/lib/use-toast-action";
 import {
   closeBankReconciliationAction,
@@ -237,9 +237,9 @@ export function BankReconciliationClient({
       </Card>
 
       <section aria-label="Resumen del mes" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Saldo al {exportTo}</p><p className="font-semibold">{fmtMoney(summary.closingBookBalance, summary.currency)}</p></CardContent></Card>
-        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Saldo actual</p><p className="font-semibold">{fmtMoney(summary.currentBookBalance, summary.currency)}</p></CardContent></Card>
-        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Según extracto</p><p className="font-semibold">{summary.statementBalance == null ? "—" : fmtMoney(summary.statementBalance, summary.currency)}</p></CardContent></Card>
+        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Saldo al {exportTo}</p><p className="font-semibold">{fmtMoneyDecimal(summary.closingBookBalance, summary.currency)}</p></CardContent></Card>
+        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Saldo actual</p><p className="font-semibold">{fmtMoneyDecimal(summary.currentBookBalance, summary.currency)}</p></CardContent></Card>
+        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Según extracto</p><p className="font-semibold">{summary.statementBalance == null ? "—" : fmtMoneyDecimal(summary.statementBalance, summary.currency)}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">En tránsito</p><p className="font-semibold">{summary.inTransit}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Transacciones conciliadas</p><p className="font-semibold">{summary.reconciledCount}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">En conflicto</p><p className="font-semibold">{summary.conflictCount}</p></CardContent></Card>
@@ -364,7 +364,7 @@ export function BankReconciliationClient({
                         <input type="checkbox" checked={selectedLineIds.includes(line.id)} onChange={() => toggleId(selectedLineIds, line.id, setSelectedLineIds)} />
                         {line.postedOn} · {line.description}
                       </span>
-                      <span className="font-mono">{fmtMoney((line.creditCents > 0 ? line.creditCents : -line.debitCents) / 100, line.currency)}</span>
+                      <span className="font-mono">{fmtMoneyDecimal((line.creditCents > 0 ? line.creditCents : -line.debitCents) / 100, line.currency)}</span>
                     </label>
                   ))}
                 </div>
@@ -378,7 +378,7 @@ export function BankReconciliationClient({
                         <input type="checkbox" checked={selectedTxIds.includes(tx.id)} onChange={() => toggleId(selectedTxIds, tx.id, setSelectedTxIds)} />
                         {tx.date} · {tx.counterparty ?? tx.note ?? "Movimiento"}
                       </span>
-                      <span className="font-mono">{fmtMoney((tx.type === "income" ? tx.amountCents : -tx.amountCents) / 100, summary.currency)}</span>
+                      <span className="font-mono">{fmtMoneyDecimal((tx.type === "income" ? tx.amountCents : -tx.amountCents) / 100, summary.currency)}</span>
                     </label>
                   ))}
                 </div>
@@ -388,7 +388,7 @@ export function BankReconciliationClient({
               {selectedLineIds.map((id) => <input key={`l-${id}`} type="hidden" name="line_ids" value={id} />)}
               {selectedTxIds.map((id) => <input key={`t-${id}`} type="hidden" name="transaction_ids" value={id} />)}
               <span className="text-xs text-muted-foreground">
-                Líneas: {fmtMoney(selectedLinesCents / 100, summary.currency)} · Movimientos: {fmtMoney(selectedTxsCents / 100, summary.currency)} · Diferencia: {fmtMoney((selectedLinesCents - selectedTxsCents) / 100, summary.currency)}
+                Líneas: {fmtMoneyDecimal(selectedLinesCents / 100, summary.currency)} · Movimientos: {fmtMoneyDecimal(selectedTxsCents / 100, summary.currency)} · Diferencia: {fmtMoneyDecimal((selectedLinesCents - selectedTxsCents) / 100, summary.currency)}
               </span>
               <Button type="submit" size="sm" disabled={!canManualMatch || matchAction.pending}>
                 Conciliar selección
@@ -408,7 +408,7 @@ export function BankReconciliationClient({
                 <div>
                   <p className="font-medium">{line.postedOn} · {line.description}</p>
                   <p className="text-xs text-muted-foreground">
-                    Ref: {line.reference ?? "—"} · Débito: {fmtMoney(line.debitCents / 100, line.currency)} · Crédito: {fmtMoney(line.creditCents / 100, line.currency)}
+                    Ref: {line.reference ?? "—"} · Débito: {fmtMoneyDecimal(line.debitCents / 100, line.currency)} · Crédito: {fmtMoneyDecimal(line.creditCents / 100, line.currency)}
                   </p>
                   {line.reviewNote ? <p className="text-xs text-muted-foreground">Nota: {line.reviewNote}</p> : null}
                 </div>
@@ -432,7 +432,7 @@ export function BankReconciliationClient({
                       <select name="transaction_id" className="h-8 rounded-md border bg-background px-2 text-xs" required>
                         {line.candidates.map((c) => (
                           <option key={c.id} value={c.id}>
-                            {c.date} · {c.note ?? "Transacción"} · {fmtMoney(c.amountCents / 100, line.currency)}
+                            {c.date} · {c.note ?? "Transacción"} · {fmtMoneyDecimal(c.amountCents / 100, line.currency)}
                           </option>
                         ))}
                       </select>
