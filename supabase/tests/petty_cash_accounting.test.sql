@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(12);
+select plan(15);
 
 insert into public.dealers (id, name, slug, status)
 values ('f2000000-0000-4000-8000-000000000001', 'Petty Cash Dealer', 'petty-cash-dealer', 'active');
@@ -160,6 +160,25 @@ select lives_ok(
     'f2000000-0000-4000-8000-000000000101', 'TRF-PC-001'
   )$$,
   'paying replenishment from bank posts journal entry and marks disbursements replenished'
+);
+
+-- 13-15: los asientos de caja chica quedan contabilizados, no en borrador
+select is(
+  (select status from public.journal_entries where dealer_id = 'f2000000-0000-4000-8000-000000000001' and source_type = 'petty_cash_disbursement'),
+  'posted',
+  'formalizing a disbursement leaves its journal entry posted'
+);
+
+select is(
+  (select status from public.journal_entries where dealer_id = 'f2000000-0000-4000-8000-000000000001' and source_type = 'petty_cash_replenishment'),
+  'posted',
+  'paying a replenishment leaves its journal entry posted'
+);
+
+select is(
+  (select count(*) from public.journal_entries where dealer_id = 'f2000000-0000-4000-8000-000000000001' and source_type like 'petty_cash%' and status = 'draft'),
+  0::bigint,
+  'no petty cash journal entry is left in draft'
 );
 
 select * from finish();
