@@ -95,6 +95,10 @@ export default async function AccountingReconciliationPage({
     });
   }
 
+  const { data: vinGlRows, error: vinGlError } = await supabase.rpc("get_vehicle_inventory_gl_reconciliation", {
+    p_dealer_id: dealerId
+  });
+
   return (
     <div className="space-y-6">
       <PageHeader title="Conciliación contable" description="Auxiliares importados contra cuentas de control al cierre del período" />
@@ -169,6 +173,58 @@ export default async function AccountingReconciliationPage({
       ) : (
         <Card><CardContent className="py-6 text-sm text-muted-foreground">Cree un período contable para importar auxiliares y conciliar al corte.</CardContent></Card>
       )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Conciliación de inventario por VIN vs mayor contable</CardTitle>
+        </CardHeader>
+        <CardContent className="overflow-x-auto">
+          {vinGlError ? (
+            <p role="alert" className="text-sm text-destructive">No se pudo cargar la conciliación por VIN: {vinGlError.message}</p>
+          ) : (vinGlRows ?? []).length === 0 ? (
+            <p className="text-sm text-muted-foreground">No hay vehículos propios con costos capitalizados o movimientos de inventario contable.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b text-left">
+                  <th className="p-2">Stock / VIN</th>
+                  <th className="p-2">Vehículo</th>
+                  <th className="p-2">Estado</th>
+                  <th className="p-2 text-right">Costo capitalizado</th>
+                  <th className="p-2 text-right">Inventario esperado</th>
+                  <th className="p-2 text-right">Saldo contable GL</th>
+                  <th className="p-2 text-right">Diferencia</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(vinGlRows ?? []).map((row) => {
+                  const diff = Number(row.variance_dop);
+                  return (
+                    <tr key={row.vehicle_id} className="border-b">
+                      <td className="p-2 font-medium">
+                        <Link href={`/inventory/${row.vehicle_id}`} className="underline underline-offset-2">
+                          {row.stock_no}
+                        </Link>
+                        <div className="text-xs text-muted-foreground">{row.vin}</div>
+                      </td>
+                      <td className="p-2">{row.make} {row.model}</td>
+                      <td className="p-2"><Badge variant="outline">{row.vehicle_status}</Badge></td>
+                      <td className="p-2 text-right">{fmtMoney(Number(row.capitalized_cost_dop), "DOP")}</td>
+                      <td className="p-2 text-right">{fmtMoney(Number(row.expected_inventory_dop), "DOP")}</td>
+                      <td className="p-2 text-right">{fmtMoney(Number(row.gl_inventory_net_dop), "DOP")}</td>
+                      <td className="p-2 text-right">
+                        <Badge variant={Math.abs(diff) < 0.01 ? "default" : "destructive"}>
+                          {fmtMoney(diff, "DOP")}
+                        </Badge>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

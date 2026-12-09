@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { fmtMoney } from "@/lib/format";
 import { useToastAction } from "@/lib/use-toast-action";
@@ -22,6 +23,14 @@ const CAPITALIZATION_LABELS: Record<string, string> = {
   exclude: "Excluir"
 };
 
+const ACCOUNTING_STATUS_LABELS: Record<string, string> = {
+  pending: "Sin asiento",
+  posted: "Contabilizado",
+  already_posted: "Ya en 606 / previo",
+  excluded: "Excluido",
+  failed: "Error contable"
+};
+
 interface CostComponent {
   id: string;
   concept: string;
@@ -30,14 +39,50 @@ interface CostComponent {
   base_amount: number;
   capitalization: string;
   validation_status: string;
+  accounting_status: string;
   document_ref: string | null;
 }
 
-function ComponentRow({ vehicleId, component, canValidate }: { vehicleId: string; component: CostComponent; canValidate: boolean }) {
+interface CashBoxOption {
+  id: string;
+  name: string;
+  currency: string;
+}
+
+interface BankAccountOption {
+  id: string;
+  name: string;
+  currency: string;
+}
+
+interface TaxDocumentOption {
+  id: string;
+  ncf: string;
+  supplier_name: string;
+}
+
+function ComponentRow({
+  vehicleId,
+  component,
+  canValidate,
+  cashBoxes,
+  bankAccounts,
+  taxDocuments
+}: {
+  vehicleId: string;
+  component: CostComponent;
+  canValidate: boolean;
+  cashBoxes: CashBoxOption[];
+  bankAccounts: BankAccountOption[];
+  taxDocuments: TaxDocumentOption[];
+}) {
   const validate = useToastAction(validateVehicleCostComponentAction);
+  const [mode, setMode] = useState("accounts_payable");
+  const matchingBoxes = cashBoxes.filter((b) => b.currency === component.currency);
+  const matchingBanks = bankAccounts.filter((b) => b.currency === component.currency);
 
   return (
-    <li className="space-y-1 rounded-lg border p-2 text-xs">
+    <li className="space-y-1.5 rounded-lg border p-2.5 text-xs">
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="font-medium">{CONCEPT_LABELS[component.concept] ?? component.concept} · {fmtMoney(component.amount, component.currency)}</p>
@@ -46,14 +91,53 @@ function ComponentRow({ vehicleId, component, canValidate }: { vehicleId: string
             {component.document_ref ? ` · ${component.document_ref}` : ""}
           </p>
         </div>
-        <Badge variant={component.validation_status === "validated" ? "default" : "outline"}>
-          {component.validation_status === "validated" ? "Validado" : "Pendiente"}
-        </Badge>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant={component.validation_status === "validated" ? "default" : "outline"}>
+            {component.validation_status === "validated" ? "Validado" : "Pendiente"}
+          </Badge>
+          <Badge variant={component.accounting_status === "failed" ? "destructive" : "secondary"}>
+            {ACCOUNTING_STATUS_LABELS[component.accounting_status] ?? component.accounting_status}
+          </Badge>
+        </div>
       </div>
       {canValidate && component.validation_status === "pending" ? (
-        <form action={validate.submit}>
+        <form action={validate.submit} className="flex flex-wrap items-center gap-2 pt-1">
           <input type="hidden" name="vehicle_id" value={vehicleId} />
           <input type="hidden" name="component_id" value={component.id} />
+          {component.capitalization !== "exclude" ? (
+            <>
+              <select
+                name="settlement_mode"
+                aria-label="Forma de contabilización"
+                value={mode}
+                onChange={(e) => setMode(e.target.value)}
+                className="h-8 rounded-md border bg-background px-2 text-xs"
+              >
+                <option value="accounts_payable">Cuentas por pagar</option>
+                <option value="cash">Caja</option>
+                <option value="bank">Banco</option>
+                <option value="already_posted">Ya en factura 606</option>
+              </select>
+              {mode === "cash" ? (
+                <select name="cash_box_id" aria-label="Caja" required className="h-8 rounded-md border bg-background px-2 text-xs">
+                  <option value="">Selecciona caja ({component.currency})</option>
+                  {matchingBoxes.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              ) : null}
+              {mode === "bank" ? (
+                <select name="bank_account_id" aria-label="Banco" required className="h-8 rounded-md border bg-background px-2 text-xs">
+                  <option value="">Selecciona banco ({component.currency})</option>
+                  {matchingBanks.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+              ) : null}
+              {mode === "already_posted" && taxDocuments.length > 0 ? (
+                <select name="supplier_tax_document_id" aria-label="Factura 606 vinculada" className="h-8 max-w-56 rounded-md border bg-background px-2 text-xs">
+                  <option value="">Sin vincular NCF (solo marcar)</option>
+                  {taxDocuments.map((d) => <option key={d.id} value={d.id}>{d.ncf} · {d.supplier_name}</option>)}
+                </select>
+              ) : null}
+            </>
+          ) : null}
           <Button type="submit" size="sm" variant="outline" disabled={validate.pending}>Validar costo</Button>
         </form>
       ) : null}
@@ -64,11 +148,17 @@ function ComponentRow({ vehicleId, component, canValidate }: { vehicleId: string
 export function VehicleCostComponentsCard({
   vehicleId,
   components,
-  canValidate
+  canValidate,
+  cashBoxes = [],
+  bankAccounts = [],
+  taxDocuments = []
 }: {
   vehicleId: string;
   components: CostComponent[];
   canValidate: boolean;
+  cashBoxes?: CashBoxOption[];
+  bankAccounts?: BankAccountOption[];
+  taxDocuments?: TaxDocumentOption[];
 }) {
   const add = useToastAction(addVehicleCostComponentAction);
   const validatedTotal = components
@@ -137,7 +227,15 @@ export function VehicleCostComponentsCard({
         {components.length > 0 ? (
           <ul className="space-y-2">
             {components.map((component) => (
-              <ComponentRow key={component.id} vehicleId={vehicleId} component={component} canValidate={canValidate} />
+              <ComponentRow
+                key={component.id}
+                vehicleId={vehicleId}
+                component={component}
+                canValidate={canValidate}
+                cashBoxes={cashBoxes}
+                bankAccounts={bankAccounts}
+                taxDocuments={taxDocuments}
+              />
             ))}
           </ul>
         ) : <p className="text-sm text-muted-foreground">Sin costos registrados.</p>}

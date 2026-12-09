@@ -77,27 +77,39 @@ export const addVehicleCostComponentAction = withPermission("inventory", async (
 export const validateVehicleCostComponentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
   const componentId = String(formData.get("component_id") ?? "");
   const vehicleId = String(formData.get("vehicle_id") ?? "");
+  const mode = String(formData.get("settlement_mode") ?? "accounts_payable");
+  const cashBoxId = String(formData.get("cash_box_id") ?? "").trim() || null;
+  const bankAccountId = String(formData.get("bank_account_id") ?? "").trim() || null;
+  const supplierTaxDocumentId = String(formData.get("supplier_tax_document_id") ?? "").trim() || null;
   if (!componentId || !vehicleId) return { error: "Costo no encontrado" };
 
-  const { data, error } = await createSupabaseAdminClient()
-    .from("vehicle_cost_components")
-    .update({
-      validation_status: "validated",
-      validated_at: new Date().toISOString(),
-      validated_by: userId
-    })
-    .eq("id", componentId)
-    .eq("dealer_id", dealerId)
-    .eq("vehicle_id", vehicleId)
-    .eq("validation_status", "pending")
-    .select("id")
-    .maybeSingle();
-  if (error || !data) return { error: error?.message ?? "Costo no encontrado o ya validado" };
+  const alreadyPosted = mode === "already_posted" || Boolean(supplierTaxDocumentId);
+  const paymentChannel = mode === "cash" || mode === "bank" ? mode : "accounts_payable";
 
-  await logAudit({ action: "update", entity: "vehicle_cost_component", entityId: componentId, meta: { to: "validated" }, dealerId });
+  const { data, error } = await createSupabaseAdminClient().rpc("validate_vehicle_cost_component", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_component_id: componentId,
+    p_vehicle_id: vehicleId,
+    p_payment_channel: paymentChannel,
+    p_cash_box_id: paymentChannel === "cash" ? cashBoxId : null,
+    p_bank_account_id: paymentChannel === "bank" ? bankAccountId : null,
+    p_supplier_tax_document_id: supplierTaxDocumentId,
+    p_already_posted: alreadyPosted
+  });
+  if (error || !data) return { error: error?.message ?? "No se pudo validar el costo" };
+
+  await logAudit({
+    action: "update",
+    entity: "vehicle_cost_component",
+    entityId: componentId,
+    meta: { to: "validated", mode, supplier_tax_document_id: supplierTaxDocumentId },
+    dealerId
+  });
   revalidatePath(`/inventory/${vehicleId}`);
   revalidatePath("/reports/profitability");
-  return { success: "Costo validado" };
+  revalidatePath("/accounting");
+  return { success: "Costo validado y contabilizado" };
 });
 
 export const addProfitabilityAdjustmentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
