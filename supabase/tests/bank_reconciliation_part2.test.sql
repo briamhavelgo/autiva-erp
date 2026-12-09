@@ -84,7 +84,7 @@ select throws_ok(
     'c3200000-0000-4000-8000-000000000010',
     'c3200000-0000-4000-8000-000000000101',
     'otro-tenant.csv',
-    repeat('h', 64),
+    encode(extensions.digest(convert_to('fixture-tenant', 'UTF8'), 'sha256'), 'hex'),
     'America/Santo_Domingo',
     '[{"line_no":1,"posted_on":"2026-12-04","description":"No autorizado","debit_cents":0,"credit_cents":100,"line_fingerprint":"tenant"}]'::jsonb
   )$$,
@@ -106,7 +106,7 @@ select set_config('t.multi_imp', public.import_bank_statement_atomic(
   'c3200000-0000-4000-8000-000000000010',
   'c3200000-0000-4000-8000-000000000101',
   'multiset.csv',
-  repeat('b', 64),
+  encode(extensions.digest(convert_to('fixture-multiset', 'UTF8'), 'sha256'), 'hex'),
   'America/Santo_Domingo',
   '[
     {"line_no":1,"posted_on":"2026-11-10","description":" Depósito consolidado ","reference":" DEP1 ","debit_cents":0,"credit_cents":100000,"line_fingerprint":"overlap-1"},
@@ -131,7 +131,7 @@ select set_config('t.pipe_imp', public.import_bank_statement_atomic(
   'c3200000-0000-4000-8000-000000000010',
   'c3200000-0000-4000-8000-000000000101',
   'pipes.csv',
-  repeat('c', 64),
+  encode(extensions.digest(convert_to('fixture-pipes', 'UTF8'), 'sha256'), 'hex'),
   'America/Santo_Domingo',
   '[
     {"line_no":1,"posted_on":"2026-12-01","description":"A|B","reference":"C","debit_cents":0,"credit_cents":100,"line_fingerprint":"pipe-1"},
@@ -150,7 +150,7 @@ select throws_ok(
     'c3200000-0000-4000-8000-000000000010',
     'c3200000-0000-4000-8000-000000000101',
     'sin-nuevas.csv',
-    repeat('d', 64),
+    encode(extensions.digest(convert_to('fixture-no-new-lines', 'UTF8'), 'sha256'), 'hex'),
     'America/Santo_Domingo',
     '[{"line_no":1,"posted_on":"2026-11-10","description":"Depósito consolidado","reference":"DEP1","debit_cents":0,"credit_cents":100000,"line_fingerprint":"all-dup"}]'::jsonb
   )$$,
@@ -170,7 +170,7 @@ select set_config('t.rev_imp', public.import_bank_statement_atomic(
   'c3200000-0000-4000-8000-000000000010',
   'c3200000-0000-4000-8000-000000000101',
   'reverso.csv',
-  repeat('e', 64),
+  encode(extensions.digest(convert_to('fixture-reversed-original', 'UTF8'), 'sha256'), 'hex'),
   'America/Santo_Domingo',
   '[{"line_no":1,"posted_on":"2026-12-02","description":"Reutilizable","reference":"REV","debit_cents":0,"credit_cents":500,"line_fingerprint":"rev-1"}]'::jsonb
 )::text, true);
@@ -186,7 +186,7 @@ select lives_ok(
     'c3200000-0000-4000-8000-000000000010',
     'c3200000-0000-4000-8000-000000000101',
     'reverso-reimportado.csv',
-    repeat('f', 64),
+    encode(extensions.digest(convert_to('fixture-reversed-reimport', 'UTF8'), 'sha256'), 'hex'),
     'America/Santo_Domingo',
     '[{"line_no":1,"posted_on":"2026-12-02","description":"Reutilizable","reference":"REV","debit_cents":0,"credit_cents":500,"line_fingerprint":"rev-2"}]'::jsonb
   )$$,
@@ -284,7 +284,7 @@ select throws_ok(
     'c3200000-0000-4000-8000-000000000010',
     'c3200000-0000-4000-8000-000000000101',
     'negative-debit.csv',
-    repeat('n', 64),
+    encode(extensions.digest(convert_to('fixture-negative-debit', 'UTF8'), 'sha256'), 'hex'),
     'America/Santo_Domingo',
     '[{"line_no":1,"posted_on":"2026-11-15","description":"D��bito negativo","debit_cents":-1,"credit_cents":1,"line_fingerprint":"negative-debit"}]'::jsonb
   )$$,
@@ -297,7 +297,7 @@ select throws_ok(
     'c3200000-0000-4000-8000-000000000010',
     'c3200000-0000-4000-8000-000000000101',
     'negative-credit.csv',
-    repeat('o', 64),
+    encode(extensions.digest(convert_to('fixture-negative-credit', 'UTF8'), 'sha256'), 'hex'),
     'America/Santo_Domingo',
     '[{"line_no":1,"posted_on":"2026-11-15","description":"Cr��dito negativo","debit_cents":1,"credit_cents":-1,"line_fingerprint":"negative-credit"}]'::jsonb
   )$$,
@@ -320,7 +320,7 @@ select set_config('t.mixed_imp', public.import_bank_statement_atomic(
   'c3200000-0000-4000-8000-000000000010',
   'c3200000-0000-4000-8000-000000000101',
   'mezcla-cerrado-abierto.csv',
-  repeat('g', 64),
+  encode(extensions.digest(convert_to('fixture-mixed-months', 'UTF8'), 'sha256'), 'hex'),
   'America/Santo_Domingo',
   '[
     {"line_no":1,"posted_on":"2026-11-10","description":"Depósito consolidado","reference":"DEP1","debit_cents":0,"credit_cents":100000,"line_fingerprint":"closed-duplicate"},
