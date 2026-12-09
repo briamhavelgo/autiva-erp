@@ -320,12 +320,13 @@ async function fetchMatchingJournalEntryIds(
   accountEntryIds: string[] | null
 ): Promise<Array<{ id: string; entry_no: number; entry_date: string; description: string; status: string; source_type: string | null; source_id: string | null }>> {
   const rows: Array<{ id: string; entry_no: number; entry_date: string; description: string; status: string; source_type: string | null; source_id: string | null }> = [];
+  const hasVehicleFilter = Boolean(filters.vehicleId && !filters.orderId);
   if (accountEntryIds) {
     for (let start = 0; start < accountEntryIds.length; start += 500) {
       const batch = accountEntryIds.slice(start, start + 500);
       let query = supabase
         .from("journal_entries")
-        .select("id, entry_no, entry_date, description, status, source_type, source_id")
+        .select("id, entry_no, entry_date, description, status, source_type, source_id, vehicle_id")
         .eq("dealer_id", dealerId)
         .in("status", ["posted", "reversed"])
         .in("id", batch);
@@ -336,13 +337,15 @@ async function fetchMatchingJournalEntryIds(
       const { data, error } = await query;
       if (error) throw new Error(`No se pudo cargar el libro diario: ${error.message}`);
       for (const row of data ?? []) {
-        if (restrictIds && (!row.source_id || !restrictIds.includes(row.source_id))) continue;
+        const matchesOrderSource = Boolean(restrictIds && row.source_id && restrictIds.includes(row.source_id));
+        const matchesVehicle = Boolean(hasVehicleFilter && row.vehicle_id === filters.vehicleId);
+        if ((restrictIds || hasVehicleFilter) && !matchesOrderSource && !matchesVehicle) continue;
         rows.push(row);
       }
     }
-  } else if (restrictIds) {
-    for (let start = 0; start < restrictIds.length; start += 500) {
-      const batch = restrictIds.slice(start, start + 500);
+  } else if (restrictIds || hasVehicleFilter) {
+    for (let start = 0; start < (restrictIds?.length ?? 0); start += 500) {
+      const batch = restrictIds!.slice(start, start + 500);
       let query = supabase
         .from("journal_entries")
         .select("id, entry_no, entry_date, description, status, source_type, source_id")
@@ -354,6 +357,21 @@ async function fetchMatchingJournalEntryIds(
       if (filters.sourceType) query = query.eq("source_type", filters.sourceType);
       if (filters.entryId) query = query.eq("id", filters.entryId);
       const { data, error } = await query;
+      if (error) throw new Error(`No se pudo cargar el libro diario: ${error.message}`);
+      rows.push(...(data ?? []));
+    }
+    if (hasVehicleFilter) {
+      let vQuery = supabase
+        .from("journal_entries")
+        .select("id, entry_no, entry_date, description, status, source_type, source_id")
+        .eq("dealer_id", dealerId)
+        .in("status", ["posted", "reversed"])
+        .eq("vehicle_id", filters.vehicleId!);
+      if (filters.from) vQuery = vQuery.gte("entry_date", filters.from);
+      if (filters.to) vQuery = vQuery.lte("entry_date", filters.to);
+      if (filters.sourceType) vQuery = vQuery.eq("source_type", filters.sourceType);
+      if (filters.entryId) vQuery = vQuery.eq("id", filters.entryId);
+      const { data, error } = await vQuery;
       if (error) throw new Error(`No se pudo cargar el libro diario: ${error.message}`);
       rows.push(...(data ?? []));
     }
@@ -432,10 +450,11 @@ export async function fetchJournalPage(
   page: number
 ): Promise<{ entries: JournalEntryView[]; total: number; sources: Map<string, ResolvedSource> }> {
   let restrictIds: string[] | null = null;
+  const hasVehicleFilter = Boolean(filters.vehicleId && !filters.orderId);
   if (filters.orderId || filters.vehicleId) {
     const orderIds = filters.orderId ? [filters.orderId] : await orderIdsForVehicle(supabase, dealerId, filters.vehicleId!);
     restrictIds = await sourceIdsForOrders(supabase, dealerId, orderIds);
-    if (restrictIds.length === 0) return { entries: [], total: 0, sources: new Map() };
+    if (restrictIds.length === 0 && !hasVehicleFilter) return { entries: [], total: 0, sources: new Map() };
   }
 
   let accountEntryIds: string[] | null = null;
@@ -452,7 +471,7 @@ export async function fetchJournalPage(
   }
 
   const from = Math.max(0, page - 1) * JOURNAL_PAGE_SIZE;
-  if (restrictIds || accountEntryIds) {
+  if (restrictIds || hasVehicleFilter || accountEntryIds) {
     const allMatched = await fetchMatchingJournalEntryIds(supabase, dealerId, filters, restrictIds, accountEntryIds);
     const pageRows = allMatched.slice(from, from + JOURNAL_PAGE_SIZE);
     const hydrated = await hydrateJournalEntries(supabase, dealerId, pageRows);
@@ -483,10 +502,11 @@ export async function fetchJournalForExport(
   filters: JournalFilters
 ): Promise<JournalExportData> {
   let restrictIds: string[] | null = null;
+  const hasVehicleFilterExport = Boolean(filters.vehicleId && !filters.orderId);
   if (filters.orderId || filters.vehicleId) {
     const orderIds = filters.orderId ? [filters.orderId] : await orderIdsForVehicle(supabase, dealerId, filters.vehicleId!);
     restrictIds = await sourceIdsForOrders(supabase, dealerId, orderIds);
-    if (restrictIds.length === 0) return { entries: [], sources: new Map(), truncated: false };
+    if (restrictIds.length === 0 && !hasVehicleFilterExport) return { entries: [], sources: new Map(), truncated: false };
   }
 
   let accountEntryIds: string[] | null = null;
@@ -502,7 +522,7 @@ export async function fetchJournalForExport(
     if (accountEntryIds.length === 0) return { entries: [], sources: new Map(), truncated: false };
   }
 
-  if (restrictIds || accountEntryIds) {
+  if (restrictIds || hasVehicleFilterExport || accountEntryIds) {
     const allMatched = await fetchMatchingJournalEntryIds(supabase, dealerId, filters, restrictIds, accountEntryIds);
     const truncated = allMatched.length > MAX_EXPORT_ENTRIES;
     const hydrated = await hydrateJournalEntries(supabase, dealerId, allMatched.slice(0, MAX_EXPORT_ENTRIES));

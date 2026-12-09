@@ -70,7 +70,10 @@ export type StandardPostingEventType =
   | "credit_note"
   | "supplier_advance"
   | "supplier_advance_application"
-  | "supplier_credit_note";
+  | "supplier_credit_note"
+  | "vehicle_cost_capitalized"
+  | "vehicle_cost_expensed"
+  | "trade_in_received";
 
 interface PostingEventBase {
   currency: PostingCurrency;
@@ -197,6 +200,20 @@ const RULES: Record<StandardPostingEventType, readonly RuleLine[]> = {
     { role: "sales_revenue", side: "debit" },
     { role: "tax_payable", side: "debit", optional: true },
     { role: "fees_payable", side: "debit", optional: true },
+    { role: "accounts_receivable", side: "credit" }
+  ],
+  vehicle_cost_capitalized: [
+    { role: "inventory", side: "debit" },
+    { role: "accounts_payable", side: "credit", optional: true },
+    { role: "settlement", side: "credit" }
+  ],
+  vehicle_cost_expensed: [
+    { role: "cost_of_sales", side: "debit" },
+    { role: "accounts_payable", side: "credit", optional: true },
+    { role: "settlement", side: "credit" }
+  ],
+  trade_in_received: [
+    { role: "inventory", side: "debit" },
     { role: "accounts_receivable", side: "credit" }
   ]
 };

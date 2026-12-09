@@ -54,7 +54,10 @@ export const EVENT_TYPE_LABELS: Record<string, string> = {
   credit_note: "Nota de crédito",
   supplier_advance: "Anticipo a proveedor",
   supplier_advance_application: "Aplicación de anticipo a proveedor",
-  supplier_credit_note: "Nota de crédito de proveedor"
+  supplier_credit_note: "Nota de crédito de proveedor",
+  vehicle_cost_capitalized: "Costo capitalizado de vehículo",
+  vehicle_cost_expensed: "Costo directo de vehículo",
+  trade_in_received: "Permuta recibida"
 };
 
 export const EVENT_SOURCE_LABELS: Record<string, string> = {
@@ -67,7 +70,10 @@ export const EVENT_SOURCE_LABELS: Record<string, string> = {
   consignment: "Consignación",
   consignment_settlement_payment: "Pago a propietario de consignación",
   commission: "Comisión",
-  transfer: "Transferencia"
+  transfer: "Transferencia",
+  vehicle_cost_component: "Costo de vehículo",
+  vehicle_cost_cogs_adjustment: "Ajuste COGS de vehículo",
+  trade_in_received: "Permuta recibida"
 };
 
 export function eventSourceLabel(sourceType: string, labels: Record<string, string>): string {

@@ -351,6 +351,9 @@ const CASH_FLOW_LABELS: Record<string, string> = {
   consignment_settlement_payment: "Pago a propietario de consignación",
   commission_accrued: "Comisiones",
   commission_paid: "Pago de comisiones",
+  vehicle_cost_component: "Costos de vehículos",
+  vehicle_cost_cogs_adjustment: "Ajustes de costo de venta",
+  trade_in_received: "Permutas recibidas",
   transaction_transfer: "Movimientos directos de caja y bancos",
   opening_balance: "Saldos de apertura"
 };

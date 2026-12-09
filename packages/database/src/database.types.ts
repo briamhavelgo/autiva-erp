@@ -8258,9 +8258,12 @@ export type Database = {
       }
       vehicle_cost_components: {
         Row: {
+          accounting_status: string
           amount: number
+          bank_account_id: string | null
           base_amount: number
           capitalization: string
+          cash_box_id: string | null
           concept: string
           created_at: string
           created_by: string | null
@@ -8269,19 +8272,25 @@ export type Database = {
           document_ref: string | null
           exchange_rate: number | null
           id: string
+          journal_entry_id: string | null
           notes: string | null
+          payment_channel: string | null
           policy_version: string
           source_id: string | null
           source_type: string | null
+          supplier_tax_document_id: string | null
           validated_at: string | null
           validated_by: string | null
           validation_status: string
           vehicle_id: string
         }
         Insert: {
+          accounting_status?: string
           amount: number
+          bank_account_id?: string | null
           base_amount: number
           capitalization?: string
+          cash_box_id?: string | null
           concept: string
           created_at?: string
           created_by?: string | null
@@ -8290,19 +8299,25 @@ export type Database = {
           document_ref?: string | null
           exchange_rate?: number | null
           id?: string
+          journal_entry_id?: string | null
           notes?: string | null
+          payment_channel?: string | null
           policy_version?: string
           source_id?: string | null
           source_type?: string | null
+          supplier_tax_document_id?: string | null
           validated_at?: string | null
           validated_by?: string | null
           validation_status?: string
           vehicle_id: string
         }
         Update: {
+          accounting_status?: string
           amount?: number
+          bank_account_id?: string | null
           base_amount?: number
           capitalization?: string
+          cash_box_id?: string | null
           concept?: string
           created_at?: string
           created_by?: string | null
@@ -8311,10 +8326,13 @@ export type Database = {
           document_ref?: string | null
           exchange_rate?: number | null
           id?: string
+          journal_entry_id?: string | null
           notes?: string | null
+          payment_channel?: string | null
           policy_version?: string
           source_id?: string | null
           source_type?: string | null
+          supplier_tax_document_id?: string | null
           validated_at?: string | null
           validated_by?: string | null
           validation_status?: string
@@ -9075,6 +9093,35 @@ export type Database = {
       },
     },
     Functions: {
+      get_vehicle_inventory_gl_reconciliation: {
+        Args: { p_dealer_id: string }
+        Returns: {
+          capitalized_cost_dop: number
+          expected_inventory_dop: number
+          gl_inventory_net_dop: number
+          make: string
+          model: string
+          stock_no: string
+          variance_dop: number
+          vehicle_id: string
+          vehicle_status: string
+          vin: string
+        }[]
+      }
+      validate_vehicle_cost_component: {
+        Args: {
+          p_actor_id: string
+          p_already_posted?: boolean
+          p_bank_account_id?: string | null
+          p_cash_box_id?: string | null
+          p_component_id: string
+          p_dealer_id: string
+          p_payment_channel?: string
+          p_supplier_tax_document_id?: string | null
+          p_vehicle_id: string
+        }
+        Returns: Json
+      }
       cancel_vehicle_reservation: {
         Args: { p_reason: string; p_reservation_id: string }
         Returns: undefined

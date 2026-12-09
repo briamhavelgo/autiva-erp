@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   serverFrom: vi.fn(),
   adminFrom: vi.fn(),
+  adminRpc: vi.fn(),
   logAudit: vi.fn(),
   revalidatePath: vi.fn()
 }));
@@ -34,7 +35,7 @@ vi.mock("@autiva/database", () => ({
   createSupabaseServerClient: async () => ({ from: mocks.serverFrom })
 }));
 vi.mock("@autiva/database/supabase-admin", () => ({
-  createSupabaseAdminClient: () => ({ from: mocks.adminFrom })
+  createSupabaseAdminClient: () => ({ from: mocks.adminFrom, rpc: mocks.adminRpc })
 }));
 vi.mock("@autiva/auth", () => ({ logAudit: mocks.logAudit }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -64,6 +65,7 @@ describe("vehicle cost component actions", () => {
     mocks.adminFrom.mockImplementation(() => tableMock((operation) =>
       operation === "select" ? { data: { id: "component-1" }, error: null } : { data: { id: "component-1" }, error: null }
     ));
+    mocks.adminRpc.mockResolvedValue({ data: { component_id: "component-1", accounting_status: "posted" }, error: null });
   });
 
   it("exige tasa cuando el costo está en USD", async () => {
@@ -91,19 +93,22 @@ describe("vehicle cost component actions", () => {
     const result = await validateVehicleCostComponentAction({}, form({
       vehicle_id: vehicleId, component_id: "component-1"
     }));
-    expect(result).toEqual({ success: "Costo validado" });
-    expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({ meta: { to: "validated" } }));
+    expect(result).toEqual({ success: "Costo validado y contabilizado" });
+    expect(mocks.adminRpc).toHaveBeenCalledWith("validate_vehicle_cost_component", expect.objectContaining({
+      p_component_id: "component-1", p_vehicle_id: vehicleId, p_payment_channel: "accounts_payable", p_already_posted: false
+    }));
+    expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({ entity: "vehicle_cost_component" }));
   });
 
   it("avisa cuando el costo a validar no existe o ya está validado", async () => {
     const missingIds = await validateVehicleCostComponentAction({}, form({ vehicle_id: vehicleId }));
     expect(missingIds).toEqual({ error: "Costo no encontrado" });
 
-    mocks.adminFrom.mockImplementation(() => tableMock(() => ({ data: null, error: null })));
+    mocks.adminRpc.mockResolvedValue({ data: null, error: { message: "El costo ya fue validado." } });
     const alreadyValidated = await validateVehicleCostComponentAction({}, form({
       vehicle_id: vehicleId, component_id: "component-1"
     }));
-    expect(alreadyValidated).toEqual({ error: "Costo no encontrado o ya validado" });
+    expect(alreadyValidated).toEqual({ error: "El costo ya fue validado." });
     expect(mocks.logAudit).not.toHaveBeenCalled();
   });
 
