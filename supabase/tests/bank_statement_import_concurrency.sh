@@ -25,7 +25,24 @@ fi
 
 db_psql() {
   timeout --signal=TERM --kill-after=2s 30s docker exec -i "$db_container" \
-    psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"
+    psql -X -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate -U postgres -d postgres "$@"
+}
+
+report_diagnostics() {
+  local phase="$1"
+  local stderr_file="$2"
+  echo "$phase diagnostics (URI/credentials and SQL detail/context redacted):" >&2
+  if [[ ! -s "$stderr_file" ]]; then
+    echo "No stderr captured from docker/psql." >&2
+    return
+  fi
+  sed -E \
+    -e '/^(DETAIL|HINT|CONTEXT|STATEMENT|LOCATION):/d' \
+    -e 's#(postgres(ql)?://)[^[:space:]]+#\1[redacted-uri]#gI' \
+    -e 's#(https?://)[^[:space:]]+#\1[redacted-uri]#gI' \
+    -e 's#((password|passwd|token|secret|api[_-]?key)[=:][[:space:]]*)[^[:space:],;]+#\1[redacted]#gI' \
+    -e 's#(invalid input syntax for type [^:]+: )"[^"]*"#\1"[redacted]"#gI' \
+    "$stderr_file" >&2
 }
 
 identity="$(db_psql -qAt -c "select current_database() || '|' || current_user")"
@@ -66,8 +83,9 @@ cleanup() {
   done
 
   if [[ "$fixtures_owned" == "true" && -f "$tmpdir/cleanup.sql" ]]; then
-    if ! db_psql -q -f "$tmpdir/cleanup.sql" >/dev/null 2>&1; then
+    if ! db_psql -q <"$tmpdir/cleanup.sql" >"$tmpdir/cleanup.out" 2>"$tmpdir/cleanup.err"; then
       echo "Could not remove the synthetic concurrency fixtures; the CI job stack is disposable." >&2
+      report_diagnostics "Fixture cleanup" "$tmpdir/cleanup.err"
       [[ "$status" -ne 0 ]] || status=1
     fi
   fi
@@ -116,12 +134,13 @@ delete from auth.users where id = 'f242a242-0000-4000-8000-000000000002';
 commit;
 SQL
 
-db_psql -q -f "$tmpdir/setup.sql" >/dev/null 2>&1 || {
+if ! db_psql -q <"$tmpdir/setup.sql" >"$tmpdir/setup.out" 2>"$tmpdir/setup.err"; then
   echo "Could not create synthetic fixtures in the ephemeral database." >&2
+  report_diagnostics "Fixture setup" "$tmpdir/setup.err"
   exit 1
-}
+fi
 
-coproc IMPORT_A { db_psql -qAt >"$tmpdir/a.out" 2>&1; }
+coproc IMPORT_A { db_psql -qAt >"$tmpdir/a.out" 2>"$tmpdir/a.err"; }
 a_pid="$IMPORT_A_PID"
 a_fd="${IMPORT_A[1]}"
 exec {IMPORT_A[0]}<&-
@@ -138,6 +157,7 @@ ready_deadline=$((SECONDS + 10))
 while ! grep -Fqx 'Extracto importado (1 líneas)' "$tmpdir/a.out"; do
   if ! kill -0 "$a_pid" 2>/dev/null || (( SECONDS >= ready_deadline )); then
     echo "Session A did not finish its import while keeping the transaction open." >&2
+    report_diagnostics "Session A" "$tmpdir/a.err"
     exit 1
   fi
   sleep 0.05
@@ -151,7 +171,7 @@ done
     "set local application_name = 'autiva-import-lock-b';" \
     "select public.import_bank_statement('f242a242-0000-4000-8000-000000000001', 'f242a242-0000-4000-8000-000000000003', 'ci-import-lock-b.csv', 'ci-lock-content-B-242', 'DOP', 'America/Santo_Domingo', 'f242a242-0000-4000-8000-000000000002', '[{\"lineNo\":1,\"postedOn\":\"2026-12-09\",\"description\":\"CI LOCK LINE 242\",\"reference\":\"CI-LOCK-242\",\"debitCents\":5555,\"creditCents\":0,\"balanceCents\":12345,\"currency\":\"DOP\",\"lineFingerprint\":\"ci-lock-242-line\"}]'::jsonb)->>'error';" \
     'commit;'
-) | db_psql -qAt >"$tmpdir/b.out" 2>&1 &
+) | db_psql -qAt >"$tmpdir/b.out" 2>"$tmpdir/b.err" &
 b_pid=$!
 
 cat >"$tmpdir/observe-lock.sql" <<'SQL'
@@ -186,9 +206,14 @@ begin
 end
 $$;
 SQL
-if ! db_psql -q -f "$tmpdir/observe-lock.sql" >"$tmpdir/lock.out" 2>&1 \
-  || ! grep -Fq 'ROW_LOCK_WAIT_OBSERVED' "$tmpdir/lock.out"; then
+if ! db_psql -q <"$tmpdir/observe-lock.sql" >"$tmpdir/lock.out" 2>"$tmpdir/lock.err"; then
   echo "Session B did not block on session A's observed Postgres row lock." >&2
+  report_diagnostics "Lock observation" "$tmpdir/lock.err"
+  exit 1
+fi
+if ! grep -Fq 'ROW_LOCK_WAIT_OBSERVED' "$tmpdir/lock.err"; then
+  echo "Session B did not block on session A's observed Postgres row lock." >&2
+  report_diagnostics "Lock observation" "$tmpdir/lock.err"
   exit 1
 fi
 
@@ -198,17 +223,20 @@ exec {a_fd}>&-
 a_fd=""
 if ! wait "$a_pid"; then
   echo "Session A failed to commit the first import." >&2
+  report_diagnostics "Session A" "$tmpdir/a.err"
   exit 1
 fi
 a_pid=""
 if ! wait "$b_pid"; then
   echo "Session B failed after the blocking transaction was released." >&2
+  report_diagnostics "Session B" "$tmpdir/b.err"
   exit 1
 fi
 b_pid=""
 
 if ! grep -Fqx 'Todas las líneas de este extracto ya estaban importadas para la cuenta seleccionada.' "$tmpdir/b.out"; then
   echo "Session B did not return the expected all-lines-already-imported message." >&2
+  report_diagnostics "Session B" "$tmpdir/b.err"
   exit 1
 fi
 
