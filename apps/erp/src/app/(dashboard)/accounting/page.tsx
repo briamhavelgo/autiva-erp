@@ -19,7 +19,7 @@ export default async function AccountingPage() {
     supabase.from("accounting_periods").select("id, name, starts_on, ends_on, status").eq("dealer_id", dealerId).order("starts_on", { ascending: false }),
     supabase
       .from("journal_entries")
-      .select("id, entry_no, entry_date, description, reason, document_number, created_by, status, reversal_of, vehicle_id, invoice_id, customer_id, sale_order_id, invoices!journal_entries_invoice_fkey(invoice_no, ncf), customers!journal_entries_customer_fkey(full_name)")
+      .select("id, entry_no, entry_date, description, reason, document_number, created_by, status, reversal_of, source_type, vehicle_id, invoice_id, customer_id, sale_order_id, invoices!journal_entries_invoice_fkey(invoice_no, ncf), customers!journal_entries_customer_fkey(full_name)")
       .eq("dealer_id", dealerId)
       .order("entry_no", { ascending: false })
       .limit(100),
@@ -128,6 +128,7 @@ export default async function AccountingPage() {
             created_by_name: entry.created_by ? personById.get(entry.created_by) ?? null : null,
             status: entry.status,
             reversal_of: entry.reversal_of,
+            source_type: entry.source_type,
             vehicle_label: vehicle ? `${vehicle.make} ${vehicle.model} ${vehicle.year} (${vehicle.vin})` : null,
             invoice_label: invoice ? `${invoice.invoice_no}${invoice.ncf ? ` · ${invoice.ncf}` : ""}` : null,
             customer_label: customer ? customer.full_name : null,

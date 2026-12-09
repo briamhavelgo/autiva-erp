@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(12);
+select plan(22);
 
 insert into public.dealers (id, name, slug, status)
 values ('f2000000-0000-4000-8000-000000000001', 'Petty Cash Dealer', 'petty-cash-dealer', 'active');
@@ -115,7 +115,60 @@ select is(
   'net_amount reflects amount minus returned_amount'
 );
 
--- 8: Formalización como gasto menor
+-- 8a: la cuenta del gasto debe ser de tipo gasto (no una cuenta de activo)
+select throws_ok(
+  $$select public.formalize_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    'minor_expense', null, 'f2000000-0000-4000-8000-000000000052', null
+  )$$,
+  '23514', 'La cuenta del gasto debe ser de tipo gasto. Elige otra cuenta o un concepto cuya cuenta sea de gasto', 'formalizing against a non-expense account is rejected'
+);
+
+insert into public.accounting_accounts (id, dealer_id, code, name, type)
+values ('f2000000-0000-4000-8000-000000000054', 'f2000000-0000-4000-8000-000000000001', '410101', 'Ingresos de vehículos', 'income');
+
+insert into public.transaction_concepts (id, dealer_id, name, scope, direction, account_id)
+values ('f2000000-0000-4000-8000-000000000055', 'f2000000-0000-4000-8000-000000000001', 'Concepto de ingreso', 'gasto', 'salida', 'f2000000-0000-4000-8000-000000000054');
+
+select throws_ok(
+  $$select public.formalize_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011', (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    'minor_expense', 'f2000000-0000-4000-8000-000000000055', null, null
+  )$$,
+  '23514', 'La cuenta del gasto debe ser de tipo gasto. Elige otra cuenta o un concepto cuya cuenta sea de gasto',
+  'a concept linked to income is rejected by the expense account guard'
+);
+
+select throws_ok(
+  $$select public.post_petty_cash_journal_entry(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011', current_date,
+    'petty_cash_disbursement', (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1), 'USD without exchange rate',
+    'USD', 'f2000000-0000-4000-8000-000000000053', 'f2000000-0000-4000-8000-000000000051', 100
+  )$$,
+  '23514', 'La contabilización directa de caja chica solo admite DOP; no hay tasa de cambio configurada',
+  'direct USD posting is rejected instead of using exchange rate 1'
+);
+
+update public.accounting_periods set status = 'closed' where dealer_id = 'f2000000-0000-4000-8000-000000000001';
+
+select throws_ok(
+  $$select public.formalize_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011', (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1), 'minor_expense', null, 'f2000000-0000-4000-8000-000000000053', null
+  )$$,
+  '23514', 'No hay un período contable abierto para la fecha del movimiento', 'a closed period rejects formalization'
+);
+
+select ok(
+  (select status = 'pending_formalization' and formalized_at is null
+   from public.petty_cash_disbursements where id = (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1))
+  and not exists (select 1 from public.journal_entries where dealer_id = 'f2000000-0000-4000-8000-000000000001' and source_type = 'petty_cash_disbursement'),
+  'closed formalization and rejected USD posting leave no journal or status change'
+);
+
+update public.accounting_periods set status = 'open' where dealer_id = 'f2000000-0000-4000-8000-000000000001';
+
+-- Formalización como gasto menor
 select lives_ok(
   $$select public.formalize_petty_cash_disbursement(
     'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
@@ -153,6 +206,25 @@ select lives_ok(
   'supervisor approves replenishment'
 );
 
+update public.accounting_periods set status = 'closed' where dealer_id = 'f2000000-0000-4000-8000-000000000001';
+
+select throws_ok(
+  $$select public.pay_petty_cash_replenishment(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012', (select id from public.petty_cash_replenishments where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1), 'f2000000-0000-4000-8000-000000000101', 'TRF-PC-CLOSED'
+  )$$,
+  '23514', 'No hay un período contable abierto para la fecha del movimiento', 'a closed period rejects an approved replenishment'
+);
+
+select ok(
+  (select status = 'approved' and paid_at is null and bank_transaction_id is null and cash_transaction_id is null
+   from public.petty_cash_replenishments where id = (select id from public.petty_cash_replenishments where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1))
+  and not exists (select 1 from public.transactions where dealer_id = 'f2000000-0000-4000-8000-000000000001' and reference = 'TRF-PC-CLOSED')
+  and not exists (select 1 from public.journal_entries where dealer_id = 'f2000000-0000-4000-8000-000000000001' and source_type = 'petty_cash_replenishment'),
+  'closed replenishment leaves no bank movement, cash movement, journal, or status change'
+);
+
+update public.accounting_periods set status = 'open' where dealer_id = 'f2000000-0000-4000-8000-000000000001';
+
 select lives_ok(
   $$select public.pay_petty_cash_replenishment(
     'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012',
@@ -160,6 +232,25 @@ select lives_ok(
     'f2000000-0000-4000-8000-000000000101', 'TRF-PC-001'
   )$$,
   'paying replenishment from bank posts journal entry and marks disbursements replenished'
+);
+
+-- 13-15: los asientos de caja chica quedan contabilizados, no en borrador
+select is(
+  (select status from public.journal_entries where dealer_id = 'f2000000-0000-4000-8000-000000000001' and source_type = 'petty_cash_disbursement'),
+  'posted',
+  'formalizing a disbursement leaves its journal entry posted'
+);
+
+select is(
+  (select status from public.journal_entries where dealer_id = 'f2000000-0000-4000-8000-000000000001' and source_type = 'petty_cash_replenishment'),
+  'posted',
+  'paying a replenishment leaves its journal entry posted'
+);
+
+select is(
+  (select count(*) from public.journal_entries where dealer_id = 'f2000000-0000-4000-8000-000000000001' and source_type like 'petty_cash%' and status = 'draft'),
+  0::bigint,
+  'no petty cash journal entry is left in draft'
 );
 
 select * from finish();

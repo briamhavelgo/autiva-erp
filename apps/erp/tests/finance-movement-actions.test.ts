@@ -320,7 +320,8 @@ describe("finance movement accounting actions", () => {
     expect(result).toEqual({ success: "Movimiento contabilizado" });
     expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", {
       p_transaction_id: "transaction-1",
-      p_counterparty_account_id: "account-1"
+      p_counterparty_account_id: "account-1",
+      p_exchange_rate: null
     });
     expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({
       action: "update",

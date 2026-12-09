@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDgii606Text, Dgii606ValidationError, type Dgii606Document } from "@/lib/dgii-606";
+import { buildDgii606Text, Dgii606ValidationError, summarizeDgii606Text, type Dgii606Document } from "@/lib/dgii-606";
 
 const baseDocument: Dgii606Document = {
   id: "doc-1",
@@ -154,5 +154,38 @@ describe("buildDgii606Text", () => {
 
     expect(detail?.[6]).toBe("20261010");
     expect(detail?.[22]).toBe("07");
+  });
+});
+
+describe("notas de crédito y de débito de proveedor en el 606", () => {
+  const credit: Dgii606Document = { ...baseDocument, id: "nc-1", ncf: "B0400000001", modified_ncf: "B0100000001", amount_services: 0, amount_goods: 100, itbis_facturado: 18 };
+
+  it("lleva la nota de crédito con importes positivos y el NCF que modifica", () => {
+    const text = buildDgii606Text({ issuerDocument: "999999992", period: "202609", documents: [credit], payments: [] });
+    const detail = text.trimEnd().split("\r\n")[1]?.split("|");
+
+    expect(detail?.[3]).toBe("B0400000001");
+    expect(detail?.[4]).toBe("B0100000001");
+    expect(detail?.slice(7, 15)).toEqual(["0.00", "100.00", "100.00", "18.00", "0.00", "0.00", "0.00", "18.00"]);
+  });
+
+  it("rechaza una nota de crédito o de débito sin el NCF que modifica", () => {
+    for (const ncf of ["B0400000001", "B0300000001"]) {
+      expect(() => buildDgii606Text({ issuerDocument: "999999992", period: "202609", documents: [{ ...credit, ncf, modified_ncf: null }], payments: [] }))
+        .toThrow(`${ncf}: la nota requiere el NCF de la factura que modifica.`);
+    }
+  });
+
+  it("la vista previa resta las notas de crédito del total y del ITBIS", () => {
+    const text = buildDgii606Text({ issuerDocument: "999999992", period: "202609", documents: [baseDocument, credit], payments: [] });
+
+    expect(summarizeDgii606Text(text)).toEqual({ records: 2, totalAmount: 200, itbis: 0 });
+  });
+
+  it("la vista previa suma las notas de débito como una factura", () => {
+    const debit: Dgii606Document = { ...baseDocument, id: "nd-1", ncf: "B0300000001", modified_ncf: "B0100000001", amount_services: 0, amount_goods: 50, itbis_facturado: 9 };
+    const text = buildDgii606Text({ issuerDocument: "999999992", period: "202609", documents: [baseDocument, debit], payments: [] });
+
+    expect(summarizeDgii606Text(text)).toEqual({ records: 2, totalAmount: 350, itbis: 27 });
   });
 });

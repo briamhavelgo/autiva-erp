@@ -16,6 +16,9 @@ import { recordSupplierTax606ReportAction, updateSupplierEcfStatusAction, voidSu
 export interface SupplierTaxDocumentRow {
   id: string;
   ncf: string;
+  /** Clasificación por NCF: factura, nota de crédito (B04, E34) o nota de débito (B03, E33). */
+  kind: string;
+  modified_ncf: string | null;
   supplier_name: string;
   issue_date: string;
   currency: string;
@@ -140,10 +143,15 @@ export function Ncf606Client({
   }, [payments]);
 
   const columns: Column<SupplierTaxDocumentRow>[] = [
-    { key: "ncf", header: "NCF / e-NCF", sortValue: (row) => row.ncf, cell: (row) => <Link className="font-mono text-xs underline-offset-4 hover:underline" href={`/finance/expenses/${row.id}`}>{row.ncf}</Link> },
+    { key: "ncf", header: "NCF / e-NCF", sortValue: (row) => row.ncf, cell: (row) => (
+      <Link className="font-mono text-xs underline-offset-4 hover:underline" href={`/finance/expenses/${row.id}`}>
+        {row.ncf}
+        {row.kind === "credit_note" || row.kind === "debit_note" ? <span className="ml-2 font-sans text-muted-foreground">{row.kind === "credit_note" ? "Nota de crédito" : "Nota de débito"}{row.modified_ncf ? ` de ${row.modified_ncf}` : ""}</span> : null}
+      </Link>
+    ) },
     { key: "supplier", header: "Proveedor", sortValue: (row) => row.supplier_name, cell: (row) => row.supplier_name },
     { key: "issue_date", header: "Fecha", sortValue: (row) => row.issue_date, cell: (row) => fmtDate(row.issue_date) },
-    { key: "total", header: "Total", className: "text-right", sortValue: (row) => row.total, cell: (row) => fmtMoney(row.total, row.currency) },
+    { key: "total", header: "Total", className: "text-right", sortValue: (row) => row.total, cell: (row) => (row.kind === "credit_note" ? `-${fmtMoney(row.total, row.currency)}` : fmtMoney(row.total, row.currency)) },
     { key: "source", header: "Soporte", cell: (row) => <Link className="underline-offset-4 hover:underline" href={`/api/ncf/606/source/${row.id}`} target="_blank" rel="noreferrer">Abrir</Link> },
     {
       key: "status",
