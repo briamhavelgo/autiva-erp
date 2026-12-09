@@ -79,7 +79,11 @@ export function buildFinanceMovementExport(input: {
         ? "Cargo bancario"
         : movement.document_kind === "bank_credit"
           ? "Crédito bancario"
-          : movement.type;
+          : movement.document_kind === "check"
+            ? "Cheque"
+            : movement.document_kind === "transfer"
+              ? "Transferencia"
+              : movement.type;
       return {
         id: movement.id,
         date: movement.date,
