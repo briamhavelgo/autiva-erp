@@ -278,7 +278,7 @@ export function buildPayablesStatementRows(input: {
       id: `credit_note:${note.id}`, date: note.date, type: "credit_note", supplier: note.supplier ?? NO_SUPPLIER, payable_id: null,
       description: `Nota de crédito ${note.reference ?? ""} sin aplicar: disponible ${fromCents(available).toFixed(2)} de ${note.amount.toFixed(2)}`.replace("  ", " "),
       due_date: null, method: note.method, currency: note.currency, debit_amount: 0, credit_amount: 0,
-      reference: "", batch: "", batch_id: null
+      reference: note.reference ?? "", batch: "", batch_id: null
     });
   }
 

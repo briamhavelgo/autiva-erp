@@ -41,7 +41,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-const BANK_ROLES = ["owner", "admin", "manager", "finance"];
+const SUPPLIER_FINANCIAL_DETAIL_ROLES = ["owner", "admin", "manager", "finance"];
 const PAYABLE_HISTORY_LIMIT = 200;
 const PAYMENT_HISTORY_LIMIT = 500;
 
@@ -67,18 +67,21 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
   const { data: supplier } = await supabase.from("suppliers").select("*").eq("id", id).eq("dealer_id", dealerId).maybeSingle();
   if (!supplier) notFound();
 
-  const canSeeBank = BANK_ROLES.includes(role);
+  const canSeeBank = SUPPLIER_FINANCIAL_DETAIL_ROLES.includes(role);
+  const canSeeTaxDocuments = SUPPLIER_FINANCIAL_DETAIL_ROLES.includes(role);
   const [bankResult, documentsResult, payablesResult, totalsResult] = await Promise.all([
     canSeeBank
       ? supabase.from("supplier_bank_accounts").select("bank_name, account_number, account_type").eq("supplier_id", id).eq("dealer_id", dealerId).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
-    supabase
-      .from("supplier_tax_documents")
-      .select("id, ncf, issue_date, currency, exchange_rate, record_status, document_kind, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip")
-      .eq("dealer_id", dealerId)
-      .eq("supplier_id", id)
-      .order("issue_date", { ascending: false })
-      .limit(100),
+    canSeeTaxDocuments
+      ? supabase
+          .from("supplier_tax_documents")
+          .select("id, ncf, issue_date, currency, exchange_rate, record_status, document_kind, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip")
+          .eq("dealer_id", dealerId)
+          .eq("supplier_id", id)
+          .order("issue_date", { ascending: false })
+          .limit(100)
+      : Promise.resolve({ data: [], error: null }),
     supabase
       .from("payables")
       .select("id, description, amount, currency, status, due_date, supplier_tax_document_id", { count: "exact" })
@@ -91,11 +94,13 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
   if (bankResult.error || documentsResult.error || payablesResult.error || totalsResult.error) throw new Error("No se pudo cargar la ficha del proveedor.");
 
   const creditNotes = (documentsResult.data ?? []).filter((document) => document.document_kind === "credit_note" && document.record_status === "active");
-  const creditBalancesResult = await supabase.rpc("get_supplier_credit_note_balances", {
-    p_dealer_id: dealerId,
-    p_supplier_id: id,
-    p_note_ids: creditNotes.map((note) => note.id)
-  });
+  const creditBalancesResult = canSeeTaxDocuments
+    ? await supabase.rpc("get_supplier_credit_note_balances", {
+      p_dealer_id: dealerId,
+      p_supplier_id: id,
+      p_note_ids: creditNotes.map((note) => note.id)
+    })
+    : { data: [], error: null };
   if (creditBalancesResult.error) throw new Error("No se pudieron leer los saldos de las notas de crédito.");
   const balanceByNote = new Map<string, { amount: number; applied: number }>();
   for (const row of creditBalancesResult.data ?? []) {
@@ -114,7 +119,7 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
     payablesResult.data ?? [],
     (documentsResult.data ?? []).map((document) => document.id)
   );
-  const linkedDocumentsResult = missingLinkedDocumentIds.length
+  const linkedDocumentsResult = canSeeTaxDocuments && missingLinkedDocumentIds.length
     ? await supabase
         .from("supplier_tax_documents")
         .select("id, ncf, issue_date, currency, exchange_rate, record_status, document_kind, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip")

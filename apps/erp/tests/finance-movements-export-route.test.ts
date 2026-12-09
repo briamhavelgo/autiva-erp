@@ -57,7 +57,8 @@ describe("finance monthly movement export route", () => {
       category: "Depósito",
       note: null,
       counterparty: "Cliente",
-      record_status: "active"
+      record_status: "active",
+      transaction_concepts: { name: "Cobro de alquiler" }
     };
     const duplicateLines = [
       { id: "line-current", matched_transaction_id: "movement-1", status: "matched" },
@@ -109,6 +110,7 @@ describe("finance monthly movement export route", () => {
       expect(csv).toContain('"Fecha","Tipo","Número"');
       expect(csv).toContain('"2026-03-12","income","REC-1"');
       expect(csv).toContain('"En conflicto"');
+      expect(csv).toContain('"Cobro de alquiler"');
     } else {
       const workbook = XLSX.read(await response.arrayBuffer(), { type: "array" });
       const sheet = workbook.Sheets["Movimientos"]!;

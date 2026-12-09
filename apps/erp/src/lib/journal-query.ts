@@ -13,6 +13,7 @@ export interface JournalFilters {
   accountId?: string;
   orderId?: string;
   vehicleId?: string;
+  entryId?: string;
 }
 
 export interface JournalLineView {
@@ -20,12 +21,17 @@ export interface JournalLineView {
   accountId: string;
   debitCents: number;
   creditCents: number;
+  originalDebitCents: number;
+  originalCreditCents: number;
   currency: string;
   memo: string | null;
+  accountCode: string | null;
+  accountName: string | null;
 }
 
 export interface JournalEntryView {
   id: string;
+  entryNo: number;
   entryDate: string;
   description: string;
   status: string;
@@ -41,6 +47,125 @@ const CHUNK = 200;
 function chunks<T>(items: T[], size = CHUNK): T[][] {
   const result: T[][] = [];
   for (let i = 0; i < items.length; i += size) result.push(items.slice(i, i + size));
+  return result;
+}
+
+type JournalSource = { sourceType: string; sourceId: string };
+export type AccountingFailureReason = "missing_rule" | "inactive_account" | "closed_period" | "missing_manual_account" | "unknown";
+
+export function accountingFailureReason(lastError: unknown): AccountingFailureReason {
+  if (typeof lastError !== "string") return "unknown";
+  if (lastError.includes("Configure la cuenta contable del banco/caja o una regla contable genérica")) return "missing_manual_account";
+  if (lastError.includes("No hay reglas contables para el evento")) return "missing_rule";
+  if (lastError.includes("cuenta inactiva") && lastError.includes("no imputable")) return "inactive_account";
+  if (["evento", "reverso", "asiento"].some((target) => lastError.includes("No hay un período abierto para la fecha del " + target)) || lastError.includes("No hay un período contable abierto para la fecha del movimiento")) return "closed_period";
+  return "unknown";
+}
+
+export function accountingFailureMessage(reason: AccountingFailureReason): string {
+  switch (reason) {
+    case "missing_rule": return "Falta configurar una regla contable para este tipo de evento.";
+    case "inactive_account": return "La regla contable usa una cuenta inactiva o no imputable.";
+    case "closed_period": return "No hay un período contable abierto para la fecha del documento.";
+    case "missing_manual_account": return "Configura la cuenta contable del banco/caja o una regla contable genérica.";
+    default: return "No se pudo contabilizar el evento. Revisa la configuración contable y el período.";
+  }
+}
+
+type JournalEvent = { id: string; eventType: string; status: "pending" | "processed" | "failed"; attempts: number; failureReason: AccountingFailureReason | null };
+
+/** Asientos y estado de contabilización de una lista de orígenes exactos. */
+export async function fetchJournalEntriesForSources(
+  supabase: SupabaseClient,
+  dealerId: string,
+  sources: JournalSource[]
+): Promise<Array<{ entries: JournalEntryView[]; reversalOf: string | null; events: JournalEvent[] }>> {
+  const sourceRows = await Promise.all(sources.map(async (source) => {
+    const [entriesResult, eventResult] = await Promise.all([
+      supabase.from("journal_entries")
+        .select("id, entry_no, entry_date, description, status, source_type, source_id, reversal_of")
+        .eq("dealer_id", dealerId)
+        .eq("source_type", source.sourceType)
+        .eq("source_id", source.sourceId),
+      supabase.from("accounting_event_outbox")
+        .select("id, event_type, status, attempts, last_error")
+        .eq("dealer_id", dealerId)
+        .eq("source_type", source.sourceType)
+        .eq("source_id", source.sourceId)
+    ]);
+    if (entriesResult.error || eventResult.error) throw new Error("No se pudieron cargar los asientos del origen.");
+    return {
+      entries: entriesResult.data ?? [],
+      events: (eventResult.data ?? []).map((event) => ({
+        id: event.id as string,
+        eventType: event.event_type as string,
+        status: event.status as JournalEvent["status"],
+        attempts: event.attempts as number,
+        failureReason: event.status === "failed" ? accountingFailureReason(event.last_error) : null
+      })).sort((left, right) => left.eventType.localeCompare(right.eventType))
+    };
+  }));
+
+  const originals = sourceRows.flatMap(({ entries }) => entries);
+  const originalIds = originals.map((entry) => entry.id as string);
+  let reversals: Record<string, unknown>[] = [];
+  if (originalIds.length > 0) {
+    const { data, error } = await supabase.from("journal_entries")
+      .select("id, entry_no, entry_date, description, status, source_type, source_id, reversal_of")
+      .eq("dealer_id", dealerId)
+      .in("reversal_of", originalIds);
+    if (error) throw new Error("No se pudieron cargar los reversos del diario.");
+    reversals = data ?? [];
+  }
+
+  const allEntries = [...originals, ...reversals];
+  const entryIds = allEntries.map((entry) => entry.id as string);
+  let lineRows: Record<string, unknown>[] = [];
+  if (entryIds.length > 0) {
+    const { data, error } = await supabase.from("journal_lines")
+      .select("id, entry_id, account_id, debit, credit, base_debit, base_credit, currency, memo, accounting_accounts!journal_lines_account_fkey(code, name)")
+      .eq("dealer_id", dealerId)
+      .in("entry_id", entryIds)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true });
+    if (error) throw new Error("No se pudieron cargar las líneas del diario.");
+    lineRows = data ?? [];
+  }
+
+  const result = sourceRows.map(({ entries, events }) => {
+    const sourceEntryIds = new Set(entries.map((entry) => entry.id));
+    const sourceReversals = reversals.filter((entry) => sourceEntryIds.has(entry.reversal_of));
+    const rows = [...entries, ...sourceReversals];
+    return {
+      entries: rows.map((row) => ({
+        id: row.id as string,
+        entryNo: row.entry_no as number,
+        entryDate: row.entry_date as string,
+        description: row.description as string,
+        status: row.status as string,
+        sourceType: (row.source_type as string | null) ?? null,
+        sourceId: (row.source_id as string | null) ?? null,
+        lines: lineRows.filter((line) => line.entry_id === row.id).map((line) => {
+          const account = line.accounting_accounts as { code: string; name: string } | { code: string; name: string }[] | null;
+          const accountRow = Array.isArray(account) ? account[0] : account;
+          return {
+            id: line.id as string,
+            accountId: line.account_id as string,
+            debitCents: toCents(line.base_debit as string),
+            creditCents: toCents(line.base_credit as string),
+            originalDebitCents: toCents(line.debit as string),
+            originalCreditCents: toCents(line.credit as string),
+            currency: line.currency as string,
+            memo: (line.memo as string | null) ?? null,
+            accountCode: accountRow?.code ?? null,
+            accountName: accountRow?.name ?? null
+          };
+        })
+      })),
+      reversalOf: sourceReversals[0] ? sourceReversals[0].id as string : null,
+      events
+    };
+  });
   return result;
 }
 
@@ -185,7 +310,7 @@ export async function fetchJournalPage(
 
   let query = supabase
     .from("journal_entries")
-    .select("id, entry_date, description, status, source_type, source_id", { count: "exact" })
+    .select("id, entry_no, entry_date, description, status, source_type, source_id", { count: "exact" })
     .eq("dealer_id", dealerId)
     .in("status", ["posted", "reversed"])
     .order("entry_date", { ascending: false })
@@ -193,6 +318,7 @@ export async function fetchJournalPage(
   if (filters.from) query = query.gte("entry_date", filters.from);
   if (filters.to) query = query.lte("entry_date", filters.to);
   if (filters.sourceType) query = query.eq("source_type", filters.sourceType);
+  if (filters.entryId) query = query.eq("id", filters.entryId);
   if (restrictIds) query = query.in("source_id", restrictIds.slice(0, 500));
   if (accountEntryIds) query = query.in("id", accountEntryIds.slice(0, 500));
   const from = Math.max(0, page - 1) * JOURNAL_PAGE_SIZE;
@@ -204,7 +330,7 @@ export async function fetchJournalPage(
   if (entryIds.length > 0) {
     const { data, error: linesError } = await supabase
       .from("journal_lines")
-      .select("id, entry_id, account_id, base_debit, base_credit, currency, memo")
+      .select("id, entry_id, account_id, debit, credit, base_debit, base_credit, currency, memo, accounting_accounts!journal_lines_account_fkey(code, name)")
       .eq("dealer_id", dealerId)
       .in("entry_id", entryIds)
       .order("created_at", { ascending: true })
@@ -215,6 +341,7 @@ export async function fetchJournalPage(
 
   const entries: JournalEntryView[] = (entryRows ?? []).map((row) => ({
     id: row.id as string,
+    entryNo: row.entry_no as number,
     entryDate: row.entry_date as string,
     description: row.description as string,
     status: row.status as string,
@@ -222,14 +349,22 @@ export async function fetchJournalPage(
     sourceId: (row.source_id as string | null) ?? null,
     lines: lineRows
       .filter((line) => line.entry_id === row.id)
-      .map((line) => ({
-        id: line.id as string,
-        accountId: line.account_id as string,
-        debitCents: toCents(line.base_debit as string),
-        creditCents: toCents(line.base_credit as string),
-        currency: line.currency as string,
-        memo: (line.memo as string | null) ?? null
-      }))
+      .map((line) => {
+        const account = line.accounting_accounts as { code: string; name: string } | { code: string; name: string }[] | null;
+        const accountRow = Array.isArray(account) ? account[0] : account;
+        return {
+          id: line.id as string,
+          accountId: line.account_id as string,
+          debitCents: toCents(line.base_debit as string),
+          creditCents: toCents(line.base_credit as string),
+          originalDebitCents: toCents(line.debit as string),
+          originalCreditCents: toCents(line.credit as string),
+          currency: line.currency as string,
+          memo: (line.memo as string | null) ?? null,
+          accountCode: accountRow?.code ?? null,
+          accountName: accountRow?.name ?? null
+        };
+      })
   }));
 
   const sources = await resolveSources(supabase, dealerId, entries.map((entry) => ({ sourceType: entry.sourceType, sourceId: entry.sourceId })));

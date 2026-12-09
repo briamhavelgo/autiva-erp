@@ -67,10 +67,13 @@ export interface TxnRow {
   amount: number;
   currency: string;
   type: string;
+  document_kind?: string;
+  ncf?: string | null;
   record_status: string;
   void_reason: string | null;
   origin_type: string;
   transfer_group_id: string | null;
+  default_counterparty_account_id?: string | null;
   has_journal_entry: boolean;
 }
 
@@ -253,14 +256,17 @@ const txnColumns = (role: string, accountingAccounts: AccountingAccountOption[],
   {
     key: "type",
     header: "Tipo",
-    sortValue: (t) => t.type,
+    sortValue: (t) => t.document_kind ?? t.type,
     cell: (t) => (
-      <StatusBadge
-        value={t.type}
-        variants={{ income: "success", expense: "destructive" }}
-        labels={{ income: "Ingreso", expense: "Egreso" }}
-        fallback="outline"
-      />
+      <div className="flex flex-wrap items-center gap-1">
+        <StatusBadge
+          value={t.document_kind && t.document_kind !== "standard" ? t.document_kind : t.type}
+          variants={{ income: "success", expense: "destructive", bank_credit: "success", bank_charge: "destructive" }}
+          labels={{ income: "Ingreso", expense: "Egreso", bank_credit: "Crédito bancario", bank_charge: "Cargo bancario" }}
+          fallback="outline"
+        />
+        {t.ncf ? <span className="font-mono text-[11px] text-muted-foreground">{t.ncf}</span> : null}
+      </div>
     )
   },
   {
@@ -284,7 +290,11 @@ const txnColumns = (role: string, accountingAccounts: AccountingAccountOption[],
         {t.record_status === "voided" ? (
           <span className="text-xs text-muted-foreground" title={t.void_reason ?? undefined}>Anulado</span>
         ) : showPost && !t.has_journal_entry ? (
-          <PostTransactionButton transactionId={t.id} accounts={accountingAccounts} />
+          <PostTransactionButton
+            transactionId={t.id}
+            accounts={accountingAccounts}
+            defaultAccountId={t.default_counterparty_account_id}
+          />
         ) : t.origin_type === "transfer_leg" && t.transfer_group_id ? (
           t.type === "expense" ? <VoidTransferButton transferGroupId={t.transfer_group_id} /> : <span className="text-xs text-muted-foreground">Anulación desde la otra pata</span>
         ) : t.origin_type === "automatic" ? (
@@ -292,6 +302,9 @@ const txnColumns = (role: string, accountingAccounts: AccountingAccountOption[],
         ) : (
           <VoidTransactionButton transactionId={t.id} />
         )}
+        <Button asChild size="sm" variant="ghost">
+          <Link href={`/finance/movements/${t.id}`}>Detalle</Link>
+        </Button>
       </RoleGate>
     )
   }
@@ -379,7 +392,7 @@ const receivableColumns = (role: string, cashBoxes: CashBoxOption[], bankAccount
           <ReceiptDialog
             receivableId={r.id}
             amortizationId={r.next_installment_id}
-            paymentId={r.payment_id}
+            receiptId={r.payment_id}
             currency={r.currency}
             remaining={r.next_installment_remaining}
             today={today}
@@ -468,17 +481,22 @@ const payableColumns = (role: string, cashBoxes: CashBoxOption[], bankAccounts: 
         <RoleGate role={role} module="finance">
           <div className="flex flex-wrap items-center gap-1">
             {isOpen ? (
-              <RecordPayablePayment
-                payableId={p.id}
-                paymentId={p.payment_id}
-                currency={p.currency}
-                remaining={p.remaining}
-                today={p.today}
-                documents={p.taxDocuments}
-                cashBoxes={cashBoxes}
-                bankAccounts={bankAccounts}
-                linkedDocumentId={p.linked_document_id}
-              />
+              <>
+                <RecordPayablePayment
+                  payableId={p.id}
+                  paymentId={p.payment_id}
+                  currency={p.currency}
+                  remaining={p.remaining}
+                  today={p.today}
+                  documents={p.taxDocuments}
+                  cashBoxes={cashBoxes}
+                  bankAccounts={bankAccounts}
+                  linkedDocumentId={p.linked_document_id}
+                />
+                <Button asChild size="sm" variant="outline">
+                  <Link href={`/finance/payment-requests?payable_id=${p.id}`}>Solicitar pago</Link>
+                </Button>
+              </>
             ) : (
               <span className="text-xs text-muted-foreground">{p.status === "cancelled" ? "Cancelada" : "Pagado"}</span>
             )}
@@ -500,6 +518,16 @@ const payableColumns = (role: string, cashBoxes: CashBoxOption[], bankAccounts: 
     }
   }
 ];
+
+/** Aviso cuando un listado trae más filas que el tope: se muestran las más recientes. */
+function ListCapNotice({ truncated, cap, noun, hint }: { truncated: boolean; cap: number; noun: string; hint?: string }) {
+  if (!truncated) return null;
+  return (
+    <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+      Se muestran los {cap.toLocaleString("es-DO")} {noun} más recientes. Los anteriores no aparecen en esta lista.{hint ? ` ${hint}` : ""}
+    </p>
+  );
+}
 
 export function FinanceClient({
   accounts,
@@ -525,7 +553,10 @@ export function FinanceClient({
   bankAccountOptions,
   transferOptions,
   today,
-  role
+  role,
+  truncated,
+  listCap,
+  pendingPaymentRequestsCount = 0
 }: {
   accounts: AccountRow[];
   txns: TxnRow[];
@@ -553,11 +584,16 @@ export function FinanceClient({
   transferOptions: TransferOption[];
   today: string;
   role: string;
+  /** Listados que traen más filas que el tope: solo se cargan las más recientes. */
+  truncated: { transactions: boolean; receivables: boolean; payables: boolean };
+  listCap: number;
+  pendingPaymentRequestsCount?: number;
 }) {
   const [commissionFilter, setCommissionFilter] = useState<"pending" | "paid" | "all">("pending");
   const [onlyUnposted, setOnlyUnposted] = useState(false);
   const [concepts, setConcepts] = useState(initialConcepts);
   const [movementSource, setMovementSource] = useState("");
+  const [movementDocumentKind, setMovementDocumentKind] = useState<"standard" | "bank_charge" | "bank_credit">("standard");
   const [movementType, setMovementType] = useState<"income" | "expense">("income");
   const [selectedConceptId, setSelectedConceptId] = useState("");
   const [conceptDialogOpen, setConceptDialogOpen] = useState(false);
@@ -568,20 +604,14 @@ export function FinanceClient({
     movementType
   );
   const createMovement = async (previous: ActionResult, formData: FormData): Promise<ActionResult> => {
-    const result = await createTransactionAction(previous, formData) as ActionResult & { transactionId?: string; posted?: boolean };
+    const result = await createTransactionAction(previous, formData) as ActionResult & {
+      transactionId?: string;
+      posted?: boolean;
+      postingReason?: string;
+    };
     if (result.success && result.transactionId) {
-      const posted = result.posted === true;
-      setMovementNotice(posted
-        ? `Movimiento ${result.transactionId} guardado y contabilizado.`
-        : `Movimiento ${result.transactionId} guardado, pero quedó sin asiento. No es necesario volver a registrarlo.`);
-      if (!posted) {
-        return {
-          ...result,
-          success: result.success.includes("no se pudo contabilizar")
-            ? `Movimiento guardado sin asiento (${result.transactionId}). No es necesario volver a registrarlo.`
-            : `Movimiento guardado como Sin asiento (${result.transactionId}). No es necesario volver a registrarlo.`
-        };
-      }
+      // El mensaje del servidor ya dice por qué quedó sin asiento; no se reescribe ni se muestra el UUID.
+      setMovementNotice(result.posted === true ? "Movimiento guardado y contabilizado." : result.success);
     }
     return result;
   };
@@ -634,6 +664,7 @@ export function FinanceClient({
       </TabsContent>
 
       <TabsContent value="transactions" className="space-y-4">
+        <ListCapNotice truncated={truncated.transactions} cap={listCap} noun="movimientos" />
         {movementNotice ? <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{movementNotice}</p> : null}
         <DataTable
           data={visibleTransactions}
@@ -666,6 +697,9 @@ export function FinanceClient({
                       <HelpLabel help="Cuenta bancaria o caja afectada. Las cajas deben estar abiertas.">Cuenta o caja *</HelpLabel>
                       <Select name="source" value={movementSource} onValueChange={(value) => {
                         setMovementSource(value);
+                        if (!value.startsWith("bank:") && movementDocumentKind !== "standard") {
+                          setMovementDocumentKind("standard");
+                        }
                         if (!compatibleTransactionConcepts(concepts, value.startsWith("bank:") ? "bank" : value.startsWith("cash:") ? "cash" : "", movementType).some((concept) => concept.id === selectedConceptId)) setSelectedConceptId("");
                       }} required>
                         <SelectTrigger><SelectValue placeholder="Selecciona" /></SelectTrigger>
@@ -674,10 +708,40 @@ export function FinanceClient({
                         </SelectContent>
                       </Select>
                     </div>
+                    {movementSource.startsWith("bank:") ? (
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="grid gap-2">
+                          <HelpLabel help="Usa Cargo o Crédito bancario para comisiones, intereses o notas de débito/crédito del banco.">Clase de movimiento</HelpLabel>
+                          <Select
+                            name="document_kind"
+                            value={movementDocumentKind}
+                            onValueChange={(value) => {
+                              const kind = value as "standard" | "bank_charge" | "bank_credit";
+                              setMovementDocumentKind(kind);
+                              const nextType = kind === "bank_charge" ? "expense" : kind === "bank_credit" ? "income" : movementType;
+                              setMovementType(nextType);
+                              if (!compatibleTransactionConcepts(concepts, "bank", nextType).some((concept) => concept.id === selectedConceptId)) setSelectedConceptId("");
+                            }}
+                          >
+                            <SelectTrigger><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="standard">Movimiento estándar</SelectItem>
+                              <SelectItem value="bank_charge">Cargo bancario (egreso)</SelectItem>
+                              <SelectItem value="bank_credit">Crédito bancario (ingreso)</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="grid gap-2">
+                          <HelpLabel htmlFor="tx-ncf" help="NCF opcional del comprobante emitido o recibido del banco.">NCF (opcional)</HelpLabel>
+                          <Input id="tx-ncf" name="ncf" placeholder="Ej. B0100000001" maxLength={30} />
+                        </div>
+                      </div>
+                    ) : <input type="hidden" name="document_kind" value="standard" />}
                     <div className="grid grid-cols-2 gap-3">
                       <div className="grid gap-2">
                         <HelpLabel help="Ingreso: entra dinero. Egreso: sale dinero.">Tipo *</HelpLabel>
-                        <Select name="type" value={movementType} onValueChange={(value) => {
+                        {movementDocumentKind !== "standard" ? <input type="hidden" name="type" value={movementType} /> : null}
+                        <Select name="type" value={movementType} disabled={movementDocumentKind !== "standard"} onValueChange={(value) => {
                           const type = value as "income" | "expense";
                           setMovementType(type);
                           if (!compatibleTransactionConcepts(concepts, movementSource.startsWith("bank:") ? "bank" : movementSource.startsWith("cash:") ? "cash" : "", type).some((concept) => concept.id === selectedConceptId)) setSelectedConceptId("");
@@ -744,6 +808,11 @@ export function FinanceClient({
                   }}
                 />
                 <TransferDialog options={transferOptions} today={today} />
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/finance/payment-requests">
+                    Solicitudes de pago{pendingPaymentRequestsCount > 0 ? ` (${pendingPaymentRequestsCount})` : ""}
+                  </Link>
+                </Button>
               </div>
             </RoleGate>
             </div>
@@ -808,6 +877,7 @@ export function FinanceClient({
       </TabsContent>
 
       <TabsContent value="receivables" className="space-y-4">
+        <ListCapNotice truncated={truncated.receivables} cap={listCap} noun="cuentas por cobrar" hint="Consúltalas en Reportes › Cuentas por cobrar." />
         <DataTable
           data={receivables}
           columns={receivableColumns(role, cashBoxOptions, bankAccountOptions, today)}
@@ -817,6 +887,7 @@ export function FinanceClient({
       </TabsContent>
 
       <TabsContent value="payables" className="space-y-4">
+        <ListCapNotice truncated={truncated.payables} cap={listCap} noun="cuentas por pagar" hint="Consúltalas en Reportes › Cuentas por pagar." />
         <DataTable
           data={payables}
           columns={payableColumns(role, cashBoxOptions, bankAccountOptions, selectableSuppliers)}

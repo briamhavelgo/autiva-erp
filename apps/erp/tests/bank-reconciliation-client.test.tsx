@@ -6,6 +6,7 @@ vi.mock("@/lib/use-toast-action", () => ({
   useToastAction: () => ({ submit: vi.fn(), pending: false })
 }));
 vi.mock("@/app/(dashboard)/accounting/bank-reconciliation/actions", () => ({
+  createBankChargeCreditFromLineAction: vi.fn(),
   discardBankLineAction: vi.fn(),
   importBankStatementAction: vi.fn(),
   matchBankLineAction: vi.fn(),

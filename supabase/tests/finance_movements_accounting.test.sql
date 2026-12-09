@@ -1,7 +1,6 @@
-create extension if not exists pgtap with schema extensions;
-
 begin;
-select plan(32);
+create extension if not exists pgtap with schema extensions;
+select plan(39);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -45,6 +44,8 @@ insert into public.bank_accounts (id, dealer_id, name, currency, accounting_acco
 values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000124', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'Banco USD', 'USD', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000110');
 insert into public.bank_accounts (id, dealer_id, name, currency, accounting_account_id)
 values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000125', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'Banco USD destino', 'USD', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000110');
+insert into public.bank_accounts (id, dealer_id, name, currency)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000127', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'Banco sin cuenta', 'DOP');
 insert into public.cash_boxes (id, dealer_id, name, currency, balance, opening_balance, open_at, accounting_account_id, adjustment_account_id)
 values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000121', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'Caja', 'DOP', 100, 100, now(), 'aaaaaaaa-aaaa-4aaa-8aaa-000000000111', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000112');
 insert into public.cash_boxes (id, dealer_id, name, currency, balance, opening_balance, open_at, accounting_account_id)
@@ -82,6 +83,22 @@ select is(
   10::numeric,
   'expense debits its counterparty account'
 );
+reset role;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-000000000102","role":"authenticated"}', true);
+select set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102', true);
+set local role authenticated;
+select throws_ok(
+  $$select public.reverse_journal_entry(
+    (select id from public.journal_entries
+     where source_type = 'manual_transaction' and source_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000130'
+       and reversal_of is null),
+    current_date, 'Anulacion fuera de Finanzas'
+  )$$,
+  '42501', null, 'a finance movement cannot be reversed outside the atomic finance flow'
+);
+reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+set local role service_role;
 select lives_ok(
   $$select public.void_transaction(
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
@@ -148,6 +165,22 @@ select is(
   1::bigint,
   'cash to bank transfer creates one posted journal entry'
 );
+reset role;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-000000000102","role":"authenticated"}', true);
+select set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102', true);
+set local role authenticated;
+select throws_ok(
+  $$select public.reverse_journal_entry(
+    (select id from public.journal_entries
+     where source_type = 'transaction_transfer' and reversal_of is null and status = 'posted'
+     limit 1),
+    current_date, 'Reverso fuera de Finanzas'
+  )$$,
+  '42501', null, 'a transfer entry cannot be reversed outside the atomic finance flow'
+);
+reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+set local role service_role;
 select throws_ok(
   $$select public.void_transaction(
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
@@ -205,6 +238,37 @@ select is(
    )),
   60::numeric,
   'USD transfer stores exchange rate on journal lines'
+);
+select throws_ok(
+  $$select public.transfer_funds(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000127', null,
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000120', null, 5, current_date, 'sin cuenta', null
+  )$$,
+  '23514', null, 'transfer rejects an endpoint without an accounting account or transfer rule'
+);
+select is(
+  (select count(*) from public.transactions where note = 'sin cuenta'),
+  0::bigint,
+  'rejected transfer creates no movement legs'
+);
+select is(
+  (select count(*) from public.journal_entries where source_type = 'transaction_transfer'
+    and source_id in (select transfer_group_id from public.transactions where note = 'sin cuenta')),
+  0::bigint,
+  'rejected transfer creates no journal entry'
+);
+select throws_ok(
+  $$select public.transfer_funds(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000103', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000123', null,
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000123', null, 5, current_date, 'otro dealer', null
+  )$$,
+  '42501', null, 'transfer rejects an actor from another dealer'
+);
+select ok(
+  not has_function_privilege('authenticated', 'public.transfer_funds(uuid, uuid, uuid, uuid, uuid, uuid, numeric, date, text, numeric)', 'execute'),
+  'authenticated cannot call transfer_funds directly'
 );
 insert into public.cash_boxes (id, dealer_id, name, currency, balance, opening_balance, open_at, accounting_account_id, adjustment_account_id)
 values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000126', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'Caja periodo abierto', 'DOP', 100, 100, now(), 'aaaaaaaa-aaaa-4aaa-8aaa-000000000111', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000112');

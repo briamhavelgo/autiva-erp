@@ -233,3 +233,65 @@ export const reverseBankImportAction = withPermission("finance", async (formData
   revalidatePath("/accounting/bank-reconciliation");
   return { success: "Importación revertida" };
 });
+
+export const createBankChargeCreditFromLineAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const lineId = String(formData.get("line_id") ?? "").trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(lineId)) {
+    return { error: "Identificador de línea inválido" };
+  }
+  const conceptIdRaw = String(formData.get("concept_id") ?? "").trim();
+  const conceptId = conceptIdRaw && conceptIdRaw !== "__none" ? conceptIdRaw : null;
+  const counterparty = String(formData.get("counterparty") ?? "").trim().slice(0, 120) || null;
+  const ncf = String(formData.get("ncf") ?? "").trim().toUpperCase() || null;
+  if (ncf && (ncf.length < 8 || ncf.length > 30)) {
+    return { error: "El NCF debe tener entre 8 y 30 caracteres" };
+  }
+  const note = String(formData.get("note") ?? "").trim().slice(0, 500) || null;
+
+  const admin = createSupabaseAdminClient();
+  const { data, error } = await admin.rpc("create_bank_charge_credit_from_line", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_line_id: lineId,
+    p_concept_id: conceptId,
+    p_counterparty: counterparty,
+    p_ncf: ncf,
+    p_note: note
+  });
+  if (error || !data) {
+    return { error: error?.message ?? "No se pudo registrar el cargo o crédito bancario" };
+  }
+
+  await logAudit({
+    action: "create",
+    entity: "transaction",
+    entityId: data.transaction_id,
+    meta: { source: "bank_statement_line", line_id: lineId, document_kind: data.document_kind, posted: data.posted },
+    dealerId
+  });
+  revalidatePath("/accounting/bank-reconciliation");
+  revalidatePath("/finance");
+  revalidatePath(`/finance/movements/${data.transaction_id}`);
+
+  const label = data.document_kind === "bank_charge" ? "Cargo bancario" : "Crédito bancario";
+  if (data.posted) return { success: `${label} registrado, conciliado y contabilizado` };
+
+  // No se contabilizó: se dice por qué (sin concepto o concepto sin cuenta) y cómo resolverlo, sin pedir registrarlo de nuevo.
+  let reason = "no elegiste un concepto";
+  let nextStep = "Usa «Contabilizar» en el movimiento desde Finanzas y elige la cuenta contable.";
+  if (conceptId) {
+    nextStep = "Asígnale la cuenta en Contabilidad › Conceptos y usa «Contabilizar» en el movimiento desde Finanzas.";
+    const { data: concept } = await admin
+      .from("transaction_concepts")
+      .select("name")
+      .eq("id", conceptId)
+      .eq("dealer_id", dealerId)
+      .maybeSingle();
+    reason = concept?.name
+      ? `el concepto «${concept.name}» aún no tiene cuenta contable asignada`
+      : "el concepto elegido aún no tiene cuenta contable asignada";
+  }
+  return {
+    success: `${label} registrado y conciliado, pero sin asiento: ${reason}. ${nextStep} No es necesario volver a registrarlo.`
+  };
+});

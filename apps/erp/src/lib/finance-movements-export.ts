@@ -5,10 +5,14 @@ export type FinanceMovement = {
   date: string;
   created_at: string;
   type: string;
+  document_kind?: string | null;
   amount: number;
   document_number: string | null;
+  ncf?: string | null;
   reference: string | null;
   category: string | null;
+  /** Nombre del concepto del catálogo (`transaction_concepts`) cuando el movimiento tiene `concept_id`. */
+  concept_name?: string | null;
   note: string | null;
   counterparty: string | null;
   record_status: string;
@@ -71,13 +75,18 @@ export function buildFinanceMovementExport(input: {
     .map((movement): FinanceMovementExportRow => {
       const cents = Math.round(movement.amount * 100);
       if (movement.record_status === "active") balanceCents += signedCents(movement);
+      const movementTypeLabel = movement.document_kind === "bank_charge"
+        ? "Cargo bancario"
+        : movement.document_kind === "bank_credit"
+          ? "Crédito bancario"
+          : movement.type;
       return {
         id: movement.id,
         date: movement.date,
-        type: movement.type,
-        number: movement.document_number ?? "",
+        type: movementTypeLabel,
+        number: movement.document_number ?? movement.ncf ?? "",
         reference: movement.reference ?? "",
-        concept: movement.category ?? movement.note ?? "",
+        concept: movement.concept_name ?? movement.category ?? movement.note ?? "",
         counterparty: movement.counterparty ?? "",
         debit: movement.type === "expense" ? cents / 100 : 0,
         credit: movement.type === "income" ? cents / 100 : 0,

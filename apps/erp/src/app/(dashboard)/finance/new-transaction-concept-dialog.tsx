@@ -6,7 +6,7 @@ import { QuickCreateDialog } from "@/components/quick-create-dialog";
 import type { ActionResult } from "@/lib/use-toast-action";
 import { createTransactionConceptAction } from "../accounting/concepts/actions";
 import type { AccountingAccountOption } from "./finance-forms";
-import type { TransactionConceptOption } from "./transaction-concepts";
+import { conceptDialogFieldsOnOpen, type ConceptDialogFields, type TransactionConceptOption } from "./transaction-concepts";
 
 /** Alta rápida de un concepto de banco, caja o gasto desde el movimiento (`docs/alta-rapida.md`). */
 export function NewTransactionConceptDialog({
@@ -14,7 +14,7 @@ export function NewTransactionConceptDialog({
   onOpenChange,
   defaultScope,
   defaultDirection,
-  accounts,
+  accounts: _accounts,
   onCreated
 }: {
   open: boolean;
@@ -24,8 +24,16 @@ export function NewTransactionConceptDialog({
   accounts: AccountingAccountOption[];
   onCreated: (concept: TransactionConceptOption) => void;
 }) {
-  const [scope, setScope] = useState(defaultScope);
-  const [direction, setDirection] = useState(defaultDirection);
+  const [fields, setFields] = useState<ConceptDialogFields>({ scope: defaultScope, direction: defaultDirection });
+  const [wasOpen, setWasOpen] = useState(open);
+  // Cada vez que se abre, parte del tipo y la cuenta del movimiento de ese momento (no de los del montaje).
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    setFields(conceptDialogFieldsOnOpen(wasOpen, open, fields, { scope: defaultScope, direction: defaultDirection }));
+  }
+  const { scope, direction } = fields;
+  const setScope = (value: ConceptDialogFields["scope"]) => setFields((current) => ({ ...current, scope: value }));
+  const setDirection = (value: ConceptDialogFields["direction"]) => setFields((current) => ({ ...current, direction: value }));
 
   return (
     <QuickCreateDialog<TransactionConceptOption, ActionResult & { concept?: { id: string; name: string } }>
@@ -36,10 +44,9 @@ export function NewTransactionConceptDialog({
       submitLabel="Guardar concepto"
       showCancel
       action={createTransactionConceptAction}
-      getCreated={(result, submitted) => {
+      getCreated={(result) => {
         if (!result.success || !result.concept) return undefined;
-        const accountId = String(submitted.get("accountId") ?? "");
-        return { ...result.concept, scope, direction, account_id: accountId && accountId !== "__none" ? accountId : null };
+        return { ...result.concept, scope, direction, account_id: null };
       }}
       onCreated={onCreated}
     >
@@ -65,16 +72,9 @@ export function NewTransactionConceptDialog({
           </Select>
         </div>
       </div>
-      <div className="grid gap-2">
-        <Label>Cuenta contable (opcional)</Label>
-        <Select name="accountId" defaultValue="__none">
-          <SelectTrigger><SelectValue placeholder="Sin asiento" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__none">Sin asiento</SelectItem>
-            {accounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
+      <p className="text-xs text-muted-foreground">
+        El concepto nace sin cuenta contable; si necesita contabilización automática, propón la cuenta luego en Contabilidad &rsaquo; Conceptos.
+      </p>
     </QuickCreateDialog>
   );
 }

@@ -12,6 +12,7 @@ import { canEditModule, canViewModule } from "@/lib/permissions";
 import { AdjustmentsPanel } from "./adjustments-panel";
 import { CancelInvoiceDialog } from "./cancel-invoice";
 import { EcfActions } from "./ecf-panel";
+import { JournalEntryPanel } from "@/components/accounting/journal-entry-panel";
 
 function fmt(n: number | null | undefined, currency: string): string {
   if (n == null) return "-";
@@ -207,6 +208,16 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         {adjustmentList.length > 0 || canCreateAdjustment ? (
           <AdjustmentsPanel invoiceId={id} adjustments={adjustmentList} canCreate={canCreateAdjustment} />
         ) : null}
+
+        <div className="print:hidden">
+          <JournalEntryPanel
+            sources={[
+              { sourceType: "invoice_revenue", sourceId: invoice.id },
+              { sourceType: "invoice_cost", sourceId: invoice.id }
+            ]}
+            journalHref="/accounting/journal"
+          />
+        </div>
 
         <article className="paper-preview print-document rounded-lg border bg-white p-8 text-black shadow-sm print:border-0 print:shadow-none" aria-label={`${descriptorTitle} ${invoice.ncf}`}>
           <div className="flex items-center justify-between border-b-2 border-slate-800 pb-4">

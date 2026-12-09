@@ -2,12 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
-import { fmtDate, fmtMoney, fmtMoneyDecimal } from "@/lib/format";
+import { fmtDate, fmtMoney } from "@/lib/format";
 import { EXPENSE_STATUS_LABELS, EXPENSE_STATUS_VARIANTS, expenseInvoiceStatus } from "@/lib/expense-invoices";
-import { toCents, fromCents } from "@/lib/journal-ledger";
 import {
   CREDIT_NOTE_STATUS_LABELS,
   CREDIT_NOTE_STATUS_VARIANTS,
@@ -16,6 +15,7 @@ import {
   supplierDocumentTotal,
   type SupplierDocumentKind
 } from "@/lib/supplier-credit-note";
+import { JournalEntryPanel } from "@/components/accounting/journal-entry-panel";
 
 const EXPENSE_TYPE_LABELS: Record<number, string> = {
   1: "Gastos de personal",
@@ -54,19 +54,13 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
     .maybeSingle();
   if (!document) notFound();
   const kind = document.document_kind as SupplierDocumentKind;
+  const isFiscalReceipt = !kind || kind === "invoice" || kind === "debit_note";
   const isCreditNote = kind === "credit_note";
   const payable = document.payables[0] ?? null;
-  // La nota de crédito no tiene cuenta por pagar; todo lo demás sí.
-  if (!payable && !isCreditNote) notFound();
+  // Comprobantes fiscales sin obligación de pago y notas de crédito no tienen cuenta por pagar.
+  if (!payable && !isFiscalReceipt && !isCreditNote) notFound();
 
-  const [entriesResult, totalsResult, accountResult, applicationsResult] = await Promise.all([
-    supabase
-      .from("journal_entries")
-      .select("id, entry_no, entry_date, description, status, journal_lines(id, account_id, debit, credit, currency)")
-      .eq("dealer_id", dealerId)
-      .eq("source_type", "supplier_tax_document")
-      .eq("source_id", id)
-      .order("entry_no"),
+  const [totalsResult, accountResult, applicationsResult] = await Promise.all([
     payable ? supabase.rpc("get_payable_settlement_totals") : Promise.resolve({ data: [], error: null }),
     document.expense_account_id
       ? supabase.from("accounting_accounts").select("id, code, name").eq("id", document.expense_account_id).eq("dealer_id", dealerId).maybeSingle()
@@ -81,7 +75,6 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
         .limit(1000)
       : Promise.resolve({ data: [], count: null, error: null })
   ]);
-  if (entriesResult.error) throw new Error("No se pudo cargar el asiento de la factura.");
   if (totalsResult.error) throw new Error("No se pudieron leer los totales aplicados a las cuentas por pagar.");
   const creditBalanceResult = isCreditNote && document.record_status !== "voided" && document.supplier_id
     ? await supabase.rpc("get_supplier_credit_note_balances", {
@@ -91,14 +84,6 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
       p_details_only: true
     })
     : null;
-
-  const entries = entriesResult.data ?? [];
-  const lineAccountIds = [...new Set(entries.flatMap((entry) => entry.journal_lines.map((line) => line.account_id)))];
-  const accountNames = new Map<string, string>();
-  if (lineAccountIds.length) {
-    const { data: accounts } = await supabase.from("accounting_accounts").select("id, code, name").eq("dealer_id", dealerId).in("id", lineAccountIds);
-    for (const account of accounts ?? []) accountNames.set(account.id, `${account.code} · ${account.name}`);
-  }
 
   const currency = document.currency;
   const expenseAccount = accountResult.data ? `${accountResult.data.code} · ${accountResult.data.name}` : null;
@@ -134,7 +119,7 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
 
       <Card>
         <CardHeader className="flex-row items-center justify-between gap-3">
-          <CardTitle>{isCreditNote ? "Comprobante y crédito a favor" : "Comprobante y cuenta por pagar"}</CardTitle>
+          <CardTitle>{isCreditNote ? "Comprobante y crédito a favor" : payable ? "Comprobante y cuenta por pagar" : "Comprobante fiscal"}</CardTitle>
           {noteStatus
             ? <StatusBadge value={noteStatus} labels={CREDIT_NOTE_STATUS_LABELS} variants={CREDIT_NOTE_STATUS_VARIANTS} />
             : noteBalanceUnavailable
@@ -157,9 +142,9 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
             <Field label="Tipo de bienes y servicios">{String(document.expense_type).padStart(2, "0")} · {EXPENSE_TYPE_LABELS[document.expense_type] ?? ""}</Field>
             <Field label="Cuenta de gasto">{expenseAccount ?? "-"}</Field>
             <Field label={isCreditNote ? "Total de la nota de crédito" : kind === "debit_note" ? "Total de la nota de débito" : "Total de la factura"}>{fmtMoney(amount, currency)}</Field>
-            <Field label="Aplicado">{noteBalanceUnavailable || document.record_status === "voided" ? "-" : fmtMoney(settled, currency)}</Field>
+            <Field label="Aplicado">{!payable && !isCreditNote || noteBalanceUnavailable || document.record_status === "voided" ? "-" : fmtMoney(settled, currency)}</Field>
             <Field label={isCreditNote ? "Crédito disponible" : "Pendiente"}>
-              {document.record_status === "voided" || noteBalanceUnavailable || status === "voided" ? "-" : fmtMoney(isCreditNote && noteBalance ? Number(noteBalance.available_amount) : Math.max(amount - settled, 0), currency)}
+              {!payable && !isCreditNote || document.record_status === "voided" || noteBalanceUnavailable || status === "voided" ? "-" : fmtMoney(isCreditNote && noteBalance ? Number(noteBalance.available_amount) : Math.max(amount - settled, 0), currency)}
             </Field>
             <Field label="Moneda">{currency}</Field>
             {kind === "debit_note" && document.modified_ncf ? <Field label="Factura que modifica"><span className="font-mono text-xs">{document.modified_ncf}</span></Field> : null}
@@ -169,7 +154,7 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
           ) : null}
           <div className="mt-4 flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm"><Link href="/impuestos/606">Ver en el 606</Link></Button>
-            <Button asChild variant="outline" size="sm"><Link href="/finance">{isCreditNote ? "Aplicar desde Por pagar" : "Cuentas por pagar"}</Link></Button>
+            {payable || isCreditNote ? <Button asChild variant="outline" size="sm"><Link href="/finance">{isCreditNote ? "Aplicar desde Por pagar" : "Cuentas por pagar"}</Link></Button> : null}
           </div>
         </CardContent>
       </Card>
@@ -207,56 +192,10 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
         </Card>
       ) : null}
 
-      <Card>
-        <CardHeader><CardTitle>Asiento generado</CardTitle></CardHeader>
-        <CardContent className="space-y-4">
-          {entries.length ? entries.map((entry) => {
-            const debit = entry.journal_lines.reduce((sum, line) => sum + toCents(line.debit), 0);
-            const credit = entry.journal_lines.reduce((sum, line) => sum + toCents(line.credit), 0);
-            return (
-              <div key={entry.id} className="space-y-2">
-                <p className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="font-medium">Asiento {entry.entry_no} · {fmtDate(entry.entry_date)}</span>
-                  <span className="text-muted-foreground">{entry.description}</span>
-                  {entry.status === "reversed" ? <Badge variant="destructive">Reversado</Badge> : null}
-                </p>
-                <div className="rounded-lg border">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Cuenta</TableHead>
-                        <TableHead className="text-right">Débito</TableHead>
-                        <TableHead className="text-right">Crédito</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {[...entry.journal_lines].sort((a, b) => Number(b.debit) - Number(a.debit)).map((line) => (
-                        <TableRow key={line.id}>
-                          <TableCell>{accountNames.get(line.account_id) ?? line.account_id}</TableCell>
-                          <TableCell className="text-right">{Number(line.debit) ? fmtMoneyDecimal(Number(line.debit), line.currency) : ""}</TableCell>
-                          <TableCell className="text-right">{Number(line.credit) ? fmtMoneyDecimal(Number(line.credit), line.currency) : ""}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                    <TableFooter>
-                      <TableRow>
-                        <TableCell className="font-medium">Totales</TableCell>
-                        <TableCell className="text-right font-medium">{fmtMoneyDecimal(fromCents(debit), currency)}</TableCell>
-                        <TableCell className="text-right font-medium">{fmtMoneyDecimal(fromCents(credit), currency)}</TableCell>
-                      </TableRow>
-                    </TableFooter>
-                  </Table>
-                </div>
-              </div>
-            );
-          }) : (
-            <p className="text-sm text-muted-foreground">
-              Esta factura todavía no tiene asiento. Si el período está cerrado o falta una regla contable, el evento queda pendiente en la conciliación contable.
-            </p>
-          )}
-          <p className="text-xs text-muted-foreground">Solo lectura: el asiento lo genera el sistema al registrar la factura.</p>
-        </CardContent>
-      </Card>
+      <JournalEntryPanel
+        sources={[{ sourceType: "supplier_tax_document", sourceId: document.id }]}
+        journalHref="/accounting/journal"
+      />
     </div>
   );
 }

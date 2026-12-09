@@ -196,6 +196,23 @@ const RULES: Record<StandardPostingEventType, readonly RuleLine[]> = {
   ]
 };
 
+/**
+ * Roles de cuenta que usa un tipo de evento en sus reglas (en orden de aparición, sin repetir). El rol de
+ * liquidación depende de cómo se cobra o paga, así que se ofrecen los dos: caja y banco. Un tipo desconocido
+ * no tiene roles.
+ */
+export function rolesForEventType(eventType: string): AccountRole[] {
+  if (!Object.prototype.hasOwnProperty.call(RULES, eventType)) return [];
+  const rules = RULES[eventType as StandardPostingEventType];
+  const roles: AccountRole[] = [];
+  for (const rule of rules) {
+    for (const role of rule.role === "settlement" ? (["cash", "bank"] as const) : [rule.role]) {
+      if (!roles.includes(role)) roles.push(role);
+    }
+  }
+  return roles;
+}
+
 /** Normaliza a centavos (mitad hacia arriba); no aprueba la política de redondeo C-04. */
 function parseAmount(value: string, label: string): bigint {
   if (typeof value !== "string") throw new Error(`Importe inválido en ${label}`);
