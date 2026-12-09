@@ -90,7 +90,7 @@ export function PettyCashClient({
   conceptOptions: Array<{ id: string; name: string }>;
   accountOptions: Array<{ id: string; label: string }>;
   payable606Options: Array<{ id: string; label: string }>;
-  bankOptions: Array<{ id: string; name: string }>;
+  bankOptions: Array<{ id: string; name: string; currency: string }>;
 }) {
   const configureAction = useToastAction(configurePettyCashBoxAction);
   const disburseAction = useToastAction(createPettyCashDisbursementAction);
@@ -285,11 +285,14 @@ export function PettyCashClient({
                     </form>
                   </div>
                 ) : null}
-                {canEdit && r.status === "approved" && bankOptions.length > 0 ? (
+                {canEdit && r.status === "approved" && !bankOptions.some((b) => b.currency === r.currency) ? (
+                  <p className="text-xs text-muted-foreground">No hay una cuenta bancaria en {r.currency} con cuenta contable para pagar esta reposición.</p>
+                ) : null}
+                {canEdit && r.status === "approved" && bankOptions.some((b) => b.currency === r.currency) ? (
                   <form action={payReplAction.submit} className="flex items-center gap-2">
                     <input type="hidden" name="replenishment_id" value={r.id} />
                     <select name="bank_account_id" className="h-8 rounded-md border bg-background px-2 text-xs" required>
-                      {bankOptions.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                      {bankOptions.filter((b) => b.currency === r.currency).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                     </select>
                     <Input name="payment_reference" placeholder="Ref. transferencia" className="h-8 w-36" />
                     <Button type="submit" size="sm" disabled={payReplAction.pending}>Pagar desde banco</Button>

@@ -16,6 +16,7 @@ import { batchPaymentId } from "@/lib/supplier-payment-batch-ids";
 import { batchTotals, buildBatchRpcLines, parseSupplierPaymentBatch } from "@/lib/supplier-payment-batch";
 import { parseTransactionSource } from "@/lib/transaction-source";
 import { advanceErrorMessage, parseAdvanceApplication, parseSupplierAdvance } from "@/lib/supplier-advance";
+import { creditNoteErrorMessage, parseCreditNoteApplication } from "@/lib/supplier-credit-note";
 import { accountingFailureMessage, accountingFailureReason } from "@/lib/journal-query";
 
 function isValidDate(value: string) {
@@ -103,12 +104,24 @@ export const createTransactionAction = withPermission("finance", async (formData
   const type = String(formData.get("type") ?? "");
   if (type !== "income" && type !== "expense") return { error: "Tipo de movimiento inválido" };
   const documentKind = String(formData.get("document_kind") ?? "standard").trim() || "standard";
-  if (!["standard", "bank_charge", "bank_credit"].includes(documentKind)) {
+  if (!["standard", "bank_charge", "bank_credit", "check", "transfer"].includes(documentKind)) {
     return { error: "Clase de documento financiero inválida" };
   }
   if (documentKind !== "standard" && source.kind !== "bank") {
-    return { error: "Los cargos y créditos bancarios solo aplican a cuentas bancarias" };
+    return {
+      error: documentKind === "check" || documentKind === "transfer"
+        ? "Los cheques y las transferencias solo aplican a cuentas bancarias"
+        : "Los cargos y créditos bancarios solo aplican a cuentas bancarias"
+    };
   }
+  const isCheckOrTransfer = documentKind === "check" || documentKind === "transfer";
+  if (isCheckOrTransfer && type !== "expense") {
+    return { error: "Un cheque o una transferencia debe registrarse como egreso" };
+  }
+  const documentNumber = String(formData.get("document_number") ?? "").trim().slice(0, 100) || null;
+  const counterpartyName = String(formData.get("counterparty") ?? "").trim().slice(0, 120) || null;
+  if (documentKind === "check" && !documentNumber) return { error: "Indica el número del cheque" };
+  if (isCheckOrTransfer && !counterpartyName) return { error: "Indica el beneficiario" };
   if (documentKind === "bank_charge" && type !== "expense") {
     return { error: "Un cargo bancario debe registrarse como egreso" };
   }
@@ -173,7 +186,15 @@ export const createTransactionAction = withPermission("finance", async (formData
   }
 
   const counterpartyAccountId = conceptId ? null : optionalAccountId(formData, "counterparty_account_id");
-  const exchangeRate = Number(formData.get("exchange_rate") ?? 0) || null;
+  const rateValue = String(formData.get("exchange_rate") ?? "").trim();
+  const exchangeRate = rateValue ? Number(rateValue) : null;
+  if (exchangeRate !== null && (!Number.isFinite(exchangeRate) || exchangeRate <= 0)) {
+    return { error: "La tasa de cambio debe ser mayor que cero" };
+  }
+  // Un movimiento en USD solo se contabiliza con la tasa DOP por USD del día: se pide antes de guardar.
+  if (currency === "USD" && exchangeRate === null) {
+    return { error: "Indica la tasa DOP por USD: el asiento de un movimiento en dólares se convierte a pesos con ella." };
+  }
   const { data, error } = await supabase
     .from("transactions")
     .insert({
@@ -183,13 +204,17 @@ export const createTransactionAction = withPermission("finance", async (formData
       type,
       amount,
       currency: currency as "DOP" | "USD",
-      counterparty: String(formData.get("counterparty") ?? "").trim().slice(0, 120) || null,
+      counterparty: counterpartyName,
       cost_center_id: String(formData.get("cost_center_id") ?? "") || null,
       counterparty_account_id: counterpartyAccountId,
       ...(documentKind !== "standard" ? { document_kind: documentKind } : {}),
+      ...(documentKind === "transfer" ? {
+        beneficiary_bank: String(formData.get("beneficiary_bank") ?? "").trim().slice(0, 120) || null,
+        beneficiary_account: String(formData.get("beneficiary_account") ?? "").trim().slice(0, 60) || null
+      } : {}),
       ...(ncf ? { ncf } : {}),
       ...(conceptId ? { concept_id: conceptId } : {}),
-      document_number: String(formData.get("document_number") ?? "").trim().slice(0, 100) || null,
+      document_number: documentNumber,
       reference: String(formData.get("reference") ?? "").trim().slice(0, 200) || null,
       exchange_rate: exchangeRate,
       origin_type: "manual",
@@ -199,15 +224,22 @@ export const createTransactionAction = withPermission("finance", async (formData
     })
     .select("id")
     .single();
-  if (error) return { error: error.message };
+  if (error) {
+    if (error.code === "23505" && documentKind === "check") {
+      return { error: `El cheque N.º ${documentNumber} ya existe en esta cuenta (un cheque anulado conserva su número)` };
+    }
+    return { error: error.message };
+  }
   await logAudit({ action: "create", entity: "transaction", entityId: data.id, dealerId });
   revalidatePath("/finance");
+  if (isCheckOrTransfer) revalidatePath("/finance/documents");
   if (source.kind === "cash") revalidatePath(`/finance/cash-boxes/${source.id}`);
   if (conceptId ? conceptAccountId : counterpartyAccountId) {
     const adminSupabase = createSupabaseAdminClient();
     const { error: postingError } = await adminSupabase.rpc("post_manual_transaction", {
       p_transaction_id: data.id,
-      p_counterparty_account_id: conceptId ? conceptAccountId : null
+      p_counterparty_account_id: conceptId ? conceptAccountId : null,
+      ...(currency === "USD" ? { p_exchange_rate: exchangeRate } : {})
     });
     if (postingError) {
       const postingReason = accountingFailureMessage(accountingFailureReason(postingError.message));
@@ -412,8 +444,26 @@ export const voidTransactionAction = withPermission("finance", async (formData: 
   await logAudit({ action: "update", entity: "transaction", entityId: transactionId, meta: { to: "voided", reason }, dealerId });
   revalidatePath("/finance");
   revalidatePath(`/finance/movements/${transactionId}`);
+  revalidatePath("/finance/documents");
   revalidatePath("/accounting/bank-reconciliation");
   return { success: "Movimiento anulado" };
+});
+
+export const deliverCheckAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const transactionId = String(formData.get("transaction_id") ?? "").trim();
+  if (!transactionId) return { error: "Cheque requerido" };
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("deliver_bank_check", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_transaction_id: transactionId
+  });
+  if (error) return { error: rpcErrorMessage(error.message) };
+  await logAudit({ action: "update", entity: "transaction", entityId: transactionId, meta: { to: "delivered" }, dealerId });
+  revalidatePath("/finance/documents");
+  revalidatePath(`/finance/movements/${transactionId}`);
+  return { success: "Cheque marcado como entregado" };
 });
 
 export const transferFundsAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
@@ -459,13 +509,22 @@ export const postTransactionAction = withPermission("finance", async (formData: 
   const adminSupabase = createSupabaseAdminClient();
   const { data: transaction, error: transactionError } = await adminSupabase
     .from("transactions")
-    .select("id, record_status, origin_type")
+    .select("id, record_status, origin_type, currency, exchange_rate")
     .eq("id", transactionId)
     .eq("dealer_id", dealerId)
     .maybeSingle();
   if (transactionError || !transaction) return { error: "El movimiento no existe para este concesionario" };
   if (transaction.record_status !== "active") return { error: "No se puede contabilizar un movimiento anulado" };
   if (!counterpartyAccountId) return { error: "Selecciona una cuenta de contrapartida" };
+  const rateValue = String(formData.get("exchange_rate") ?? "").trim();
+  const providedRate = rateValue ? Number(rateValue) : null;
+  if (providedRate !== null && (!Number.isFinite(providedRate) || providedRate <= 0)) {
+    return { error: "La tasa de cambio debe ser mayor que cero" };
+  }
+  const usdRate = transaction.currency === "USD" ? (providedRate ?? (transaction.exchange_rate ? Number(transaction.exchange_rate) : null)) : null;
+  if (transaction.currency === "USD" && usdRate === null) {
+    return { error: "Indica la tasa DOP por USD para contabilizar este movimiento en dólares." };
+  }
   const { data: existingEntry, error: entryError } = await adminSupabase
     .from("journal_entries")
     .select("id")
@@ -480,10 +539,11 @@ export const postTransactionAction = withPermission("finance", async (formData: 
 
   const { error } = await adminSupabase.rpc("post_manual_transaction", {
     p_transaction_id: transactionId,
-    p_counterparty_account_id: counterpartyAccountId
+    p_counterparty_account_id: counterpartyAccountId,
+    p_exchange_rate: usdRate
   });
   if (error) return { error: error.message };
-  await logAudit({ action: "update", entity: "transaction", entityId: transactionId, meta: { to: "posted", counterpartyAccountId }, dealerId });
+  await logAudit({ action: "update", entity: "transaction", entityId: transactionId, meta: { to: "posted", counterpartyAccountId, ...(usdRate !== null ? { exchangeRate: usdRate } : {}) }, dealerId });
   revalidatePath("/finance");
   return { success: "Movimiento contabilizado" };
 });
@@ -1110,4 +1170,39 @@ export const voidSupplierAdvanceAction = withPermission("finance", async (formDa
   await logAudit({ action: "status_change", entity: "supplier_advance", entityId: advanceId, meta: { record_status: "voided", reason }, dealerId });
   revalidatePath("/finance");
   return { success: "Anticipo anulado: el dinero vuelve al banco o a la caja" };
+});
+
+// Aplica una nota de crédito de proveedor a una cuenta por pagar del mismo proveedor y moneda. No mueve dinero ni genera
+// asiento propio: el asiento ya se hizo al registrar la nota; aquí solo baja el saldo de la cuenta por pagar.
+export const applySupplierCreditNoteAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const raw: Record<string, string> = {};
+  for (const [key, value] of formData.entries()) if (typeof value === "string") raw[key] = value;
+  const parsed = parseCreditNoteApplication(raw);
+  if (!parsed.ok) return { error: parsed.error };
+  const application = parsed.data;
+
+  const adminSupabase = createSupabaseAdminClient();
+  const { error } = await adminSupabase.rpc("apply_supplier_credit_note", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_payment_id: application.paymentId,
+    p_note_id: application.creditNoteId,
+    p_payable_id: application.payableId,
+    p_amount: application.amount,
+    p_applied_on: application.appliedOn,
+    p_note: application.note
+  });
+  if (error) return { error: creditNoteErrorMessage(error, "No se pudo aplicar la nota de crédito") };
+
+  await logAudit({
+    action: "create",
+    entity: "supplier_credit_note_application",
+    entityId: application.paymentId,
+    meta: { credit_note_id: application.creditNoteId, payable_id: application.payableId, amount: application.amount },
+    dealerId
+  });
+  revalidatePath("/finance");
+  revalidatePath("/finance/expenses");
+  revalidatePath("/finance/suppliers");
+  return { success: "Nota de crédito aplicada a la cuenta por pagar" };
 });

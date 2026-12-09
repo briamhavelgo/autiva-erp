@@ -74,6 +74,7 @@ export default async function PettyCashPage({
       .eq("dealer_id", dealerId)
       .eq("is_active", true)
       .eq("is_postable", true)
+      .eq("type", "expense")
       .order("code"),
     supabase
       .from("payables")
@@ -92,6 +93,8 @@ export default async function PettyCashPage({
       .order("name")
   ]);
 
+  // Un vale se formaliza contra una cuenta de gasto: ni la cuenta suelta ni la del concepto pueden ser de otro tipo.
+  const expenseAccountIds = new Set((accounts ?? []).map((a) => a.id));
   const profileNameById = new Map((profiles ?? []).map((p) => [p.id, p.full_name ?? "Usuario"]));
   const cashBoxById = new Map((cashBoxes ?? []).map((c) => [c.id, c]));
   const selectedSource =
@@ -159,13 +162,15 @@ export default async function PettyCashPage({
           canApprove: r.requested_by !== session.profile.id,
           paymentReference: r.payment_reference
         }))}
-        conceptOptions={(concepts ?? []).map((c) => ({ id: c.id, name: c.name }))}
+        conceptOptions={(concepts ?? [])
+          .filter((c) => c.account_id != null && expenseAccountIds.has(c.account_id))
+          .map((c) => ({ id: c.id, name: c.name }))}
         accountOptions={(accounts ?? []).map((a) => ({ id: a.id, label: `${a.code} · ${a.name}` }))}
         payable606Options={(open606Payables ?? []).map((p) => ({
           id: p.id,
           label: `${p.description} (${p.currency} ${Number(p.amount).toFixed(2)})`
         }))}
-        bankOptions={(bankAccounts ?? []).map((b) => ({ id: b.id, name: `${b.name} (${b.currency})` }))}
+        bankOptions={(bankAccounts ?? []).map((b) => ({ id: b.id, name: `${b.name} (${b.currency})`, currency: b.currency }))}
       />
     </div>
   );

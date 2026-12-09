@@ -10,6 +10,7 @@ import { fmtDate, fmtMoney } from "@/lib/format";
 import { mergeCreatedNames } from "@/lib/quick-create";
 import { useToastAction } from "@/lib/use-toast-action";
 import { canEditModule } from "@/lib/permissions";
+import { isFinanceMovementSource } from "@/lib/journal-source";
 import { EVENT_SOURCE_LABELS, EVENT_TYPE_LABELS, eventSourceLabel, retryFailedEventsLabel } from "@/lib/accounting-recovery";
 import { rolesForEventType } from "@/lib/accounting-posting";
 import {
@@ -47,6 +48,12 @@ interface AccountOption {
   parent_id: string | null;
 }
 
+export function getAccountParentOptions(account: AccountOption, accounts: AccountOption[]) {
+  return accounts.filter((candidate) =>
+    candidate.id !== account.id && (candidate.type === account.type || candidate.id === account.parent_id)
+  );
+}
+
 interface EntryLine {
   account_id: string;
   debit: number;
@@ -68,6 +75,7 @@ interface JournalEntry {
   created_by_name: string | null;
   status: string;
   reversal_of: string | null;
+  source_type?: string | null;
   vehicle_label: string | null;
   invoice_label: string | null;
   customer_label: string | null;
@@ -112,7 +120,7 @@ const EVENT_TYPES = [
   "sale_credit", "sale_cash", "cost_of_sale", "purchase_credit",
   "supplier_payment_withholding", "customer_collection", "consignment_sale",
   "commission_accrued", "commission_paid", "interest_income", "transfer", "credit_note",
-  "supplier_advance", "supplier_advance_application"
+  "supplier_advance", "supplier_advance_application", "supplier_credit_note"
 ];
 
 const ROLE_LABELS: Record<string, string> = {
@@ -328,7 +336,10 @@ function EntryRow({ entry, today, accounts, reasons, canEdit }: { entry: Journal
         </form>
       ) : null}
       {canEdit && editing && entry.status === "draft" ? <JournalEntryForm accounts={accounts} reasons={reasons} entry={entry} today={today} onCancel={() => setEditing(false)} /> : null}
-      {canEdit && entry.status === "posted" ? (
+      {canEdit && entry.status === "posted" && isFinanceMovementSource(entry.source_type) ? (
+        <p className="text-xs text-muted-foreground">Nace de un movimiento de Finanzas: para reversarlo, anula el movimiento (o la transferencia) en Finanzas.</p>
+      ) : null}
+      {canEdit && entry.status === "posted" && !isFinanceMovementSource(entry.source_type) ? (
         <form action={reverse.submit} className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="entry_id" value={entry.id} />
           <div className="space-y-1">
@@ -434,7 +445,7 @@ function AccountRow({ account, accounts, canEdit }: { account: AccountOption; ac
               <SelectTrigger id={`account-edit-parent-${account.id}`}><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">Sin padre</SelectItem>
-                {accounts.filter((candidate) => candidate.id !== account.id).map((candidate) => (
+                {getAccountParentOptions(account, accounts).map((candidate) => (
                   <SelectItem key={candidate.id} value={candidate.id}>{candidate.code} · {candidate.name}</SelectItem>
                 ))}
               </SelectContent>
@@ -489,6 +500,8 @@ export function AccountingClient({
   const canEditAccounting = canEditModule(role, "finance");
   const [traceFilter, setTraceFilter] = useState("");
   const accountForm = useToastAction(createAccountingAccountAction);
+  const [newAccountType, setNewAccountType] = useState("asset");
+  const [newAccountParent, setNewAccountParent] = useState("none");
   const periodForm = useToastAction(createAccountingPeriodAction);
   const ruleForm = useToastAction(saveAccountingPostingRuleAction);
   const [ruleEvent, setRuleEvent] = useState("");
@@ -555,7 +568,7 @@ export function AccountingClient({
             </div>
             <div className="space-y-1">
               <Label htmlFor="account-type">Tipo</Label>
-              <Select name="type" defaultValue="asset">
+              <Select name="type" value={newAccountType} onValueChange={(value) => { setNewAccountType(value); setNewAccountParent("none"); }}>
                 <SelectTrigger id="account-type"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {Object.entries(ACCOUNT_TYPE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
@@ -564,11 +577,11 @@ export function AccountingClient({
             </div>
             <div className="space-y-1">
               <Label htmlFor="account-parent">Cuenta padre (opcional)</Label>
-              <Select name="parent_id" defaultValue="none">
+              <Select name="parent_id" value={newAccountParent} onValueChange={setNewAccountParent}>
                 <SelectTrigger id="account-parent"><SelectValue placeholder="Sin padre" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">Sin padre</SelectItem>
-                  {accounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>)}
+                  {accounts.filter((account) => account.type === newAccountType).map((account) => <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>

@@ -130,6 +130,43 @@ export function computeSalesItbis(input: {
   return total;
 }
 
+export type PurchaseDocumentItbis = {
+  readonly id: string;
+  /** Clasificación del documento del proveedor: la nota de crédito (B04, E34) resta; factura y nota de débito suman. */
+  readonly documentKind: string;
+  readonly currency: string;
+  readonly exchangeRate: number | null;
+  readonly itbisFacturado: number;
+  readonly itbisToCost: number;
+  readonly itbisProportionality: number;
+  readonly itbisPerceived: number;
+};
+
+export type PurchaseItbisTotals = {
+  readonly facturado: number;
+  readonly llevadoAlCosto: number;
+  readonly proporcionalidad: number;
+  readonly percibido: number;
+};
+
+/**
+ * ITBIS de compras del IT-1 en DOP: facturas y notas de débito suman; las notas de crédito del proveedor restan
+ * en el período de su fecha de emisión, con el mismo desglose (llevado al costo, proporcionalidad, percibido).
+ */
+export function computePurchaseItbis(documents: readonly PurchaseDocumentItbis[]): PurchaseItbisTotals {
+  const totals = { facturado: 0, llevadoAlCosto: 0, proporcionalidad: 0, percibido: 0 };
+  for (const document of documents) {
+    const label = `Compra ${document.id}`;
+    const sign = document.documentKind === "credit_note" ? -1 : 1;
+    const toDop = (amount: number) => sign * convertTaxAmountToDop(amount, document.currency, document.exchangeRate, label);
+    totals.facturado = round(totals.facturado + toDop(document.itbisFacturado));
+    totals.llevadoAlCosto = round(totals.llevadoAlCosto + toDop(document.itbisToCost));
+    totals.proporcionalidad = round(totals.proporcionalidad + toDop(document.itbisProportionality));
+    totals.percibido = round(totals.percibido + toDop(document.itbisPerceived));
+  }
+  return totals;
+}
+
 /** ITBIS adelantar (crédito de compras) y estimado a pagar; el retenido por clientes es crédito. */
 export function computeIt1Totals(input: It1Input): It1Totals {
   const itbisAdelantar = round(input.itbisComprasFacturado - input.itbisLlevadoAlCosto - input.itbisProporcionalidad);
