@@ -7,7 +7,12 @@ import { PageHeader } from "@/components/page-header";
 import { AccountingReportExportButtons } from "@/components/accounting-report-export-buttons";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { fetchAccountingReportData, fetchCashAccountIds } from "@/lib/accounting-report-query";
-import { buildAccountingCashFlowStatement, parseAccountingStatement, parseAccountingStructure } from "@/lib/accounting-reports";
+import {
+  buildAccountingCashFlowStatement,
+  compareMetric,
+  parseAccountingStatement,
+  parseAccountingStructure
+} from "@/lib/accounting-reports";
 import { canViewModule } from "@/lib/permissions";
 
 export default async function AccountingReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -16,20 +21,23 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
   if (!canViewModule(session.profile.role, "finance")) notFound();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
-  const [{ data: profile }, cashAccountIds, report] = await Promise.all([
+  const cashAccountIds = await fetchCashAccountIds(supabase, dealerId);
+  const [{ data: profile }, report] = await Promise.all([
     supabase.from("dealer_accounting_profiles").select("base_currency")
       .eq("dealer_id", dealerId).eq("status", "active").maybeSingle(),
-    fetchCashAccountIds(supabase, dealerId),
     fetchAccountingReportData(supabase, dealerId, {
       from: filters.from,
       to: filters.to,
       sourceType: filters.source_type,
       accountId: filters.account_id,
-      structure: filters.structure
+      structure: filters.structure,
+      compareFrom: filters.compare_from,
+      compareTo: filters.compare_to,
+      cashAccountIds
     })
   ]);
   const baseCurrency = profile?.base_currency ?? "DOP";
-  const { accounts: accountList, entries, lines, trial, income, balance } = report;
+  const { accounts: accountList, entries, lines, trial, income, balance, equityChanges, comparison } = report;
   const accountsById = new Map(accountList.map((account) => [account.id, account]));
   const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
   const cashFlow = buildAccountingCashFlowStatement(lines, entries, cashAccountIds, accountList);
@@ -70,6 +78,7 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
                 <option value="income">Estado de resultados</option>
                 <option value="balance">Situación financiera (Balance general)</option>
                 <option value="cash_flow">Flujo de efectivo</option>
+                <option value="equity_changes">Variación de capital</option>
               </select>
             </div>
             <div className="space-y-1">
@@ -79,6 +88,8 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
                 <option value="detailed">Detallado</option>
               </select>
             </div>
+            <div className="space-y-1"><Label htmlFor="compare_from">Comparar desde</Label><Input id="compare_from" name="compare_from" type="date" defaultValue={filters.compare_from} /></div>
+            <div className="space-y-1"><Label htmlFor="compare_to">Comparar hasta</Label><Input id="compare_to" name="compare_to" type="date" defaultValue={filters.compare_to} /></div>
             <div className="sm:col-span-4"><Button type="submit" size="sm">Aplicar filtros</Button></div>
           </form>
         </CardContent>
@@ -95,16 +106,56 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
         </Card>
 
         <Card>
-          <CardHeader><CardTitle>Situación financiera</CardTitle></CardHeader>
+          <CardHeader><CardTitle>Situación financiera{comparison ? ` (vs ${comparison.periodLabel})` : ""}</CardTitle></CardHeader>
           <CardContent className="space-y-3 text-sm">
-            <p className="flex justify-between"><span>Activos</span><b>{fmtMoney(balance.assets, baseCurrency)}</b></p>
-            <p className="flex justify-between"><span>Pasivos</span><b>{fmtMoney(balance.liabilities, baseCurrency)}</b></p>
+            <p className="flex justify-between"><span>Activo corriente</span><span>{fmtMoney(balance.currentAssetsTotal ?? balance.assets, baseCurrency)}</span></p>
+            {(balance.nonCurrentAssetsTotal ?? 0) !== 0 ? (
+              <p className="flex justify-between"><span>Activo no corriente</span><span>{fmtMoney(balance.nonCurrentAssetsTotal ?? 0, baseCurrency)}</span></p>
+            ) : null}
+            <p className="flex justify-between">
+              <span>Total activos</span>
+              <b>
+                {fmtMoney(balance.assets, baseCurrency)}
+                {comparison ? ` (var. ${fmtMoney(compareMetric(balance.assets, comparison.balance.assets).delta, baseCurrency)})` : ""}
+              </b>
+            </p>
+            <p className="flex justify-between"><span>Pasivo corriente</span><span>{fmtMoney(balance.currentLiabilitiesTotal ?? balance.liabilities, baseCurrency)}</span></p>
+            {(balance.nonCurrentLiabilitiesTotal ?? 0) !== 0 ? (
+              <p className="flex justify-between"><span>Pasivo no corriente</span><span>{fmtMoney(balance.nonCurrentLiabilitiesTotal ?? 0, baseCurrency)}</span></p>
+            ) : null}
+            <p className="flex justify-between">
+              <span>Total pasivos</span>
+              <b>
+                {fmtMoney(balance.liabilities, baseCurrency)}
+                {comparison ? ` (var. ${fmtMoney(compareMetric(balance.liabilities, comparison.balance.liabilities).delta, baseCurrency)})` : ""}
+              </b>
+            </p>
             <p className="flex justify-between"><span>Patrimonio + resultado</span><b>{fmtMoney(balance.equity, baseCurrency)}</b></p>
+            {(balance.orderTotal ?? 0) !== 0 ? (
+              <p className="flex justify-between text-muted-foreground"><span>Cuentas de orden (informativo)</span><span>{fmtMoney(balance.orderTotal ?? 0, baseCurrency)}</span></p>
+            ) : null}
             <p className="flex justify-between border-t pt-2"><span>Resultado incorporado</span><b>{fmtMoney(balance.netIncome, baseCurrency)}</b></p>
             <Badge variant={balance.balanced ? "default" : "destructive"}>{balance.balanced ? "Balanceado" : "Descuadrado"}</Badge>
           </CardContent>
         </Card>
       </div>
+
+      {equityChanges ? (
+        <Card>
+          <CardHeader><CardTitle>Variación de capital</CardTitle></CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <p className="flex justify-between"><span>Patrimonio inicial</span><b>{fmtMoney(equityChanges.openingEquity, baseCurrency)}</b></p>
+            <p className="flex justify-between"><span>Resultado neto del período</span><b>{fmtMoney(equityChanges.netIncome, baseCurrency)}</b></p>
+            {equityChanges.directMovements.map((row) => (
+              <p key={row.account.id} className="flex justify-between text-muted-foreground">
+                <span>{row.account.code} · {row.account.name}</span>
+                <span>{fmtMoney(row.balance, baseCurrency)}</span>
+              </p>
+            ))}
+            <p className="flex justify-between border-t pt-2"><span>Patrimonio final</span><b>{fmtMoney(equityChanges.closingEquity, baseCurrency)}</b></p>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader><CardTitle>Flujo de efectivo (caja y bancos)</CardTitle></CardHeader>

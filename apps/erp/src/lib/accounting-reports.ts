@@ -2,7 +2,7 @@ import { csvRows } from "@/lib/csv";
 import { buildCashFlowStatement, type CashFlowMovement, type CashFlowStatement } from "@/lib/bank-reconciliation";
 
 export type AccountingAccountType = "asset" | "liability" | "equity" | "income" | "expense";
-export type AccountingStatement = "all" | "trial_balance" | "income" | "balance" | "cash_flow";
+export type AccountingStatement = "all" | "trial_balance" | "income" | "balance" | "cash_flow" | "equity_changes";
 export type AccountingReportStructure = "simple" | "detailed";
 
 export const ACCOUNTING_STATEMENTS: AccountingStatement[] = [
@@ -10,8 +10,32 @@ export const ACCOUNTING_STATEMENTS: AccountingStatement[] = [
   "trial_balance",
   "income",
   "balance",
-  "cash_flow"
+  "cash_flow",
+  "equity_changes"
 ];
+
+export interface ComparativeMetric {
+  current: number;
+  previous: number;
+  delta: number;
+  deltaPct: number | null;
+}
+
+export function compareMetric(current: number, previous: number): ComparativeMetric {
+  const delta = Math.round((current - previous) * 100) / 100;
+  const deltaPct = previous === 0
+    ? null
+    : Math.round(((current - previous) / Math.abs(previous)) * 10000) / 100;
+  return { current, previous, delta, deltaPct };
+}
+
+export interface EquityChangesStatement {
+  openingEquity: number;
+  netIncome: number;
+  directMovements: BalanceSheetRow[];
+  directTotal: number;
+  closingEquity: number;
+}
 
 export function parseAccountingStatement(value: string | null | undefined): AccountingStatement {
   return ACCOUNTING_STATEMENTS.includes(value as AccountingStatement)
@@ -252,6 +276,37 @@ export function toTrialBalanceCsv(rows: TrialBalanceCsvRow[], accounts: Accounti
   return csvRows([header, ...lines], /^[\t\r\n ]*[=+\-@]/);
 }
 
+export function buildEquityChangesStatement(
+  accounts: AccountingAccountMeta[],
+  periodLines: AccountingReportLine[],
+  priorLines: AccountingReportLine[] = []
+): EquityChangesStatement {
+  const prior = buildBalanceSheet(accounts, priorLines);
+  const periodIncome = buildIncomeStatement(accounts, periodLines);
+  const { byId, result } = balances(accounts, periodLines);
+  const directMovements: BalanceSheetRow[] = [];
+  let directCents = 0n;
+  for (const [accountId, net] of result) {
+    const account = byId.get(accountId)!;
+    if (account.type === "equity" && net !== 0n) {
+      const value = -net;
+      directMovements.push({ account, balance: amount(value) });
+      directCents += value;
+    }
+  }
+  directMovements.sort((a, b) => a.account.code.localeCompare(b.account.code));
+  const openingEquity = prior.equity;
+  const directTotal = amount(directCents);
+  const closingEquity = Math.round((openingEquity + periodIncome.netIncome + directTotal) * 100) / 100;
+  return {
+    openingEquity,
+    netIncome: periodIncome.netIncome,
+    directMovements,
+    directTotal,
+    closingEquity
+  };
+}
+
 export function toAccountingStatementsCsv(report: {
   accounts: AccountingAccountMeta[];
   trial: {
@@ -263,6 +318,15 @@ export function toAccountingStatementsCsv(report: {
   income: IncomeStatement;
   balance: BalanceSheet;
   cashFlow?: CashFlowStatement;
+  equityChanges?: EquityChangesStatement;
+  dealerHeader?: { name: string; rnc?: string | null };
+  comparison?: {
+    periodLabel: string;
+    income: IncomeStatement;
+    balance: BalanceSheet;
+    cashFlow?: CashFlowStatement;
+    equityChanges?: EquityChangesStatement;
+  };
 }, currency = "DOP", options: {
   statement?: string | null;
   structure?: string | null;
@@ -275,26 +339,91 @@ export function toAccountingStatementsCsv(report: {
     ? `${options.from || "Inicio"} – ${options.to || "Actualidad"}`
     : "Todos";
   const selected = (key: AccountingStatement) => statement === "all" || statement === key;
+  const headerPrefix: Array<Array<string | number>> = report.dealerHeader
+    ? [
+        [report.dealerHeader.name],
+        ...(report.dealerHeader.rnc ? [[`RNC: ${report.dealerHeader.rnc}`]] : []),
+        [`Emitido: ${new Date().toISOString().slice(0, 10)}`]
+      ]
+    : [];
+  const compIncomeByLabel = new Map((report.comparison?.income.rows ?? []).map((row) => [row.label, row.amount]));
+  const compIncomeAccount = new Map(
+    [...(report.comparison?.income.income ?? []), ...(report.comparison?.income.expenses ?? [])]
+      .map((row) => [row.account.id, row.amount])
+  );
+  const incomeHeader = report.comparison
+    ? ["Tipo", "Código", "Cuenta", "Monto", `Comparativo (${report.comparison.periodLabel})`, "Variación", "Var. %"]
+    : ["Tipo", "Código", "Cuenta", "Monto"];
+  const incomeAccountRows: Array<Array<string | number>> = report.income.structure === "detailed"
+    ? [
+        ...report.income.income.map((row) => {
+          const prev = compIncomeAccount.get(row.account.id) ?? 0;
+          const cmp = compareMetric(row.amount, prev);
+          return report.comparison
+            ? ["Ingreso", row.account.code, row.account.name, row.amount, cmp.previous, cmp.delta, cmp.deltaPct ?? "N/A"]
+            : ["Ingreso", row.account.code, row.account.name, row.amount];
+        }),
+        ...report.income.expenses.map((row) => {
+          const prev = compIncomeAccount.get(row.account.id) ?? 0;
+          const cmp = compareMetric(row.amount, prev);
+          return report.comparison
+            ? ["Costo/Gasto", row.account.code, row.account.name, row.amount, cmp.previous, cmp.delta, cmp.deltaPct ?? "N/A"]
+            : ["Costo/Gasto", row.account.code, row.account.name, row.amount];
+        })
+      ]
+    : [];
   const incomeRows: Array<Array<string | number>> = [
+    ...headerPrefix,
     [`Estado de resultados (${currency})`],
     [`Período: ${period}`],
-    ["Tipo", "Código", "Cuenta", "Monto"],
-    ...report.income.rows.map((row) => [row.label, "", "", row.amount])
+    incomeHeader,
+    ...report.income.rows.map((row) => {
+      if (!report.comparison) return [row.label, "", "", row.amount];
+      const cmp = compareMetric(row.amount, compIncomeByLabel.get(row.label) ?? 0);
+      return [row.label, "", "", row.amount, cmp.previous, cmp.delta, cmp.deltaPct ?? "N/A"];
+    }),
+    ...incomeAccountRows
   ];
+  const balanceHeader = report.comparison
+    ? ["Tipo", "Código", "Cuenta", "Saldo", `Comparativo (${report.comparison.periodLabel})`, "Variación", "Var. %"]
+    : ["Tipo", "Código", "Cuenta", "Saldo"];
+  const compBalanceMap = new Map(
+    [
+      ...(report.comparison?.balance.assetRows ?? []),
+      ...(report.comparison?.balance.liabilityRows ?? []),
+      ...(report.comparison?.balance.equityRows ?? [])
+    ].map((row) => [row.account.id, row.balance])
+  );
+  const mapBalanceRow = (kind: string, row: BalanceSheetRow): Array<string | number> => {
+    if (!report.comparison) return [kind, row.account.code, row.account.name, row.balance];
+    const cmp = compareMetric(row.balance, compBalanceMap.get(row.account.id) ?? 0);
+    return [kind, row.account.code, row.account.name, row.balance, cmp.previous, cmp.delta, cmp.deltaPct ?? "N/A"];
+  };
+  const currentAssets = report.balance.currentAssets ?? report.balance.assetRows;
+  const nonCurrentAssets = report.balance.nonCurrentAssets ?? [];
+  const currentLiabilities = report.balance.currentLiabilities ?? report.balance.liabilityRows;
+  const nonCurrentLiabilities = report.balance.nonCurrentLiabilities ?? [];
+  const orderRows = report.balance.orderRows ?? [];
   const balanceRows: Array<Array<string | number>> = [
+    ...headerPrefix,
     [`Situación financiera (${currency})`],
     [`Período: ${period}`],
-    ["Tipo", "Código", "Cuenta", "Saldo"],
-    ...report.balance.assetRows.map((row) => ["Activo", row.account.code, row.account.name, row.balance]),
-    ...report.balance.liabilityRows.map((row) => ["Pasivo", row.account.code, row.account.name, row.balance]),
-    ...report.balance.equityRows.map((row) => ["Patrimonio", row.account.code, row.account.name, row.balance]),
+    balanceHeader,
+    ...currentAssets.map((row) => mapBalanceRow("Activo corriente", row)),
+    ...nonCurrentAssets.map((row) => mapBalanceRow("Activo no corriente", row)),
+    ...currentLiabilities.map((row) => mapBalanceRow("Pasivo corriente", row)),
+    ...nonCurrentLiabilities.map((row) => mapBalanceRow("Pasivo no corriente", row)),
+    ...report.balance.equityRows.map((row) => mapBalanceRow("Patrimonio", row)),
+    ...orderRows.map((row) => ["De orden", row.account.code, row.account.name, row.balance]),
     ["Total activos", "", "", report.balance.assets],
     ["Total pasivos", "", "", report.balance.liabilities],
     ["Patrimonio + resultado", "", "", report.balance.equity],
+    ...(orderRows.length > 0 ? [["Total cuentas de orden", "", "", report.balance.orderTotal ?? 0]] : []),
     ["Balanceado", "", "", report.balance.balanced ? "Sí" : "No"]
   ];
   const accountsById = new Map(report.accounts.map((account) => [account.id, account]));
   const trialRows: Array<Array<string | number>> = [
+    ...headerPrefix,
     [`Balance de comprobación (${currency})`],
     [`Período: ${period}`],
     ["Código", "Cuenta", "Débito", "Crédito", "Saldo"],
@@ -316,19 +445,34 @@ export function toAccountingStatementsCsv(report: {
       report.trial.balanced ? "OK" : "Diferencia"
     ]
   ];
+  const activeCashFlow = options.cashFlow ?? report.cashFlow;
   const cashFlowRows: Array<Array<string | number>> = [
+    ...headerPrefix,
     [`Flujo de efectivo (${currency})`],
     [`Período: ${period}`],
     ["Categoría", "Entradas", "Salidas", "Flujo neto"],
-    ...(options.cashFlow?.rows ?? report.cashFlow?.rows ?? []).map((row) => [row.category, row.inflows, row.outflows, row.net]),
-    ["Total flujo neto", "", "", options.cashFlow?.netCashFlow ?? report.cashFlow?.netCashFlow ?? 0]
+    ...(activeCashFlow?.rows ?? []).map((row) => [row.category, row.inflows, row.outflows, row.net]),
+    ["Total flujo neto", "", "", activeCashFlow?.netCashFlow ?? 0]
   ];
+  const equityChangesRows: Array<Array<string | number>> | null = report.equityChanges
+    ? [
+        ...headerPrefix,
+        [`Variación de capital (${currency})`],
+        [`Período: ${period}`],
+        ["Concepto", "Código", "Cuenta", "Monto"],
+        ["Patrimonio inicial", "", "", report.equityChanges.openingEquity],
+        ["Resultado neto del período", "", "", report.equityChanges.netIncome],
+        ...report.equityChanges.directMovements.map((row) => ["Movimiento directo", row.account.code, row.account.name, row.balance]),
+        ["Patrimonio final", "", "", report.equityChanges.closingEquity]
+      ]
+    : null;
   const formulaPrefix = /^[\t\r\n ]*[=+\-@]/;
   return [
     selected("income") ? csvRows(incomeRows, formulaPrefix) : null,
     selected("balance") ? csvRows(balanceRows, formulaPrefix) : null,
     selected("trial_balance") ? csvRows(trialRows, formulaPrefix) : null,
-    selected("cash_flow") ? csvRows(cashFlowRows, formulaPrefix) : null
+    selected("cash_flow") ? csvRows(cashFlowRows, formulaPrefix) : null,
+    selected("equity_changes") && equityChangesRows ? csvRows(equityChangesRows, formulaPrefix) : null
   ].filter((section): section is string => section !== null).join("\r\n\r\n");
 }
 
