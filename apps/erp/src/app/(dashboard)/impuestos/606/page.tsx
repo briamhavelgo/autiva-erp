@@ -14,7 +14,7 @@ import { Ncf606Client } from "./606-client";
 
 const VEHICLE_PURCHASE_SELECT = "id, po_no, supplier_id, dealer_invoice_no, subtotal, itbis, total, currency, suppliers(name, rnc), purchase_order_items(vehicles(id, dealer_invoice_no, acquired_at, make, model, year, vin))";
 
-const DOCUMENT_COLUMNS = "id, ncf, supplier_name, issue_date, currency, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip, ecf_status, record_status, source_mime, exchange_rate";
+const DOCUMENT_COLUMNS = "id, ncf, document_kind, modified_ncf, supplier_name, issue_date, currency, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip, ecf_status, record_status, source_mime, exchange_rate";
 
 async function readPeriodDocuments(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>, dealerId: string, range: ListPeriodRange) {
   return readPaginatedRows((from, to) => supabase.from("supplier_tax_documents")
@@ -113,6 +113,8 @@ export default async function Ncf606Page({ searchParams }: { searchParams: Promi
         documents={documents.map((document) => ({
           id: document.id,
           ncf: document.ncf,
+          kind: document.document_kind,
+          modified_ncf: document.modified_ncf,
           supplier_name: document.supplier_name,
           issue_date: document.issue_date,
           currency: document.currency,

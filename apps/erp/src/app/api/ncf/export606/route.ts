@@ -4,7 +4,7 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { canEditModule } from "@/lib/permissions";
-import { buildDgii606Report, Dgii606ValidationError, type Dgii606Document, type Dgii606DocumentIssue, type Dgii606Payment } from "@/lib/dgii-606";
+import { buildDgii606Report, Dgii606ValidationError, summarizeDgii606Text, type Dgii606Document, type Dgii606DocumentIssue, type Dgii606Payment } from "@/lib/dgii-606";
 import { readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 
 export const runtime = "nodejs";
@@ -308,10 +308,7 @@ async function generateExport(
   if (!previewOnly && (hash !== expectedHash || confirmationHash !== expectedConfirmationHash)) {
     return NextResponse.json({ error: "Los datos del período o sus exclusiones cambiaron después de la vista previa. Actualízala antes de descargar." }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
   }
-  const detailRows = text.trimEnd().split("\r\n").slice(1).map((row) => row.split("|"));
-  const recordCount = detailRows.length;
-  const totalAmountDop = detailRows.reduce((sum, row) => sum + Number(row[9] ?? 0), 0);
-  const itbisDop = detailRows.reduce((sum, row) => sum + Number(row[10] ?? 0), 0);
+  const { records: recordCount, totalAmount: totalAmountDop, itbis: itbisDop } = summarizeDgii606Text(text);
   if (previewOnly) {
     return NextResponse.json({
       ready: true,

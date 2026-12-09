@@ -122,7 +122,7 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
   const linkedDocumentsResult = canSeeTaxDocuments && missingLinkedDocumentIds.length
     ? await supabase
         .from("supplier_tax_documents")
-        .select("id, ncf, issue_date, currency, exchange_rate, record_status, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip")
+        .select("id, ncf, issue_date, currency, exchange_rate, record_status, document_kind, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip")
         .eq("dealer_id", dealerId)
         .eq("supplier_id", id)
         .in("id", missingLinkedDocumentIds)
@@ -181,7 +181,7 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
     .filter((payable) => payable.status === "open" && payable.amount - payable.settled > 0.004)
     .map((payable) => {
       const taxDocuments = batchTaxDocuments
-        .filter((document) => document.record_status === "active" && document.currency === payable.currency)
+        .filter((document) => document.record_status === "active" && document.document_kind !== "credit_note" && document.currency === payable.currency)
         .map((document) => ({ id: document.id, ncf: document.ncf, currency: document.currency, exchange_rate: Number(document.exchange_rate) }));
       return {
         id: payable.id,

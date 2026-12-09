@@ -1,4 +1,4 @@
-﻿import { createElement } from "react";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -39,7 +39,7 @@ describe("navegación contable de documentos", () => {
 
   it("enlaza el listado 606 al detalle por supplier_tax_documents.id, no por pago fiscal", () => {
     const html = renderToStaticMarkup(createElement(Ncf606Client, {
-      documents: [{ id: "supplier-document-606", ncf: "B0100000001", supplier_name: "Proveedor", issue_date: "2026-01-01", currency: "DOP", total: 100, ecf_status: "", record_status: "active", source_mime: "application/pdf", exchange_rate: 1 }],
+      documents: [{ id: "supplier-document-606", ncf: "B0100000001", kind: "invoice", modified_ncf: null, supplier_name: "Proveedor", issue_date: "2026-01-01", currency: "DOP", total: 100, ecf_status: "", record_status: "active", source_mime: "application/pdf", exchange_rate: 1 }],
       payments: [{ id: "fiscal-payment-row", document_id: "supplier-document-606", payment_id: "payment-1", paid_at: "2026-01-02", amount_paid: 100, currency: "DOP", itbis_retained: 0, isr_retained: 0, record_status: "active", void_reason: null }],
       reports: [], role: "finance", listPeriod: "", listNotice: null
     }));

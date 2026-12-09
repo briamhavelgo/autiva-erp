@@ -14,6 +14,10 @@ Guía de revisión manual. No clasifica ni corrige documentos automáticamente y
 4. Documenta por candidato: NCF de la nota y del comprobante relacionado, proveedor, períodos revisados, hallazgos y diferencias, evidencia consultada, decisión propuesta, fecha de revisión, responsable y alcance de la revisión. Registra explícitamente lo que no pudo verificarse.
 5. Somete la conciliación y el tratamiento propuesto al **contador responsable** y conserva su aprobación, con fecha y alcance. No cambies registros ni presentes una decisión fiscal como aprobada antes de obtenerla.
 
+## Bloqueo preventivo del IT-1
+
+En declaraciones, el mes afectado queda bloqueado para calcular o exportar el IT-1 cuando contiene documentos activos B04/E34 que aún figuran como `invoice`. El filtro usa el NCF, el tipo guardado, estado activo y período de emisión; los demás meses y el IR-17 siguen disponibles. El aviso solicita conciliación contable y aprobación. Este control no reclasifica ni modifica documentos.
+
 ## Pendiente de aprobación
 
-La conciliación de los períodos afectados y la autorización del contador para cualquier uso o tratamiento fiscal permanecen pendientes hasta su revisión y aprobación expresa. Esta guía no define política fiscal, no ordena backfill ni SQL remoto, y no afirma que el software bloquee la presentación o el uso fiscal de estos datos.
+La conciliación de los períodos afectados y la autorización del contador para cualquier uso o tratamiento fiscal permanecen pendientes hasta su revisión y aprobación expresa. Esta guía no define política fiscal ni ordena backfill o SQL remoto. El bloqueo preventivo del dashboard solo cubre el cálculo/exportación de IT-1 del mes afectado; no implica que la conciliación o el tratamiento fiscal estén aprobados.
