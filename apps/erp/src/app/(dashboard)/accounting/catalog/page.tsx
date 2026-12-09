@@ -38,7 +38,7 @@ export default async function AccountingCatalogPage({
           ? "Importación de la jerarquía de cuentas por dealer; no reemplaza la aprobación del contador"
           : "Jerarquía de cuentas del dealer. Tu rol solo permite consultarla y exportarla."}
       />
-      {canEdit ? <AccountingCatalogImportForm knownAccounts={(accounts ?? []).map(({ code, level }) => ({ code, level }))} /> : null}
+      {canEdit ? <AccountingCatalogImportForm knownAccounts={(accounts ?? []).map(({ code, level, group_key }) => ({ code, level, group_key }))} /> : null}
       <section className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>

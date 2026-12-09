@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(38);
+select plan(42);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -175,6 +175,31 @@ select throws_ok(
     '[{"identifier":"N1","name":"Sin padre","group_key":"asset","level":2,"category":"control","is_postable":false,"parent_identifier":"NOPE"}]'::jsonb)$$,
   '23503', null,
   'a parent that does not exist in the dealer is rejected'
+);
+select throws_ok(
+  $$select public.import_accounting_accounts(
+    'f7111111-1111-4111-8111-000000000001',
+    '[{"identifier":"CROSS-GROUP","name":"Hija de grupo distinto","group_key":"income","level":2,"category":"auxiliar","is_postable":true,"parent_identifier":"1000"}]'::jsonb)$$,
+  '23514', null,
+  'an existing parent from another group is rejected'
+);
+select is(
+  (select count(*) from public.accounting_accounts where dealer_id = 'f7111111-1111-4111-8111-000000000001'),
+  10::bigint,
+  'rejecting a mismatched existing parent does not write any account'
+);
+select throws_ok(
+  $$select public.import_accounting_accounts(
+    'f7111111-1111-4111-8111-000000000001',
+    '[{"identifier":"ORDER-ROOT","name":"Raíz orden","group_key":"order","level":1,"category":"control","is_postable":false,"parent_identifier":null},
+      {"identifier":"ORDER-CROSS-GROUP","name":"Hija de otro grupo","group_key":"asset","level":2,"category":"auxiliar","is_postable":true,"parent_identifier":"ORDER-ROOT"}]'::jsonb)$$,
+  '23514', null,
+  'a CSV parent in the order group cannot parent an account from another group'
+);
+select is(
+  (select count(*) from public.accounting_accounts where dealer_id = 'f7111111-1111-4111-8111-000000000001'),
+  10::bigint,
+  'rejecting a mismatched CSV parent does not partially write its root'
 );
 select throws_ok(
   $$select public.import_accounting_accounts(
