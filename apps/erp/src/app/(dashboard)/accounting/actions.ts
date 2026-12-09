@@ -28,6 +28,31 @@ function round2(value: number) {
   return Math.round(value * 100) / 100;
 }
 
+// El mismo número de documento puede repetirse a propósito (p. ej. el ingreso y el costo de
+// una factura), así que solo se avisa: no se bloquea el guardado.
+async function duplicateDocumentNotice(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  dealerId: string,
+  documentNumber: string,
+  entryId: string
+) {
+  if (!documentNumber) return "";
+  const { data, error } = await supabase
+    .from("journal_entries")
+    .select("entry_no")
+    .eq("dealer_id", dealerId)
+    .eq("document_number", documentNumber)
+    .is("reversal_of", null)
+    .neq("id", entryId)
+    .order("entry_no", { ascending: true })
+    .limit(4);
+  if (error) return ". El asiento sí se guardó, pero no se pudo verificar si el documento está duplicado; no vuelvas a guardarlo.";
+  const numbers = Array.isArray(data) ? data.map((row) => row.entry_no) : [];
+  if (numbers.length === 0) return "";
+  const shown = numbers.slice(0, 3).map((n) => `#${n}`).join(", ");
+  return `. Aviso: el documento «${documentNumber}» ya aparece en ${numbers.length === 1 ? "el asiento" : "los asientos"} ${shown}${numbers.length > 3 ? " y otros" : ""}. Revisa que no sea un duplicado.`;
+}
+
 const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 
 function importError(issues: AccountingImportIssue[]) {
@@ -366,7 +391,7 @@ export const createJournalEntryAction = withPermission("finance", async (formDat
 
   await logAudit({ action: "create", entity: "journal_entry", entityId: entryId, meta: { entry_date: entryDate, currency, amount: debitTotal }, dealerId });
   revalidatePath("/accounting");
-  return { success: "Asiento creado en borrador" };
+  return { success: `Asiento creado en borrador${await duplicateDocumentNotice(supabase, dealerId, documentNumber, entryId)}` };
 });
 
 export const updateJournalEntryAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
@@ -419,7 +444,7 @@ export const updateJournalEntryAction = withPermission("finance", async (formDat
   if (error) return { error: error.message };
   await logAudit({ action: "update", entity: "journal_entry", entityId: entryId, meta: { entry_date: entryDate, currency, amount: debitTotal }, dealerId });
   revalidatePath("/accounting");
-  return { success: "Borrador actualizado" };
+  return { success: `Borrador actualizado${await duplicateDocumentNotice(supabase, dealerId, documentNumber, entryId)}` };
 });
 
 export const deleteJournalEntryAction = withPermission("finance", async (formData: FormData, dealerId: string) => {

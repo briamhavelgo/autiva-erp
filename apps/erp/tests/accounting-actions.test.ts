@@ -17,6 +17,10 @@ type Query = {
   insert: (row?: unknown) => Query;
   update: (row?: unknown) => Query;
   eq: () => Query;
+  is: () => Query;
+  neq: () => Query;
+  order: () => Query;
+  limit: () => Promise<QueryResult>;
   maybeSingle: () => Promise<QueryResult>;
   single: () => Promise<QueryResult>;
 };
@@ -28,6 +32,10 @@ function tableMock(resultFor: (operation: "select" | "insert" | "update") => Que
     insert: () => { operation = "insert"; return query; },
     update: (row) => { mocks.accountUpdate = row; operation = "update"; return query; },
     eq: () => query,
+    is: () => query,
+    neq: () => query,
+    order: () => query,
+    limit: async () => resultFor(operation),
     maybeSingle: async () => resultFor(operation),
     single: async () => resultFor(operation)
   };
@@ -296,6 +304,97 @@ describe("accounting actions", () => {
           expect.objectContaining({ account_id: accountB, debit: 0, credit: 100, memo: "Contrapartida", base_credit: 100 })
         ]
       })
+    });
+  });
+
+  describe("número de documento repetido", () => {
+    const lines = JSON.stringify([
+      { account_id: accountA, debit: 100, credit: 0 },
+      { account_id: accountB, debit: 0, credit: 100 }
+    ]);
+    const base = { entry_date: "2026-03-01", description: "Asiento", currency: "DOP", lines };
+
+    it("avisa al crear pero guarda el asiento", async () => {
+      mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: [{ entry_no: 12 }, { entry_no: 30 }], error: null })));
+      const result = await createJournalEntryAction({}, form({ ...base, document_number: "FAC-77" }));
+      expect(result).toEqual({
+        success: "Asiento creado en borrador. Aviso: el documento «FAC-77» ya aparece en los asientos #12, #30. Revisa que no sea un duplicado."
+      });
+      expect(mocks.rpc).toHaveBeenCalledWith("create_journal_entry", expect.anything());
+    });
+
+    it("usa singular con un solo asiento y recorta la lista larga", async () => {
+      mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: [{ entry_no: 5 }], error: null })));
+      await expect(createJournalEntryAction({}, form({ ...base, document_number: "FAC-1" })))
+        .resolves.toEqual({ success: expect.stringContaining("ya aparece en el asiento #5.") });
+
+      mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: [1, 2, 3, 4].map((entry_no) => ({ entry_no })), error: null })));
+      await expect(createJournalEntryAction({}, form({ ...base, document_number: "FAC-2" })))
+        .resolves.toEqual({ success: expect.stringContaining("#1, #2, #3 y otros.") });
+    });
+
+    it("avisa al actualizar un borrador", async () => {
+      mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: [{ entry_no: 8 }], error: null })));
+      const result = await updateJournalEntryAction({}, form({ ...base, entry_id: "entry-1", document_number: "FAC-77" }));
+      expect(result).toEqual({ success: expect.stringMatching(/^Borrador actualizado\. Aviso: .*«FAC-77».*#8/) });
+    });
+
+    it("confirma el alta guardada si falla la verificación de duplicados, sin exponer el error", async () => {
+      const filters: Array<[string, string, unknown]> = [];
+      mocks.serverFrom.mockImplementation((table: string) => {
+        const query = {
+          select: vi.fn(() => query),
+          eq: vi.fn((column: string, value: unknown) => { filters.push([table, column, value]); return query; }),
+          is: vi.fn(() => query),
+          neq: vi.fn(() => query),
+          order: vi.fn(() => query),
+          limit: vi.fn(async () => ({ data: null, error: { message: "private database detail" } }))
+        };
+        return query;
+      });
+
+      const result = await createJournalEntryAction({}, form({ ...base, document_number: "FAC-77" }));
+
+      expect(result).toEqual({
+        success: "Asiento creado en borrador. El asiento sí se guardó, pero no se pudo verificar si el documento está duplicado; no vuelvas a guardarlo."
+      });
+      expect(JSON.stringify(result)).not.toContain("private database detail");
+      expect(filters).toContainEqual(["journal_entries", "dealer_id", "e6111111-1111-4111-8111-000000000001"]);
+      expect(mocks.rpc).toHaveBeenCalledWith("create_journal_entry", expect.anything());
+    });
+
+    it("confirma la edición guardada si falla la verificación de duplicados", async () => {
+      let calls = 0;
+      mocks.serverFrom.mockImplementation(() => tableMock(() => {
+        calls += 1;
+        return calls === 1
+          ? { data: { id: "entry-1" }, error: null }
+          : { data: null, error: { message: "private database detail" } };
+      }));
+
+      const result = await updateJournalEntryAction({}, form({ ...base, entry_id: "entry-1", document_number: "FAC-77" }));
+
+      expect(result).toEqual({
+        success: "Borrador actualizado. El asiento sí se guardó, pero no se pudo verificar si el documento está duplicado; no vuelvas a guardarlo."
+      });
+      expect(JSON.stringify(result)).not.toContain("private database detail");
+      expect(mocks.rpc).toHaveBeenCalledWith("update_journal_entry_draft", expect.anything());
+    });
+
+    it("no avisa sin número de documento ni cuando no hay repetidos", async () => {
+      mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: [{ entry_no: 8 }], error: null })));
+      await expect(createJournalEntryAction({}, form(base))).resolves.toEqual({ success: "Asiento creado en borrador" });
+
+      mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: [], error: null })));
+      await expect(createJournalEntryAction({}, form({ ...base, document_number: "FAC-NUEVA" })))
+        .resolves.toEqual({ success: "Asiento creado en borrador" });
+    });
+
+    it("si falla el RPC devuelve el error sin consultar duplicados", async () => {
+      mocks.rpc.mockResolvedValue({ data: null, error: { message: "Período cerrado" } });
+      const result = await createJournalEntryAction({}, form({ ...base, document_number: "FAC-77" }));
+      expect(result).toEqual({ error: "Período cerrado" });
+      expect(mocks.serverFrom).not.toHaveBeenCalled();
     });
   });
 
