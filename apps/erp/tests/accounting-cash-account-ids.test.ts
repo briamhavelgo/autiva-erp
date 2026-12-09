@@ -95,4 +95,21 @@ describe("fetchCashAccountIds", () => {
     expect(cashFlow.totalOutflows).toBe(4.2);
     expect(cashFlow.netCashFlow).toBe(6.8);
   });
+
+  it.each(["petty_cash_replenishment", "petty_cash_replenishment:reversal"])(
+    "excluye %s del consolidado, pero conserva el movimiento de una sola cuenta",
+    (source_type) => {
+      const entries = [{ id: "petty-cash", source_type }];
+      const lines = [
+        { entry_id: "petty-cash", account_id: "cash", debit: 1000, credit: 0 },
+        { entry_id: "petty-cash", account_id: "bank", debit: 0, credit: 1000 }
+      ];
+      expect(buildAccountingCashFlowStatement(lines, entries, new Set(["cash", "bank"])))
+        .toMatchObject({ totalInflows: 0, totalOutflows: 0, netCashFlow: 0 });
+      expect(buildAccountingCashFlowStatement(lines, entries, new Set(["cash"])))
+        .toMatchObject({ totalInflows: 1000, totalOutflows: 0 });
+      expect(buildAccountingCashFlowStatement(lines, entries, new Set(["bank"])))
+        .toMatchObject({ totalInflows: 0, totalOutflows: 1000 });
+    }
+  );
 });
