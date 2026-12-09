@@ -8962,6 +8962,19 @@ export type Database = {
         Args: { p_expires_on: string; p_reservation_id: string }
         Returns: undefined
       }
+      import_bank_statement: {
+        Args: {
+          p_bank_account_id: string
+          p_currency: Database["public"]["Enums"]["currency"]
+          p_dealer_id: string
+          p_file_content: string
+          p_file_name: string
+          p_imported_by: string
+          p_lines: Json
+          p_timezone: string
+        }
+        Returns: Json
+      }
       resolve_duplicate_bank_statement_match: {
         Args: { p_dealer_id: string; p_line_id: string }
         Returns: number

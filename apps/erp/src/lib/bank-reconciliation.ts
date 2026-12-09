@@ -229,48 +229,6 @@ export function parseBankStatementCsv(input: {
   return { delimiter, fileSha256, lines, totalDebitCents, totalCreditCents };
 }
 
-type StatementLineContent = {
-  postedOn: string;
-  description: string;
-  reference: string | null;
-  debitCents: number;
-  creditCents: number;
-  currency: string;
-};
-
-/** Clave del contenido de una línea, sin su posición en el archivo: el mismo movimiento en otro extracto da la misma clave. */
-export function statementLineContentKey(line: StatementLineContent): string {
-  return JSON.stringify([line.postedOn, line.description.trim(), (line.reference ?? "").trim(), line.debitCents, line.creditCents, line.currency]);
-}
-
-/**
- * Separa las líneas del archivo que todavía no existen en la cuenta. Cuenta repeticiones: si el extracto trae dos cargos
- * idénticos y la cuenta ya tiene uno, solo el segundo es nuevo.
- */
-export function splitNewStatementLines<T extends StatementLineContent>(
-  lines: T[],
-  existing: StatementLineContent[]
-): { fresh: T[]; skipped: number } {
-  const remaining = new Map<string, number>();
-  for (const line of existing) {
-    const key = statementLineContentKey(line);
-    remaining.set(key, (remaining.get(key) ?? 0) + 1);
-  }
-  const fresh: T[] = [];
-  let skipped = 0;
-  for (const line of lines) {
-    const key = statementLineContentKey(line);
-    const left = remaining.get(key) ?? 0;
-    if (left > 0) {
-      remaining.set(key, left - 1);
-      skipped += 1;
-    } else {
-      fresh.push(line);
-    }
-  }
-  return { fresh, skipped };
-}
-
 function daysBetween(isoA: string, isoB: string): number {
   const a = new Date(`${isoA}T00:00:00.000Z`).getTime();
   const b = new Date(`${isoB}T00:00:00.000Z`).getTime();

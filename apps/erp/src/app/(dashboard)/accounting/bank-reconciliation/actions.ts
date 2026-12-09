@@ -5,8 +5,39 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
-import { parseBankStatementCsv, splitNewStatementLines, type SupportedCurrency } from "@/lib/bank-reconciliation";
-import { readPaginatedRows } from "@/lib/read-paginated-rows";
+import { parseBankStatementCsv } from "@/lib/bank-reconciliation";
+
+type ImportBankStatementRpcSuccess = {
+  success: string;
+  importId: string;
+  fileSha256: string;
+  totalLines: number;
+  skippedExistingLines: number;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isImportBankStatementRpcSuccess(
+  value: unknown,
+  expectedFileSha256: string,
+  expectedLineCount: number
+): value is ImportBankStatementRpcSuccess {
+  if (!isRecord(value)) return false;
+  return typeof value.success === "string"
+    && value.success.trim().length > 0
+    && typeof value.importId === "string"
+    && value.importId.length > 0
+    && value.fileSha256 === expectedFileSha256
+    && typeof value.totalLines === "number"
+    && Number.isSafeInteger(value.totalLines)
+    && value.totalLines > 0
+    && typeof value.skippedExistingLines === "number"
+    && Number.isSafeInteger(value.skippedExistingLines)
+    && value.skippedExistingLines >= 0
+    && value.totalLines + value.skippedExistingLines === expectedLineCount;
+}
 
 export const importBankStatementAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
   const bankAccountId = String(formData.get("bank_account_id") ?? "").trim();
@@ -29,7 +60,7 @@ export const importBankStatementAction = withPermission("finance", async (formDa
   try {
     parsed = parseBankStatementCsv({
       content,
-      expectedCurrency: account.currency as SupportedCurrency,
+      expectedCurrency: account.currency,
       byteLength: file.size
     });
   } catch (error) {
@@ -37,102 +68,52 @@ export const importBankStatementAction = withPermission("finance", async (formDa
   }
 
   const admin = createSupabaseAdminClient();
-  const { data: existing } = await admin
-    .from("bank_statement_imports")
-    .select("id")
-    .eq("dealer_id", dealerId)
-    .eq("bank_account_id", bankAccountId)
-    .eq("file_sha256", parsed.fileSha256)
-    .neq("status", "reversed")
-    .maybeSingle();
-  if (existing) {
-    return { error: "Este extracto ya fue importado previamente para la cuenta seleccionada (SHA-256 duplicado)." };
-  }
-
-  // Un extracto con otros bytes (otra exportación, una línea en blanco) puede traer movimientos ya importados:
-  // se comparan por contenido y solo entran los que la cuenta todavía no tiene.
-  const postedDates = parsed.lines.map((line) => line.postedOn).sort();
-  let existingLines: Array<{ posted_on: string; description: string; reference: string | null; debit_cents: number; credit_cents: number; currency: string }>;
+  let rpcData: unknown = null;
   try {
-    existingLines = await readPaginatedRows((from, to) => admin
-      .from("bank_statement_lines")
-      .select("posted_on, description, reference, debit_cents, credit_cents, currency")
-      .eq("dealer_id", dealerId)
-      .eq("bank_account_id", bankAccountId)
-      .neq("status", "reversed")
-      .gte("posted_on", postedDates[0]!)
-      .lte("posted_on", postedDates[postedDates.length - 1]!)
-      .order("posted_on")
-      .order("id")
-      .range(from, to));
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : "No se pudieron comparar las líneas ya importadas" };
-  }
-  const { fresh, skipped } = splitNewStatementLines(parsed.lines, existingLines.map((row) => ({
-    postedOn: row.posted_on,
-    description: row.description,
-    reference: row.reference,
-    debitCents: Number(row.debit_cents),
-    creditCents: Number(row.credit_cents),
-    currency: row.currency
-  })));
-  if (fresh.length === 0) {
-    return { error: "Todas las líneas de este extracto ya estaban importadas para la cuenta seleccionada." };
-  }
-
-  const { data: createdImport, error: importError } = await admin
-    .from("bank_statement_imports")
-    .insert({
-      dealer_id: dealerId,
-      bank_account_id: bankAccountId,
-      file_name: file.name,
-      file_sha256: parsed.fileSha256,
-      currency: account.currency,
-      timezone,
-      total_lines: fresh.length,
-      imported_by: userId
-    })
-    .select("id")
-    .single();
-  if (importError || !createdImport) {
-    return { error: importError?.message ?? "No se pudo registrar la importación" };
+    const { data, error } = await admin.rpc("import_bank_statement", {
+      p_dealer_id: dealerId,
+      p_bank_account_id: bankAccountId,
+      p_file_name: file.name,
+      p_file_content: content,
+      p_currency: account.currency,
+      p_timezone: timezone,
+      p_imported_by: userId,
+      p_lines: parsed.lines.map((line) => ({
+        lineNo: line.lineNo,
+        postedOn: line.postedOn,
+        description: line.description,
+        reference: line.reference,
+        debitCents: line.debitCents,
+        creditCents: line.creditCents,
+        balanceCents: line.balanceCents,
+        currency: line.currency,
+        lineFingerprint: line.lineFingerprint
+      }))
+    });
+    if (error) return { error: "No se pudo importar el extracto bancario." };
+    rpcData = data;
+  } catch {
+    return { error: "No se pudo importar el extracto bancario." };
   }
 
-  const { error: linesError } = await admin.from("bank_statement_lines").insert(
-    fresh.map((line) => ({
-      dealer_id: dealerId,
-      import_id: createdImport.id,
-      bank_account_id: bankAccountId,
-      line_no: line.lineNo,
-      posted_on: line.postedOn,
-      description: line.description,
-      reference: line.reference,
-      debit_cents: line.debitCents,
-      credit_cents: line.creditCents,
-      balance_cents: line.balanceCents,
-      currency: line.currency,
-      line_fingerprint: line.lineFingerprint
-    }))
-  );
-
-  if (linesError) {
-    await admin.from("bank_statement_imports").delete().eq("id", createdImport.id).eq("dealer_id", dealerId);
-    return { error: linesError.message };
+  if (isRecord(rpcData) && typeof rpcData.error === "string" && rpcData.error.trim().length > 0) {
+    return { error: rpcData.error };
   }
+  if (!isImportBankStatementRpcSuccess(rpcData, parsed.fileSha256, parsed.lines.length)) {
+    return { error: "No se pudo importar el extracto bancario." };
+  }
+
+  const { totalLines, skippedExistingLines, importId, fileSha256, success } = rpcData;
 
   await logAudit({
     action: "create",
     entity: "bank_statement_import",
-    entityId: createdImport.id,
-    meta: { bank_account_id: bankAccountId, total_lines: fresh.length, skipped_existing_lines: skipped, file_sha256: parsed.fileSha256 },
+    entityId: importId,
+    meta: { bank_account_id: bankAccountId, total_lines: totalLines, skipped_existing_lines: skippedExistingLines, file_sha256: fileSha256 },
     dealerId
   });
   revalidatePath("/accounting/bank-reconciliation");
-  return {
-    success: skipped > 0
-      ? `Extracto importado (${fresh.length} líneas nuevas; ${skipped} ya estaban importadas)`
-      : `Extracto importado (${fresh.length} líneas)`
-  };
+  return { success };
 });
 
 export const matchBankLineAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
