@@ -314,27 +314,50 @@ begin
   ) returning id into v_entry_id;
 
   for v_rule in
-    select r.role,
-           coalesce(nullif(p_metadata->'account_overrides'->>r.role, '')::uuid, r.account_id) as account_id,
-           public.accounting_posting_side(p_event_type, r.role) as side
+    with ov as (
+      select e.key as role, e.value::uuid as account_id
+      from jsonb_each_text(coalesce(p_metadata->'account_overrides', '{}'::jsonb)) e
+    )
+    select r.role, coalesce(ov.account_id, r.account_id) as account_id, r.side
     from public.accounting_posting_rules r
+    left join ov on ov.role = r.role
     where r.dealer_id = p_dealer_id and r.event_type = p_event_type
-    order by r.role
+    union all
+    select ov.role, ov.account_id, public.accounting_posting_side(p_event_type, ov.role)
+    from ov
+    where public.accounting_posting_side(p_event_type, ov.role) is not null
+      and not exists (
+        select 1 from public.accounting_posting_rules r
+        where r.dealer_id = p_dealer_id and r.event_type = p_event_type and r.role = ov.role
+      )
+    order by role
   loop
     if v_rule.role in ('cash', 'bank') and (p_metadata ? 'settlement_channel') then
       continue when p_metadata->>'settlement_channel' <> v_rule.role;
     end if;
 
-    v_optional := v_rule.role in ('tax_payable', 'tax_receivable', 'withholding_payable', 'fees_payable');
-    if v_rule.role in ('cash', 'bank') and coalesce(nullif(btrim(p_amounts->>v_rule.role), '')::numeric, 0) = 0 then
-      v_amount := coalesce(nullif(btrim(p_amounts->>'settlement'), '')::numeric, 0);
+    v_optional := v_rule.role in (
+      'tax_payable', 'tax_receivable', 'fees_payable',
+      'withholding_payable', 'cash', 'bank'
+    ) or (p_event_type = 'consignment_sale' and v_rule.role = 'accounts_receivable');
+
+    if v_rule.role in ('cash', 'bank') then
+      v_amount := coalesce(
+        nullif(btrim(p_amounts->>v_rule.role), '')::numeric,
+        nullif(btrim(p_amounts->>'settlement'), '')::numeric
+      );
     else
-      v_amount := coalesce(nullif(btrim(p_amounts->>v_rule.role), '')::numeric, 0);
+      v_amount := nullif(btrim(p_amounts->>v_rule.role), '')::numeric;
     end if;
 
-    if v_amount <= 0 then
-      if v_optional or v_rule.role in ('cash', 'bank') then continue; end if;
-      raise exception 'Falta el monto para la regla %.%.', p_event_type, v_rule.role using errcode = '22023';
+    if v_amount is null or v_amount = 0 then
+      if v_optional then
+        continue;
+      end if;
+      raise exception 'Falta el importe del rol % para el evento %.', v_rule.role, p_event_type using errcode = '23514';
+    end if;
+    if v_amount < 0 then
+      raise exception 'El importe de % no puede ser negativo.', v_rule.role using errcode = '23514';
     end if;
 
     if v_rule.role in ('cash', 'bank') then v_has_settlement := true; end if;
@@ -727,14 +750,13 @@ begin
     p_dealer_id, 'consignment_settlement_payment', 'consignment_settlement_payment', p_payment_id,
     p_payment_date,
     'Pago al propietario consignación (' || coalesce(v_consignment.owner_name, '') || ')',
-    jsonb_build_object('consignment_payable', v_amount, 'settlement', v_amount),
+    jsonb_build_object('consignment_payable', v_amount, v_channel, v_amount),
     v_settlement.currency, v_rate,
     jsonb_build_object(
       'settlement_channel', v_channel,
       'settlement_id', p_settlement_id,
-      'transaction_id', v_txn_id,
-      'account_overrides', v_overrides
-    ),
+      'transaction_id', v_txn_id
+    ) || coalesce(v_overrides, '{}'::jsonb),
     v_settlement.sale_order_id, v_settlement.vehicle_id
   )
   on conflict (dealer_id, event_type, source_type, source_id) do nothing
@@ -1200,15 +1222,14 @@ begin
     p_dealer_id, 'commission_paid', 'commission_paid', v_source_id,
     p_payment_date,
     'Comisión pagada' || case when v_salesperson_name is not null then ' (' || v_salesperson_name || ')' else '' end,
-    jsonb_build_object('commission_payable', v_comm.amount, 'settlement', v_comm.amount),
+    jsonb_build_object('commission_payable', v_comm.amount, v_channel, v_comm.amount),
     v_comm.currency, v_rate,
     jsonb_build_object(
       'settlement_channel', v_channel,
       'commission_id', p_commission_id,
       'sale_order_id', v_comm.sale_order_id,
-      'transaction_id', v_txn_id,
-      'account_overrides', v_overrides
-    ),
+      'transaction_id', v_txn_id
+    ) || coalesce(v_overrides, '{}'::jsonb),
     v_comm.sale_order_id, v_order.vehicle_id, v_order.customer_id
   )
   on conflict (dealer_id, event_type, source_type, source_id) do nothing
