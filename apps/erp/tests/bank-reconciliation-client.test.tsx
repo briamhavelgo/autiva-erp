@@ -6,12 +6,15 @@ vi.mock("@/lib/use-toast-action", () => ({
   useToastAction: () => ({ submit: vi.fn(), pending: false })
 }));
 vi.mock("@/app/(dashboard)/accounting/bank-reconciliation/actions", () => ({
+  closeBankReconciliationAction: vi.fn(),
   createBankChargeCreditFromLineAction: vi.fn(),
   discardBankLineAction: vi.fn(),
   importBankStatementAction: vi.fn(),
   matchBankLineAction: vi.fn(),
+  reopenBankReconciliationAction: vi.fn(),
   resolveDuplicateBankStatementMatchAction: vi.fn(),
-  reverseBankImportAction: vi.fn()
+  reverseBankImportAction: vi.fn(),
+  unmatchBankLineAction: vi.fn()
 }));
 
 import { BankReconciliationClient } from "@/app/(dashboard)/accounting/bank-reconciliation/bank-reconciliation-client";

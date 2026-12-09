@@ -5,43 +5,21 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
-import { parseBankStatementCsv } from "@/lib/bank-reconciliation";
+import { parseBankStatementCsv, type StatementDateFormat, type SupportedCurrency } from "@/lib/bank-reconciliation";
 
-type ImportBankStatementRpcSuccess = {
-  success: string;
-  importId: string;
-  fileSha256: string;
-  totalLines: number;
-  skippedExistingLines: number;
-};
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const USER_FACING_CODES = new Set(["23514", "42501", "P0002", "22023", "23505"]);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isImportBankStatementRpcSuccess(
-  value: unknown,
-  expectedFileSha256: string,
-  expectedLineCount: number
-): value is ImportBankStatementRpcSuccess {
-  if (!isRecord(value)) return false;
-  return typeof value.success === "string"
-    && value.success.trim().length > 0
-    && typeof value.importId === "string"
-    && value.importId.length > 0
-    && value.fileSha256 === expectedFileSha256
-    && typeof value.totalLines === "number"
-    && Number.isSafeInteger(value.totalLines)
-    && value.totalLines > 0
-    && typeof value.skippedExistingLines === "number"
-    && Number.isSafeInteger(value.skippedExistingLines)
-    && value.skippedExistingLines >= 0
-    && value.totalLines + value.skippedExistingLines === expectedLineCount;
+function reconciliationErrorMessage(error: { code?: string | null; message?: string | null }, fallback: string): string {
+  if (error.code && USER_FACING_CODES.has(error.code) && error.message) return error.message;
+  return fallback;
 }
 
 export const importBankStatementAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
   const bankAccountId = String(formData.get("bank_account_id") ?? "").trim();
   const timezone = String(formData.get("timezone") ?? "America/Santo_Domingo").trim() || "America/Santo_Domingo";
+  const dateFormatRaw = String(formData.get("date_format") ?? "auto").trim();
+  const dateFormat: StatementDateFormat = dateFormatRaw === "dmy" || dateFormatRaw === "mdy" ? dateFormatRaw : "auto";
   const file = formData.get("file") as File | null;
   if (!bankAccountId) return { error: "Cuenta bancaria requerida" };
   if (!file || file.size === 0) return { error: "Debe seleccionar un archivo CSV" };
@@ -60,104 +38,110 @@ export const importBankStatementAction = withPermission("finance", async (formDa
   try {
     parsed = parseBankStatementCsv({
       content,
-      expectedCurrency: account.currency,
-      byteLength: file.size
+      expectedCurrency: account.currency as SupportedCurrency,
+      byteLength: file.size,
+      dateFormat
     });
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Extracto CSV inválido" };
   }
 
   const admin = createSupabaseAdminClient();
-  let rpcData: unknown = null;
-  try {
-    const { data, error } = await admin.rpc("import_bank_statement", {
-      p_dealer_id: dealerId,
-      p_bank_account_id: bankAccountId,
-      p_file_name: file.name,
-      p_file_content: content,
-      p_currency: account.currency,
-      p_timezone: timezone,
-      p_imported_by: userId,
-      p_lines: parsed.lines.map((line) => ({
-        lineNo: line.lineNo,
-        postedOn: line.postedOn,
-        description: line.description,
-        reference: line.reference,
-        debitCents: line.debitCents,
-        creditCents: line.creditCents,
-        balanceCents: line.balanceCents,
-        currency: line.currency,
-        lineFingerprint: line.lineFingerprint
-      }))
-    });
-    if (error) return { error: "No se pudo importar el extracto bancario." };
-    rpcData = data;
-  } catch {
-    return { error: "No se pudo importar el extracto bancario." };
+  const { data: createdImportId, error } = await admin.rpc("import_bank_statement_atomic", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_bank_account_id: bankAccountId,
+    p_file_name: file.name,
+    p_file_sha256: parsed.fileSha256,
+    p_timezone: timezone,
+    p_lines: parsed.lines.map((line) => ({
+      line_no: line.lineNo,
+      posted_on: line.postedOn,
+      description: line.description,
+      reference: line.reference,
+      debit_cents: line.debitCents,
+      credit_cents: line.creditCents,
+      balance_cents: line.balanceCents,
+      line_fingerprint: line.lineFingerprint
+    }))
+  });
+  if (error || !createdImportId) {
+    return { error: reconciliationErrorMessage(error ?? {}, "No se pudo importar el extracto bancario.") };
   }
-
-  if (isRecord(rpcData) && typeof rpcData.error === "string" && rpcData.error.trim().length > 0) {
-    return { error: rpcData.error };
-  }
-  if (!isImportBankStatementRpcSuccess(rpcData, parsed.fileSha256, parsed.lines.length)) {
-    return { error: "No se pudo importar el extracto bancario." };
-  }
-
-  const { totalLines, skippedExistingLines, importId, fileSha256, success } = rpcData;
 
   await logAudit({
     action: "create",
     entity: "bank_statement_import",
-    entityId: importId,
-    meta: { bank_account_id: bankAccountId, total_lines: totalLines, skipped_existing_lines: skippedExistingLines, file_sha256: fileSha256 },
+    entityId: createdImportId,
+    meta: { bank_account_id: bankAccountId, total_lines: parsed.lines.length, file_sha256: parsed.fileSha256 },
     dealerId
   });
   revalidatePath("/accounting/bank-reconciliation");
-  return { success };
+  return { success: `Extracto importado (${parsed.lines.length} líneas)` };
 });
 
 export const matchBankLineAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
-  const lineId = String(formData.get("line_id") ?? "").trim();
-  const transactionId = String(formData.get("transaction_id") ?? "").trim();
+  const rawLines = [
+    ...formData.getAll("line_ids").map((v) => String(v)),
+    ...String(formData.get("line_id") ?? "").split(",")
+  ].map((s) => s.trim()).filter((s) => UUID_RE.test(s));
+  const rawTxs = [
+    ...formData.getAll("transaction_ids").map((v) => String(v)),
+    ...String(formData.get("transaction_id") ?? "").split(",")
+  ].map((s) => s.trim()).filter((s) => UUID_RE.test(s));
+  const lineIds = [...new Set(rawLines)];
+  const transactionIds = [...new Set(rawTxs)];
   const note = String(formData.get("review_note") ?? "").trim() || "Conciliación confirmada";
-  if (!lineId || !transactionId) return { error: "Línea y transacción requeridas" };
+  if (lineIds.length === 0 || transactionIds.length === 0) return { error: "Línea y transacción requeridas" };
 
   const admin = createSupabaseAdminClient();
-  const [{ data: line }, { data: tx }] = await Promise.all([
-    admin.from("bank_statement_lines").select("id, bank_account_id, status").eq("id", lineId).eq("dealer_id", dealerId).maybeSingle(),
-    admin.from("transactions").select("id, bank_account_id, record_status").eq("id", transactionId).eq("dealer_id", dealerId).maybeSingle()
-  ]);
-  if (!line || line.status !== "unmatched") return { error: "La línea no está pendiente de conciliar" };
-  if (!tx || tx.bank_account_id !== line.bank_account_id) return { error: "La transacción no pertenece a la misma cuenta bancaria" };
-  if (tx.record_status !== "active") return { error: "No se puede conciliar una transacción anulada" };
-
-  const now = new Date().toISOString();
-  const { error } = await admin
-    .from("bank_statement_lines")
-    .update({
-      status: "matched",
-      matched_transaction_id: transactionId,
-      matched_by: userId,
-      matched_at: now,
-      reviewed_by: userId,
-      reviewed_at: now,
-      review_note: note
-    })
-    .eq("id", lineId)
-    .eq("dealer_id", dealerId);
+  const { error } = await admin.rpc("match_bank_statement_lines", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_line_ids: lineIds,
+    p_transaction_ids: transactionIds,
+    p_note: note
+  });
   if (error) {
-    return { error: error.code === "23505" ? "Ese movimiento ya está conciliado con otra línea del extracto" : error.message };
+    return { error: reconciliationErrorMessage(error, "No se pudo conciliar la selección.") };
+  }
+
+  await logAudit({
+    action: "update",
+    entity: "bank_statement_line",
+    entityId: lineIds[0],
+    meta: { status: "matched", line_ids: lineIds, transaction_ids: transactionIds, note },
+    dealerId
+  });
+  revalidatePath("/accounting/bank-reconciliation");
+  return { success: lineIds.length > 1 || transactionIds.length > 1 ? "Emparejamiento múltiple conciliado" : "Línea conciliada" };
+});
+
+export const unmatchBankLineAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const lineId = String(formData.get("line_id") ?? "").trim();
+  const reason = String(formData.get("reason") ?? "").trim() || null;
+  if (!UUID_RE.test(lineId)) return { error: "Línea inválida" };
+
+  const admin = createSupabaseAdminClient();
+  const { error } = await admin.rpc("unmatch_bank_statement_line", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_line_id: lineId,
+    p_reason: reason
+  });
+  if (error) {
+    return { error: reconciliationErrorMessage(error, "No se pudo deshacer la línea.") };
   }
 
   await logAudit({
     action: "update",
     entity: "bank_statement_line",
     entityId: lineId,
-    meta: { status: "matched", transaction_id: transactionId, note },
+    meta: { status: "unmatched", reason },
     dealerId
   });
   revalidatePath("/accounting/bank-reconciliation");
-  return { success: "Línea conciliada" };
+  return { success: "Línea devuelta a pendiente" };
 });
 
 export const discardBankLineAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
@@ -167,6 +151,26 @@ export const discardBankLineAction = withPermission("finance", async (formData: 
   if (!note) return { error: "Debe indicar el motivo del descarte" };
 
   const admin = createSupabaseAdminClient();
+  const { data: line } = await admin
+    .from("bank_statement_lines")
+    .select("id, bank_account_id, posted_on, status")
+    .eq("id", lineId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (!line || line.status !== "unmatched") return { error: "La línea no está pendiente" };
+  const periodMonth = line.posted_on.slice(0, 7);
+  const { data: closedRec } = await admin
+    .from("bank_reconciliations")
+    .select("id")
+    .eq("dealer_id", dealerId)
+    .eq("bank_account_id", line.bank_account_id)
+    .eq("period_month", periodMonth)
+    .eq("status", "closed")
+    .maybeSingle();
+  if (closedRec) {
+    return { error: `La conciliación de ${periodMonth} está cerrada; reábrela antes de modificar líneas de ese mes.` };
+  }
+
   const now = new Date().toISOString();
   const { error } = await admin
     .from("bank_statement_lines")
@@ -216,29 +220,17 @@ export const resolveDuplicateBankStatementMatchAction = withPermission("finance"
 export const reverseBankImportAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
   const importId = String(formData.get("import_id") ?? "").trim();
   const reason = String(formData.get("reversal_reason") ?? "").trim();
-  if (!importId) return { error: "Importación no encontrada" };
-  if (!reason) return { error: "Debe indicar el motivo del reverso" };
+  if (!UUID_RE.test(importId)) return { error: "Importación no encontrada" };
+  if (reason.length < 3) return { error: "Debe indicar el motivo del reverso" };
 
   const admin = createSupabaseAdminClient();
-  const now = new Date().toISOString();
-  const { error: importError } = await admin
-    .from("bank_statement_imports")
-    .update({
-      status: "reversed",
-      reversed_by: userId,
-      reversed_at: now,
-      reversal_reason: reason
-    })
-    .eq("id", importId)
-    .eq("dealer_id", dealerId)
-    .neq("status", "reversed");
-  if (importError) return { error: importError.message };
-
-  await admin
-    .from("bank_statement_lines")
-    .update({ status: "reversed", reviewed_by: userId, reviewed_at: now, review_note: `Reverso: ${reason}` })
-    .eq("import_id", importId)
-    .eq("dealer_id", dealerId);
+  const { error } = await admin.rpc("reverse_bank_statement_import_atomic", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_import_id: importId,
+    p_reason: reason
+  });
+  if (error) return { error: reconciliationErrorMessage(error, "No se pudo revertir la importación.") };
 
   await logAudit({
     action: "update",
@@ -249,6 +241,73 @@ export const reverseBankImportAction = withPermission("finance", async (formData
   });
   revalidatePath("/accounting/bank-reconciliation");
   return { success: "Importación revertida" };
+});
+
+export const closeBankReconciliationAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const bankAccountId = String(formData.get("bank_account_id") ?? "").trim();
+  const periodMonth = String(formData.get("period_month") ?? "").trim();
+  const cutoffDate = String(formData.get("cutoff_date") ?? "").trim();
+  const statementRaw = String(formData.get("statement_balance") ?? "").trim();
+  if (!UUID_RE.test(bankAccountId)) return { error: "Cuenta bancaria requerida" };
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodMonth)) return { error: "Mes inválido" };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cutoffDate)) return { error: "Fecha de corte inválida" };
+
+  let statementCents: number | null = null;
+  if (statementRaw) {
+    const num = Number(statementRaw);
+    if (!Number.isFinite(num)) return { error: "Saldo bancario inválido" };
+    statementCents = Math.round(num * 100);
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { error } = await admin.rpc("close_bank_reconciliation", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_bank_account_id: bankAccountId,
+    p_period_month: periodMonth,
+    p_cutoff_date: cutoffDate,
+    p_statement_balance_cents: statementCents
+  });
+  if (error) return { error: reconciliationErrorMessage(error, "No se pudo cerrar la conciliación del mes.") };
+
+  await logAudit({
+    action: "update",
+    entity: "bank_reconciliation",
+    entityId: bankAccountId,
+    meta: { status: "closed", period_month: periodMonth, cutoff_date: cutoffDate },
+    dealerId
+  });
+  revalidatePath("/accounting/bank-reconciliation");
+  return { success: `Conciliación de ${periodMonth} cerrada` };
+});
+
+export const reopenBankReconciliationAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const bankAccountId = String(formData.get("bank_account_id") ?? "").trim();
+  const periodMonth = String(formData.get("period_month") ?? "").trim();
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!UUID_RE.test(bankAccountId)) return { error: "Cuenta bancaria requerida" };
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodMonth)) return { error: "Mes inválido" };
+  if (reason.length < 5) return { error: "Indica un motivo de reapertura de al menos cinco caracteres" };
+
+  const admin = createSupabaseAdminClient();
+  const { error } = await admin.rpc("reopen_bank_reconciliation", {
+    p_dealer_id: dealerId,
+    p_actor_id: userId,
+    p_bank_account_id: bankAccountId,
+    p_period_month: periodMonth,
+    p_reason: reason
+  });
+  if (error) return { error: reconciliationErrorMessage(error, "No se pudo reabrir la conciliación.") };
+
+  await logAudit({
+    action: "update",
+    entity: "bank_reconciliation",
+    entityId: bankAccountId,
+    meta: { status: "open", period_month: periodMonth, reason },
+    dealerId
+  });
+  revalidatePath("/accounting/bank-reconciliation");
+  return { success: `Conciliación de ${periodMonth} reabierta` };
 });
 
 export const createBankChargeCreditFromLineAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
