@@ -1,5 +1,10 @@
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
-import { catalogGroupLabel, type CatalogRow } from "@/lib/accounting-catalog-export";
+import {
+  catalogCashFlowLabel,
+  catalogCurrentLabel,
+  catalogGroupLabel,
+  type CatalogRow
+} from "@/lib/accounting-catalog-export";
 
 const styles = StyleSheet.create({
   page: { padding: 34, paddingBottom: 46, fontFamily: "Helvetica", fontSize: 8, color: "#17212b" },
@@ -10,12 +15,14 @@ const styles = StyleSheet.create({
   row: { minHeight: 18, flexDirection: "row", alignItems: "center", borderBottomWidth: 0.5, borderBottomColor: "#cbd5e1" },
   alternateRow: { backgroundColor: "#f8fafc" },
   headerRow: { backgroundColor: "#e8eef3", fontWeight: 700 },
-  level: { width: "8%", padding: 4 },
-  code: { width: "16%", padding: 4 },
-  name: { width: "38%", padding: 4 },
-  group: { width: "16%", padding: 4 },
-  postable: { width: "12%", padding: 4 },
-  status: { width: "10%", padding: 4 },
+  level: { width: "6%", padding: 3 },
+  code: { width: "13%", padding: 3 },
+  name: { width: "31%", padding: 3 },
+  group: { width: "13%", padding: 3 },
+  postable: { width: "9%", padding: 3 },
+  current: { width: "10%", padding: 3 },
+  cashFlow: { width: "10%", padding: 3 },
+  status: { width: "8%", padding: 3 },
   empty: { marginTop: 16, color: "#64748b" },
   footer: { position: "absolute", right: 34, bottom: 20, color: "#64748b", fontSize: 7 }
 });
@@ -37,8 +44,10 @@ export function AccountingCatalogPdf({ rows, statusLabel }: { rows: CatalogRow[]
               <Text style={styles.level}>Nivel</Text>
               <Text style={styles.code}>Código</Text>
               <Text style={styles.name}>Nombre</Text>
-              <Text style={styles.group}>Tipo</Text>
-              <Text style={styles.postable}>Imputable</Text>
+              <Text style={styles.group}>Grupo</Text>
+              <Text style={styles.postable}>Imput.</Text>
+              <Text style={styles.current}>Corriente</Text>
+              <Text style={styles.cashFlow}>Flujo</Text>
               <Text style={styles.status}>Estado</Text>
             </View>
             {rows.map((row, index) => (
@@ -48,6 +57,8 @@ export function AccountingCatalogPdf({ rows, statusLabel }: { rows: CatalogRow[]
                 <Text style={styles.name}>{`${"  ".repeat(row.depth)}${row.name}`}</Text>
                 <Text style={styles.group}>{catalogGroupLabel(row.group_key)}</Text>
                 <Text style={styles.postable}>{row.is_postable ? "Detalle" : "General"}</Text>
+                <Text style={styles.current}>{catalogCurrentLabel(row)}</Text>
+                <Text style={styles.cashFlow}>{catalogCashFlowLabel(row.cash_flow_category)}</Text>
                 <Text style={styles.status}>{row.is_active ? "Activa" : "Inactiva"}</Text>
               </View>
             ))}

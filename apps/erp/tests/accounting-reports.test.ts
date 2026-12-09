@@ -210,4 +210,39 @@ describe("accounting reports", () => {
     expect(balance.liabilities).toBe(950000);
     expect(balance.balanced).toBe(true);
   });
+
+  it("separa corriente/no corriente, excluye cuentas de orden del total de activos y clasifica flujo NIC 7", () => {
+    const classifiedAccounts: AccountingAccountMeta[] = [
+      { id: "cash", code: "1101", name: "Banco", type: "asset", group_key: "asset", is_current: true, cash_flow_category: "cash" },
+      { id: "fixed", code: "1501", name: "Mobiliario", type: "asset", group_key: "asset", is_current: false, cash_flow_category: "investing" },
+      { id: "order", code: "8101", name: "Garantías", type: "asset", group_key: "order", is_current: null, cash_flow_category: "none" },
+      { id: "ap", code: "2101", name: "CxP", type: "liability", group_key: "liability", is_current: true, cash_flow_category: "operating" },
+      { id: "loan", code: "2501", name: "Préstamo LP", type: "liability", group_key: "liability", is_current: false, cash_flow_category: "financing" },
+      { id: "sales", code: "4101", name: "Ventas", type: "income", group_key: "income", is_current: null, cash_flow_category: "operating" },
+      { id: "cost", code: "6101", name: "Costo directo", type: "expense", group_key: "cost", is_current: null, cash_flow_category: "operating" }
+    ];
+    const balance = buildBalanceSheet(classifiedAccounts, [
+      { accountId: "cash", debit: "1000", credit: "0" },
+      { accountId: "fixed", debit: "500", credit: "0" },
+      { accountId: "order", debit: "300", credit: "0" },
+      { accountId: "ap", debit: "0", credit: "400" },
+      { accountId: "loan", debit: "0", credit: "600" },
+      { accountId: "sales", debit: "0", credit: "900" },
+      { accountId: "cost", debit: "400", credit: "0" }
+    ]);
+    expect(balance.currentAssetsTotal).toBe(1000);
+    expect(balance.nonCurrentAssetsTotal).toBe(500);
+    expect(balance.assets).toBe(1500);
+    expect(balance.orderTotal).toBe(300);
+    expect(balance.orderRows).toHaveLength(1);
+    expect(balance.currentLiabilitiesTotal).toBe(400);
+    expect(balance.nonCurrentLiabilitiesTotal).toBe(600);
+    expect(balance.balanced).toBe(true);
+
+    const income = buildIncomeStatement(classifiedAccounts, [
+      { accountId: "sales", debit: "0", credit: "900" },
+      { accountId: "cost", debit: "400", credit: "0" }
+    ], { structure: "detailed" });
+    expect(income.rows.find((row) => row.label === "Costo de ventas")?.amount).toBe(400);
+  });
 });

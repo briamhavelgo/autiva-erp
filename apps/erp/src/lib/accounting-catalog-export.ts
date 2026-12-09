@@ -10,6 +10,8 @@ export type CatalogAccount = {
   level: number;
   is_postable: boolean;
   is_active: boolean;
+  is_current?: boolean | null;
+  cash_flow_category?: string | null;
 };
 
 export type CatalogRow = CatalogAccount & { depth: number };
@@ -19,12 +21,30 @@ const GROUP_LABELS: Record<string, string> = {
   liability: "Pasivo",
   equity: "Patrimonio",
   income: "Ingresos",
+  cost: "Costos",
   expense: "Gastos",
   order: "Cuentas de orden"
 };
 
+const CASH_FLOW_LABELS: Record<string, string> = {
+  cash: "Efectivo",
+  operating: "Operativo",
+  investing: "Inversión",
+  financing: "Financiero",
+  none: "Ninguno"
+};
+
 export function catalogGroupLabel(groupKey: string) {
   return GROUP_LABELS[groupKey] ?? groupKey;
+}
+
+export function catalogCashFlowLabel(category: string | null | undefined) {
+  return CASH_FLOW_LABELS[category ?? "none"] ?? (category || "Ninguno");
+}
+
+export function catalogCurrentLabel(row: Pick<CatalogAccount, "group_key" | "is_current">) {
+  if (row.group_key !== "asset" && row.group_key !== "liability") return "—";
+  return row.is_current === false ? "No corriente" : "Corriente";
 }
 
 const collator = new Intl.Collator("es", { numeric: true, sensitivity: "base" });

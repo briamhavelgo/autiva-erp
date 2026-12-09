@@ -32,7 +32,7 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
   const { accounts: accountList, entries, lines, trial, income, balance } = report;
   const accountsById = new Map(accountList.map((account) => [account.id, account]));
   const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
-  const cashFlow = buildAccountingCashFlowStatement(lines, entries, cashAccountIds);
+  const cashFlow = buildAccountingCashFlowStatement(lines, entries, cashAccountIds, accountList);
 
   return (
     <div className="space-y-6">
