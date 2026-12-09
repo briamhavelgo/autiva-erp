@@ -16,7 +16,7 @@ type InvoiceTaxRow = { id: string; itbis: number; currency: Currency; sale_order
 type RejectedTransmissionRow = { id: string; invoice_id: string };
 type AdjustmentTaxRow = { id: string; ecf_type: string; itbis: number; currency: Currency; original_invoice_id: string };
 type AdjustmentInvoiceRateRow = { id: string; sale_orders: { exchange_rate: number | null } | null };
-type SupplierDocumentTaxRow = { id: string; document_kind: string; currency: Currency; exchange_rate: number; itbis_facturado: number; itbis_to_cost: number; itbis_proportionality: number; itbis_perceived: number; isr_perceived: number };
+type SupplierDocumentTaxRow = { id: string; ncf: string; document_kind: string; currency: Currency; exchange_rate: number; itbis_facturado: number; itbis_to_cost: number; itbis_proportionality: number; itbis_perceived: number; isr_perceived: number };
 type SupplierRetentionRow = { id: string; payment_id: string | null; exchange_rate: number; itbis_retained: number; isr_retention_type: number | null; isr_retained: number; supplier_tax_documents: { currency: Currency } | null };
 type AmortizationTaxRow = { id: string; itbis_retained: number; currency: Currency; receivables: { sale_orders: { exchange_rate: number | null } | null } | null };
 type ForeignRetentionRow = { id: string; payment_id: string | null; currency: Currency; exchange_rate: number; isr_retention_type: number | null; isr_retained: number };
@@ -69,7 +69,7 @@ export default async function DeclaracionesPage({ searchParams }: { searchParams
       .order("id")
       .range(from, to), PAGE_SIZE, MAX_ROWS, { failOnIncomplete: true }),
     readPaginatedRows<SupplierDocumentTaxRow>((from, to) => supabase.from("supplier_tax_documents")
-      .select("id, document_kind, currency, exchange_rate, itbis_facturado, itbis_to_cost, itbis_proportionality, itbis_perceived, isr_perceived")
+      .select("id, ncf, document_kind, currency, exchange_rate, itbis_facturado, itbis_to_cost, itbis_proportionality, itbis_perceived, isr_perceived")
       .eq("dealer_id", dealerId)
       .eq("record_status", "active")
       .gte("issue_date", startDate)
@@ -150,7 +150,13 @@ export default async function DeclaracionesPage({ searchParams }: { searchParams
   };
   let it1Values = emptyIt1;
   let it1Error: string | null = null;
+  const hasUnclassifiedCreditNote = documents.some((row) =>
+    row.document_kind === "invoice" && (row.ncf.startsWith("B04") || row.ncf.startsWith("E34"))
+  );
   try {
+    if (hasUnclassifiedCreditNote) {
+      throw new Error("Hay notas B04/E34 activas clasificadas como factura en este período. Contabilidad debe conciliarlas y obtener aprobación antes de calcular o presentar el IT-1; no se reclasificaron automáticamente.");
+    }
     const purchaseItbis = computePurchaseItbis(documents.map((row) => ({
       id: row.id,
       documentKind: row.document_kind,
