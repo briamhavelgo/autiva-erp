@@ -37,6 +37,16 @@ export interface BankTransactionCandidate {
   reconciled?: boolean;
 }
 
+export type StatementDateFormat = "auto" | "dmy" | "mdy";
+
+export interface BankMatchCriteria {
+  dayTolerance?: number;
+  amountToleranceCents?: number;
+  matchByDate?: boolean;
+  matchByReference?: boolean;
+  matchByAmount?: boolean;
+}
+
 export interface BankMatchSuggestion {
   lineId: string;
   status: "unique" | "ambiguous" | "none";
@@ -110,21 +120,50 @@ function parseCsvRow(line: string, delimiter: "," | ";"): string[] {
   return cells;
 }
 
-function parseIsoDateStrict(raw: string, lineNo: number): string {
+function validateYmd(year: number, month: number, day: number, raw: string, lineNo: number): string {
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    throw new Error(`Línea ${lineNo}: fecha inválida "${raw}".`);
+  }
+  const iso = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const date = new Date(`${iso}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== iso) {
+    throw new Error(`Línea ${lineNo}: fecha inexistente "${raw}".`);
+  }
+  return iso;
+}
+
+export function parseBankStatementDate(raw: string, lineNo: number, format: StatementDateFormat = "auto"): string {
   const trimmed = raw.trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    throw new Error(`Línea ${lineNo}: fecha inválida "${trimmed}" (se espera YYYY-MM-DD).`);
+  const isoMatch = /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/.exec(trimmed);
+  if (isoMatch) {
+    return validateYmd(Number(isoMatch[1]), Number(isoMatch[2]), Number(isoMatch[3]), trimmed, lineNo);
   }
-  const date = new Date(`${trimmed}T00:00:00.000Z`);
-  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== trimmed) {
-    throw new Error(`Línea ${lineNo}: fecha inexistente "${trimmed}".`);
+  const slashMatch = /^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/.exec(trimmed);
+  if (slashMatch) {
+    const a = Number(slashMatch[1]);
+    const b = Number(slashMatch[2]);
+    let y = Number(slashMatch[3]);
+    if (slashMatch[3]!.length === 2) y += y >= 70 ? 1900 : 2000;
+    let day = a;
+    let month = b;
+    if (format === "mdy" || (format === "auto" && b > 12 && a <= 12)) {
+      month = a;
+      day = b;
+    }
+    return validateYmd(y, month, day, trimmed, lineNo);
   }
-  return trimmed;
+  throw new Error(`Línea ${lineNo}: fecha inválida "${trimmed}" (usa YYYY-MM-DD, DD/MM/YYYY o MM/DD/YYYY).`);
 }
 
 function parseCentsStrict(raw: string, label: string, lineNo: number, allowNegative = false): number {
-  const cleaned = raw.trim().replace(/,/g, "");
+  let cleaned = raw.trim().replace(/^(?:RD\$|US\$|\$|DOP|USD)\s*/i, "").replace(/\s+/g, "");
   if (!cleaned) return 0;
+  // Formato europeo/latino 1.234,56 -> 1234.56
+  if (/^-?\d{1,3}(?:\.\d{3})*,\d{1,2}$/.test(cleaned) || /^-?\d+,\d{1,2}$/.test(cleaned)) {
+    cleaned = cleaned.replace(/\./g, "").replace(",", ".");
+  } else {
+    cleaned = cleaned.replace(/,/g, "");
+  }
   const pattern = allowNegative ? /^-?\d+(?:\.\d{1,2})?$/ : /^\d+(?:\.\d{1,2})?$/;
   if (!pattern.test(cleaned)) {
     throw new Error(`Línea ${lineNo}: monto inválido en ${label} ("${raw}").`);
@@ -141,6 +180,7 @@ export function parseBankStatementCsv(input: {
   content: string;
   expectedCurrency: SupportedCurrency;
   byteLength?: number;
+  dateFormat?: StatementDateFormat;
 }): ParsedBankStatementResult {
   const byteLength = input.byteLength ?? Buffer.byteLength(input.content, "utf8");
   if (byteLength === 0) throw new Error("El extracto está vacío.");
@@ -187,7 +227,7 @@ export function parseBankStatementCsv(input: {
       throw new Error(`Línea ${lineNo}: cantidad de columnas (${cols.length}) no coincide con el encabezado (${rawHeaders.length}).`);
     }
 
-    const postedOn = parseIsoDateStrict(cols[dateIdx] ?? "", lineNo);
+    const postedOn = parseBankStatementDate(cols[dateIdx] ?? "", lineNo, input.dateFormat ?? "auto");
     const description = (cols[descIdx] ?? "").trim();
     if (!description) throw new Error(`Línea ${lineNo}: descripción requerida.`);
 
@@ -235,12 +275,27 @@ function daysBetween(isoA: string, isoB: string): number {
   return Math.abs(Math.round((a - b) / 86_400_000));
 }
 
+function normalizeRefToken(value: string | null | undefined): string {
+  return (value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function referencesMatch(lineRef: string | null | undefined, lineDesc: string | null | undefined, tx: BankTransactionCandidate): boolean {
+  const ref = normalizeRefToken(lineRef);
+  const haystack = `${normalizeRefToken(tx.note)} ${normalizeRefToken(tx.counterparty)}`;
+  if (ref.length >= 3 && haystack.includes(ref)) return true;
+  const desc = normalizeRefToken(lineDesc);
+  const txNote = normalizeRefToken(tx.note);
+  return desc.length >= 4 && txNote.length >= 4 && (desc.includes(txNote) || txNote.includes(desc));
+}
+
 export function suggestBankMatches(input: {
   dealerId: string;
   bankAccountId: string;
   lines: Array<{
     id: string;
     postedOn: string;
+    description?: string | null;
+    reference?: string | null;
     debitCents: number;
     creditCents: number;
     currency: SupportedCurrency;
@@ -248,8 +303,14 @@ export function suggestBankMatches(input: {
   }>;
   transactions: BankTransactionCandidate[];
   dayTolerance?: number;
+  criteria?: BankMatchCriteria;
 }): BankMatchSuggestion[] {
-  const tolerance = input.dayTolerance ?? 3;
+  const matchByDate = input.criteria?.matchByDate ?? true;
+  const matchByAmount = input.criteria?.matchByAmount ?? true;
+  const matchByReference = input.criteria?.matchByReference ?? false;
+  const tolerance = input.criteria?.dayTolerance ?? input.dayTolerance ?? 3;
+  const amountTol = input.criteria?.amountToleranceCents ?? 0;
+
   const scopedTransactions = input.transactions.filter(
     (tx) =>
       tx.dealerId === input.dealerId
@@ -265,13 +326,13 @@ export function suggestBankMatches(input: {
     const expectedType = line.creditCents > 0 ? "income" : "expense";
     const expectedAmount = line.creditCents > 0 ? line.creditCents : line.debitCents;
 
-    const candidates = scopedTransactions.filter(
-      (tx) =>
-        tx.type === expectedType
-        && tx.currency === line.currency
-        && tx.amountCents === expectedAmount
-        && daysBetween(tx.date, line.postedOn) <= tolerance
-    );
+    const candidates = scopedTransactions.filter((tx) => {
+      if (tx.type !== expectedType || tx.currency !== line.currency) return false;
+      if (matchByAmount && Math.abs(tx.amountCents - expectedAmount) > amountTol) return false;
+      if (matchByDate && daysBetween(tx.date, line.postedOn) > tolerance) return false;
+      if (matchByReference && !referencesMatch(line.reference, line.description, tx)) return false;
+      return true;
+    });
 
     if (candidates.length === 1) return { lineId: line.id, status: "unique", candidates };
     if (candidates.length > 1) return { lineId: line.id, status: "ambiguous", candidates };

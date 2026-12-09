@@ -184,16 +184,22 @@ select is(
   'manual_transaction journal entry is posted for bank_credit'
 );
 
--- 11-12: Anular el movimiento reversa el asiento y libera la línea del extracto bancario
+-- 11-12: Primero deshacer la conciliación de la línea y luego anular el movimiento reversa el asiento
 select lives_ok(
-  $$select public.void_transaction_internal(
+  $$select public.unmatch_bank_statement_line(
     'e1800000-0000-4000-8000-000000000001',
     'e1800000-0000-4000-8000-000000000011',
-    (select matched_transaction_id from public.bank_statement_lines where id = 'e1800000-0000-4000-8000-000000000402'),
+    'e1800000-0000-4000-8000-000000000402',
+    'Liberar antes de anular'
+  );
+  select public.void_transaction_internal(
+    'e1800000-0000-4000-8000-000000000001',
+    'e1800000-0000-4000-8000-000000000011',
+    (select id from public.transactions where dealer_id = 'e1800000-0000-4000-8000-000000000001' and document_kind = 'bank_credit' order by created_at desc limit 1),
     'Reverso por error de registro',
     false
   )$$,
-  'void_transaction_internal succeeds on posted bank_credit'
+  'unmatch + void_transaction_internal succeeds on posted bank_credit'
 );
 
 select is(

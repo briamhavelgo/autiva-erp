@@ -2,7 +2,8 @@ export type BankReconciliationClassification = "sin vínculo" | "conciliada" | "
 
 export function classifyBankReconciliation(
   transactionIds: readonly string[],
-  statementLines: readonly { matched_transaction_id: string | null; status: string }[]
+  statementLines: readonly { matched_transaction_id: string | null; status: string }[],
+  matchedTransactionIds?: ReadonlySet<string>
 ): Map<string, BankReconciliationClassification> {
   const matchesByTransactionId = new Map<string, number>();
   for (const line of statementLines) {
@@ -13,7 +14,9 @@ export function classifyBankReconciliation(
 
   return new Map(transactionIds.map((id) => {
     const matchCount = matchesByTransactionId.get(id) ?? 0;
-    return [id, matchCount === 0 ? "sin vínculo" : matchCount > 1 ? "en conflicto" : "conciliada"];
+    if (matchCount > 1) return [id, "en conflicto"];
+    if (matchCount === 1 || matchedTransactionIds?.has(id)) return [id, "conciliada"];
+    return [id, "sin vínculo"];
   }));
 }
 
