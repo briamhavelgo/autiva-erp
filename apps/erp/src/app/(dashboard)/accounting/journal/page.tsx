@@ -66,6 +66,9 @@ export default async function JournalPage({ searchParams }: { searchParams: Prom
         <Button asChild variant="outline" size="sm"><Link href="/accounting">Volver a contabilidad</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href={href("/accounting/ledger", ledgerParams, {})}>Libro mayor</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/reports">Estados financieros</Link></Button>
+        <Button asChild variant="outline" size="sm"><a href={href("/api/accounting/journal/export", params, { format: "csv", page: undefined })}>Exportar CSV</a></Button>
+        <Button asChild variant="outline" size="sm"><a href={href("/api/accounting/journal/export", params, { format: "pdf", page: undefined })}>Exportar PDF</a></Button>
+        <Button asChild variant="outline" size="sm"><a href={href("/api/accounting/journal/export", params, { format: "xlsx", page: undefined })}>Exportar Excel</a></Button>
       </div>
 
       {scopeLabel ? (

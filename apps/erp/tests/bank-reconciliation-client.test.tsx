@@ -88,3 +88,47 @@ describe("BankReconciliationClient importes (H-4)", () => {
     expect(html).not.toContain("RD$56<");
   });
 });
+
+describe("BankReconciliationClient write controls", () => {
+  const writable = {
+    ...props,
+    conflictGroups: [],
+    accounts: [{ id: "acc-1", name: "Banco Popular", currency: "DOP" }],
+    imports: [{ id: "imp-1", fileName: "extracto.csv", currency: "DOP", status: "imported", totalLines: 1, importedAt: "2026-06-02", fileSha256: "abc" }],
+    lines: [{
+      id: "line-9",
+      postedOn: "2026-06-02",
+      description: "COMISION",
+      reference: "REF-9",
+      debitCents: 5000,
+      creditCents: 0,
+      currency: "DOP",
+      status: "unmatched",
+      reviewNote: null,
+      suggestionStatus: "none" as const,
+      candidates: [{ id: "tx-9", date: "2026-06-02", note: "Pago", amountCents: 5000 }]
+    }],
+    concepts: [{ id: "c-1", name: "Comisión", direction: "salida", hasAccount: true }]
+  };
+
+  it("muestra importar, revertir, conciliar, descartar y registrar cargo a quien puede escribir", () => {
+    const html = renderToStaticMarkup(createElement(BankReconciliationClient, { ...writable, canEdit: true }));
+    expect(html).toContain("Importar extracto");
+    expect(html).toContain("Revertir");
+    expect(html).toContain("Conciliar");
+    expect(html).toContain("Descartar");
+    expect(html).toContain("Registrar cargo");
+  });
+
+  it("no muestra ningún formulario de escritura al rol de solo lectura, pero sí las líneas y las importaciones", () => {
+    const html = renderToStaticMarkup(createElement(BankReconciliationClient, { ...writable, canEdit: false }));
+    expect(html).not.toContain("Importar extracto");
+    expect(html).not.toContain("Revertir");
+    expect(html).not.toContain(">Conciliar<");
+    expect(html).not.toContain("Descartar");
+    expect(html).not.toContain("Registrar cargo");
+    expect(html).not.toContain("Registrar crédito");
+    expect(html).toContain("extracto.csv");
+    expect(html).toContain("COMISION");
+  });
+});

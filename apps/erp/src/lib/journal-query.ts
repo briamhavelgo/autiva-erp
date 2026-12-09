@@ -284,6 +284,133 @@ export function sourceKey(sourceType: string | null, sourceId: string | null): s
   return `${sourceType ?? ""}:${sourceId ?? ""}`;
 }
 
+export interface JournalExportData {
+  entries: JournalEntryView[];
+  sources: Map<string, ResolvedSource>;
+  truncated: boolean;
+}
+
+export interface GeneralLedgerAccountBlock {
+  account: { id: string; code: string; name: string; type: string };
+  ledger: ReturnType<typeof import("@/lib/journal-ledger").buildLedger>;
+  sourceByLine: Map<string, { sourceType: string | null; sourceId: string | null }>;
+}
+
+const MAX_EXPORT_ENTRIES = 10_000;
+
+async function fetchMatchingJournalEntryIds(
+  supabase: SupabaseClient,
+  dealerId: string,
+  filters: JournalFilters,
+  restrictIds: string[] | null,
+  accountEntryIds: string[] | null
+): Promise<Array<{ id: string; entry_no: number; entry_date: string; description: string; status: string; source_type: string | null; source_id: string | null }>> {
+  const rows: Array<{ id: string; entry_no: number; entry_date: string; description: string; status: string; source_type: string | null; source_id: string | null }> = [];
+  if (accountEntryIds) {
+    for (let start = 0; start < accountEntryIds.length; start += 500) {
+      const batch = accountEntryIds.slice(start, start + 500);
+      let query = supabase
+        .from("journal_entries")
+        .select("id, entry_no, entry_date, description, status, source_type, source_id")
+        .eq("dealer_id", dealerId)
+        .in("status", ["posted", "reversed"])
+        .in("id", batch);
+      if (filters.from) query = query.gte("entry_date", filters.from);
+      if (filters.to) query = query.lte("entry_date", filters.to);
+      if (filters.sourceType) query = query.eq("source_type", filters.sourceType);
+      if (filters.entryId) query = query.eq("id", filters.entryId);
+      const { data, error } = await query;
+      if (error) throw new Error(`No se pudo cargar el libro diario: ${error.message}`);
+      for (const row of data ?? []) {
+        if (restrictIds && (!row.source_id || !restrictIds.includes(row.source_id))) continue;
+        rows.push(row);
+      }
+    }
+  } else if (restrictIds) {
+    for (let start = 0; start < restrictIds.length; start += 500) {
+      const batch = restrictIds.slice(start, start + 500);
+      let query = supabase
+        .from("journal_entries")
+        .select("id, entry_no, entry_date, description, status, source_type, source_id")
+        .eq("dealer_id", dealerId)
+        .in("status", ["posted", "reversed"])
+        .in("source_id", batch);
+      if (filters.from) query = query.gte("entry_date", filters.from);
+      if (filters.to) query = query.lte("entry_date", filters.to);
+      if (filters.sourceType) query = query.eq("source_type", filters.sourceType);
+      if (filters.entryId) query = query.eq("id", filters.entryId);
+      const { data, error } = await query;
+      if (error) throw new Error(`No se pudo cargar el libro diario: ${error.message}`);
+      rows.push(...(data ?? []));
+    }
+  }
+  const seen = new Set<string>();
+  const unique = rows.filter((row) => {
+    if (seen.has(row.id)) return false;
+    seen.add(row.id);
+    return true;
+  });
+  unique.sort((a, b) => (b.entry_date.localeCompare(a.entry_date)) || a.id.localeCompare(b.id));
+  return unique;
+}
+
+async function hydrateJournalEntries(
+  supabase: SupabaseClient,
+  dealerId: string,
+  entryRows: Array<{ id: string; entry_no: number; entry_date: string; description: string; status: string; source_type: string | null; source_id: string | null }>
+): Promise<{ entries: JournalEntryView[]; sources: Map<string, ResolvedSource> }> {
+  const entryIds = entryRows.map((row) => row.id);
+  const lineRows: Array<Record<string, unknown>> = [];
+  for (let start = 0; start < entryIds.length; start += 500) {
+    const batch = entryIds.slice(start, start + 500);
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error: linesError } = await supabase
+        .from("journal_lines")
+        .select("id, entry_id, account_id, debit, credit, base_debit, base_credit, currency, memo, accounting_accounts!journal_lines_account_fkey(code, name)")
+        .eq("dealer_id", dealerId)
+        .in("entry_id", batch)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(offset, offset + 999);
+      if (linesError) throw new Error(`No se pudieron cargar las líneas del diario: ${linesError.message}`);
+      const page = data ?? [];
+      lineRows.push(...page);
+      if (page.length < 1000) break;
+    }
+  }
+
+  const entries: JournalEntryView[] = entryRows.map((row) => ({
+    id: row.id,
+    entryNo: row.entry_no,
+    entryDate: row.entry_date,
+    description: row.description,
+    status: row.status,
+    sourceType: row.source_type ?? null,
+    sourceId: row.source_id ?? null,
+    lines: lineRows
+      .filter((line) => line.entry_id === row.id)
+      .map((line) => {
+        const account = line.accounting_accounts as { code: string; name: string } | { code: string; name: string }[] | null;
+        const accountRow = Array.isArray(account) ? account[0] : account;
+        return {
+          id: line.id as string,
+          accountId: line.account_id as string,
+          debitCents: toCents(line.base_debit as string),
+          creditCents: toCents(line.base_credit as string),
+          originalDebitCents: toCents(line.debit as string),
+          originalCreditCents: toCents(line.credit as string),
+          currency: line.currency as string,
+          memo: (line.memo as string | null) ?? null,
+          accountCode: accountRow?.code ?? null,
+          accountName: accountRow?.name ?? null
+        };
+      })
+  }));
+
+  const sources = await resolveSources(supabase, dealerId, entries.map((entry) => ({ sourceType: entry.sourceType, sourceId: entry.sourceId })));
+  return { entries, sources };
+}
+
 export async function fetchJournalPage(
   supabase: SupabaseClient,
   dealerId: string,
@@ -310,6 +437,14 @@ export async function fetchJournalPage(
     if (accountEntryIds.length === 0) return { entries: [], total: 0, sources: new Map() };
   }
 
+  const from = Math.max(0, page - 1) * JOURNAL_PAGE_SIZE;
+  if (restrictIds || accountEntryIds) {
+    const allMatched = await fetchMatchingJournalEntryIds(supabase, dealerId, filters, restrictIds, accountEntryIds);
+    const pageRows = allMatched.slice(from, from + JOURNAL_PAGE_SIZE);
+    const hydrated = await hydrateJournalEntries(supabase, dealerId, pageRows);
+    return { ...hydrated, total: allMatched.length };
+  }
+
   let query = supabase
     .from("journal_entries")
     .select("id, entry_no, entry_date, description, status, source_type, source_id", { count: "exact" })
@@ -321,56 +456,71 @@ export async function fetchJournalPage(
   if (filters.to) query = query.lte("entry_date", filters.to);
   if (filters.sourceType) query = query.eq("source_type", filters.sourceType);
   if (filters.entryId) query = query.eq("id", filters.entryId);
-  if (restrictIds) query = query.in("source_id", restrictIds.slice(0, 500));
-  if (accountEntryIds) query = query.in("id", accountEntryIds.slice(0, 500));
-  const from = Math.max(0, page - 1) * JOURNAL_PAGE_SIZE;
   const { data: entryRows, count, error } = await query.range(from, from + JOURNAL_PAGE_SIZE - 1);
   if (error) throw new Error(`No se pudo cargar el libro diario: ${error.message}`);
 
-  const entryIds = (entryRows ?? []).map((row) => row.id as string);
-  const lineRows: Array<Record<string, unknown>> = [];
-  if (entryIds.length > 0) {
-    const { data, error: linesError } = await supabase
-      .from("journal_lines")
-      .select("id, entry_id, account_id, debit, credit, base_debit, base_credit, currency, memo, accounting_accounts!journal_lines_account_fkey(code, name)")
-      .eq("dealer_id", dealerId)
-      .in("entry_id", entryIds)
-      .order("created_at", { ascending: true })
-      .order("id", { ascending: true });
-    if (linesError) throw new Error(`No se pudieron cargar las líneas del diario: ${linesError.message}`);
-    lineRows.push(...(data ?? []));
+  const hydrated = await hydrateJournalEntries(supabase, dealerId, entryRows ?? []);
+  return { ...hydrated, total: count ?? hydrated.entries.length };
+}
+
+export async function fetchJournalForExport(
+  supabase: SupabaseClient,
+  dealerId: string,
+  filters: JournalFilters
+): Promise<JournalExportData> {
+  let restrictIds: string[] | null = null;
+  if (filters.orderId || filters.vehicleId) {
+    const orderIds = filters.orderId ? [filters.orderId] : await orderIdsForVehicle(supabase, dealerId, filters.vehicleId!);
+    restrictIds = await sourceIdsForOrders(supabase, dealerId, orderIds);
+    if (restrictIds.length === 0) return { entries: [], sources: new Map(), truncated: false };
   }
 
-  const entries: JournalEntryView[] = (entryRows ?? []).map((row) => ({
-    id: row.id as string,
-    entryNo: row.entry_no as number,
-    entryDate: row.entry_date as string,
-    description: row.description as string,
-    status: row.status as string,
-    sourceType: (row.source_type as string | null) ?? null,
-    sourceId: (row.source_id as string | null) ?? null,
-    lines: lineRows
-      .filter((line) => line.entry_id === row.id)
-      .map((line) => {
-        const account = line.accounting_accounts as { code: string; name: string } | { code: string; name: string }[] | null;
-        const accountRow = Array.isArray(account) ? account[0] : account;
-        return {
-          id: line.id as string,
-          accountId: line.account_id as string,
-          debitCents: toCents(line.base_debit as string),
-          creditCents: toCents(line.base_credit as string),
-          originalDebitCents: toCents(line.debit as string),
-          originalCreditCents: toCents(line.credit as string),
-          currency: line.currency as string,
-          memo: (line.memo as string | null) ?? null,
-          accountCode: accountRow?.code ?? null,
-          accountName: accountRow?.name ?? null
-        };
-      })
-  }));
+  let accountEntryIds: string[] | null = null;
+  if (filters.accountId) {
+    const ids: string[] = [];
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await supabase.from("journal_lines").select("entry_id").eq("dealer_id", dealerId).eq("account_id", filters.accountId).order("id").range(offset, offset + 999);
+      if (error) throw new Error(`No se pudieron cargar los asientos de la cuenta: ${error.message}`);
+      ids.push(...(data ?? []).map((row) => row.entry_id as string));
+      if ((data ?? []).length < 1000) break;
+    }
+    accountEntryIds = uniqueIds(ids);
+    if (accountEntryIds.length === 0) return { entries: [], sources: new Map(), truncated: false };
+  }
 
-  const sources = await resolveSources(supabase, dealerId, entries.map((entry) => ({ sourceType: entry.sourceType, sourceId: entry.sourceId })));
-  return { entries, total: count ?? entries.length, sources };
+  if (restrictIds || accountEntryIds) {
+    const allMatched = await fetchMatchingJournalEntryIds(supabase, dealerId, filters, restrictIds, accountEntryIds);
+    const truncated = allMatched.length > MAX_EXPORT_ENTRIES;
+    const hydrated = await hydrateJournalEntries(supabase, dealerId, allMatched.slice(0, MAX_EXPORT_ENTRIES));
+    return { ...hydrated, truncated };
+  }
+
+  const allRows: Array<{ id: string; entry_no: number; entry_date: string; description: string; status: string; source_type: string | null; source_id: string | null }> = [];
+  let truncated = false;
+  for (let offset = 0; ; offset += 1000) {
+    let query = supabase
+      .from("journal_entries")
+      .select("id, entry_no, entry_date, description, status, source_type, source_id")
+      .eq("dealer_id", dealerId)
+      .in("status", ["posted", "reversed"])
+      .order("entry_date", { ascending: false })
+      .order("id", { ascending: true });
+    if (filters.from) query = query.gte("entry_date", filters.from);
+    if (filters.to) query = query.lte("entry_date", filters.to);
+    if (filters.sourceType) query = query.eq("source_type", filters.sourceType);
+    if (filters.entryId) query = query.eq("id", filters.entryId);
+    const { data, error } = await query.range(offset, offset + 999);
+    if (error) throw new Error(`No se pudo cargar el libro diario: ${error.message}`);
+    const page = data ?? [];
+    allRows.push(...page);
+    if (allRows.length >= MAX_EXPORT_ENTRIES) {
+      truncated = page.length === 1000 || allRows.length > MAX_EXPORT_ENTRIES;
+      break;
+    }
+    if (page.length < 1000) break;
+  }
+  const hydrated = await hydrateJournalEntries(supabase, dealerId, allRows.slice(0, MAX_EXPORT_ENTRIES));
+  return { ...hydrated, truncated };
 }
 
 /** Líneas de una cuenta con su fecha y descripción, más lo acumulado antes del período. */
@@ -384,14 +534,15 @@ export async function fetchLedgerData(
   let priorDebit = 0;
   let priorCredit = 0;
   for (let offset = 0; ; offset += 1000) {
-    const { data, error } = await supabase
+    let query = supabase
       .from("journal_lines")
       .select("id, entry_id, base_debit, base_credit, journal_entries!inner(entry_date, description, status, source_type, source_id)")
       .eq("dealer_id", dealerId)
       .eq("account_id", accountId)
       .in("journal_entries.status", ["posted", "reversed"])
-      .order("id", { ascending: true })
-      .range(offset, offset + 999);
+      .order("id", { ascending: true });
+    if (range.to) query = query.lte("journal_entries.entry_date", range.to);
+    const { data, error } = await query.range(offset, offset + 999);
     if (error) throw new Error(`No se pudo cargar el libro mayor: ${error.message}`);
     for (const row of data ?? []) {
       const entry = (Array.isArray(row.journal_entries) ? row.journal_entries[0] : row.journal_entries) as { entry_date: string; description: string; source_type: string | null; source_id: string | null };
@@ -417,4 +568,78 @@ export async function fetchLedgerData(
     if ((data ?? []).length < 1000) break;
   }
   return { priorDebitCents: priorDebit, priorCreditCents: priorCredit, lines };
+}
+
+export async function fetchGeneralLedgerAllAccounts(
+  supabase: SupabaseClient,
+  dealerId: string,
+  range: { from?: string; to?: string },
+  options: { includeZeroAccounts?: boolean } = {}
+): Promise<{ accounts: GeneralLedgerAccountBlock[]; sources: Map<string, ResolvedSource> }> {
+  const { buildLedger, openingBalance } = await import("@/lib/journal-ledger");
+  const { data: accountRows, error: accountsError } = await supabase
+    .from("accounting_accounts")
+    .select("id, code, name, type")
+    .eq("dealer_id", dealerId)
+    .order("code");
+  if (accountsError) throw new Error(`No se pudo cargar el catálogo contable: ${accountsError.message}`);
+
+  const byAccount = new Map<string, {
+    priorDebitCents: number;
+    priorCreditCents: number;
+    lines: Array<LedgerInputLine & { sourceType: string | null; sourceId: string | null }>;
+  }>();
+
+  for (let offset = 0; ; offset += 1000) {
+    let query = supabase
+      .from("journal_lines")
+      .select("id, entry_id, account_id, base_debit, base_credit, journal_entries!inner(entry_date, description, status, source_type, source_id)")
+      .eq("dealer_id", dealerId)
+      .in("journal_entries.status", ["posted", "reversed"])
+      .order("id", { ascending: true });
+    if (range.to) query = query.lte("journal_entries.entry_date", range.to);
+    const { data, error } = await query.range(offset, offset + 999);
+    if (error) throw new Error(`No se pudo cargar el libro mayor general: ${error.message}`);
+    for (const row of data ?? []) {
+      const entry = (Array.isArray(row.journal_entries) ? row.journal_entries[0] : row.journal_entries) as { entry_date: string; description: string; source_type: string | null; source_id: string | null };
+      const bucket = byAccount.get(row.account_id as string) ?? { priorDebitCents: 0, priorCreditCents: 0, lines: [] };
+      const debitCents = toCents(row.base_debit as string);
+      const creditCents = toCents(row.base_credit as string);
+      if (range.from && entry.entry_date < range.from) {
+        bucket.priorDebitCents += debitCents;
+        bucket.priorCreditCents += creditCents;
+      } else if (!range.to || entry.entry_date <= range.to) {
+        bucket.lines.push({
+          lineId: row.id as string,
+          entryId: row.entry_id as string,
+          entryDate: entry.entry_date,
+          description: entry.description,
+          debitCents,
+          creditCents,
+          sourceType: entry.source_type,
+          sourceId: entry.source_id
+        });
+      }
+      byAccount.set(row.account_id as string, bucket);
+    }
+    if ((data ?? []).length < 1000) break;
+  }
+
+  const blocks: GeneralLedgerAccountBlock[] = [];
+  const allSources: Array<{ sourceType: string | null; sourceId: string | null }> = [];
+  for (const account of accountRows ?? []) {
+    const bucket = byAccount.get(account.id as string) ?? { priorDebitCents: 0, priorCreditCents: 0, lines: [] };
+    const opening = openingBalance(account.type as string, bucket.priorDebitCents, bucket.priorCreditCents);
+    const ledger = buildLedger(account.type as string, opening, bucket.lines);
+    if (!options.includeZeroAccounts && opening === 0 && ledger.rows.length === 0) continue;
+    const sourceByLine = new Map(bucket.lines.map((line) => [line.lineId, { sourceType: line.sourceType, sourceId: line.sourceId }]));
+    allSources.push(...sourceByLine.values());
+    blocks.push({
+      account: { id: account.id as string, code: account.code as string, name: account.name as string, type: account.type as string },
+      ledger,
+      sourceByLine
+    });
+  }
+  const sources = await resolveSources(supabase, dealerId, allSources);
+  return { accounts: blocks, sources };
 }

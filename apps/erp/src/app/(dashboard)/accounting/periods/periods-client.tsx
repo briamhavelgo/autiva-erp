@@ -1,0 +1,312 @@
+"use client";
+
+import { useState } from "react";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
+import { fmtDate, fmtMoney } from "@/lib/format";
+import { useToastAction } from "@/lib/use-toast-action";
+import {
+  closeAccountingPeriodAction,
+  closeAccountingYearAction,
+  createAccountingPeriodAction,
+  createCostCenterAction,
+  generateFiscalYearPeriodsAction,
+  previewAccountingYearCloseAction,
+  reopenAccountingPeriodAction,
+  toggleCostCenterAction,
+  type YearClosePreview
+} from "../actions";
+
+interface PeriodRowItem {
+  id: string;
+  name: string;
+  starts_on: string;
+  ends_on: string;
+  status: string;
+  is_adjustment: boolean;
+  closed_at: string | null;
+  close_reason: string | null;
+  reopen_reason: string | null;
+  scheduled_open_on: string | null;
+  scheduled_close_on: string | null;
+}
+
+interface EquityAccountOption {
+  id: string;
+  code: string;
+  name: string;
+}
+
+interface CostCenterItem {
+  id: string;
+  name: string;
+  budget: number | null;
+  currency: string;
+  is_active: boolean;
+}
+
+export function PeriodsClient({
+  periods,
+  equityAccounts,
+  costCenters,
+  fiscalYearStartMonth,
+  baseCurrency,
+  defaultResultAccountId,
+  canEdit
+}: {
+  periods: PeriodRowItem[];
+  equityAccounts: EquityAccountOption[];
+  costCenters: CostCenterItem[];
+  fiscalYearStartMonth: number;
+  baseCurrency: string;
+  defaultResultAccountId: string | null;
+  canEdit: boolean;
+}) {
+  const currentYear = new Date().getFullYear();
+  const [selectedYear, setSelectedYear] = useState(String(currentYear));
+  const [resultAccountId, setResultAccountId] = useState(defaultResultAccountId ?? equityAccounts[0]?.id ?? "");
+
+  const generateForm = useToastAction(generateFiscalYearPeriodsAction);
+  const createPeriodForm = useToastAction(createAccountingPeriodAction);
+  const closePeriodForm = useToastAction(closeAccountingPeriodAction);
+  const reopenPeriodForm = useToastAction(reopenAccountingPeriodAction);
+  const previewCloseForm = useToastAction(previewAccountingYearCloseAction);
+  const executeCloseForm = useToastAction(closeAccountingYearAction);
+  const createCostCenterForm = useToastAction(createCostCenterAction);
+  const toggleCostCenterForm = useToastAction(toggleCostCenterAction);
+
+  const preview = !executeCloseForm.state?.success
+    ? ((previewCloseForm.state as { preview?: YearClosePreview }).preview ?? null)
+    : null;
+
+  return (
+    <div className="space-y-6">
+      {canEdit ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <CardTitle>Generar año fiscal (12 períodos)</CardTitle>
+              <p className="text-xs text-muted-foreground">Mes de inicio configurado: mes {fiscalYearStartMonth}.</p>
+            </CardHeader>
+            <CardContent>
+              <form action={generateForm.submit} className="flex flex-wrap items-end gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="gen-fiscal-year">Año fiscal</Label>
+                  <Input id="gen-fiscal-year" name="fiscal_year" type="number" min={2000} max={2099} defaultValue={currentYear} required />
+                </div>
+                <label className="flex items-center gap-2 pb-2 text-sm">
+                  <input type="checkbox" name="include_adjustment" value="true" />
+                  <span>Incluir período de ajuste</span>
+                </label>
+                <Button type="submit" size="sm" disabled={generateForm.pending}>Generar períodos</Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle>Crear período manual</CardTitle></CardHeader>
+            <CardContent>
+              <form action={createPeriodForm.submit} className="flex flex-wrap items-end gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="manual-period-name">Nombre</Label>
+                  <Input id="manual-period-name" name="name" placeholder="Ajuste 2026" required />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="manual-period-start">Inicio</Label>
+                  <Input id="manual-period-start" name="starts_on" type="date" required />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="manual-period-end">Fin</Label>
+                  <Input id="manual-period-end" name="ends_on" type="date" required />
+                </div>
+                <label className="flex items-center gap-2 pb-2 text-sm">
+                  <input type="checkbox" name="is_adjustment" value="true" />
+                  <span>Es período de ajuste</span>
+                </label>
+                <Button type="submit" size="sm" disabled={createPeriodForm.pending}>Crear</Button>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
+      ) : null}
+
+      <Card>
+        <CardHeader><CardTitle>Listado de períodos ({periods.length})</CardTitle></CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          {periods.length === 0 ? (
+            <p className="text-muted-foreground">No hay períodos contables registrados.</p>
+          ) : (
+            <ul className="space-y-2">
+              {periods.map((period) => (
+                <li key={period.id} className="space-y-2 rounded-lg border p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium">{period.name}</span>
+                      <span className="text-muted-foreground">{fmtDate(period.starts_on)} – {fmtDate(period.ends_on)}</span>
+                      {period.is_adjustment ? <Badge variant="outline">Ajuste</Badge> : null}
+                      <Badge variant={period.status === "open" ? "default" : "secondary"}>
+                        {period.status === "open" ? "Abierto" : "Cerrado"}
+                      </Badge>
+                    </div>
+                    {canEdit ? (
+                      period.status === "open" ? (
+                        <form action={closePeriodForm.submit} className="flex items-center gap-2">
+                          <input type="hidden" name="period_id" value={period.id} />
+                          <Input name="reason" placeholder="Motivo de cierre" required className="h-8 w-44" />
+                          <Button type="submit" size="sm" variant="outline" disabled={closePeriodForm.pending}>Cerrar</Button>
+                        </form>
+                      ) : (
+                        <form action={reopenPeriodForm.submit} className="flex items-center gap-2">
+                          <input type="hidden" name="period_id" value={period.id} />
+                          <Input name="reason" placeholder="Motivo de reapertura" required className="h-8 w-44" />
+                          <Button type="submit" size="sm" variant="outline" disabled={reopenPeriodForm.pending}>Reabrir</Button>
+                        </form>
+                      )
+                    ) : null}
+                  </div>
+                  {period.close_reason || period.reopen_reason ? (
+                    <p className="text-xs text-muted-foreground">
+                      {period.close_reason ? `Cierre: ${period.close_reason}` : ""}
+                      {period.close_reason && period.reopen_reason ? " · " : ""}
+                      {period.reopen_reason ? `Reapertura: ${period.reopen_reason}` : ""}
+                    </p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Cierre anual en moneda base ({baseCurrency})</CardTitle>
+          <p className="text-xs text-muted-foreground">Previsualiza el asiento de cierre de ingresos, costos y gastos hacia patrimonio antes de contabilizarlo.</p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {canEdit ? (
+            <form action={previewCloseForm.submit} className="flex flex-wrap items-end gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="close-year">Año fiscal</Label>
+                <Input id="close-year" name="fiscal_year" type="number" min={2000} max={2099} value={selectedYear} onChange={(e) => setSelectedYear(e.target.value)} required />
+              </div>
+              <div className="min-w-64 space-y-1">
+                <Label htmlFor="close-result-account">Cuenta de resultado acumulado (Patrimonio)</Label>
+                <Select name="result_account_id" value={resultAccountId} onValueChange={setResultAccountId}>
+                  <SelectTrigger id="close-result-account"><SelectValue placeholder="Selecciona cuenta" /></SelectTrigger>
+                  <SelectContent>
+                    {equityAccounts.map((acc) => (
+                      <SelectItem key={acc.id} value={acc.id}>{acc.code} · {acc.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button type="submit" size="sm" variant="outline" disabled={previewCloseForm.pending || !resultAccountId}>Vista previa</Button>
+            </form>
+          ) : (
+            <p className="text-sm text-muted-foreground">Tu rol solo permite consultar los períodos; el cierre anual lo ejecuta finanzas.</p>
+          )}
+
+          {preview ? (
+            <div className="space-y-3 rounded-lg border p-4 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>Ejercicio {preview.fiscal_year} ({fmtDate(preview.starts_on)} – {fmtDate(preview.ends_on)})</span>
+                <Badge variant={preview.can_close ? "default" : "destructive"}>{preview.can_close ? "Listo para cerrar" : "Con bloqueos"}</Badge>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-3">
+                <p>Ingresos: <b>{fmtMoney(preview.total_income, baseCurrency)}</b></p>
+                <p>Costos y gastos: <b>{fmtMoney(preview.total_expense, baseCurrency)}</b></p>
+                <p>Resultado neto: <b>{fmtMoney(preview.net_income, baseCurrency)}</b></p>
+              </div>
+              {preview.blocking_reasons.length > 0 ? (
+                <ul className="list-disc pl-5 text-xs text-destructive">
+                  {preview.blocking_reasons.map((reason) => <li key={reason}>{reason}</li>)}
+                </ul>
+              ) : null}
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b text-left">
+                    <th className="p-1.5">Cuenta</th><th className="p-1.5">Detalle</th><th className="p-1.5 text-right">Débito</th><th className="p-1.5 text-right">Crédito</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {preview.lines.map((line, index) => (
+                    <tr key={`${line.account_id}-${index}`} className="border-b">
+                      <td className="p-1.5">{line.code} · {line.name}</td>
+                      <td className="p-1.5">{line.memo}</td>
+                      <td className="p-1.5 text-right">{line.debit > 0 ? fmtMoney(line.debit, baseCurrency) : ""}</td>
+                      <td className="p-1.5 text-right">{line.credit > 0 ? fmtMoney(line.credit, baseCurrency) : ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {canEdit && preview.can_close ? (
+                <form action={executeCloseForm.submit} className="flex flex-wrap items-end gap-3 border-t pt-3">
+                  <input type="hidden" name="fiscal_year" value={preview.fiscal_year} />
+                  <input type="hidden" name="result_account_id" value={resultAccountId} />
+                  <div className="min-w-64 space-y-1">
+                    <Label htmlFor="year-close-reason">Motivo del cierre anual</Label>
+                    <Input id="year-close-reason" name="reason" placeholder="Cierre definitivo del ejercicio" required />
+                  </div>
+                  <label className="flex items-center gap-2 pb-2 text-xs">
+                    <input type="checkbox" name="close_open_periods" value="true" />
+                    <span>Cerrar también períodos abiertos ({preview.open_periods_count})</span>
+                  </label>
+                  <Button type="submit" size="sm" disabled={executeCloseForm.pending}>Ejecutar cierre anual</Button>
+                </form>
+              ) : null}
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Centros de costo ({costCenters.length})</CardTitle></CardHeader>
+        <CardContent className="space-y-4 text-sm">
+          {canEdit ? (
+            <form action={createCostCenterForm.submit} className="flex flex-wrap items-end gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="cc-name">Nombre</Label>
+                <Input id="cc-name" name="name" placeholder="Ventas / Taller" required />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="cc-budget">Presupuesto (opcional)</Label>
+                <Input id="cc-budget" name="budget" type="number" min="0" step="0.01" />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="cc-currency">Moneda</Label>
+                <Select name="currency" defaultValue={baseCurrency}>
+                  <SelectTrigger id="cc-currency"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="DOP">DOP</SelectItem>
+                    <SelectItem value="USD">USD</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button type="submit" size="sm" disabled={createCostCenterForm.pending}>Crear centro de costo</Button>
+            </form>
+          ) : null}
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {costCenters.map((cc) => (
+              <li key={cc.id} className="flex items-center justify-between gap-2 rounded-lg border p-2">
+                <span>
+                  {cc.name}
+                  {cc.budget !== null ? ` · ${fmtMoney(cc.budget, cc.currency)}` : ""}
+                  {cc.is_active ? "" : " · inactivo"}
+                </span>
+                {canEdit ? (
+                  <form action={toggleCostCenterForm.submit}>
+                    <input type="hidden" name="cost_center_id" value={cc.id} />
+                    <input type="hidden" name="is_active" value={String(!cc.is_active)} />
+                    <Button type="submit" size="sm" variant="outline" disabled={toggleCostCenterForm.pending}>
+                      {cc.is_active ? "Desactivar" : "Activar"}
+                    </Button>
+                  </form>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

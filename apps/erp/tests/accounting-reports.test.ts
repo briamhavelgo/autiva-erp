@@ -245,4 +245,26 @@ describe("accounting reports", () => {
     ], { structure: "detailed" });
     expect(income.rows.find((row) => row.label === "Costo de ventas")?.amount).toBe(400);
   });
+
+  it("calcula variación de capital y comparación entre dos períodos", async () => {
+    const { buildEquityChangesStatement, compareMetric } = await import("@/lib/accounting-reports");
+    const eq = buildEquityChangesStatement(
+      accounts,
+      [
+        { accountId: "income", debit: "0", credit: "500" },
+        { accountId: "expense", debit: "200", credit: "0" },
+        { accountId: "equity", debit: "0", credit: "100" }
+      ],
+      [
+        { accountId: "equity", debit: "0", credit: "1000" }
+      ]
+    );
+    expect(eq.openingEquity).toBe(1000);
+    expect(eq.netIncome).toBe(300);
+    expect(eq.directTotal).toBe(100);
+    expect(eq.closingEquity).toBe(1400);
+
+    expect(compareMetric(150, 100)).toEqual({ current: 150, previous: 100, delta: 50, deltaPct: 50 });
+    expect(compareMetric(150, 0)).toEqual({ current: 150, previous: 0, delta: 150, deltaPct: null });
+  });
 });

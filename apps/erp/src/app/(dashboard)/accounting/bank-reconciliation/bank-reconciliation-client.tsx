@@ -187,6 +187,7 @@ export function BankReconciliationClient({
         </Card>
       ) : null}
 
+      {canEdit ? (
       <Card>
         <CardHeader><CardTitle>Importar extracto bancario (CSV)</CardTitle></CardHeader>
         <CardContent>
@@ -217,6 +218,7 @@ export function BankReconciliationClient({
           </form>
         </CardContent>
       </Card>
+      ) : null}
 
       <Card>
         <CardHeader><CardTitle>Importaciones recientes</CardTitle></CardHeader>
@@ -230,7 +232,7 @@ export function BankReconciliationClient({
               </div>
               <div className="flex items-center gap-2">
                 <Badge variant={imp.status === "reversed" ? "destructive" : "outline"}>{STATUS_LABELS[imp.status] ?? imp.status}</Badge>
-                {imp.status !== "reversed" ? (
+                {canEdit && imp.status !== "reversed" ? (
                   <form action={reverseAction.submit} className="flex items-center gap-2">
                     <input type="hidden" name="import_id" value={imp.id} />
                     <Input name="reversal_reason" placeholder="Motivo reverso" className="h-8 w-40" required />
@@ -263,7 +265,7 @@ export function BankReconciliationClient({
                   <Badge variant="outline">{STATUS_LABELS[line.status] ?? line.status}</Badge>
                 </div>
               </div>
-              {line.status === "unmatched" ? (
+              {canEdit && line.status === "unmatched" ? (
                 <div className="flex flex-wrap gap-2">
                   {line.candidates.length > 0 ? (
                     <form action={matchAction.submit} className="flex flex-wrap items-center gap-2">
@@ -283,7 +285,7 @@ export function BankReconciliationClient({
                     <Input name="review_note" placeholder="Motivo descarte" className="h-8 w-44" required />
                     <Button type="submit" size="sm" variant="outline" disabled={discardAction.pending}>Descartar</Button>
                   </form>
-                  {canEdit && (line.debitCents > 0 || line.creditCents > 0) ? (
+                  {line.debitCents > 0 || line.creditCents > 0 ? (
                     <form action={chargeCreditAction.submit} className="flex flex-wrap items-center gap-2">
                       <input type="hidden" name="line_id" value={line.id} />
                       <select name="concept_id" className="h-8 rounded-md border bg-background px-2 text-xs" defaultValue="__none">
