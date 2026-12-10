@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(22);
+select plan(30);
 
 insert into public.dealers (id, name, slug, status)
 values ('f2000000-0000-4000-8000-000000000001', 'Petty Cash Dealer', 'petty-cash-dealer', 'active');
@@ -251,6 +251,103 @@ select is(
   (select count(*) from public.journal_entries where dealer_id = 'f2000000-0000-4000-8000-000000000001' and source_type like 'petty_cash%' and status = 'draft'),
   0::bigint,
   'no petty cash journal entry is left in draft'
+);
+
+-- 16-22: formalizar un vale con factura 606 (antes fallaba por columnas inexistentes)
+insert into public.accounting_accounts (id, dealer_id, code, name, type)
+values ('f2000000-0000-4000-8000-000000000056', 'f2000000-0000-4000-8000-000000000001', '210101', 'Cuentas por pagar proveedores', 'liability');
+
+insert into public.accounting_posting_rules (dealer_id, event_type, role, account_id)
+values ('f2000000-0000-4000-8000-000000000001', 'supplier_payment_withholding', 'accounts_payable', 'f2000000-0000-4000-8000-000000000056');
+
+insert into public.suppliers (id, dealer_id, name)
+values ('f2000000-0000-4000-8000-000000000301', 'f2000000-0000-4000-8000-000000000001', 'Proveedor 606 caja chica');
+
+insert into public.supplier_tax_documents (
+  id, dealer_id, supplier_id, supplier_name, supplier_document_type, supplier_document_enc,
+  supplier_document_hash, ncf, issue_date, expense_type, amount_goods, source_file_path,
+  source_mime, currency, exchange_rate, default_payment_form, created_by
+) values (
+  'f2000000-0000-4000-8000-000000000501', 'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000301',
+  'Proveedor 606 caja chica', 1, 'enc-pc-606', 'hash-pc-606', 'B0100000901', current_date, 2, 600,
+  'f2000000-0000-4000-8000-000000000001/606/pc-606.pdf', 'application/pdf', 'DOP', 1, 1, 'f2000000-0000-4000-8000-000000000011'
+);
+
+insert into public.payables (id, dealer_id, supplier_id, description, amount, currency, status, supplier_tax_document_id)
+values ('f2000000-0000-4000-8000-000000000401', 'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000301', 'Factura 606 caja chica', 600, 'DOP', 'open', 'f2000000-0000-4000-8000-000000000501');
+
+select lives_ok(
+  $$select public.create_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_boxes where cash_box_id = 'f2000000-0000-4000-8000-000000000102'),
+    600, current_date, 'Proveedor 606 caja chica', 'Pago de factura con NCF'
+  )$$,
+  'a disbursement for a 606 invoice is created'
+);
+
+select lives_ok(
+  $$select public.formalize_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' and description = 'Pago de factura con NCF'),
+    'supplier_606', null, null, 'f2000000-0000-4000-8000-000000000401'
+  )$$,
+  'formalizing a disbursement against a 606 payable succeeds'
+);
+
+select ok(
+  (select d.status = 'formalized' and d.formalization_kind = 'supplier_606'
+     and d.payable_id = 'f2000000-0000-4000-8000-000000000401'
+     and d.supplier_tax_document_id = 'f2000000-0000-4000-8000-000000000501'
+   from public.petty_cash_disbursements d where d.dealer_id = 'f2000000-0000-4000-8000-000000000001' and d.description = 'Pago de factura con NCF'),
+  'the disbursement is formalized and linked to the payable and its 606 document'
+);
+
+select ok(
+  (select p.status = 'paid' from public.payables p where p.id = 'f2000000-0000-4000-8000-000000000401')
+  and (select count(*) = 1 from public.supplier_tax_document_payments e
+       where e.document_id = 'f2000000-0000-4000-8000-000000000501' and e.paid_at = current_date and e.amount_paid = 600 and e.payment_id is not null),
+  'the 606 payable is settled with one fiscal payment row linked to its payment'
+);
+
+-- Un solo asiento: acredita la caja chica, debita cuentas por pagar y queda contabilizado.
+select ok(
+  (select count(*) = 1 and bool_and(j.status = 'posted')
+   from public.journal_entries j
+   where j.dealer_id = 'f2000000-0000-4000-8000-000000000001' and j.source_type = 'supplier_tax_payment'
+     and j.source_id = (select e.id from public.supplier_tax_document_payments e where e.document_id = 'f2000000-0000-4000-8000-000000000501'))
+  and (select sum(l.credit) = 600 and sum(l.debit) = 600
+       and bool_or(l.account_id = 'f2000000-0000-4000-8000-000000000051' and l.credit = 600)
+       and bool_or(l.account_id = 'f2000000-0000-4000-8000-000000000056' and l.debit = 600)
+       from public.journal_entries j join public.journal_lines l on l.entry_id = j.id
+       where j.dealer_id = 'f2000000-0000-4000-8000-000000000001' and j.source_type = 'supplier_tax_payment'
+         and j.source_id = (select e.id from public.supplier_tax_document_payments e where e.document_id = 'f2000000-0000-4000-8000-000000000501')),
+  'the 606 payment leaves one posted entry: debit payables, credit the petty cash account'
+);
+
+select is(
+  (select count(*) from public.journal_entries j
+   where j.dealer_id = 'f2000000-0000-4000-8000-000000000001' and j.source_type = 'payment_supplier'
+     and j.source_id = (select e.payment_id from public.supplier_tax_document_payments e where e.document_id = 'f2000000-0000-4000-8000-000000000501')),
+  0::bigint,
+  'the payments row does not queue a second entry for the same 606 payment'
+);
+
+select lives_ok(
+  $$select public.create_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_boxes where cash_box_id = 'f2000000-0000-4000-8000-000000000102'),
+    100, current_date, 'Proveedor 606 caja chica', 'Segundo pago de la misma factura'
+  )$$,
+  'a second disbursement is created'
+);
+
+select throws_ok(
+  $$select public.formalize_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' and description = 'Segundo pago de la misma factura'),
+    'supplier_606', null, null, 'f2000000-0000-4000-8000-000000000401'
+  )$$,
+  '23514', 'La cuenta por pagar 606 no existe o no está abierta', 'an already settled 606 payable cannot be paid again from petty cash'
 );
 
 select * from finish();

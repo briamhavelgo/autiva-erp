@@ -210,7 +210,8 @@ export function PettyCashClient({
                 </div>
                 <div className="flex items-center gap-2">
                   <Badge variant="outline">{DISBURSEMENT_STATUS[d.status] ?? d.status}</Badge>
-                  {(d.status === "formalized" || d.status === "replenished") ? (
+                  {/* El asiento de un vale con 606 es el pago a proveedor (origen supplier_tax_payment): se consulta en Asientos. */}
+                  {(d.status === "formalized" || d.status === "replenished") && d.formalizationKind !== "supplier_606" ? (
                     <Button asChild size="sm" variant="ghost">
                       <Link href={`/accounting/petty-cash?source_type=petty_cash_disbursement&source_id=${d.id}`}>Ver asiento</Link>
                     </Button>

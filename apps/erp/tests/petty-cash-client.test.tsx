@@ -50,3 +50,46 @@ describe("PettyCashClient · pago de la reposición", () => {
     expect(html).not.toContain("Banreservas Dólares (USD)");
   });
 });
+
+function renderDisbursements(kinds: Array<string | null>) {
+  return renderToStaticMarkup(
+    <PettyCashClient
+      canEdit
+      currentUserId="user-1"
+      boxes={[]}
+      cashBoxOptions={[]}
+      profileOptions={[]}
+      disbursements={kinds.map((kind, index) => ({
+        id: `disb-${index}`,
+        pettyCashBoxId: "box-1",
+        date: "2026-12-10",
+        amount: 2500,
+        returnedAmount: 0,
+        netAmount: 2500,
+        currency: "DOP",
+        beneficiary: `Beneficiario ${index}`,
+        description: "Vale formalizado",
+        status: "formalized",
+        formalizationKind: kind
+      }))}
+      replenishments={[]}
+      conceptOptions={[]}
+      accountOptions={[]}
+      payable606Options={[]}
+      bankOptions={[]}
+    />
+  );
+}
+
+describe("PettyCashClient · Ver asiento", () => {
+  it("ofrece el asiento de un gasto menor formalizado", () => {
+    expect(renderDisbursements(["minor_expense"])).toContain("source_type=petty_cash_disbursement&amp;source_id=disb-0");
+  });
+
+  it("no ofrece un enlace vacío para un vale formalizado con 606 (su asiento es el pago al proveedor)", () => {
+    const html = renderDisbursements(["supplier_606"]);
+
+    expect(html).toContain("Vale formalizado");
+    expect(html).not.toContain("Ver asiento");
+  });
+});
