@@ -274,7 +274,12 @@ export const executePaymentRequestAction = withPermission("finance", async (form
     p_reference: reference,
     p_exchange_rate: exchangeRate
   });
-  if (error) return { error: error.message };
+  if (error) {
+    if (method === "check" && error.message.includes("transactions_bank_check_number_unique")) {
+      return { error: `El cheque N.º ${reference} ya existe en esta cuenta (un cheque anulado conserva su número)` };
+    }
+    return { error: error.message };
+  }
 
   await logAudit({
     action: "update",

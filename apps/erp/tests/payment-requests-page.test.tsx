@@ -124,4 +124,20 @@ describe("PaymentRequestsClient", () => {
     expect(html).toContain("Aprobar");
     expect(html).toContain("Rechazar");
   });
+
+  it("muestra el monto de la solicitud con centavos", () => {
+    const html = renderToStaticMarkup(
+      createElement(PaymentRequestsClient, {
+        ...sharedProps,
+        requests: [{ ...baseRequests[0]!, amount: 1234.56 }],
+        canEdit: true,
+        canApprove: false,
+        canConfigurePolicy: false,
+        currentUserId: "user-finance"
+      })
+    );
+
+    expect(html).toContain("1,234.56");
+    expect(html).not.toContain("RD$1,235");
+  });
 });

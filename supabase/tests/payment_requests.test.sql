@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(19);
+select plan(20);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -168,6 +168,15 @@ select throws_ok(
     current_setting('autiva.req_cash')::uuid, 'check', current_date, null, 'CHQ-1002', null
   )$$,
   '23514', null, 'already-paid payment request cannot be executed twice'
+);
+
+-- 7b: el egreso manual pagado con cheque queda como documento tipo cheque, con su número
+select is(
+  (select t.document_kind || ':' || coalesce(t.document_number, '')
+   from public.payment_requests r join public.transactions t on t.id = r.transaction_id
+   where r.id = current_setting('autiva.req_cash')::uuid),
+  'check:CHQ-1001',
+  'cash_expense paid by check creates a check document with its number'
 );
 
 -- 8: Anti-autoaprobación incluso para owner

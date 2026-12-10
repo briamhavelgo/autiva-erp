@@ -158,4 +158,18 @@ describe("payment request actions", () => {
       p_exchange_rate: null
     });
   });
+
+  it("explica que el número de cheque ya existe en la cuenta", async () => {
+    mocks.adminRpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'duplicate key value violates unique constraint "transactions_bank_check_number_unique"' }
+    });
+
+    expect(await executePaymentRequestAction({}, form({
+      request_id: UUID_1,
+      method: "check",
+      reference: "CHQ-401"
+    }))).toEqual({ error: "El cheque N.º CHQ-401 ya existe en esta cuenta (un cheque anulado conserva su número)" });
+    expect(mocks.logAudit).not.toHaveBeenCalled();
+  });
 });
