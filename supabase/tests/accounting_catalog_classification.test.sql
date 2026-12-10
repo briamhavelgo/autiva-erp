@@ -1,5 +1,5 @@
 begin;
-select plan(10);
+select plan(12);
 
 insert into public.dealers (id, name, slug, status)
 values ('e8111111-1111-4111-8111-000000000001', 'Catalog Part 2', 'catalog-part-2', 'active');
@@ -93,6 +93,25 @@ select throws_ok(
 select ok(
   not has_function_privilege('authenticated', 'public.clone_accounting_account(uuid, uuid, uuid, text, text)', 'EXECUTE'),
   'authenticated cannot execute clone_accounting_account directly'
+);
+
+-- Una cuenta nueva de activo o pasivo nace corriente, sin importar el prefijo de su código
+-- (antes el relleno inicial marcaba como no corrientes los códigos 12, 15, 22 y 25).
+insert into public.accounting_accounts (dealer_id, code, name, type, group_key)
+values
+  ('e8111111-1111-4111-8111-000000000001', '1201', 'Cuentas por cobrar clientes', 'asset', 'asset'),
+  ('e8111111-1111-4111-8111-000000000001', '2201', 'ITBIS por pagar', 'liability', 'liability');
+
+select is(
+  (select is_current from public.accounting_accounts where dealer_id = 'e8111111-1111-4111-8111-000000000001' and code = '1201'),
+  true,
+  'a new receivables account (code 12xx) is current by default'
+);
+
+select is(
+  (select is_current from public.accounting_accounts where dealer_id = 'e8111111-1111-4111-8111-000000000001' and code = '2201'),
+  true,
+  'a new tax payable account (code 22xx) is current by default'
 );
 
 select * from finish();
