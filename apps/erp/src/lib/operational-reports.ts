@@ -4,6 +4,7 @@ import { readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 import { VEHICLE_SOURCE_LABELS } from "@/lib/format";
 import { VEHICLE_TRACKING_LABELS } from "@/lib/vehicle-tracking";
 import { toCsv } from "@/lib/csv";
+import { PAYABLES_AGING_HEADERS, PAYABLES_STATEMENT_HEADERS } from "@/lib/payables-reports";
 
 type SupabaseClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 type AdminSupabaseClient = ReturnType<typeof createSupabaseAdminClient>;
@@ -11,10 +12,12 @@ type AdminSupabaseClient = ReturnType<typeof createSupabaseAdminClient>;
 export const OPERATIONAL_REPORTS = {
   sales: { title: "Ventas", description: "Facturas emitidas y sus datos comerciales.", module: "sales", filename: "ventas.csv" },
   receivables: { title: "Cuentas por cobrar", description: "Saldo y vencimientos según el auxiliar de cuentas por cobrar.", module: "finance", filename: "cuentas-por-cobrar.csv" },
-  "receivables-aging": { title: "Antigüedad de saldos", description: "Antigüedad desde el inicio de cada CxC; el saldo aplicado es actual. No calcula mora ni intereses.", module: "finance", filename: "antiguedad-saldos.csv" },
+  "receivables-aging": { title: "Antigüedad de saldos", description: "Saldo pendiente por cuota según los días transcurridos desde su vencimiento; lo aplicado es actual. No calcula mora ni intereses.", module: "finance", filename: "antiguedad-saldos.csv" },
   "receivables-statement": { title: "Estado de cuenta", description: "Facturas, cuentas por cobrar, vencimientos y cobros en orden cronológico.", module: "finance", filename: "estado-de-cuenta.csv" },
   "receivables-receipts": { title: "Recibos y anticipos", description: "Pagos de CxC y anticipos de órdenes sin aplicar a una cuenta por cobrar.", module: "finance", filename: "recibos-anticipos.csv" },
   "receivables-by-client": { title: "Saldo por cliente", description: "Total, pagos aplicados y saldo por cliente y moneda.", module: "finance", filename: "saldo-por-cliente.csv" },
+  "payables-aging": { title: "Antigüedad de cuentas por pagar", description: "Saldo por proveedor y moneda según los días desde la fecha de cada cuenta por pagar. El saldo aplicado es el actual.", module: "finance", filename: "antiguedad-cuentas-por-pagar.csv" },
+  "payables-statement": { title: "Estado de cuenta del proveedor", description: "Cuentas por pagar, pagos, anticipos aplicados y retenciones de un proveedor en orden cronológico, con el saldo corriente; lista aparte los anticipos sin aplicar.", module: "finance", filename: "estado-de-cuenta-proveedor.csv" },
   inventory: { title: "Inventario propio", description: "Unidades propias y costos capitalizados validados.", module: "inventory", filename: "inventario-propio.csv" },
   consignments: { title: "Inventario en consignación", description: "Unidades de terceros, condiciones registradas y estado operativo.", module: "purchases", filename: "consignaciones.csv" },
   "cost-of-sales": { title: "Costo de venta", description: "Costo reconocido y margen almacenado por unidad; requiere lectura de finanzas.", module: "finance", filename: "costo-de-ventas.csv" },
@@ -28,10 +31,12 @@ export type OperationalReport = keyof typeof OPERATIONAL_REPORTS;
 export const OPERATIONAL_REPORT_HEADERS: Record<OperationalReport, readonly string[]> = {
   sales: ["Fecha", "NCF", "Factura", "Orden", "VIN", "Cliente", "Origen", "Modalidad", "Vendedor", "Moneda", "Neto", "Cargos", "ITBIS", "Total", "Estado"],
   receivables: ["Cliente", "Factura", "Deudor", "Fecha", "Vencimiento", "Moneda", "Total", "Aplicado", "Saldo", "Días de mora"],
-  "receivables-aging": ["Cliente", "Moneda", "0-30 días", "31-60 días", "61-90 días", "Más de 90 días", "Total"],
+  "receivables-aging": ["Cliente", "Moneda", "Por vencer", "1-30 días", "31-60 días", "61-90 días", "Más de 90 días", "Total"],
   "receivables-statement": ["Fecha", "Tipo", "Cliente", "Factura", "CxC", "Vencimiento", "Método", "Moneda", "Importe", "Débito", "Crédito", "Saldo", "Estado", "Aplicación"],
   "receivables-receipts": ["Fecha", "Cliente", "Factura", "CxC", "Método", "Moneda", "Importe", "ITBIS retenido", "Estado", "Aplicación"],
   "receivables-by-client": ["Cliente", "Moneda", "Total", "Aplicado", "Saldo", "Documentos"],
+  "payables-aging": PAYABLES_AGING_HEADERS,
+  "payables-statement": PAYABLES_STATEMENT_HEADERS,
   inventory: ["VIN", "Stock", "Marca", "Modelo", "Origen", "Fecha de ingreso", "Ubicación", "Estado", "Moneda", "Compra (referencia)", "Costo validado DOP", "Validación", "Sucursal"],
   consignments: ["VIN", "Propietario", "Recepción", "Valor pactado", "Moneda pactada", "Precio", "Moneda precio", "Comisión", "Estado", "Saldo propietario"],
   "cost-of-sales": ["VIN", "Factura", "Orden", "Fecha", "Tipo", "Costo DOP", "Estado del costo", "Versión de política", "Margen DOP"],
@@ -54,6 +59,8 @@ export interface ReportFilters {
   ncf?: string;
   customer?: string;
   customerId?: string;
+  /** Proveedor: filtro de los reportes de cuentas por pagar. */
+  supplierId?: string;
   vin?: string;
   owner?: string;
   /** Dealer aliado y responsable: filtros de los reportes de reservas y referidos. */
@@ -132,7 +139,8 @@ export interface ReceivablesAgingRow {
   id: string;
   customer: string;
   currency: string;
-  age_0_30: number;
+  age_current: number;
+  age_1_30: number;
   age_31_60: number;
   age_61_90: number;
   age_over_90: number;
@@ -256,7 +264,7 @@ export function toReceivablesCsv(rows: ReceivablesReportRow[]): string {
 export function toReceivablesAgingCsv(rows: ReceivablesAgingRow[]): string {
   return toCsv(
     OPERATIONAL_REPORT_HEADERS["receivables-aging"],
-    rows.map((row) => [row.customer, row.currency, row.age_0_30, row.age_31_60, row.age_61_90, row.age_over_90, row.balance_amount])
+    rows.map((row) => [row.customer, row.currency, row.age_current, row.age_1_30, row.age_31_60, row.age_61_90, row.age_over_90, row.balance_amount])
   );
 }
 
@@ -351,12 +359,13 @@ export function parseReportFilters(params: Record<string, string | string[] | un
   const status = firstValue(params.status)?.slice(0, 40);
   const currency = firstValue(params.currency);
   const customerId = firstValue(params.customerId);
-  const uuid = (key: "alliedDealerId" | "responsibleId") => {
+  const uuid = (key: "alliedDealerId" | "responsibleId" | "supplierId") => {
     const value = firstValue(params[key]);
     return value && UUID_RE.test(value) ? value : undefined;
   };
   const alliedDealerId = uuid("alliedDealerId");
   const responsibleId = uuid("responsibleId");
+  const supplierId = uuid("supplierId");
   return {
     from: validDate(firstValue(params.from)),
     to: validDate(firstValue(params.to)),
@@ -368,6 +377,7 @@ export function parseReportFilters(params: Record<string, string | string[] | un
     ...(customerId && UUID_RE.test(customerId) ? { customerId } : {}),
     ...(text("vin") ? { vin: text("vin") } : {}),
     ...(text("owner") ? { owner: text("owner") } : {}),
+    ...(supplierId ? { supplierId } : {}),
     ...(alliedDealerId ? { alliedDealerId } : {}),
     ...(responsibleId ? { responsibleId } : {})
   };
@@ -397,12 +407,34 @@ function receivableGroupId(receivable: ReceivableReportSource) {
   return receivable.customer_id ?? `unlinked:${receivable.id}`;
 }
 
+type AgingBucket = "age_current" | "age_1_30" | "age_31_60" | "age_61_90" | "age_over_90";
+
+function agingBucket(daysPastDue: number): AgingBucket {
+  if (daysPastDue <= 0) return "age_current";
+  if (daysPastDue <= 30) return "age_1_30";
+  if (daysPastDue <= 60) return "age_31_60";
+  if (daysPastDue <= 90) return "age_61_90";
+  return "age_over_90";
+}
+
+/**
+ * Antigüedad de saldos contada desde el vencimiento de cada cuota: cada cuota pendiente
+ * aporta su saldo (monto - aplicado) al tramo que le corresponde por días vencidos al corte.
+ * Lo que la CxC debe y no está cubierto por cuotas (por ejemplo, una CxC sin plan de cuotas)
+ * se mide desde el inicio de la CxC porque no tiene otra fecha de vencimiento.
+ */
 export function groupReceivablesAging(
   receivables: readonly ReceivableReportSource[],
-  amortizations: readonly Pick<ReceivableAmortizationSource, "receivable_id" | "paid_amount">[],
+  amortizations: readonly Pick<ReceivableAmortizationSource, "receivable_id" | "paid_amount" | "due_date" | "amount" | "status">[],
   asOf: string
 ): ReceivablesAgingRow[] {
   const appliedById = appliedByReceivable(amortizations);
+  const installmentsById = new Map<string, typeof amortizations[number][]>();
+  for (const amortization of amortizations) {
+    const list = installmentsById.get(amortization.receivable_id) ?? [];
+    list.push(amortization);
+    installmentsById.set(amortization.receivable_id, list);
+  }
   const cutoff = Date.parse(`${asOf}T00:00:00.000Z`);
   const groups = new Map<string, ReceivablesAgingRow>();
 
@@ -414,7 +446,6 @@ export function groupReceivablesAging(
     const balance = total - applied;
     if (balance === 0) continue;
 
-    const daysOld = Math.floor((cutoff - started) / 86_400_000);
     const key = `${receivableGroupId(receivable)}:${receivable.currency}`;
     let group = groups.get(key);
     if (!group) {
@@ -422,7 +453,8 @@ export function groupReceivablesAging(
         id: key,
         customer: receivable.customer,
         currency: receivable.currency,
-        age_0_30: 0,
+        age_current: 0,
+        age_1_30: 0,
         age_31_60: 0,
         age_61_90: 0,
         age_over_90: 0,
@@ -433,16 +465,31 @@ export function groupReceivablesAging(
       groups.set(key, group);
     }
 
-    if (daysOld <= 30) group.age_0_30 = fromCents(moneyCents(group.age_0_30) + balance);
-    else if (daysOld <= 60) group.age_31_60 = fromCents(moneyCents(group.age_31_60) + balance);
-    else if (daysOld <= 90) group.age_61_90 = fromCents(moneyCents(group.age_61_90) + balance);
-    else group.age_over_90 = fromCents(moneyCents(group.age_over_90) + balance);
+    const add = (bucket: AgingBucket, cents: number) => {
+      group[bucket] = fromCents(moneyCents(group[bucket]) + cents);
+      group.balance_amount = fromCents(moneyCents(group.balance_amount) + cents);
+    };
+
+    let covered = 0;
+    for (const installment of installmentsById.get(receivable.id) ?? []) {
+      if (installment.status !== "pending" && installment.status !== "overdue") continue;
+      const remaining = moneyCents(installment.amount) - moneyCents(installment.paid_amount);
+      if (remaining <= 0) continue;
+      const due = Date.parse(`${installment.due_date}T00:00:00.000Z`);
+      if (!Number.isFinite(due)) continue;
+      add(agingBucket(Math.floor((cutoff - due) / 86_400_000)), remaining);
+      covered += remaining;
+    }
+    const uncovered = balance - covered;
+    if (uncovered > 0) add(agingBucket(Math.floor((cutoff - started) / 86_400_000)), uncovered);
+
     group.total_amount = fromCents(moneyCents(group.total_amount) + total);
     group.applied_amount = fromCents(moneyCents(group.applied_amount) + applied);
-    group.balance_amount = fromCents(moneyCents(group.balance_amount) + balance);
   }
 
-  return [...groups.values()].sort((left, right) => left.customer.localeCompare(right.customer) || left.currency.localeCompare(right.currency));
+  return [...groups.values()]
+    .filter((group) => group.balance_amount !== 0)
+    .sort((left, right) => left.customer.localeCompare(right.customer) || left.currency.localeCompare(right.currency));
 }
 
 export function summarizeReceivablesByClient(
@@ -997,8 +1044,43 @@ export async function fetchConsignmentsReport(supabase: SupabaseClient, dealerId
     return query.range(from, to);
   });
 
+  const consignmentIds = consignments.map((c) => c.id);
+  const settlementByConsignment = new Map<string, { id: string; owner_amount: number }>();
+  for (let i = 0; i < consignmentIds.length; i += 200) {
+    const chunk = consignmentIds.slice(i, i + 200);
+    const { data: settlements, error: settlementError } = await supabase
+      .from("consignment_settlements")
+      .select("id, consignment_id, owner_amount")
+      .eq("dealer_id", dealerId)
+      .neq("status", "void")
+      .in("consignment_id", chunk);
+    if (settlementError) throw new Error("No se pudieron leer las liquidaciones de consignación.");
+    for (const s of settlements ?? []) {
+      settlementByConsignment.set(s.consignment_id, { id: s.id, owner_amount: Number(s.owner_amount) });
+    }
+  }
+  const settlementIds = [...settlementByConsignment.values()].map((s) => s.id);
+  const paidBySettlement = new Map<string, number>();
+  for (let i = 0; i < settlementIds.length; i += 200) {
+    const chunk = settlementIds.slice(i, i + 200);
+    const { data: payments, error: paymentError } = await supabase
+      .from("consignment_settlement_payments")
+      .select("settlement_id, amount")
+      .eq("dealer_id", dealerId)
+      .eq("status", "active")
+      .in("settlement_id", chunk);
+    if (paymentError) throw new Error("No se pudieron leer los pagos de consignación.");
+    for (const p of payments ?? []) {
+      paidBySettlement.set(p.settlement_id, (paidBySettlement.get(p.settlement_id) ?? 0) + Number(p.amount));
+    }
+  }
+
   const rows = consignments.map((consignment) => {
     const vehicle = firstRelation(consignment.vehicles);
+    const settlement = settlementByConsignment.get(consignment.id);
+    const ownerBalance = settlement
+      ? Math.max(0, Math.round((settlement.owner_amount - (paidBySettlement.get(settlement.id) ?? 0)) * 100) / 100)
+      : null;
     return {
       id: consignment.id,
       vin: vehicle?.vin ?? "",
@@ -1010,7 +1092,7 @@ export async function fetchConsignmentsReport(supabase: SupabaseClient, dealerId
       price_currency: vehicle?.list_currency ?? consignment.agreed_currency,
       commission_amount: consignment.commission_amount,
       status: consignment.status,
-      owner_balance_amount: null
+      owner_balance_amount: ownerBalance
     };
   });
 

@@ -1,0 +1,354 @@
+create extension if not exists pgtap with schema extensions;
+
+begin;
+select plan(30);
+
+insert into public.dealers (id, name, slug, status)
+values ('f2000000-0000-4000-8000-000000000001', 'Petty Cash Dealer', 'petty-cash-dealer', 'active');
+
+insert into auth.users (
+  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+  confirmation_token, recovery_token, email_change_token_new, email_change,
+  phone_change_token, email_change_token_current, reauthentication_token,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+) values
+  ('00000000-0000-0000-0000-000000000000', 'f2000000-0000-4000-8000-000000000011', 'authenticated', 'authenticated', 'custodian@pc.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"Custodian"}', now(), now()),
+  ('00000000-0000-4000-8000-000000000000', 'f2000000-0000-4000-8000-000000000012', 'authenticated', 'authenticated', 'supervisor@pc.test', '', now(), '', '', '', '', '', '', '', '{"provider":"email","providers":["email"]}', '{"full_name":"Supervisor"}', now(), now());
+
+select set_config('autiva.bypass_profile_trigger', 'true', true);
+update public.profiles
+set dealer_id = 'f2000000-0000-4000-8000-000000000001',
+    role = case id when 'f2000000-0000-4000-8000-000000000011' then 'finance'::public.user_role else 'owner'::public.user_role end
+where id in ('f2000000-0000-4000-8000-000000000011', 'f2000000-0000-4000-8000-000000000012');
+select set_config('autiva.bypass_profile_trigger', 'false', true);
+
+insert into public.dealer_accounting_profiles
+  (dealer_id, version, status, legal_name, document_number, framework_code, framework_name, effective_from, approved_at, approver_name, approver_function, evidence_reference)
+values ('f2000000-0000-4000-8000-000000000001', 1, 'active', 'Petty Cash Dealer', '000000002', 'niif_pymes', 'NIIF para Pymes', current_date, now(), 'QA', 'QA', 'test');
+
+insert into public.accounting_accounts (id, dealer_id, code, name, type)
+values
+  ('f2000000-0000-4000-8000-000000000051', 'f2000000-0000-4000-8000-000000000001', '110102', 'Caja Chica DOP', 'asset'::public.accounting_account_type),
+  ('f2000000-0000-4000-8000-000000000052', 'f2000000-0000-4000-8000-000000000001', '110201', 'Banco DOP', 'asset'::public.accounting_account_type),
+  ('f2000000-0000-4000-8000-000000000053', 'f2000000-0000-4000-8000-000000000001', '520101', 'Gastos menores', 'expense'::public.accounting_account_type);
+
+insert into public.accounting_periods (dealer_id, name, starts_on, ends_on)
+values (
+  'f2000000-0000-4000-8000-000000000001',
+  to_char(current_date, 'YYYY-MM'),
+  date_trunc('month', current_date)::date,
+  (date_trunc('month', current_date) + interval '1 month - 1 day')::date
+);
+
+insert into public.bank_accounts (id, dealer_id, name, currency, accounting_account_id, balance, is_active)
+values ('f2000000-0000-4000-8000-000000000101', 'f2000000-0000-4000-8000-000000000001', 'Banco Principal', 'DOP', 'f2000000-0000-4000-8000-000000000052', 50000, true);
+
+insert into public.cash_boxes (id, dealer_id, name, currency, accounting_account_id, balance, opening_balance, is_active, open_at)
+values
+  ('f2000000-0000-4000-8000-000000000102', 'f2000000-0000-4000-8000-000000000001', 'Caja Chica Admin', 'DOP', 'f2000000-0000-4000-8000-000000000051', 10000, 10000, true, now()),
+  ('f2000000-0000-4000-8000-000000000103', 'f2000000-0000-4000-8000-000000000001', 'Caja Sin Cuenta', 'DOP', null, 5000, 5000, true, now());
+
+-- 1: Seguridad service_role
+select set_config('request.jwt.claim.role', 'authenticated', true);
+select throws_ok(
+  $$select public.configure_petty_cash_box(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    'f2000000-0000-4000-8000-000000000102', 'f2000000-0000-4000-8000-000000000011',
+    'f2000000-0000-4000-8000-000000000012', 10000, 2000, 3000, true
+  )$$,
+  '42501', null, 'authenticated caller cannot call configure_petty_cash_box'
+);
+
+-- 2: Caja sin cuenta contable rechazada
+select set_config('request.jwt.claim.role', 'service_role', true);
+select throws_ok(
+  $$select public.configure_petty_cash_box(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012',
+    'f2000000-0000-4000-8000-000000000103', 'f2000000-0000-4000-8000-000000000011',
+    'f2000000-0000-4000-8000-000000000012', 5000, null, null, true
+  )$$,
+  '23514', null, 'cash box without accounting_account_id cannot be configured as petty cash'
+);
+
+-- 3: Configurar caja chica válida
+select lives_ok(
+  $$select public.configure_petty_cash_box(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012',
+    'f2000000-0000-4000-8000-000000000102', 'f2000000-0000-4000-8000-000000000011',
+    'f2000000-0000-4000-8000-000000000012', 10000, 2000, 3000, true
+  )$$,
+  'valid petty cash box is configured'
+);
+
+-- 4: Tope por desembolso rechazado
+select throws_ok(
+  $$select public.create_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_boxes where cash_box_id = 'f2000000-0000-4000-8000-000000000102'),
+    2500, current_date, 'Mensajero', 'Exceso de tope'
+  )$$,
+  '23514', null, 'disbursement exceeding max_disbursement_amount is rejected'
+);
+
+-- 5-6: Vale + devolución de sobrante
+select lives_ok(
+  $$select public.create_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_boxes where cash_box_id = 'f2000000-0000-4000-8000-000000000102'),
+    1500, current_date, 'Mensajero', 'Compra papelería'
+  )$$,
+  'valid disbursement is created'
+);
+
+select lives_ok(
+  $$select public.return_petty_cash_surplus(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    300
+  )$$,
+  'surplus return succeeds'
+);
+
+select is(
+  (select net_amount from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+  1200.00::numeric,
+  'net_amount reflects amount minus returned_amount'
+);
+
+-- 8a: la cuenta del gasto debe ser de tipo gasto (no una cuenta de activo)
+select throws_ok(
+  $$select public.formalize_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    'minor_expense', null, 'f2000000-0000-4000-8000-000000000052', null
+  )$$,
+  '23514', 'La cuenta del gasto debe ser de tipo gasto. Elige otra cuenta o un concepto cuya cuenta sea de gasto', 'formalizing against a non-expense account is rejected'
+);
+
+insert into public.accounting_accounts (id, dealer_id, code, name, type)
+values ('f2000000-0000-4000-8000-000000000054', 'f2000000-0000-4000-8000-000000000001', '410101', 'Ingresos de vehículos', 'income');
+
+insert into public.transaction_concepts (id, dealer_id, name, scope, direction, account_id)
+values ('f2000000-0000-4000-8000-000000000055', 'f2000000-0000-4000-8000-000000000001', 'Concepto de ingreso', 'gasto', 'salida', 'f2000000-0000-4000-8000-000000000054');
+
+select throws_ok(
+  $$select public.formalize_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011', (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    'minor_expense', 'f2000000-0000-4000-8000-000000000055', null, null
+  )$$,
+  '23514', 'La cuenta del gasto debe ser de tipo gasto. Elige otra cuenta o un concepto cuya cuenta sea de gasto',
+  'a concept linked to income is rejected by the expense account guard'
+);
+
+select throws_ok(
+  $$select public.post_petty_cash_journal_entry(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011', current_date,
+    'petty_cash_disbursement', (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1), 'USD without exchange rate',
+    'USD', 'f2000000-0000-4000-8000-000000000053', 'f2000000-0000-4000-8000-000000000051', 100
+  )$$,
+  '23514', 'La contabilización directa de caja chica solo admite DOP; no hay tasa de cambio configurada',
+  'direct USD posting is rejected instead of using exchange rate 1'
+);
+
+update public.accounting_periods set status = 'closed' where dealer_id = 'f2000000-0000-4000-8000-000000000001';
+
+select throws_ok(
+  $$select public.formalize_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011', (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1), 'minor_expense', null, 'f2000000-0000-4000-8000-000000000053', null
+  )$$,
+  '23514', 'No hay un período contable abierto para la fecha del movimiento', 'a closed period rejects formalization'
+);
+
+select ok(
+  (select status = 'pending_formalization' and formalized_at is null
+   from public.petty_cash_disbursements where id = (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1))
+  and not exists (select 1 from public.journal_entries where dealer_id = 'f2000000-0000-4000-8000-000000000001' and source_type = 'petty_cash_disbursement'),
+  'closed formalization and rejected USD posting leave no journal or status change'
+);
+
+update public.accounting_periods set status = 'open' where dealer_id = 'f2000000-0000-4000-8000-000000000001';
+
+-- Formalización como gasto menor
+select lives_ok(
+  $$select public.formalize_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    'minor_expense', null, 'f2000000-0000-4000-8000-000000000053', null
+  )$$,
+  'formalize_petty_cash_disbursement posts minor expense journal entry'
+);
+
+-- 9-10: Solicitud de reposición y segregación estricta de aprobación
+select lives_ok(
+  $$select public.request_petty_cash_replenishment(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_boxes where cash_box_id = 'f2000000-0000-4000-8000-000000000102')
+  )$$,
+  'replenishment request is created'
+);
+
+select throws_ok(
+  $$select public.decide_petty_cash_replenishment(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_replenishments where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    'approved', null
+  )$$,
+  '42501', null, 'custodian/requester cannot self-approve replenishment'
+);
+
+-- 11-12: Supervisor aprueba y se paga desde banco
+select lives_ok(
+  $$select public.decide_petty_cash_replenishment(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012',
+    (select id from public.petty_cash_replenishments where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    'approved', null
+  )$$,
+  'supervisor approves replenishment'
+);
+
+update public.accounting_periods set status = 'closed' where dealer_id = 'f2000000-0000-4000-8000-000000000001';
+
+select throws_ok(
+  $$select public.pay_petty_cash_replenishment(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012', (select id from public.petty_cash_replenishments where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1), 'f2000000-0000-4000-8000-000000000101', 'TRF-PC-CLOSED'
+  )$$,
+  '23514', 'No hay un período contable abierto para la fecha del movimiento', 'a closed period rejects an approved replenishment'
+);
+
+select ok(
+  (select status = 'approved' and paid_at is null and bank_transaction_id is null and cash_transaction_id is null
+   from public.petty_cash_replenishments where id = (select id from public.petty_cash_replenishments where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1))
+  and not exists (select 1 from public.transactions where dealer_id = 'f2000000-0000-4000-8000-000000000001' and reference = 'TRF-PC-CLOSED')
+  and not exists (select 1 from public.journal_entries where dealer_id = 'f2000000-0000-4000-8000-000000000001' and source_type = 'petty_cash_replenishment'),
+  'closed replenishment leaves no bank movement, cash movement, journal, or status change'
+);
+
+update public.accounting_periods set status = 'open' where dealer_id = 'f2000000-0000-4000-8000-000000000001';
+
+select lives_ok(
+  $$select public.pay_petty_cash_replenishment(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012',
+    (select id from public.petty_cash_replenishments where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    'f2000000-0000-4000-8000-000000000101', 'TRF-PC-001'
+  )$$,
+  'paying replenishment from bank posts journal entry and marks disbursements replenished'
+);
+
+-- 13-15: los asientos de caja chica quedan contabilizados, no en borrador
+select is(
+  (select status from public.journal_entries where dealer_id = 'f2000000-0000-4000-8000-000000000001' and source_type = 'petty_cash_disbursement'),
+  'posted',
+  'formalizing a disbursement leaves its journal entry posted'
+);
+
+select is(
+  (select status from public.journal_entries where dealer_id = 'f2000000-0000-4000-8000-000000000001' and source_type = 'petty_cash_replenishment'),
+  'posted',
+  'paying a replenishment leaves its journal entry posted'
+);
+
+select is(
+  (select count(*) from public.journal_entries where dealer_id = 'f2000000-0000-4000-8000-000000000001' and source_type like 'petty_cash%' and status = 'draft'),
+  0::bigint,
+  'no petty cash journal entry is left in draft'
+);
+
+-- 16-22: formalizar un vale con factura 606 (antes fallaba por columnas inexistentes)
+insert into public.accounting_accounts (id, dealer_id, code, name, type)
+values ('f2000000-0000-4000-8000-000000000056', 'f2000000-0000-4000-8000-000000000001', '210101', 'Cuentas por pagar proveedores', 'liability');
+
+insert into public.accounting_posting_rules (dealer_id, event_type, role, account_id)
+values ('f2000000-0000-4000-8000-000000000001', 'supplier_payment_withholding', 'accounts_payable', 'f2000000-0000-4000-8000-000000000056');
+
+insert into public.suppliers (id, dealer_id, name)
+values ('f2000000-0000-4000-8000-000000000301', 'f2000000-0000-4000-8000-000000000001', 'Proveedor 606 caja chica');
+
+insert into public.supplier_tax_documents (
+  id, dealer_id, supplier_id, supplier_name, supplier_document_type, supplier_document_enc,
+  supplier_document_hash, ncf, issue_date, expense_type, amount_goods, source_file_path,
+  source_mime, currency, exchange_rate, default_payment_form, created_by
+) values (
+  'f2000000-0000-4000-8000-000000000501', 'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000301',
+  'Proveedor 606 caja chica', 1, 'enc-pc-606', 'hash-pc-606', 'B0100000901', current_date, 2, 600,
+  'f2000000-0000-4000-8000-000000000001/606/pc-606.pdf', 'application/pdf', 'DOP', 1, 1, 'f2000000-0000-4000-8000-000000000011'
+);
+
+insert into public.payables (id, dealer_id, supplier_id, description, amount, currency, status, supplier_tax_document_id)
+values ('f2000000-0000-4000-8000-000000000401', 'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000301', 'Factura 606 caja chica', 600, 'DOP', 'open', 'f2000000-0000-4000-8000-000000000501');
+
+select lives_ok(
+  $$select public.create_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_boxes where cash_box_id = 'f2000000-0000-4000-8000-000000000102'),
+    600, current_date, 'Proveedor 606 caja chica', 'Pago de factura con NCF'
+  )$$,
+  'a disbursement for a 606 invoice is created'
+);
+
+select lives_ok(
+  $$select public.formalize_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' and description = 'Pago de factura con NCF'),
+    'supplier_606', null, null, 'f2000000-0000-4000-8000-000000000401'
+  )$$,
+  'formalizing a disbursement against a 606 payable succeeds'
+);
+
+select ok(
+  (select d.status = 'formalized' and d.formalization_kind = 'supplier_606'
+     and d.payable_id = 'f2000000-0000-4000-8000-000000000401'
+     and d.supplier_tax_document_id = 'f2000000-0000-4000-8000-000000000501'
+   from public.petty_cash_disbursements d where d.dealer_id = 'f2000000-0000-4000-8000-000000000001' and d.description = 'Pago de factura con NCF'),
+  'the disbursement is formalized and linked to the payable and its 606 document'
+);
+
+select ok(
+  (select p.status = 'paid' from public.payables p where p.id = 'f2000000-0000-4000-8000-000000000401')
+  and (select count(*) = 1 from public.supplier_tax_document_payments e
+       where e.document_id = 'f2000000-0000-4000-8000-000000000501' and e.paid_at = current_date and e.amount_paid = 600 and e.payment_id is not null),
+  'the 606 payable is settled with one fiscal payment row linked to its payment'
+);
+
+-- Un solo asiento: acredita la caja chica, debita cuentas por pagar y queda contabilizado.
+select ok(
+  (select count(*) = 1 and bool_and(j.status = 'posted')
+   from public.journal_entries j
+   where j.dealer_id = 'f2000000-0000-4000-8000-000000000001' and j.source_type = 'supplier_tax_payment'
+     and j.source_id = (select e.id from public.supplier_tax_document_payments e where e.document_id = 'f2000000-0000-4000-8000-000000000501'))
+  and (select sum(l.credit) = 600 and sum(l.debit) = 600
+       and bool_or(l.account_id = 'f2000000-0000-4000-8000-000000000051' and l.credit = 600)
+       and bool_or(l.account_id = 'f2000000-0000-4000-8000-000000000056' and l.debit = 600)
+       from public.journal_entries j join public.journal_lines l on l.entry_id = j.id
+       where j.dealer_id = 'f2000000-0000-4000-8000-000000000001' and j.source_type = 'supplier_tax_payment'
+         and j.source_id = (select e.id from public.supplier_tax_document_payments e where e.document_id = 'f2000000-0000-4000-8000-000000000501')),
+  'the 606 payment leaves one posted entry: debit payables, credit the petty cash account'
+);
+
+select is(
+  (select count(*) from public.journal_entries j
+   where j.dealer_id = 'f2000000-0000-4000-8000-000000000001' and j.source_type = 'payment_supplier'
+     and j.source_id = (select e.payment_id from public.supplier_tax_document_payments e where e.document_id = 'f2000000-0000-4000-8000-000000000501')),
+  0::bigint,
+  'the payments row does not queue a second entry for the same 606 payment'
+);
+
+select lives_ok(
+  $$select public.create_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_boxes where cash_box_id = 'f2000000-0000-4000-8000-000000000102'),
+    100, current_date, 'Proveedor 606 caja chica', 'Segundo pago de la misma factura'
+  )$$,
+  'a second disbursement is created'
+);
+
+select throws_ok(
+  $$select public.formalize_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_disbursements where dealer_id = 'f2000000-0000-4000-8000-000000000001' and description = 'Segundo pago de la misma factura'),
+    'supplier_606', null, null, 'f2000000-0000-4000-8000-000000000401'
+  )$$,
+  '23514', 'La cuenta por pagar 606 no existe o no está abierta', 'an already settled 606 payable cannot be paid again from petty cash'
+);
+
+select * from finish();
+rollback;

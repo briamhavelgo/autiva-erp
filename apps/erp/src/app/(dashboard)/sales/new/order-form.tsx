@@ -14,6 +14,8 @@ import { salePriceFromListPrice } from "@/lib/lead-quote-handoff";
 import { resolveSaleFeeOrigin, type SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
 import { HelpLabel } from "@/components/help-label";
 import { REFERENCE_LINKS } from "@/lib/reference-links";
+import { sameInstitutionName } from "@/lib/financing-institutions";
+import { NewFinancingInstitutionDialog } from "./new-financing-institution-dialog";
 
 const initialState: ActionResult = {};
 
@@ -117,6 +119,8 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   const [charges, setCharges] = useState<ChargeRow[]>([]);
   const [nextChargeKey, setNextChargeKey] = useState(1);
   const [customInstitution, setCustomInstitution] = useState("");
+  const [newInstitutionOpen, setNewInstitutionOpen] = useState(false);
+  const [pendingInstitutionName, setPendingInstitutionName] = useState<string | null>(null);
   const [originBankId, setOriginBankId] = useState("none");
   const [customBank, setCustomBank] = useState("");
   const [saleType, setSaleType] = useState("financed");
@@ -329,6 +333,14 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
     }
   };
   const expectedCashDownPayment = Math.max(0, Math.round((totalVenta - appliedTradeInAmount) * 100) / 100);
+  // La financiera recién agregada llega con el catálogo actualizado: se deja elegida como principal si todavía no había una.
+  useEffect(() => {
+    if (!pendingInstitutionName) return;
+    const created = financingEntities.find((entity) => sameInstitutionName(entity.name, pendingInstitutionName));
+    if (!created) return;
+    if (financingInstitutionId === "none" || financingInstitutionId === "custom") setFinancingInstitutionId(created.id);
+    setPendingInstitutionName(null);
+  }, [financingEntities, pendingInstitutionName, financingInstitutionId]);
   useEffect(() => {
     if (saleType === "cash" && vehicle && downPayment !== expectedCashDownPayment) {
       setDownPayment(expectedCashDownPayment);
@@ -428,6 +440,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   const feeModeLabel = hasActiveSaleFeePolicy && policyOrigin === "dealer_purchase" ? "Incluido" : "Informativo";
 
   return (
+    <>
     <form
       onSubmit={(event) => {
         // Se envía sin dejar que React reinicie el formulario: si el servidor rechaza la venta,
@@ -488,10 +501,10 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
                     </Link>
                   </>
                 ) : null}
-                {warning.link === "/ncf/609" && showNcfLink ? (
+                {warning.link === "/impuestos/609" && showNcfLink ? (
                   <>
                     {" "}
-                    <Link href="/ncf/609" className="underline underline-offset-2">
+                    <Link href="/impuestos/609" className="underline underline-offset-2">
                       Ver B17
                     </Link>
                   </>
@@ -960,6 +973,9 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
               {financingInstitutionId === "custom" ? (
                 <Input value={customInstitution} onChange={(e) => setCustomInstitution(e.target.value)} placeholder="Nombre de la institución" maxLength={80} />
               ) : null}
+              <Button type="button" variant="link" size="sm" className="h-auto justify-start p-0 text-xs" onClick={() => setNewInstitutionOpen(true)}>
+                ¿No está en la lista? Agregar una financiera
+              </Button>
             </div>
             <div className="grid gap-2">
                <HelpLabel help="Monto que financia la financiera principal. Se calcula como el total menos la inicial, la permuta, el financiamiento directo y las otras financieras.">Monto de la financiera principal</HelpLabel>
@@ -1402,5 +1418,12 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
       {state.error ? <p className="text-sm font-medium text-destructive">{state.error}</p> : null}
       <Button type="submit" disabled={pending || Boolean(split.error) || extraLegsOverflow || chargesInvalid || legsIssues.length > 0 || Boolean(leadHandoffError) || policyPreviewBlocked || Boolean(hasTradeIn && tradeInAgreedValue > 0 && tradeInConversion && !tradeInConversion.ok)}>{pending ? "Creando…" : "Crear orden (borrador)"}</Button>
     </form>
+    {/* Fuera del formulario de la venta: un envío dentro de él subiría hasta ese formulario y crearía la orden. */}
+    <NewFinancingInstitutionDialog
+      open={newInstitutionOpen}
+      onOpenChange={setNewInstitutionOpen}
+      onCreated={setPendingInstitutionName}
+    />
+    </>
   );
 }

@@ -37,6 +37,27 @@ values
 update public.cash_boxes set closed_at = now() where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000021';
 update public.cash_boxes set is_active = false where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000022';
 
+-- transfer_funds exige cuenta contable (o regla de transferencia) en cada extremo; sin ella
+-- rechaza la transferencia antes de validar el resto, y las pruebas de abajo no llegarían
+-- a lo que verifican.
+insert into public.accounting_accounts (id, dealer_id, code, name, type)
+values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-000000000050', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', '1101', 'Caja principal', 'asset'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-000000000051', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', '1102', 'Banco DOP', 'asset'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-000000000052', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', '1103', 'Banco USD', 'asset');
+update public.cash_boxes set accounting_account_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000050' where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020';
+update public.bank_accounts set accounting_account_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000051' where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010';
+update public.bank_accounts set accounting_account_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000052' where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000011';
+-- Y un perfil contable activo con un período abierto, porque la transferencia contabiliza su asiento.
+insert into public.dealer_accounting_profiles
+  (dealer_id, version, status, legal_name, document_number, framework_code, framework_name,
+   effective_from, approved_at, approver_name, approver_function, evidence_reference)
+values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 1, 'active', 'Caja test', '000000001',
+   'niif_pymes', 'NIIF para Pymes', current_date, now(), 'QA', 'QA', 'test');
+insert into public.accounting_periods (dealer_id, name, starts_on, ends_on, status)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'Caja test', current_date - 365, current_date + 365, 'open');
+
 insert into public.receivables (id, dealer_id, description, principal, interest, total, currency, status)
 values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000030', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'CxC caja', 200, 0, 200, 'DOP', 'active');
 
@@ -51,7 +72,7 @@ select ok(
   'authenticated users cannot close cash boxes directly'
 );
 select ok(
-  not has_function_privilege('authenticated', 'public.transfer_funds(uuid, uuid, uuid, uuid, uuid, uuid, numeric, date, text)', 'execute'),
+  not has_function_privilege('authenticated', 'public.transfer_funds(uuid, uuid, uuid, uuid, uuid, uuid, numeric, date, text, numeric)', 'execute'),
   'authenticated users cannot transfer funds directly'
 );
 select ok(
@@ -111,7 +132,7 @@ select lives_ok(
   $$select public.transfer_funds(
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
     null, 'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010', null,
-    20, current_date, 'Fondeo'
+     20, current_date, 'Fondeo', null
   )$$,
   'transfer between a cash box and a bank succeeds'
 );
@@ -134,7 +155,7 @@ select throws_ok(
   $$select public.transfer_funds(
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000010', null, 'aaaaaaaa-aaaa-4aaa-8aaa-000000000010', null,
-    10, current_date, null
+     10, current_date, null, null
   )$$,
   '23514', null, 'transfer rejects the same source and destination'
 );
@@ -142,7 +163,7 @@ select throws_ok(
   $$select public.transfer_funds(
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000010', null, 'aaaaaaaa-aaaa-4aaa-8aaa-000000000011', null,
-    10, current_date, null
+     10, current_date, null, null
   )$$,
   '23514', null, 'transfer rejects different currencies'
 );

@@ -20,7 +20,8 @@ export type AccountRole =
   | "commission_expense"
   | "commission_payable"
   | "withholding_payable"
-  | "interest_income";
+  | "interest_income"
+  | "supplier_advance";
 
 export type SettlementRole = Extract<AccountRole, "cash" | "bank">;
 
@@ -61,11 +62,18 @@ export type StandardPostingEventType =
   | "supplier_payment_withholding"
   | "customer_collection"
   | "consignment_sale"
+  | "consignment_settlement_payment"
   | "commission_accrued"
   | "commission_paid"
   | "interest_income"
   | "transfer"
-  | "credit_note";
+  | "credit_note"
+  | "supplier_advance"
+  | "supplier_advance_application"
+  | "supplier_credit_note"
+  | "vehicle_cost_capitalized"
+  | "vehicle_cost_expensed"
+  | "trade_in_received";
 
 interface PostingEventBase {
   currency: PostingCurrency;
@@ -108,7 +116,8 @@ const ACCOUNT_ROLES = new Set<AccountRole>([
   "commission_expense",
   "commission_payable",
   "withholding_payable",
-  "interest_income"
+  "interest_income",
+  "supplier_advance"
 ]);
 
 const RULES: Record<StandardPostingEventType, readonly RuleLine[]> = {
@@ -142,12 +151,32 @@ const RULES: Record<StandardPostingEventType, readonly RuleLine[]> = {
     { role: "settlement", side: "debit" },
     { role: "accounts_receivable", side: "credit" }
   ],
+  // Anticipo entregado a un proveedor: sale de banco o caja y queda como saldo a su favor.
+  supplier_advance: [
+    { role: "supplier_advance", side: "debit" },
+    { role: "settlement", side: "credit" }
+  ],
+  // Se aplica el anticipo a una cuenta por pagar: no mueve dinero.
+  supplier_advance_application: [
+    { role: "accounts_payable", side: "debit" },
+    { role: "supplier_advance", side: "credit" }
+  ],
+  // Nota de crédito del proveedor: reversa la compra (baja la deuda y el gasto/inventario y el ITBIS).
+  supplier_credit_note: [
+    { role: "accounts_payable", side: "debit" },
+    { role: "inventory", side: "credit" },
+    { role: "tax_receivable", side: "credit", optional: true }
+  ],
   consignment_sale: [
     { role: "accounts_receivable", side: "debit" },
     { role: "consignment_payable", side: "credit" },
     { role: "commission_income", side: "credit" },
     { role: "tax_payable", side: "credit", optional: true },
     { role: "fees_payable", side: "credit", optional: true }
+  ],
+  consignment_settlement_payment: [
+    { role: "consignment_payable", side: "debit" },
+    { role: "settlement", side: "credit" }
   ],
   commission_accrued: [
     { role: "commission_expense", side: "debit" },
@@ -172,8 +201,39 @@ const RULES: Record<StandardPostingEventType, readonly RuleLine[]> = {
     { role: "tax_payable", side: "debit", optional: true },
     { role: "fees_payable", side: "debit", optional: true },
     { role: "accounts_receivable", side: "credit" }
+  ],
+  vehicle_cost_capitalized: [
+    { role: "inventory", side: "debit" },
+    { role: "accounts_payable", side: "credit", optional: true },
+    { role: "settlement", side: "credit" }
+  ],
+  vehicle_cost_expensed: [
+    { role: "cost_of_sales", side: "debit" },
+    { role: "accounts_payable", side: "credit", optional: true },
+    { role: "settlement", side: "credit" }
+  ],
+  trade_in_received: [
+    { role: "inventory", side: "debit" },
+    { role: "accounts_receivable", side: "credit" }
   ]
 };
+
+/**
+ * Roles de cuenta que usa un tipo de evento en sus reglas (en orden de aparición, sin repetir). El rol de
+ * liquidación depende de cómo se cobra o paga, así que se ofrecen los dos: caja y banco. Un tipo desconocido
+ * no tiene roles.
+ */
+export function rolesForEventType(eventType: string): AccountRole[] {
+  if (!Object.prototype.hasOwnProperty.call(RULES, eventType)) return [];
+  const rules = RULES[eventType as StandardPostingEventType];
+  const roles: AccountRole[] = [];
+  for (const rule of rules) {
+    for (const role of rule.role === "settlement" ? (["cash", "bank"] as const) : [rule.role]) {
+      if (!roles.includes(role)) roles.push(role);
+    }
+  }
+  return roles;
+}
 
 /** Normaliza a centavos (mitad hacia arriba); no aprueba la política de redondeo C-04. */
 function parseAmount(value: string, label: string): bigint {

@@ -7,12 +7,21 @@ describe("AccountingStatementsPdf", () => {
     const pdf = await renderToBuffer(
       <AccountingStatementsPdf
         currency="DOP"
+        cashFlow={{ rows: [], totalInflows: 0, totalOutflows: 0, netCashFlow: 0 }}
         report={{
         accounts: [],
         entries: [],
         lines: [],
         trial: { rows: [], totalDebitCents: 0n, totalCreditCents: 0n, balanced: true },
-        income: { income: [], expenses: [], incomeTotal: 0, expenseTotal: 0, netIncome: 0 },
+        income: {
+          structure: "detailed",
+          rows: [],
+          income: [],
+          expenses: [],
+          incomeTotal: 0,
+          expenseTotal: 0,
+          netIncome: 0
+        },
         balance: {
           assetRows: [],
           liabilityRows: [],

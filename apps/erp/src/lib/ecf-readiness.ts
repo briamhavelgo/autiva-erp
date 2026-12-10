@@ -148,7 +148,7 @@ export function buildEcfReadinessWarnings(input: EcfReadinessInput, today: strin
         subject: "b17",
         tone: "destructive",
         message: `El rango B17 venció el ${validUntil}.`,
-        link: "/ncf/609"
+        link: "/impuestos/609"
       });
     } else if (input.b17.remaining <= LOW_SEQUENCE_THRESHOLD) {
       warnings.push({
@@ -156,7 +156,7 @@ export function buildEcfReadinessWarnings(input: EcfReadinessInput, today: strin
         subject: "b17",
         tone: "warning",
         message: `Quedan ${remainingLabel(input.b17.remaining)} en el rango B17.`,
-        link: "/ncf/609"
+        link: "/impuestos/609"
       });
     }
   }

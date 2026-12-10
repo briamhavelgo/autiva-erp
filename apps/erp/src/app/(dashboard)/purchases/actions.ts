@@ -273,7 +273,7 @@ export const updatePurchaseOrderAction = withPermission("purchases", async (form
   if (error || !data) return { error: error?.message ?? "No se pudo actualizar la orden de compra" };
   await logAudit({ action: "update", entity: "purchase_order", entityId: purchaseOrderId, dealerId, meta: { status } });
   revalidatePath("/purchases");
-  revalidatePath("/ncf/606");
+  revalidatePath("/impuestos/606");
   return { success: "Orden de compra actualizada" };
 });
 
@@ -440,7 +440,8 @@ export const payConsignmentSettlementAction = withPermission("finance", async (f
     p_method: p.method,
     p_cash_box_id: p.cash_box_id,
     p_bank_account_id: p.bank_account_id,
-    p_note: p.note
+    p_note: p.note,
+    p_exchange_rate: p.exchange_rate
   });
   if (error) return { error: settlementErrorMessage(error, "No se pudo registrar el pago.") };
 

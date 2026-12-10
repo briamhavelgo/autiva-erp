@@ -271,19 +271,41 @@ describe("reportes operativos CSV", () => {
     })).toBe("/api/reports/receivables-aging?asOf=2026-11-10&customerId=c0000000-0000-4000-8000-000000000001&currency=USD");
   });
 
-  it("agrupa saldos por cliente y tramo de antigüedad sin calcular mora", () => {
+  it("agrupa el saldo de cada cuota por días vencidos al corte, sin calcular mora", () => {
+    const am = (receivable_id: string, due_date: string, amount: number, paid_amount: number, status = "pending") => ({ receivable_id, due_date, amount, paid_amount, status });
     const rows = groupReceivablesAging([
-      { id: "r1", customer_id: "c1", customer: "Ana", description: null, start_date: "2026-09-15", currency: "DOP", total: 1000, status: "active", sale_order_id: null },
+      { id: "r1", customer_id: "c1", customer: "Ana", description: null, start_date: "2026-06-01", currency: "DOP", total: 1000, status: "active", sale_order_id: null },
       { id: "r2", customer_id: "c1", customer: "Ana", description: null, start_date: "2026-10-20", currency: "DOP", total: 500, status: "active", sale_order_id: null },
       { id: "r3", customer_id: "c2", customer: "Berta", description: null, start_date: "2026-07-01", currency: "USD", total: 200, status: "active", sale_order_id: null }
     ], [
-      { receivable_id: "r1", paid_amount: 100 },
-      { receivable_id: "r2", paid_amount: 50 }
+      am("r1", "2026-07-10", 250, 250, "paid"),
+      am("r1", "2026-09-20", 250, 100),
+      am("r1", "2026-10-20", 250, 0, "overdue"),
+      am("r1", "2026-11-10", 150, 0),
+      am("r1", "2026-12-10", 100, 0),
+      am("r2", "2026-08-01", 500, 50),
+      am("r3", "2026-07-15", 200, 0, "overdue")
     ], "2026-11-10");
 
     expect(rows).toEqual([
-      expect.objectContaining({ customer: "Ana", currency: "DOP", age_0_30: 450, age_31_60: 900, age_61_90: 0, age_over_90: 0, balance_amount: 1350, applied_amount: 150 }),
-      expect.objectContaining({ customer: "Berta", currency: "USD", age_0_30: 0, age_31_60: 0, age_61_90: 0, age_over_90: 200, balance_amount: 200, applied_amount: 0 })
+      expect.objectContaining({ customer: "Ana", currency: "DOP", age_current: 250, age_1_30: 250, age_31_60: 150, age_61_90: 0, age_over_90: 450, total_amount: 1500, applied_amount: 400, balance_amount: 1100 }),
+      expect.objectContaining({ customer: "Berta", currency: "USD", age_current: 0, age_1_30: 0, age_31_60: 0, age_61_90: 0, age_over_90: 200, balance_amount: 200, applied_amount: 0 })
+    ]);
+  });
+
+  it("no cuenta cuotas pagadas ni ajustadas y mide desde el inicio lo que no está cubierto por cuotas", () => {
+    const rows = groupReceivablesAging([
+      { id: "r1", customer_id: "c1", customer: "Ana", description: null, start_date: "2026-09-01", currency: "DOP", total: 300, status: "active", sale_order_id: null },
+      { id: "r2", customer_id: "c1", customer: "Ana", description: null, start_date: "2026-11-01", currency: "DOP", total: 100, status: "active", sale_order_id: null },
+      { id: "r3", customer_id: "c1", customer: "Ana", description: null, start_date: "2026-11-11", currency: "DOP", total: 999, status: "active", sale_order_id: null }
+    ], [
+      { receivable_id: "r1", due_date: "2026-10-01", amount: 100, paid_amount: 100, status: "paid" },
+      { receivable_id: "r1", due_date: "2026-11-01", amount: 100, paid_amount: 0, status: "adjusted" },
+      { receivable_id: "r1", due_date: "2026-12-01", amount: 100, paid_amount: 0, status: "pending" }
+    ], "2026-11-10");
+
+    expect(rows).toEqual([
+      expect.objectContaining({ age_current: 100, age_1_30: 100, age_31_60: 0, age_61_90: 100, age_over_90: 0, balance_amount: 300 })
     ]);
   });
 
@@ -388,7 +410,7 @@ describe("reportes operativos CSV", () => {
       amortizations: [], payments: [], invoices: []
     });
 
-    expect(toReceivablesAgingCsv(aging).split("\r\n")[0]).toBe('"Cliente","Moneda","0-30 días","31-60 días","61-90 días","Más de 90 días","Total"');
+    expect(toReceivablesAgingCsv(aging).split("\r\n")[0]).toBe('"Cliente","Moneda","Por vencer","1-30 días","31-60 días","61-90 días","Más de 90 días","Total"');
     expect(toReceivablesStatementCsv(statement).split("\r\n")[0]).toBe('"Fecha","Tipo","Cliente","Factura","CxC","Vencimiento","Método","Moneda","Importe","Débito","Crédito","Saldo","Estado","Aplicación"');
     expect(toReceivablesReceiptsCsv([{
       id: "p1", date: "2026-11-05", customer: "Ana", invoice_no: "FAC-1", receivable_id: "r1", method: "transfer",

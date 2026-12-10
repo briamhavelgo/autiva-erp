@@ -13,12 +13,22 @@ export const ACCOUNTING_CATALOG_GROUPS = [
   "liability",
   "equity",
   "income",
+  "cost",
   "expense",
   "order"
 ] as const;
 
+export const ACCOUNTING_CATALOG_CASH_FLOWS = [
+  "cash",
+  "operating",
+  "investing",
+  "financing",
+  "none"
+] as const;
+
 export type AccountingCatalogGroup = (typeof ACCOUNTING_CATALOG_GROUPS)[number];
 export type AccountingCatalogCategory = "control" | "auxiliar";
+export type AccountingCatalogCashFlow = (typeof ACCOUNTING_CATALOG_CASH_FLOWS)[number];
 
 export interface AccountingCatalogRow {
   identifier: string;
@@ -28,6 +38,8 @@ export interface AccountingCatalogRow {
   category: AccountingCatalogCategory;
   is_postable: boolean;
   parent_identifier: string | null;
+  is_current?: boolean | null;
+  cash_flow_category?: AccountingCatalogCashFlow;
 }
 
 export interface AccountingCatalogIssue {
@@ -43,7 +55,18 @@ export interface AccountingCatalogParseResult {
 export interface KnownAccountingAccount {
   code: string;
   level: number;
+  group_key?: string | null;
 }
+
+const GROUP_DISPLAY: Record<string, string> = {
+  asset: "Activo",
+  liability: "Pasivo",
+  equity: "Patrimonio",
+  income: "Ingreso",
+  cost: "Costo",
+  expense: "Gasto",
+  order: "Cuenta de orden"
+};
 
 const HEADER_KEYS = ["identificador", "nombre", "grupo", "nivel", "tipo", "categoria", "cuenta padre"] as const;
 const HEADER_LABELS: Record<(typeof HEADER_KEYS)[number], string> = {
@@ -69,6 +92,9 @@ const GROUP_LABELS: Record<string, AccountingCatalogGroup> = {
   gasto: "expense",
   gastos: "expense",
   expense: "expense",
+  costo: "cost",
+  costos: "cost",
+  cost: "cost",
   "cuenta de orden": "order",
   "cuentas de orden": "order",
   orden: "order",
@@ -78,6 +104,21 @@ const GROUP_LABELS: Record<string, AccountingCatalogGroup> = {
 const TYPE_LABELS: Record<string, boolean> = {
   general: false,
   detalle: true
+};
+
+const CASH_FLOW_LABELS: Record<string, AccountingCatalogCashFlow> = {
+  efectivo: "cash",
+  cash: "cash",
+  operativo: "operating",
+  operacion: "operating",
+  operating: "operating",
+  inversion: "investing",
+  investing: "investing",
+  financiero: "financing",
+  financiamiento: "financing",
+  financing: "financing",
+  ninguno: "none",
+  none: "none"
 };
 
 function normalize(value: string) {
@@ -233,6 +274,29 @@ export function parseAccountingCatalogCsv(
     }
 
     const parentIdentifier = read("cuenta padre") || null;
+    const currentIdx = headerIndex.get("corriente");
+    const rawCurrent = currentIdx !== undefined ? normalize(record.values[currentIdx] ?? "") : "";
+    let isCurrent: boolean | null | undefined;
+    if (group === "asset" || group === "liability") {
+      if (rawCurrent === "no" || rawCurrent === "false" || rawCurrent === "no corriente") isCurrent = false;
+      else if (rawCurrent === "" || rawCurrent === "si" || rawCurrent === "true" || rawCurrent === "corriente") isCurrent = true;
+      else {
+        errors.push({ line, message: `Valor de Corriente inválido para ${identifier}: "${record.values[currentIdx!] ?? ""}".` });
+        continue;
+      }
+    } else {
+      isCurrent = null;
+    }
+
+    const cashFlowIdx = headerIndex.get("flujo de efectivo");
+    const rawCashFlow = cashFlowIdx !== undefined ? normalize(record.values[cashFlowIdx] ?? "") : "";
+    const cashFlowCategory: AccountingCatalogCashFlow | undefined = rawCashFlow === ""
+      ? "none"
+      : CASH_FLOW_LABELS[rawCashFlow];
+    if (!cashFlowCategory) {
+      errors.push({ line, message: `Flujo de efectivo inválido para ${identifier}: "${record.values[cashFlowIdx!] ?? ""}".` });
+      continue;
+    }
     if (parentIdentifier && parentIdentifier.toLowerCase() === identifier.toLowerCase()) {
       errors.push({ line, message: `Una cuenta no puede ser su propio padre: ${identifier}.` });
       continue;
@@ -257,13 +321,18 @@ export function parseAccountingCatalogCsv(
       level,
       category: categoryLabel,
       is_postable: isPostable,
-      parent_identifier: parentIdentifier
+      parent_identifier: parentIdentifier,
+      is_current: isCurrent,
+      cash_flow_category: cashFlowCategory
     });
   }
 
   const levels = new Map<string, number>();
   for (const account of existingAccounts) levels.set(account.code.toLowerCase(), account.level);
   for (const row of rows) levels.set(row.identifier.toLowerCase(), row.level);
+  const groups = new Map<string, string>();
+  for (const account of existingAccounts) if (account.group_key) groups.set(account.code.toLowerCase(), account.group_key);
+  for (const row of rows) groups.set(row.identifier.toLowerCase(), row.group_key);
 
   for (const row of rows) {
     const line = rowLines.get(row.identifier.toLowerCase()) ?? 1;
@@ -286,6 +355,15 @@ export function parseAccountingCatalogCsv(
       errors.push({
         line,
         message: `El nivel ${row.level} de ${row.identifier} no coincide con el nivel de su cuenta padre (esperado ${parentLevel + 1}).`
+      });
+      continue;
+    }
+    const parentGroup = groups.get(row.parent_identifier.toLowerCase());
+    if (parentGroup && parentGroup !== row.group_key) {
+      const label = (group: string) => GROUP_DISPLAY[group] ?? group;
+      errors.push({
+        line,
+        message: `El grupo ${label(row.group_key)} de ${row.identifier} no coincide con el grupo ${label(parentGroup)} de su cuenta padre ${row.parent_identifier}. Una cuenta debe colgar de otra del mismo grupo.`
       });
     }
   }

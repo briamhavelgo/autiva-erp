@@ -3,6 +3,9 @@ import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
+import { JournalEntryPanel } from "@/components/accounting/journal-entry-panel";
+import { canViewModule } from "@/lib/permissions";
+import { groupReceiptPayments } from "@/lib/receivable-receipt-lines";
 import { ReceivableDetail } from "./receivable-detail";
 
 export default async function ReceivableDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -17,7 +20,7 @@ export default async function ReceivableDetailPage({ params }: { params: Promise
     .maybeSingle();
   if (!receivable) notFound();
 
-  const [{ data: amortizations }, { data: payments }, { data: cashBoxes }] = await Promise.all([
+  const [{ data: amortizations }, { data: payments }, { data: cashBoxes }, { data: bankAccounts }] = await Promise.all([
     supabase
       .from("amortizations")
       .select("id, due_date, amount, paid_amount, itbis_retained, status")
@@ -25,19 +28,29 @@ export default async function ReceivableDetailPage({ params }: { params: Promise
       .order("due_date"),
     supabase
       .from("payments")
-      .select("id, date, created_at, amount, itbis_retained, method, note, profiles!payments_created_by_fkey(full_name)")
+      .select("id, receipt_id, date, created_at, amount, itbis_retained, method, note, reference, amortization_id, bank_account_id, cash_box_id, profiles!payments_created_by_fkey(full_name)")
       .eq("receivable_id", id)
       .eq("record_status", "active")
       .order("created_at", { ascending: false }),
     supabase
       .from("cash_boxes")
       .select("id, name, currency, is_active, open_at, closed_at")
+      .order("name"),
+    supabase
+      .from("bank_accounts")
+      .select("id, name, currency, is_active")
       .order("name")
   ]);
+  const journalPayments = canViewModule(session.profile.role, "finance")
+    ? await supabase.from("payments").select("id")
+      .eq("receivable_id", id).eq("dealer_id", session.profile.dealer_id!).then(({ data }) => data ?? [])
+    : [];
 
   const paid = (amortizations ?? []).reduce((sum, a) => sum + Number(a.paid_amount ?? 0), 0);
   const total = Number(receivable.total);
   const today = new Date().toISOString().slice(0, 10);
+  const cashBoxNames = new Map((cashBoxes ?? []).map((box) => [box.id, box.name]));
+  const bankNames = new Map((bankAccounts ?? []).map((bank) => [bank.id, bank.name]));
 
   return (
     <div>
@@ -74,21 +87,36 @@ export default async function ReceivableDetailPage({ params }: { params: Promise
           status: a.status,
           paymentId: randomUUID()
         }))}
-        payments={(payments ?? []).map((p) => ({
+        payments={groupReceiptPayments((payments ?? []).map((p) => ({
           id: p.id,
+          receiptId: p.receipt_id,
           date: p.date,
           createdAt: p.created_at,
           amount: Number(p.amount),
           itbisRetained: Number(p.itbis_retained ?? 0),
           method: p.method,
           note: p.note,
-          createdBy: p.profiles?.full_name ?? null
-        }))}
+          createdBy: p.profiles?.full_name ?? null,
+          reference: p.reference ?? null,
+          destination:
+            (p.bank_account_id ? bankNames.get(p.bank_account_id) : p.cash_box_id ? cashBoxNames.get(p.cash_box_id) : null) ?? null,
+          canVoid: p.amortization_id !== null
+        })))}
         cashBoxes={(cashBoxes ?? [])
           .filter((box) => box.is_active && box.open_at && !box.closed_at)
           .map((box) => ({ id: box.id, name: box.name, currency: box.currency }))}
+        bankAccounts={(bankAccounts ?? [])
+          .filter((bank) => bank.is_active)
+          .map((bank) => ({ id: bank.id, name: bank.name, currency: bank.currency }))}
         today={today}
       />
+      {journalPayments.map((payment) => (
+        <JournalEntryPanel
+          key={payment.id}
+          sources={[{ sourceType: "payment_collection", sourceId: payment.id }]}
+          journalHref="/accounting/journal"
+        />
+      ))}
     </div>
   );
 }

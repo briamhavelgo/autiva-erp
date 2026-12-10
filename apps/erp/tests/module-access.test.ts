@@ -18,6 +18,18 @@ describe("canAccessPath", () => {
     expect(canAccessPath("admin", "/settings/ecf")).toBe(true);
   });
 
+  it("Facturación e Impuestos comparten el permiso del módulo de comprobantes fiscales", () => {
+    for (const path of ["/facturacion", "/impuestos", "/impuestos/606", "/impuestos/606/new", "/impuestos/declaraciones", "/ncf", "/ncf/606"]) {
+      expect(canAccessPath("owner", path)).toBe(true);
+      expect(canAccessPath("finance", path)).toBe(true);
+      expect(canAccessPath("viewer", path)).toBe(true);
+      expect(canAccessPath("sales", path)).toBe(false);
+      expect(canAccessPath("service", path)).toBe(false);
+      expect(canAccessPath("mechanic", path)).toBe(false);
+    }
+    expect(canAccessPath("sales", "/impuestos-demo")).toBe(true);
+  });
+
   it("cubre subrutas y no confunde prefijos parecidos", () => {
     expect(canAccessPath("finance", "/users/invitations")).toBe(false);
     expect(canAccessPath("sales", "/settings-backup")).toBe(true);

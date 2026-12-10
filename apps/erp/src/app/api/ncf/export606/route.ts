@@ -1,17 +1,130 @@
 import { createHash, randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-import { requireActiveDealer, logAudit } from "@autiva/auth";
+import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { canEditModule } from "@/lib/permissions";
-import { buildDgii606Text, Dgii606ValidationError, type Dgii606Document, type Dgii606Payment } from "@/lib/dgii-606";
+import { buildDgii606Report, Dgii606ValidationError, summarizeDgii606Text, type Dgii606Document, type Dgii606DocumentIssue, type Dgii606Payment } from "@/lib/dgii-606";
 import { readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 
 export const runtime = "nodejs";
 
 const MAX_REPORT_RECORDS = 10_000;
+const MAX_REQUEST_BODY_BYTES = 512 * 1024;
 const PAGE_SIZE = 1_000;
 const DGII_606_FORMAT_VERSION = "DGII-606-2026-02";
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const HASH_PATTERN = /^[a-f0-9]{64}$/;
+type ExportSession = Awaited<ReturnType<typeof requireActiveDealer>>;
+
+async function authorize() {
+  const session = await requireActiveDealer();
+  const dealerId = session.dealer?.id;
+  if (!dealerId) return { error: NextResponse.json({ error: "Sin concesionario activo." }, { status: 401, headers: { "Cache-Control": "private, no-store" } }) };
+  if (!canEditModule(session.profile.role, "ncf")) {
+    return { error: NextResponse.json({ error: "No tienes permiso para exportar el 606." }, { status: 403, headers: { "Cache-Control": "private, no-store" } }) };
+  }
+  return { session, dealerId };
+}
+
+function validateExportInput(input: {
+  period: unknown;
+  preview: unknown;
+  excludedIds: unknown;
+  expected_sha256: unknown;
+  expected_confirmation_sha256: unknown;
+}, maxExcludedIds: number, requireUniqueIds = true) {
+  if (typeof input.period !== "string" || !/^\d{4}(0[1-9]|1[0-2])$/.test(input.period)) {
+    return { error: NextResponse.json({ error: "Selecciona un período válido en formato AAAAMM." }, { status: 400, headers: { "Cache-Control": "private, no-store" } }) };
+  }
+  if (input.preview !== undefined && typeof input.preview !== "boolean") {
+    return { error: NextResponse.json({ error: "La solicitud del 606 no es válida." }, { status: 400, headers: { "Cache-Control": "private, no-store" } }) };
+  }
+  const excludedIds = input.excludedIds === undefined ? [] : input.excludedIds;
+  if (!Array.isArray(excludedIds) || excludedIds.length > maxExcludedIds ||
+    excludedIds.some((id) => typeof id !== "string" || !UUID_PATTERN.test(id)) ||
+    (requireUniqueIds && new Set(excludedIds).size !== excludedIds.length)) {
+    return { error: NextResponse.json({ error: "La lista de facturas a excluir no es válida." }, { status: 400, headers: { "Cache-Control": "private, no-store" } }) };
+  }
+  for (const hash of [input.expected_sha256, input.expected_confirmation_sha256]) {
+    if (hash !== undefined && (typeof hash !== "string" || !HASH_PATTERN.test(hash))) {
+      return { error: NextResponse.json({ error: "La confirmación de vista previa no es válida." }, { status: 400, headers: { "Cache-Control": "private, no-store" } }) };
+    }
+  }
+  return {
+    period: input.period,
+    previewOnly: input.preview === true,
+    excludedIds: excludedIds as string[],
+    expectedHash: input.expected_sha256 as string | undefined,
+    expectedConfirmationHash: input.expected_confirmation_sha256 as string | undefined
+  };
+}
+
+async function readJsonBody(request: NextRequest): Promise<unknown | NextResponse> {
+  if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) {
+    return NextResponse.json({ error: "El contenido debe ser JSON." }, { status: 415, headers: { "Cache-Control": "private, no-store" } });
+  }
+  const contentLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BODY_BYTES) {
+    return NextResponse.json({ error: "La solicitud supera el tamaño permitido." }, { status: 413, headers: { "Cache-Control": "private, no-store" } });
+  }
+  if (!request.body) return NextResponse.json({ error: "El cuerpo JSON no es válido." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_REQUEST_BODY_BYTES) {
+        await reader.cancel();
+        return NextResponse.json({ error: "La solicitud supera el tamaño permitido." }, { status: 413, headers: { "Cache-Control": "private, no-store" } });
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
+  } catch {
+    return NextResponse.json({ error: "El cuerpo JSON no es válido." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export async function POST(request: NextRequest): Promise<NextResponse> {
+  const auth = await authorize();
+  if (auth.error) return auth.error;
+  const body = await readJsonBody(request);
+  if (body instanceof NextResponse) return body;
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+    Object.keys(body).some((key) => !["period", "preview", "excludedIds", "expected_sha256", "expected_confirmation_sha256"].includes(key))) {
+    return NextResponse.json({ error: "La solicitud del 606 no es válida." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
+  }
+  const input = validateExportInput(body as Record<string, unknown> as Parameters<typeof validateExportInput>[0], MAX_REPORT_RECORDS);
+  if (input.error) return input.error;
+  return generateExport(auth.session, auth.dealerId, input.period, input.previewOnly, input.excludedIds, input.expectedHash, input.expectedConfirmationHash);
+}
+
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const auth = await authorize();
+  if (auth.error) return auth.error;
+  const params = request.nextUrl.searchParams;
+  const input = validateExportInput({
+    period: params.get("period") ?? "",
+    preview: params.get("preview") === "1",
+    excludedIds: params.get("exclude") ? params.get("exclude")!.split(",") : [],
+    expected_sha256: params.get("expected_sha256") ?? undefined,
+    expected_confirmation_sha256: params.get("expected_confirmation_sha256") ?? undefined
+  }, 200, false);
+  if (input.error) return input.error;
+  return generateExport(auth.session, auth.dealerId, input.period, input.previewOnly, input.excludedIds, input.expectedHash, input.expectedConfirmationHash);
+}
 
 type SupplierTaxDocumentRecord = {
   id: string;
@@ -54,21 +167,16 @@ type SupplierTaxPaymentRecord = {
   record_status: string;
 };
 
-export async function GET(request: NextRequest) {
-  const session = await requireActiveDealer();
-  const dealerId = session.dealer?.id;
-  if (!dealerId) return NextResponse.json({ error: "Sin concesionario activo." }, { status: 401, headers: { "Cache-Control": "private, no-store" } });
-  if (!canEditModule(session.profile.role, "ncf")) {
-    return NextResponse.json({ error: "No tienes permiso para exportar el 606." }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
-  }
-
-  const period = request.nextUrl.searchParams.get("period") ?? "";
-  const previewOnly = request.nextUrl.searchParams.get("preview") === "1";
-  const expectedHash = request.nextUrl.searchParams.get("expected_sha256");
-  if (!/^\d{4}(0[1-9]|1[0-2])$/.test(period)) {
-    return NextResponse.json({ error: "Selecciona un período válido en formato AAAAMM." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
-  }
-  if (!previewOnly && (!expectedHash || !/^[a-f0-9]{64}$/.test(expectedHash))) {
+async function generateExport(
+  session: ExportSession,
+  dealerId: string,
+  period: string,
+  previewOnly: boolean,
+  excludedIds: string[],
+  expectedHash: string | undefined,
+  expectedConfirmationHash: string | undefined
+): Promise<NextResponse> {
+  if (!previewOnly && (!expectedHash || !/^[a-f0-9]{64}$/.test(expectedHash) || !expectedConfirmationHash || !/^[a-f0-9]{64}$/.test(expectedConfirmationHash))) {
     return NextResponse.json({ error: "Genera una vista previa válida antes de descargar el TXT 606." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
   }
 
@@ -139,6 +247,7 @@ export async function GET(request: NextRequest) {
   }
 
   let text: string;
+  let excluded: Dgii606DocumentIssue[];
   try {
     const documents: Dgii606Document[] = [...documentsById.values()].map((document) => ({
       id: document.id,
@@ -177,23 +286,29 @@ export async function GET(request: NextRequest) {
         isr_retention_type: payment.isr_retention_type,
         isr_retained: payment.isr_retained
       }));
-    text = buildDgii606Text({ issuerDocument: issuer.issuer_document, period, documents, payments: activePayments });
+    ({ text, excluded } = buildDgii606Report({ issuerDocument: issuer.issuer_document, period, documents, payments: activePayments, excludedDocumentIds: new Set(excludedIds) }));
   } catch (error) {
     if (error instanceof Dgii606ValidationError) {
-      if (previewOnly) return NextResponse.json({ ready: false, period, records: 0, issues: error.issues }, { headers: { "Cache-Control": "private, no-store" } });
+      if (previewOnly) return NextResponse.json({ ready: false, period, records: 0, issues: error.issues, failures: error.documentIssues }, { headers: { "Cache-Control": "private, no-store" } });
       return NextResponse.json({ error: error.issues.join(" ") }, { status: 422, headers: { "Cache-Control": "private, no-store" } });
     }
     return NextResponse.json({ error: "No se pudieron preparar los datos fiscales. Verifica PII_KEY y el estado de los documentos." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
   }
 
   const hash = createHash("sha256").update(text, "utf8").digest("hex");
-  if (!previewOnly && hash !== expectedHash) {
-    return NextResponse.json({ error: "Los datos del período cambiaron después de la vista previa. Actualízala antes de descargar." }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
+  const confirmationHash = createHash("sha256").update(JSON.stringify({
+    version: 1,
+    dealer_id: dealerId,
+    period,
+    text,
+    excluded: excluded
+      .map(({ document_id, ncf, issues }) => ({ document_id, ncf, issues: [...issues].sort() }))
+      .sort((left, right) => left.document_id.localeCompare(right.document_id))
+  }), "utf8").digest("hex");
+  if (!previewOnly && (hash !== expectedHash || confirmationHash !== expectedConfirmationHash)) {
+    return NextResponse.json({ error: "Los datos del período o sus exclusiones cambiaron después de la vista previa. Actualízala antes de descargar." }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
   }
-  const detailRows = text.trimEnd().split("\r\n").slice(1).map((row) => row.split("|"));
-  const recordCount = detailRows.length;
-  const totalAmountDop = detailRows.reduce((sum, row) => sum + Number(row[9] ?? 0), 0);
-  const itbisDop = detailRows.reduce((sum, row) => sum + Number(row[10] ?? 0), 0);
+  const { records: recordCount, totalAmount: totalAmountDop, itbis: itbisDop } = summarizeDgii606Text(text);
   if (previewOnly) {
     return NextResponse.json({
       ready: true,
@@ -202,13 +317,29 @@ export async function GET(request: NextRequest) {
       total_amount_dop: totalAmountDop,
       itbis_dop: itbisDop,
       sha256: hash,
-      format_version: DGII_606_FORMAT_VERSION
+      confirmation_sha256: confirmationHash,
+      format_version: DGII_606_FORMAT_VERSION,
+      excluded
     }, { headers: { "Cache-Control": "private, no-store" } });
   }
 
   const reportId = randomUUID();
   const filePath = `${dealerId}/606/${reportId}.txt`;
   const adminSupabase = createSupabaseAdminClient();
+  try {
+    const { error: auditError } = await adminSupabase.from("audit_logs").insert({
+      dealer_id: dealerId,
+      actor_id: session.profile.id,
+      action: "custom",
+      entity: "dgii_report",
+      entity_id: reportId,
+      meta: { event: "export_606_artifact_prepared", period, records: recordCount, sha256: hash, confirmation_sha256: confirmationHash, format_version: DGII_606_FORMAT_VERSION, ...(excluded.length ? { excluded_documents: excluded } : {}) }
+    });
+    if (auditError) throw auditError;
+  } catch {
+    return NextResponse.json({ error: "No se pudo guardar la evidencia de auditoría; la descarga no se completó." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
+  }
+
   const { error: uploadError } = await adminSupabase.storage.from("tax-documents").upload(
     filePath,
     new Blob([text], { type: "text/plain" }),
@@ -227,11 +358,19 @@ export async function GET(request: NextRequest) {
     generated_by: session.profile.id
   });
   if (reportError) {
-    await adminSupabase.storage.from("tax-documents").remove([filePath]);
+    let cleanupFailed = false;
+    try {
+      cleanupFailed = Boolean((await adminSupabase.storage.from("tax-documents").remove([filePath])).error);
+    } catch {
+      cleanupFailed = true;
+    }
+    if (cleanupFailed) {
+      console.error("No se pudo limpiar el objeto 606 preparado tras fallar el registro del reporte.", { reportId });
+      return NextResponse.json({ error: "No se pudo registrar el TXT 606; la limpieza del archivo quedó pendiente." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
+    }
     return NextResponse.json({ error: "No se pudo registrar la generación del TXT." }, { status: 500, headers: { "Cache-Control": "private, no-store" } });
   }
 
-  await logAudit({ action: "custom", entity: "dgii_report", entityId: reportId, meta: { event: "export_606", period, records: recordCount, sha256: hash, format_version: DGII_606_FORMAT_VERSION }, dealerId });
   const issuerDigits = issuer.issuer_document.replace(/\D/g, "");
   return new NextResponse(text, {
     headers: {

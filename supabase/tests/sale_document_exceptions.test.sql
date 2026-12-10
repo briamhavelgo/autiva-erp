@@ -1,5 +1,5 @@
 begin;
-select plan(11);
+select plan(12);
 
 insert into public.dealers (id, name, slug) values
   ('f3111111-1111-4111-8111-111111111111', 'Dealer Exception', 'dealer-exception'),
@@ -31,6 +31,7 @@ insert into public.sale_document_policies (id, dealer_id, modality, version)
 values ('f3111111-1111-4111-8111-000000000040', 'f3111111-1111-4111-8111-111111111111', 'bank_cash', 1);
 insert into public.sale_document_policy_requirements (dealer_id, policy_id, stage, document_code) values
   ('f3111111-1111-4111-8111-111111111111', 'f3111111-1111-4111-8111-000000000040', 'before_confirm', 'conozca_cliente'),
+  ('f3111111-1111-4111-8111-111111111111', 'f3111111-1111-4111-8111-000000000040', 'before_invoice', 'conozca_cliente'),
   ('f3111111-1111-4111-8111-111111111111', 'f3111111-1111-4111-8111-000000000040', 'before_invoice', 'contrato_venta_vehiculo'),
   ('f3111111-1111-4111-8111-111111111111', 'f3111111-1111-4111-8111-000000000040', 'before_delivery', 'conduce_vehiculo');
 select public.approve_sale_document_policy('f3111111-1111-4111-8111-000000000040', 'f3111111-1111-4111-8111-000000000001', 'Gerente', 'evidence://policy');
@@ -59,6 +60,13 @@ select throws_ok(
     'f3111111-1111-4111-8111-000000000030', 'before_confirm', 'conozca_cliente', 'Intento cross-tenant'
   )$$,
   '42501', null, 'exception cannot cross the actor or order tenant'
+);
+select throws_ok(
+  $$select public.grant_sale_document_exception(
+    'f3111111-1111-4111-8111-111111111111', 'f3111111-1111-4111-8111-000000000001',
+    'f3111111-1111-4111-8111-000000000030', 'before_invoice', 'conozca_cliente', 'Anticipada'
+  )$$,
+  '23514', null, 'draft sale cannot receive an exception for the invoice stage'
 );
 
 select lives_ok(

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   dealerReservationSummaryItems,
   fetchDealerReservationsReport,
@@ -59,6 +59,16 @@ function referral(overrides: Record<string, unknown>) {
     reservation_id: null, sale_order_id: null, vehicle_reservations: null, sale_orders: null,
     ...overrides
   };
+}
+
+async function atSantoDomingoTime<T>(localTime: string, run: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date(localTime));
+    return await run();
+  } finally {
+    vi.useRealTimers();
+  }
 }
 
 describe("reporte de reservas para dealers", () => {
@@ -157,7 +167,7 @@ describe("reporte de referidos y conversiones", () => {
       ],
       profiles: [{ id: PERSON, full_name: "Vendedor Ficticio" }]
     });
-    const rows = await fetchReferralsReport(client, DEALER, {});
+    const rows = await atSantoDomingoTime("2026-11-27T12:00:00-04:00", () => fetchReferralsReport(client, DEALER, {}));
 
     expect(rows.map((row) => row.conversion)).toEqual(["sale", "sale", "reservation", "none", "none"]);
     expect(rows[0]).toMatchObject({ order_no: "OV-0001", order_status: "invoiced", responsible: "Vendedor Ficticio" });
@@ -176,6 +186,9 @@ describe("reporte de referidos y conversiones", () => {
     expect(csv[1]).toContain('"OV-0001","Facturada"');
     expect(csv[3]).toContain('"Con reserva","Reserva"');
     expect(csv[4]).toContain('"En seguimiento","Sin conversión"');
+
+    const expiredRows = await atSantoDomingoTime("2026-12-06T12:00:00-04:00", () => fetchReferralsReport(client, DEALER, {}));
+    expect(expiredRows[2]?.reservation).toBe("ST-001 · Toyota Corolla 2020 · Aliado Ficticio (Vencida)");
   });
 
   it("filtra por fechas, responsable y estado en la base", async () => {

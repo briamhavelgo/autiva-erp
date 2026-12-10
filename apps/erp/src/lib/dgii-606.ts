@@ -37,9 +37,17 @@ export interface Dgii606Payment {
 }
 
 import { validateDocument } from "./document-validation";
+import { supplierDocumentKind } from "./supplier-credit-note";
+
+/** Errores de un documento concreto del 606; permiten excluirlo del archivo y seguir con el resto. */
+export type Dgii606DocumentIssue = {
+  document_id: string;
+  ncf: string;
+  issues: string[];
+};
 
 export class Dgii606ValidationError extends Error {
-  constructor(public readonly issues: string[]) {
+  constructor(public readonly issues: string[], public readonly documentIssues: Dgii606DocumentIssue[] = []) {
     super(issues.join(" "));
     this.name = "Dgii606ValidationError";
   }
@@ -102,19 +110,19 @@ function field(value: string): string {
   return value;
 }
 
-function paymentSummary(payments: Dgii606Payment[], documentId: string, period: string, currency: "DOP" | "USD") {
+function paymentSummary(payments: Dgii606Payment[], documentId: string, label: string, period: string, currency: "DOP" | "USD") {
   const monthPayments = payments.filter((payment) => payment.document_id === documentId && payment.paid_at.slice(0, 7).replace("-", "") === period);
   const withholdingPayments = monthPayments.filter((payment) => Number(payment.itbis_retained) > 0 || Number(payment.isr_retained) > 0);
   const paymentDates = [...new Set(monthPayments.map((payment) => payment.paid_at))];
   if (withholdingPayments.length > 0 && paymentDates.length > 1) {
-    throw new Dgii606ValidationError([`El documento ${documentId} tiene varios pagos en el período ${period}; el 606 solo admite una fecha por registro.`]);
+    throw new Dgii606ValidationError([`${label}: tiene pagos en fechas distintas y al menos uno con retención del período ${period}; el 606 solo admite una fecha por registro.`]);
   }
   const isrTypes = [...new Set(withholdingPayments
     .filter((payment) => Number(payment.isr_retained) > 0)
     .map((payment) => payment.isr_retention_type)
     .filter((value): value is number => value !== null))];
   if (isrTypes.length > 1) {
-    throw new Dgii606ValidationError([`El documento ${documentId} tiene más de un tipo de retención ISR en el período ${period}.`]);
+    throw new Dgii606ValidationError([`${label}: tiene más de un tipo de retención ISR en el período ${period}.`]);
   }
   const paymentForms = [...new Set(monthPayments.map((payment) => payment.payment_form))];
   const latestPayment = [...monthPayments].sort((a, b) => a.paid_at.localeCompare(b.paid_at)).at(-1);
@@ -135,6 +143,21 @@ export function buildDgii606Text(input: {
   documents: Dgii606Document[];
   payments: Dgii606Payment[];
 }): string {
+  return buildDgii606Report(input).text;
+}
+
+/**
+ * Arma el TXT 606. Reúne los errores de todos los documentos en vez de detenerse en el primero.
+ * `excludedDocumentIds` solo deja fuera documentos que de verdad tienen errores: si ya no los
+ * tienen, vuelven a entrar al archivo. Los documentos excluidos se devuelven para informarlos.
+ */
+export function buildDgii606Report(input: {
+  issuerDocument: string;
+  period: string;
+  documents: Dgii606Document[];
+  payments: Dgii606Payment[];
+  excludedDocumentIds?: ReadonlySet<string>;
+}): { text: string; excluded: Dgii606DocumentIssue[] } {
   if (!validPeriod(input.period)) throw new Dgii606ValidationError(["El período debe tener formato AAAAMM válido."]);
   const issuerDocument = input.issuerDocument.replace(/\D/g, "");
   if (![9, 11].includes(issuerDocument.length)) throw new Dgii606ValidationError(["Configura un RNC de 9 dígitos o cédula de 11 dígitos para el emisor."]);
@@ -145,16 +168,18 @@ export function buildDgii606Text(input: {
 
   const rows: string[] = [];
   const documents = [...input.documents].sort((a, b) => a.issue_date.localeCompare(b.issue_date) || a.ncf.localeCompare(b.ncf));
-  for (const document of documents) {
+  const buildRow = (document: Dgii606Document): string | null => {
     const issuedThisPeriod = document.issue_date.slice(0, 7).replace("-", "") === input.period;
-    const payment = paymentSummary(input.payments, document.id, input.period, document.currency);
-    if (!issuedThisPeriod && !payment.hasWithholding) continue;
+    const payment = paymentSummary(input.payments, document.id, document.ncf, input.period, document.currency);
+    if (!issuedThisPeriod && !payment.hasWithholding) return null;
 
     const issues: string[] = [];
     if (!document.source_file_path && !document.ncf.startsWith("B17")) issues.push(`${document.ncf}: adjunta la factura soporte antes de exportar.`);
     if (!isValidDgiiNcf(document.ncf)) issues.push(`${document.ncf}: NCF inválido.`);
     if (document.modified_ncf && !isValidDgiiNcf(document.modified_ncf)) issues.push(`${document.ncf}: el NCF modificado es inválido.`);
-    if (document.ncf.startsWith("E") && document.ecf_status !== "accepted") issues.push(`${document.ncf}: verifica en DGII que el e-CF esté aceptado.`);
+    // Toda nota (crédito o débito) debe decir qué comprobante modifica; la nota de crédito va con importes positivos y la DGII la resta.
+    if (supplierDocumentKind(document.ncf) !== "invoice" && !document.modified_ncf) issues.push(`${document.ncf}: la nota requiere el NCF de la factura que modifica.`);
+    if (document.ncf.startsWith("E") && document.ecf_status !== "accepted") issues.push(`${document.ncf}: verifica en DGII que el e-CF esté aceptado y actualiza su estado con el botón «Estado e-CF» de la lista.`);
     if (!document.ncf.startsWith("B17") && (!document.supplier_document || ![1, 2].includes(document.supplier_document_type ?? 0))) {
       issues.push(`${document.ncf}: falta tipo o número de RNC/cédula del proveedor.`);
     }
@@ -210,10 +235,42 @@ export function buildDgii606Text(input: {
       money(b17 ? 0n : toDopCents(document.legal_tip, document.currency, document.exchange_rate, "Propina legal"), "Propina legal"),
       padCode(payment.paymentForm ?? document.default_payment_form)
     ].map((value) => field(value));
-    rows.push(values.join("|"));
+    return values.join("|");
+  };
+
+  const failures: Dgii606DocumentIssue[] = [];
+  const excluded: Dgii606DocumentIssue[] = [];
+  for (const document of documents) {
+    try {
+      const row = buildRow(document);
+      if (row !== null) rows.push(row);
+    } catch (error) {
+      if (!(error instanceof Dgii606ValidationError)) throw error;
+      const failure = { document_id: document.id, ncf: document.ncf, issues: error.issues };
+      if (input.excludedDocumentIds?.has(document.id)) excluded.push(failure);
+      else failures.push(failure);
+    }
   }
+  if (failures.length) throw new Dgii606ValidationError(failures.flatMap((failure) => failure.issues), failures);
 
   if (!rows.length) throw new Dgii606ValidationError([`No hay operaciones 606 para ${input.period}. Si el período es informativo, preséntalo en cero desde la OFV.`]);
   if (rows.length > 10_000) throw new Dgii606ValidationError(["El 606 admite hasta 10,000 registros por archivo."]);
-  return [`606|${issuerDocument}|${input.period}|${rows.length}`, ...rows].join("\r\n") + "\r\n";
+  return { text: [`606|${issuerDocument}|${input.period}|${rows.length}`, ...rows].join("\r\n") + "\r\n", excluded };
+}
+
+/**
+ * Resumen del TXT 606 para la vista previa: registros, monto facturado e ITBIS en DOP.
+ * El 606 lleva las notas de crédito con importes positivos y la DGII las resta; aquí también se restan,
+ * para que el total de la vista previa sea el neto del período.
+ */
+export function summarizeDgii606Text(text: string): { records: number; totalAmount: number; itbis: number } {
+  const rows = text.trimEnd().split(/\r?\n/).slice(1).map((row) => row.split("|"));
+  let totalCents = 0;
+  let itbisCents = 0;
+  for (const row of rows) {
+    const sign = supplierDocumentKind(row[3] ?? "") === "credit_note" ? -1 : 1;
+    totalCents += sign * Math.round(Number(row[9] ?? 0) * 100);
+    itbisCents += sign * Math.round(Number(row[10] ?? 0) * 100);
+  }
+  return { records: rows.length, totalAmount: totalCents / 100, itbis: itbisCents / 100 };
 }

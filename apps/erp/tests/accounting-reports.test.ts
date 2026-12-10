@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildBalanceSheet,
   buildIncomeStatement,
+  parseAccountingStructure,
   toAccountingStatementsCsv,
   toTrialBalanceCsv,
   type AccountingAccountMeta
@@ -39,6 +40,34 @@ describe("accounting reports", () => {
     expect(balance.equity).toBe(1700);
     expect(balance.netIncome).toBe(200);
     expect(balance.balanced).toBe(true);
+  });
+
+  it("construye estructuras simple y detallada con utilidad neta idéntica", () => {
+    const structuredAccounts: AccountingAccountMeta[] = [
+      { id: "sales", code: "4101", name: "Ventas", type: "income" },
+      { id: "otherIncome", code: "4901", name: "Otros ingresos", type: "income" },
+      { id: "cogs", code: "5101", name: "Costo de ventas", type: "expense" },
+      { id: "operating", code: "5201", name: "Gasto operativo", type: "expense" }
+    ];
+    const lines = [
+      { accountId: "sales", debit: "0", credit: "1000" },
+      { accountId: "otherIncome", debit: "0", credit: "100" },
+      { accountId: "cogs", debit: "600", credit: "0" },
+      { accountId: "operating", debit: "200", credit: "0" }
+    ];
+    const simple = buildIncomeStatement(structuredAccounts, lines, { structure: "simple" });
+    const detailed = buildIncomeStatement(structuredAccounts, lines, { structure: "detailed" });
+
+    expect(simple.structure).toBe("simple");
+    expect(simple.rows.map((row) => row.label)).toEqual(["Ingresos totales", "Gastos totales", "Utilidad neta"]);
+    expect(detailed.rows.map((row) => row.label)).toEqual([
+      "Ventas netas", "Costo de ventas", "Utilidad bruta", "Gastos operativos",
+      "Utilidad operativa", "Otros ingresos/egresos", "Utilidad neta"
+    ]);
+    expect(detailed.rows.map((row) => row.amount)).toEqual([1000, 600, 400, 200, 200, 100, 300]);
+    expect(simple.netIncome).toBe(detailed.netIncome);
+    expect(parseAccountingStructure("invalid")).toBe("detailed");
+    expect(parseAccountingStructure(undefined)).toBe("detailed");
   });
 
   it("exporta el balance de comprobación con cuentas y saldos", () => {
@@ -90,6 +119,72 @@ describe("accounting reports", () => {
     expect(csv).toContain(`"'=HYPERLINK(""https://bad.example"")"`);
   });
 
+  it("exports only the requested statement and defaults invalid or missing selections to all", () => {
+    const report = {
+      accounts,
+      trial: {
+        rows: [],
+        totalDebitCents: 0n,
+        totalCreditCents: 0n,
+        balanced: true
+      },
+      income: buildIncomeStatement(accounts, []),
+      balance: buildBalanceSheet(accounts, [])
+    };
+
+    const incomeCsv = toAccountingStatementsCsv(report, "DOP", {
+      statement: "income",
+      from: "2026-01-01",
+      to: "2026-01-31"
+    });
+    expect(incomeCsv).toContain("Estado de resultados");
+    expect(incomeCsv).toContain("2026-01-01");
+    expect(incomeCsv).not.toContain("Situación financiera");
+    expect(incomeCsv).not.toContain("Balance de comprobación");
+    expect(toAccountingStatementsCsv(report, "DOP", { statement: "invalid" })).toContain("Situación financiera");
+    expect(toAccountingStatementsCsv(report)).toContain("Balance de comprobación");
+  });
+
+  it("builds empty cash-flow totals without throwing", async () => {
+    const { buildAccountingCashFlowStatement } = await import("@/lib/accounting-reports");
+    expect(buildAccountingCashFlowStatement([], [], new Set())).toEqual({
+      rows: [],
+      totalInflows: 0,
+      totalOutflows: 0,
+      netCashFlow: 0
+    });
+  });
+
+  it("exports the provided cash-flow statement with its period", () => {
+    const report = {
+      accounts,
+      trial: {
+        rows: [],
+        totalDebitCents: 0n,
+        totalCreditCents: 0n,
+        balanced: true
+      },
+      income: buildIncomeStatement(accounts, []),
+      balance: buildBalanceSheet(accounts, [])
+    };
+    const csv = toAccountingStatementsCsv(report, "DOP", {
+      statement: "cash_flow",
+      from: "2026-01-01",
+      to: "2026-01-31",
+      cashFlow: {
+        rows: [{ category: "Operación", inflows: 100, outflows: 40, net: 60 }],
+        totalInflows: 100,
+        totalOutflows: 40,
+        netCashFlow: 60
+      }
+    });
+
+    expect(csv).toContain('"Flujo de efectivo (DOP)"');
+    expect(csv).toContain('"Período: 2026-01-01 – 2026-01-31"');
+    expect(csv).toContain('"Operación","100","40","60"');
+    expect(csv).not.toContain("Estado de resultados");
+  });
+
   it("mantiene balanceados los estados en operación propia y consignación C-14 sin inflar ingresos", () => {
     const extendedAccounts: AccountingAccountMeta[] = [
       ...accounts,
@@ -114,5 +209,62 @@ describe("accounting reports", () => {
     expect(income.netIncome).toBe(350000);
     expect(balance.liabilities).toBe(950000);
     expect(balance.balanced).toBe(true);
+  });
+
+  it("separa corriente/no corriente, excluye cuentas de orden del total de activos y clasifica flujo NIC 7", () => {
+    const classifiedAccounts: AccountingAccountMeta[] = [
+      { id: "cash", code: "1101", name: "Banco", type: "asset", group_key: "asset", is_current: true, cash_flow_category: "cash" },
+      { id: "fixed", code: "1501", name: "Mobiliario", type: "asset", group_key: "asset", is_current: false, cash_flow_category: "investing" },
+      { id: "order", code: "8101", name: "Garantías", type: "asset", group_key: "order", is_current: null, cash_flow_category: "none" },
+      { id: "ap", code: "2101", name: "CxP", type: "liability", group_key: "liability", is_current: true, cash_flow_category: "operating" },
+      { id: "loan", code: "2501", name: "Préstamo LP", type: "liability", group_key: "liability", is_current: false, cash_flow_category: "financing" },
+      { id: "sales", code: "4101", name: "Ventas", type: "income", group_key: "income", is_current: null, cash_flow_category: "operating" },
+      { id: "cost", code: "6101", name: "Costo directo", type: "expense", group_key: "cost", is_current: null, cash_flow_category: "operating" }
+    ];
+    const balance = buildBalanceSheet(classifiedAccounts, [
+      { accountId: "cash", debit: "1000", credit: "0" },
+      { accountId: "fixed", debit: "500", credit: "0" },
+      { accountId: "order", debit: "300", credit: "0" },
+      { accountId: "ap", debit: "0", credit: "400" },
+      { accountId: "loan", debit: "0", credit: "600" },
+      { accountId: "sales", debit: "0", credit: "900" },
+      { accountId: "cost", debit: "400", credit: "0" }
+    ]);
+    expect(balance.currentAssetsTotal).toBe(1000);
+    expect(balance.nonCurrentAssetsTotal).toBe(500);
+    expect(balance.assets).toBe(1500);
+    expect(balance.orderTotal).toBe(300);
+    expect(balance.orderRows).toHaveLength(1);
+    expect(balance.currentLiabilitiesTotal).toBe(400);
+    expect(balance.nonCurrentLiabilitiesTotal).toBe(600);
+    expect(balance.balanced).toBe(true);
+
+    const income = buildIncomeStatement(classifiedAccounts, [
+      { accountId: "sales", debit: "0", credit: "900" },
+      { accountId: "cost", debit: "400", credit: "0" }
+    ], { structure: "detailed" });
+    expect(income.rows.find((row) => row.label === "Costo de ventas")?.amount).toBe(400);
+  });
+
+  it("calcula variación de capital y comparación entre dos períodos", async () => {
+    const { buildEquityChangesStatement, compareMetric } = await import("@/lib/accounting-reports");
+    const eq = buildEquityChangesStatement(
+      accounts,
+      [
+        { accountId: "income", debit: "0", credit: "500" },
+        { accountId: "expense", debit: "200", credit: "0" },
+        { accountId: "equity", debit: "0", credit: "100" }
+      ],
+      [
+        { accountId: "equity", debit: "0", credit: "1000" }
+      ]
+    );
+    expect(eq.openingEquity).toBe(1000);
+    expect(eq.netIncome).toBe(300);
+    expect(eq.directTotal).toBe(100);
+    expect(eq.closingEquity).toBe(1400);
+
+    expect(compareMetric(150, 100)).toEqual({ current: 150, previous: 100, delta: 50, deltaPct: 50 });
+    expect(compareMetric(150, 0)).toEqual({ current: 150, previous: 0, delta: 150, deltaPct: null });
   });
 });

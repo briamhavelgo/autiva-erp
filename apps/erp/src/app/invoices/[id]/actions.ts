@@ -241,7 +241,7 @@ export const cancelInvoiceAction = withPermission("ncf", async (formData, dealer
     actorId: userId
   });
   revalidatePath(`/invoices/${invoiceId}`);
-  if (!isEcf) revalidatePath("/ncf/608");
+  if (!isEcf) revalidatePath("/impuestos/608");
   revalidatePath("/sales");
   return {
     success: isEcf
