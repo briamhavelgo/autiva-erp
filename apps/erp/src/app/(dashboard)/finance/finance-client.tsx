@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Button, Checkbox, Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
 import { Plus } from "lucide-react";
+import { toast } from "sonner";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
 import { StatusBadge } from "@/components/status-badge";
@@ -628,7 +629,8 @@ export function FinanceClient({
   const [movementSource, setMovementSource] = useState("");
   const movementCurrency = transferOptions.find((option) => option.value === movementSource)?.currency;
   const [movementDocumentKind, setMovementDocumentKind] = useState<"standard" | "bank_charge" | "bank_credit">("standard");
-  const [movementType, setMovementType] = useState<"income" | "expense">("income");
+  // Sin tipo por defecto: quien registra elige a conciencia si entra o sale dinero.
+  const [movementType, setMovementType] = useState<"income" | "expense" | "">("");
   const [selectedConceptId, setSelectedConceptId] = useState("");
   const [conceptDialogOpen, setConceptDialogOpen] = useState(false);
   const [movementNotice, setMovementNotice] = useState("");
@@ -723,7 +725,15 @@ export function FinanceClient({
                   description="Registra un ingreso o egreso en una cuenta bancaria o caja."
                   action={createMovement}
                   submitLabel="Registrar movimiento"
-                  onOpenChange={(open) => { if (open) setMovementNotice(""); }}
+                  onOpenChange={(open) => {
+                    if (!open) return;
+                    // Cada movimiento parte en blanco: no hereda la cuenta, la clase ni el tipo del anterior.
+                    setMovementNotice("");
+                    setMovementSource("");
+                    setMovementDocumentKind("standard");
+                    setMovementType("");
+                    setSelectedConceptId("");
+                  }}
                   trigger={<Button><Plus /> Nuevo movimiento</Button>}
                 >
                   <div className="space-y-3">
@@ -775,12 +785,12 @@ export function FinanceClient({
                       <div className="grid gap-2">
                         <HelpLabel help="Ingreso: entra dinero. Egreso: sale dinero.">Tipo *</HelpLabel>
                         {movementDocumentKind !== "standard" ? <input type="hidden" name="type" value={movementType} /> : null}
-                        <Select name="type" value={movementType} disabled={movementDocumentKind !== "standard"} onValueChange={(value) => {
+                        <Select name="type" value={movementType} disabled={movementDocumentKind !== "standard"} required onValueChange={(value) => {
                           const type = value as "income" | "expense";
                           setMovementType(type);
                           if (!compatibleTransactionConcepts(concepts, movementSource.startsWith("bank:") ? "bank" : movementSource.startsWith("cash:") ? "cash" : "", type).some((concept) => concept.id === selectedConceptId)) setSelectedConceptId("");
                         }}>
-                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectTrigger aria-label="Tipo de movimiento"><SelectValue placeholder="Selecciona" /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="income">Ingreso (entrada)</SelectItem>
                             <SelectItem value="expense">Egreso (salida)</SelectItem>
@@ -826,7 +836,14 @@ export function FinanceClient({
                       accounts={accountingAccounts}
                       value={selectedConceptId}
                       onChange={setSelectedConceptId}
-                      onCreate={() => setConceptDialogOpen(true)}
+                      onCreate={() => {
+                        // El concepto nace con el ámbito y el sentido del movimiento: sin cuenta y tipo no hay con qué crearlo.
+                        if (!movementSource || !movementType) {
+                          toast.error("Elige primero la cuenta o caja y el tipo del movimiento");
+                          return;
+                        }
+                        setConceptDialogOpen(true);
+                      }}
                     />
                     {!selectedConceptId ? <AccountingAccountSelect name="counterparty_account_id" label="Contrapartida contable" accounts={accountingAccounts} hint="Opcional. Si queda vacía, el movimiento se guardará como «Sin asiento»." /> : null}
                     <div className="grid grid-cols-2 gap-3">

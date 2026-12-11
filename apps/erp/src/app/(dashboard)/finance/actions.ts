@@ -103,7 +103,7 @@ export const createTransactionAction = withPermission("finance", async (formData
   const source = parseTransactionSource(String(formData.get("source") ?? ""));
   if (!source) return { error: "Selecciona la cuenta o caja del movimiento" };
   const type = String(formData.get("type") ?? "");
-  if (type !== "income" && type !== "expense") return { error: "Tipo de movimiento inválido" };
+  if (type !== "income" && type !== "expense") return { error: "Selecciona si el movimiento es un ingreso o un egreso" };
   const documentKind = String(formData.get("document_kind") ?? "standard").trim() || "standard";
   if (!["standard", "bank_charge", "bank_credit", "check", "transfer"].includes(documentKind)) {
     return { error: "Clase de documento financiero inválida" };

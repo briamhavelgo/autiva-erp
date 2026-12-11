@@ -27,8 +27,10 @@ export function conceptDialogFieldsOnOpen(
 export function compatibleTransactionConcepts(
   concepts: TransactionConceptOption[],
   source: "bank" | "cash" | "",
-  type: "income" | "expense"
+  type: "income" | "expense" | ""
 ) {
+  // Sin tipo elegido todavía no hay sentido con el que comparar: ningún concepto es compatible.
+  if (!type) return [];
   const scope = source === "bank" ? "banco" : source === "cash" ? "caja" : null;
   const direction = type === "income" ? "entrada" : "salida";
   return concepts.filter((concept) =>
@@ -40,7 +42,7 @@ export function compatibleTransactionConcepts(
 export function shouldPreselectConcept(
   concept: TransactionConceptOption,
   source: "bank" | "cash" | "",
-  type: "income" | "expense"
+  type: "income" | "expense" | ""
 ) {
   return compatibleTransactionConcepts([concept], source, type).length > 0;
 }
