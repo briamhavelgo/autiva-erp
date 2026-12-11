@@ -4,6 +4,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
 import { CXC_STRICT_MAX_ROWS, FINANCE_LIST_CAP, readCappedRows, readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 import { installmentSettlement } from "@/lib/receivable-installments";
+import { summarizeMovementOrigin, type MovementOriginRow } from "@/lib/movement-origin";
 import { FinanceClient } from "./finance-client";
 import type { PayablePaymentRow } from "./finance-forms";
 import type { AdvancePayableOption, SupplierAdvanceRow } from "./supplier-advances-section";
@@ -192,6 +193,21 @@ export default async function FinancePage() {
     : { data: [] };
   const postedSourceKeys = new Set((postedEntries ?? []).map((entry) => `${entry.source_type}:${entry.source_id}`));
   const conceptAccountById = new Map((concepts ?? []).map((concept) => [concept.id, concept.account_id]));
+  // Documento que creó cada movimiento automático (pago, anticipo, vale…). Si la consulta falla, la lista
+  // sigue mostrando «Automático»: el origen es información, no condición para ver los movimientos.
+  const automaticIds = (txns ?? []).flatMap((transaction) => transaction.origin_type === "automatic" ? [transaction.id] : []);
+  const originRows = (await Promise.all(splitIntoChunks(automaticIds, 150).map(async (idChunk) => {
+    const { data } = await supabase
+      .from("transaction_origins")
+      .select("transaction_id, origin_kind, origin_id, payable_id, receivable_id, sale_order_id, vehicle_id")
+      .eq("dealer_id", dealerId)
+      .in("transaction_id", idChunk);
+    return data ?? [];
+  }))).flat();
+  const originsByTransaction = new Map<string, MovementOriginRow[]>();
+  for (const row of originRows) {
+    originsByTransaction.set(row.transaction_id, [...(originsByTransaction.get(row.transaction_id) ?? []), row]);
+  }
 
   const costCenterOptions = costCenters ?? [];
   const supplierOptions = (suppliers ?? []).map((s) => ({ id: s.id, name: s.name }));
@@ -275,6 +291,13 @@ export default async function FinancePage() {
           direction: concept.direction as "entrada" | "salida"
         }))}
         txns={(txns ?? []).map((t) => ({
+          origin: summarizeMovementOrigin({
+            originType: t.origin_type,
+            transferGroupId: t.transfer_group_id,
+            saleOrderId: t.sale_order_id,
+            category: t.category,
+            origins: originsByTransaction.get(t.id) ?? []
+          }),
           id: t.id,
           date: t.date,
           created_at: t.created_at,

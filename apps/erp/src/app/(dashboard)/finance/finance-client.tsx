@@ -16,6 +16,7 @@ import { CancelPayableDialog, EditPayableDialog } from "./payable-edit-dialogs";
 import { NewSupplierDialog } from "@/components/new-supplier-dialog";
 import { fmtMoney, fmtMoneyDecimal, fmtDate } from "@/lib/format";
 import type { ActionResult } from "@/lib/use-toast-action";
+import type { MovementOriginSummary } from "@/lib/movement-origin";
 import {
   CashBoxQuickActions,
   CommissionPayButton,
@@ -78,6 +79,8 @@ export interface TxnRow {
   default_counterparty_account_id?: string | null;
   exchange_rate?: number | null;
   has_journal_entry: boolean;
+  /** De dónde salió el movimiento: su documento de origen, o que lo registró una persona. */
+  origin: MovementOriginSummary;
 }
 
 export interface BoxRow {
@@ -248,9 +251,25 @@ const txnColumns = (role: string, accountingAccounts: AccountingAccountOption[],
   { key: "counterparty", header: "Beneficiario", hideOnMobile: true, cell: (t) => <span className="text-muted-foreground">{t.counterparty ?? "-"}</span> },
   { key: "note", header: "Concepto", cell: (t) => <span className="flex max-w-[240px] flex-col truncate text-muted-foreground"><span>{t.note || "-"}</span>{t.concept_name ? <span className="text-[11px]">Catálogo: {t.concept_name}</span> : null}</span> },
   {
+    key: "origin",
+    header: "Origen",
+    hideOnMobile: true,
+    sortValue: (t) => t.origin.label,
+    cell: (t) => t.origin.href
+      ? <Link href={t.origin.href} className="whitespace-nowrap text-xs underline underline-offset-2">{t.origin.label}</Link>
+      : <span className="whitespace-nowrap text-xs text-muted-foreground">{t.origin.label}</span>
+  },
+  {
     key: "journal",
     header: "Asiento",
-    cell: (t) => <StatusBadge value={t.has_journal_entry ? "posted" : "missing"} variants={{ posted: "success", missing: "warning" }} labels={{ posted: "Contabilizado", missing: "Sin asiento" }} />
+    // Un movimiento automático no lleva asiento propio: lo genera su documento de origen.
+    cell: (t) => (
+      <StatusBadge
+        value={t.has_journal_entry ? "posted" : t.origin_type === "automatic" ? "origin" : "missing"}
+        variants={{ posted: "success", missing: "warning", origin: "outline" }}
+        labels={{ posted: "Contabilizado", missing: "Sin asiento", origin: "En su origen" }}
+      />
+    )
   },
   {
     key: "amount",
