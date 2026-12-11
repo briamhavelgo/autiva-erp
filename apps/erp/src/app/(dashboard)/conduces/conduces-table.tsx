@@ -7,7 +7,7 @@ import { DataTable, type Column } from "@/components/data-table";
 import { ExitStateBadge, ReturnExitDialog, VoidExitDialog, formatFuel, formatKm } from "@/components/vehicle-exit-dialogs";
 import { fmtDateTime } from "@/lib/format";
 import { EXIT_STATE_FILTERS, EXIT_STATE_FILTER_LABELS, type ExitStateFilter } from "@/lib/vehicle-exit-filters";
-import { VEHICLE_EXIT_REASONS, vehicleExitReasonLabel, type VehicleExitReason, type VehicleExitState } from "@/lib/vehicle-exits";
+import { VEHICLE_EXIT_REASONS, exitHandoffLabel, exitRouteLabel, vehicleExitReasonLabel, type VehicleExitReason, type VehicleExitState } from "@/lib/vehicle-exits";
 import { NewConduceDialog } from "./new-conduce-dialog";
 
 export interface ConduceRow {
@@ -28,6 +28,11 @@ export interface ConduceRow {
   void_reason: string | null;
   signed_at: string | null;
   sale_order_id: string | null;
+  from_location: string | null;
+  to_location: string | null;
+  handed_over_by: string | null;
+  received_by: string | null;
+  return_received_by: string | null;
   state: VehicleExitState;
 }
 
@@ -70,6 +75,8 @@ export function ConducesTable({ data, totalCount, filters, canEdit, canVoid, veh
     },
     { key: "reason", header: "Motivo", hideOnMobile: true, cell: (row) => vehicleExitReasonLabel(row.reason) },
     { key: "customer", header: "Cliente", hideOnMobile: true, cell: (row) => row.customer_name ?? "-" },
+    { key: "route", header: "Ubicación", hideOnMobile: true, cell: (row) => exitRouteLabel(row.from_location, row.to_location) },
+    { key: "handoff", header: "Entrega / recibe", hideOnMobile: true, cell: (row) => exitHandoffLabel(row) },
     { key: "out_at", header: "Salida", cell: (row) => fmtDateTime(row.out_at) },
     {
       key: "return",

@@ -10,7 +10,7 @@ import { withPermission } from "@/lib/server-action";
 import { calcularImpuestosVehiculo, calcularPrecioCompraDealer } from "@/lib/dgii-tax";
 import { syncVehicleBaseCosts } from "@/lib/vehicle-costs-sync";
 import { statusForStage, stagesForSource, VEHICLE_TRACKING_LABELS } from "@/lib/vehicle-tracking";
-import { isFuelLevel, isVehicleExitReason, odometerReturnError, vehicleExitBlockReason } from "@/lib/vehicle-exits";
+import { EXIT_TEXT_LIMITS, cleanExitText, exitDestinationError, exitTextLengthError, isFuelLevel, isVehicleExitReason, odometerReturnError, vehicleExitBlockReason } from "@/lib/vehicle-exits";
 import { dealerLocalToIso } from "@/lib/sale-delivery";
 
 export interface ActionResult {
@@ -784,7 +784,12 @@ const exitSchema = z.object({
   odometer_out: optionalKm("Kilometraje de salida"),
   fuel_out: z.string().optional(),
   expected_return_at: z.string().optional(),
-  notes: z.string().optional()
+  notes: z.string().optional(),
+  from_location: z.string().optional(),
+  to_location: z.string().optional(),
+  handed_over_by: z.string().optional(),
+  received_by: z.string().optional(),
+  condition_out: z.string().optional()
 });
 
 export const createExitAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
@@ -793,6 +798,19 @@ export const createExitAction = withPermission("inventory", async (formData: For
 
   const reason = parsed.data.reason;
   if (!isVehicleExitReason(reason)) return { error: "Motivo de salida no válido" };
+  // Ubicaciones, personas y condición son texto libre; solo el destino es obligatorio en taller, pintura y traslado interno.
+  const fromLocation = cleanExitText(parsed.data.from_location);
+  const toLocation = cleanExitText(parsed.data.to_location);
+  const handedOverBy = cleanExitText(parsed.data.handed_over_by);
+  const receivedBy = cleanExitText(parsed.data.received_by);
+  const conditionOut = cleanExitText(parsed.data.condition_out);
+  const moveError = exitDestinationError(reason, toLocation)
+    ?? exitTextLengthError("La ubicación de salida", fromLocation, EXIT_TEXT_LIMITS.location)
+    ?? exitTextLengthError("El destino", toLocation, EXIT_TEXT_LIMITS.location)
+    ?? exitTextLengthError("Quien entrega", handedOverBy, EXIT_TEXT_LIMITS.person)
+    ?? exitTextLengthError("Quien recibe", receivedBy, EXIT_TEXT_LIMITS.person)
+    ?? exitTextLengthError("La condición", conditionOut, EXIT_TEXT_LIMITS.condition);
+  if (moveError) return { error: moveError };
   const fuelOut = toNullable(parsed.data.fuel_out);
   if (fuelOut && !isFuelLevel(fuelOut)) return { error: "Nivel de combustible no válido" };
   const expectedReturnRaw = toNullable(parsed.data.expected_return_at);
@@ -843,10 +861,15 @@ export const createExitAction = withPermission("inventory", async (formData: For
     odometer_out: parsed.data.odometer_out ?? null,
     fuel_out: fuelOut,
     expected_return_at: expectedReturnAt,
-    notes: toNullable(parsed.data.notes)
+    notes: toNullable(parsed.data.notes),
+    from_location: fromLocation,
+    to_location: toLocation,
+    handed_over_by: handedOverBy,
+    received_by: receivedBy,
+    condition_out: conditionOut
   }).select("id, conduce_no").single();
   if (error) return { error: error.message };
-  await logAudit({ action: "create", entity: "vehicle_exit", entityId: created.id, meta: { vehicle_id: vehicle.id, reason, conduce_no: created.conduce_no }, dealerId });
+  await logAudit({ action: "create", entity: "vehicle_exit", entityId: created.id, meta: { vehicle_id: vehicle.id, reason, conduce_no: created.conduce_no, from_location: fromLocation, to_location: toLocation }, dealerId });
   revalidatePath(`/inventory/${vehicle.id}`);
   revalidatePath("/conduces");
   return { success: `Conduce ${created.conduce_no} registrado` };

@@ -4,6 +4,7 @@ import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger,
 import { Plus } from "lucide-react";
 import { createExitAction } from "@/app/(dashboard)/inventory/actions";
 import { FormDialog } from "@/components/form-dialog";
+import { ExitMovementFields } from "@/components/vehicle-exit-dialogs";
 import { FUEL_LEVELS, FUEL_LEVEL_LABELS, VEHICLE_EXIT_REASONS, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
 
 export function NewConduceDialog({ vehicleOptions }: { vehicleOptions: { id: string; label: string }[] }) {
@@ -74,6 +75,7 @@ export function NewConduceDialog({ vehicleOptions }: { vehicleOptions: { id: str
           <Label htmlFor="nc-expected">Regreso esperado</Label>
           <Input id="nc-expected" name="expected_return_at" type="datetime-local" />
         </div>
+        <ExitMovementFields idPrefix="nc" />
         <div className="grid gap-2 md:col-span-2">
           <Label htmlFor="nc-notes">Notas</Label>
           <Input id="nc-notes" name="notes" />

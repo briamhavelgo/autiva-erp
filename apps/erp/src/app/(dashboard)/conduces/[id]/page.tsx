@@ -127,6 +127,11 @@ export default async function ConduceDetailPage({ params }: { params: Promise<{ 
               <Field label="Regreso esperado">{exit.expected_return_at ? fmtDateTime(exit.expected_return_at) : "-"}</Field>
               <Field label="Kilometraje">{exit.odometer_out != null ? exit.odometer_out.toLocaleString("en-US") : "-"}</Field>
               <Field label="Combustible">{fuelLevelLabel(exit.fuel_out)}</Field>
+              <Field label="Ubicación de salida">{exit.from_location}</Field>
+              <Field label="Destino">{exit.to_location}</Field>
+              <Field label="Entrega">{exit.handed_over_by}</Field>
+              <Field label="Recibe">{exit.received_by}</Field>
+              <div className="sm:col-span-2"><Field label="Condición al salir">{exit.condition_out ? <span className="whitespace-pre-line">{exit.condition_out}</span> : null}</Field></div>
               <Field label="Registrado por">{creator.data?.full_name}</Field>
               <Field label="Notas">{exit.notes}</Field>
             </dl>

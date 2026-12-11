@@ -97,6 +97,24 @@ describe("conduce de entrega de una venta", () => {
     expect(conduceMarkedOperation("test_drive", "cash")).toBe("other");
   });
 
+  it("imprime ubicación de salida y destino solo cuando se indicaron", () => {
+    const lines = conduceControlLines({
+      driver_name: null, driver_license: null, odometer_out: null, fuel_out: null, expected_return_at: null,
+      from_location: "Patio principal", to_location: " Taller El Rápido "
+    });
+    const values = Object.fromEntries(lines.map((line) => [line.label, line.value]));
+    expect(values["Ubicación de salida"]).toBe("Patio principal");
+    expect(values["Destino"]).toBe("Taller El Rápido");
+    const without = conduceControlLines({ driver_name: null, driver_license: null, odometer_out: null, fuel_out: null, expected_return_at: null, from_location: " ", to_location: null });
+    expect(without.map((line) => line.label)).not.toContain("Destino");
+    expect(without.map((line) => line.label)).not.toContain("Ubicación de salida");
+  });
+
+  it("agrega la condición al salir a las observaciones", () => {
+    expect(conduceObservations("workshop", "Cambio de aceite", null, "  Rayón en la puerta ")).toBe("TALLER. Cambio de aceite Condición al salir: Rayón en la puerta");
+    expect(conduceObservations("paint", null, null, "  ")).toBe("PINTURA");
+  });
+
   it("agrega los datos reales de la entrega a las observaciones", () => {
     const text = conduceObservations("delivery", "Entrega de la venta OV-1", {
       odometer_km: 45210,

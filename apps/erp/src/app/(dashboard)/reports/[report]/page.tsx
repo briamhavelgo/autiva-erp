@@ -279,9 +279,11 @@ export default async function OperationalReportPage({
         conduceDateTime(row.out_at), vehicleExitReasonLabel(row.reason),
         <Link className="underline underline-offset-2" href={`/inventory/${row.vehicle_id}`} key="vehicle">{row.vehicle || "—"}</Link>,
         row.vin, row.customer || "—", row.driver || "—",
+        row.from_location || "—", row.to_location || "—", row.handed_over_by || "—", row.received_by || "—",
         row.expected_return_at ? conduceDateTime(row.expected_return_at) : "—", row.returned_at ? conduceDateTime(row.returned_at) : "—",
         row.odometer_out != null ? row.odometer_out.toLocaleString("es-DO") : "—", row.odometer_in != null ? row.odometer_in.toLocaleString("es-DO") : "—",
         row.fuel_out ? fuelLevelLabel(row.fuel_out) : "—", row.fuel_in ? fuelLevelLabel(row.fuel_in) : "—",
+        row.condition_out || "—", row.return_condition || "—", row.return_received_by || "—",
         VEHICLE_EXIT_STATE_LABELS[row.state], row.state === "voided" ? "—" : row.signed ? "Sí" : "No",
         row.sale_order_id && row.order_no
           ? <Link className="underline underline-offset-2" href={`/sales/${row.sale_order_id}`} key="order">{row.order_no}</Link>

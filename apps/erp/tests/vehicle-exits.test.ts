@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  EXIT_TEXT_LIMITS,
   VEHICLE_EXIT_REASONS,
+  cleanExitText,
+  exitDestinationError,
+  exitHandoffLabel,
+  exitRouteLabel,
+  exitTextLengthError,
+  exitWhereaboutsText,
   isInternalMoveReason,
   isVehicleExitReason,
   vehicleExitBlockReason,
@@ -41,6 +48,43 @@ describe("isVehicleExitReason", () => {
 
   it("acepta taller, pintura y traslado interno", () => {
     for (const reason of ["workshop", "paint", "internal_transfer"]) expect(isVehicleExitReason(reason)).toBe(true);
+  });
+});
+
+describe("texto libre del movimiento", () => {
+  it("limpia espacios y guarda vacío como null", () => {
+    expect(cleanExitText("  Taller  ")).toBe("Taller");
+    expect(cleanExitText("   ")).toBeNull();
+    expect(cleanExitText(undefined)).toBeNull();
+    expect(cleanExitText("a\r\nb")).toBe("a\nb");
+  });
+
+  it("el destino solo es obligatorio en taller, pintura y traslado interno", () => {
+    for (const reason of ["workshop", "paint", "internal_transfer"]) {
+      expect(exitDestinationError(reason, "")).toContain("destino");
+      expect(exitDestinationError(reason, "   ")).toContain("destino");
+      expect(exitDestinationError(reason, "Taller Norte")).toBeNull();
+    }
+    for (const reason of ["test_drive", "delivery", "external"]) expect(exitDestinationError(reason, "")).toBeNull();
+  });
+
+  it("avisa cuando un texto supera su límite", () => {
+    expect(exitTextLengthError("El destino", "x".repeat(201), EXIT_TEXT_LIMITS.location)).toContain("200");
+    expect(exitTextLengthError("El destino", "x".repeat(200), EXIT_TEXT_LIMITS.location)).toBeNull();
+    expect(exitTextLengthError("El destino", null, EXIT_TEXT_LIMITS.location)).toBeNull();
+  });
+
+  it("describe el recorrido, quién entrega y recibe, y dónde está el vehículo", () => {
+    expect(exitRouteLabel("Patio", "Taller")).toBe("Patio → Taller");
+    expect(exitRouteLabel("Patio", null)).toBe("Desde Patio");
+    expect(exitRouteLabel(null, "Taller")).toBe("Hacia Taller");
+    expect(exitRouteLabel(" ", "")).toBe("-");
+    expect(exitHandoffLabel({ handed_over_by: "Juan", received_by: "Luis", return_received_by: "Ana" })).toBe("Entrega: Juan · Recibe: Luis · Recibió al regreso: Ana");
+    expect(exitHandoffLabel({})).toBe("-");
+    expect(exitWhereaboutsText({ to_location: "Pintura Express", received_by: "Luis" })).toBe("Está en Pintura Express, con Luis.");
+    expect(exitWhereaboutsText({ to_location: "Pintura Express" })).toBe("Está en Pintura Express.");
+    expect(exitWhereaboutsText({ driver_name: "Pedro" })).toBe("Lo tiene Pedro.");
+    expect(exitWhereaboutsText({})).toBeNull();
   });
 });
 

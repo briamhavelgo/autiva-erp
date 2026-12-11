@@ -37,6 +37,62 @@ export function isVehicleExitReason(reason: string): reason is VehicleExitReason
   return (VEHICLE_EXIT_REASONS as readonly string[]).includes(reason);
 }
 
+/** Límites de los textos libres del movimiento; coinciden con los CHECK de la tabla. */
+export const EXIT_TEXT_LIMITS = { location: 200, person: 120, condition: 1000 } as const;
+
+/** Texto libre sin espacios sobrantes; vacío se guarda como `null`. */
+export function cleanExitText(value: string | null | undefined): string | null {
+  const text = (value ?? "").replace(/\r\n?/g, "\n").trim();
+  return text === "" ? null : text;
+}
+
+/** Mensaje si falta el destino en un movimiento interno (lo único obligatorio además del motivo); `null` si está bien. */
+export function exitDestinationError(reason: string | null | undefined, toLocation: string | null | undefined): string | null {
+  if (!isInternalMoveReason(reason)) return null;
+  return cleanExitText(toLocation) ? null : "Indica el destino del traslado (taller, pintura u otra ubicación).";
+}
+
+/** Recorrido del vehículo para tablas: «Patio → Taller», «Desde Patio», «Hacia Taller» o «-» si no se indicó. */
+export function exitRouteLabel(from: string | null | undefined, to: string | null | undefined): string {
+  const a = cleanExitText(from);
+  const b = cleanExitText(to);
+  if (a && b) return `${a} → ${b}`;
+  if (a) return `Desde ${a}`;
+  if (b) return `Hacia ${b}`;
+  return "-";
+}
+
+/** Quién entrega, quién recibe y quién recibió al regreso, en una línea; «-» si no se indicó ninguno. */
+export function exitHandoffLabel(exit: { handed_over_by?: string | null; received_by?: string | null; return_received_by?: string | null }): string {
+  const parts = [
+    ["Entrega", exit.handed_over_by],
+    ["Recibe", exit.received_by],
+    ["Recibió al regreso", exit.return_received_by]
+  ].flatMap(([label, value]) => {
+    const text = cleanExitText(value);
+    return text ? [`${label}: ${text}`] : [];
+  });
+  return parts.length ? parts.join(" · ") : "-";
+}
+
+/**
+ * Dónde está y quién tiene un vehículo con un conduce abierto, para la ficha: «Está en Taller El Rápido, con Luis».
+ * Devuelve `null` si el conduce no indica ni destino ni quién recibe.
+ */
+export function exitWhereaboutsText(exit: { to_location?: string | null; received_by?: string | null; driver_name?: string | null }): string | null {
+  const place = cleanExitText(exit.to_location);
+  const holder = cleanExitText(exit.received_by) ?? cleanExitText(exit.driver_name);
+  if (place && holder) return `Está en ${place}, con ${holder}.`;
+  if (place) return `Está en ${place}.`;
+  if (holder) return `Lo tiene ${holder}.`;
+  return null;
+}
+
+/** Mensaje si un texto libre supera su límite; `null` si cabe. */
+export function exitTextLengthError(label: string, value: string | null, max: number): string | null {
+  return value !== null && value.length > max ? `${label} no puede superar ${max.toLocaleString("en-US")} caracteres` : null;
+}
+
 /** Estados en los que el vehículo no está físicamente en el dealer o no es suyo todavía. */
 const NEVER_EXIT_STATUSES: Record<string, string> = {
   in_transit: "todavía está en tránsito",
