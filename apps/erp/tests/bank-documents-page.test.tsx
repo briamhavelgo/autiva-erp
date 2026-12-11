@@ -25,6 +25,7 @@ function emptyQuery() {
     select: () => query,
     eq: () => query,
     order: () => query,
+    limit: () => query,
     then: (resolve: (value: { data: unknown[]; error: null }) => unknown) =>
       Promise.resolve({ data: [], error: null }).then(resolve)
   };
@@ -35,7 +36,7 @@ describe("BankDocumentsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireActiveDealer.mockResolvedValue({ profile: { dealer_id: "dealer-1", role: "finance" } });
-    mocks.createSupabaseServerClient.mockResolvedValue({ from: () => emptyQuery() });
+    mocks.createSupabaseServerClient.mockResolvedValue({ from: () => emptyQuery(), rpc: () => Promise.resolve({ data: [], error: null }) });
     mocks.loadBankDocuments.mockRejectedValue(Object.assign(new Error("database details"), {
       code: "BANK_DOCUMENTS_LIMIT_EXCEEDED"
     }));

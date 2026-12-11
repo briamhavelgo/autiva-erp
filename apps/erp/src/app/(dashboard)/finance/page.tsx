@@ -11,9 +11,11 @@ import type { SupplierCreditNoteRow } from "./supplier-credit-notes-section";
 import { advanceAvailable, advanceStatus, fetchAllPages } from "@/lib/supplier-advance";
 import { creditNoteStatus } from "@/lib/supplier-credit-note";
 import { documentsForPayable } from "@/lib/supplier-payment";
+import { financeTabFromParam, summarizeOpenPayablesBySupplier } from "@/lib/supplier-open-payables";
 import type { PayableBatchOption } from "./finance-forms";
 
-export default async function FinancePage() {
+export default async function FinancePage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
+  const params = (await searchParams) ?? {};
   const session = await requireActiveDealer();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
@@ -384,6 +386,8 @@ export default async function FinancePage() {
         batchActorId={session.user.id}
         costCenters={costCenterOptions}
         supplierOptions={supplierOptions}
+        supplierPayables={summarizeOpenPayablesBySupplier(supplierOptions, openSupplierPayables ?? [], paidByPayable)}
+        initialTab={financeTabFromParam(params.tab)}
         branches={(branches ?? []).map((b) => ({ id: b.id, name: b.name, is_main: b.is_main }))}
         cashBoxOptions={cashBoxOptions}
         bankAccountOptions={bankAccountOptions}
