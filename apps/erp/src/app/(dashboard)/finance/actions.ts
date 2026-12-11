@@ -703,7 +703,7 @@ export const registerSupplierPayablePaymentAction = withPermission("finance", as
     p_bank_account_id: payment.bankAccountId,
     p_reference: payment.reference
   });
-  if (error) return { error: supplierPaymentErrorMessage(error) };
+  if (error) return { error: supplierPaymentErrorMessage(error, { checkNumber: payment.method === "check" ? payment.reference : null }) };
 
   await logAudit({
     action: "create",

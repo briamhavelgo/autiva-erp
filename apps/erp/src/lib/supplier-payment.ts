@@ -189,6 +189,8 @@ export function parseSupplierPayment(raw: Record<string, string>, payableCurrenc
     cashBoxId: p.cash_box_id
   });
   if (!source.ok) return source;
+  // El número identifica el cheque en la cuenta (es único por cuenta y alimenta la conciliación): sin él no se registra.
+  if (source.method === "check" && !p.reference) return { ok: false, error: CHECK_NUMBER_REQUIRED_MESSAGE };
 
   return {
     ok: true,
@@ -212,10 +214,22 @@ export function parseSupplierPayment(raw: Record<string, string>, payableCurrenc
   };
 }
 
+export const CHECK_NUMBER_REQUIRED_MESSAGE = "Indica el número del cheque";
+
+/** El número de cheque es único por cuenta bancaria y un cheque anulado conserva el suyo. */
+export function duplicateCheckMessage(number?: string | null): string {
+  const label = number?.trim() ? `El cheque N.º ${number.trim()}` : "Ese número de cheque";
+  return `${label} ya existe en esta cuenta bancaria (un cheque anulado conserva su número). Usa otro número.`;
+}
+
 /** Mensajes de la base que el usuario necesita leer en español. */
-export function supplierPaymentErrorMessage(error: { code?: string | null; message?: string | null } | null | undefined): string {
+export function supplierPaymentErrorMessage(
+  error: { code?: string | null; message?: string | null } | null | undefined,
+  context?: { checkNumber?: string | null }
+): string {
   if (!error) return "No se pudo registrar el pago";
   const message = error.message ?? "";
+  if (/transactions_bank_check_number_unique/i.test(message)) return duplicateCheckMessage(context?.checkNumber);
   if (/does not have enough balance/i.test(message)) return "La caja no tiene saldo suficiente para este pago";
   if (/cash box is not open/i.test(message)) return "La caja no está abierta";
   if (/cash box currency/i.test(message)) return "La moneda de la caja no coincide con la de la cuenta por pagar";

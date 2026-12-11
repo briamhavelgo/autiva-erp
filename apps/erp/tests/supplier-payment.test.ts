@@ -74,6 +74,15 @@ describe("resolvePaymentSource", () => {
 });
 
 describe("parseSupplierPayment", () => {
+  it("el cheque exige su número; la transferencia no", () => {
+    expect(parseSupplierPayment(form({ transfer_kind: "check" }), "DOP")).toEqual({ ok: false, error: "Indica el número del cheque" });
+    expect(parseSupplierPayment(form({ transfer_kind: "check", reference: "   " }), "DOP")).toEqual({ ok: false, error: "Indica el número del cheque" });
+    const check = parseSupplierPayment(form({ transfer_kind: "check", reference: " 1045 " }), "DOP");
+    expect(check.ok && check.data.method).toBe("check");
+    expect(check.ok && check.data.reference).toBe("1045");
+    expect(parseSupplierPayment(form({ transfer_kind: "transfer" }), "DOP").ok).toBe(true);
+  });
+
   it("acepta una transferencia con su cuenta bancaria y su referencia", () => {
     const result = parseSupplierPayment(form({ reference: " TRF-001 " }), "DOP");
     expect(result).toEqual({
@@ -151,6 +160,9 @@ describe("supplierPaymentErrorMessage", () => {
     expect(supplierPaymentErrorMessage({ message: "Supplier invoice must be paid from its own payable" })).toContain("propia cuenta por pagar");
     expect(supplierPaymentErrorMessage({ message: "This payable belongs to a different supplier invoice" })).toContain("es de otra factura");
     expect(supplierPaymentErrorMessage({ message: "Payment exceeds the supplier invoice total" })).toContain("queda por pagar de la factura 606");
+    const duplicate = { code: "23505", message: "duplicate key value violates unique constraint \"transactions_bank_check_number_unique\"" };
+    expect(supplierPaymentErrorMessage(duplicate)).toBe("Ese número de cheque ya existe en esta cuenta bancaria (un cheque anulado conserva su número). Usa otro número.");
+    expect(supplierPaymentErrorMessage(duplicate, { checkNumber: " 1045 " })).toContain("El cheque N.º 1045 ya existe en esta cuenta bancaria");
     expect(supplierPaymentErrorMessage({ message: "algo inesperado" })).toBe("algo inesperado");
     expect(supplierPaymentErrorMessage(null)).toBe("No se pudo registrar el pago");
   });
