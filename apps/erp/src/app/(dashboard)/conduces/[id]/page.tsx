@@ -149,6 +149,8 @@ export default async function ConduceDetailPage({ params }: { params: Promise<{ 
                   {exit.odometer_in != null && exit.odometer_out != null ? ` (${(exit.odometer_in - exit.odometer_out).toLocaleString("en-US")} km recorridos)` : ""}
                 </Field>
                 <Field label="Combustible">{fuelLevelLabel(exit.fuel_in)}</Field>
+                <Field label="Recibido por">{exit.return_received_by}</Field>
+                <div className="sm:col-span-2"><Field label="Condición al regresar">{exit.return_condition ? <span className="whitespace-pre-line">{exit.return_condition}</span> : null}</Field></div>
                 <Field label="Notas">{exit.return_notes}</Field>
               </dl>
             ) : (

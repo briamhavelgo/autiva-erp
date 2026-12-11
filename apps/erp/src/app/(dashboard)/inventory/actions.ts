@@ -887,6 +887,12 @@ export const returnExitAction = withPermission("inventory", async (formData: For
   if (fuelIn && !isFuelLevel(fuelIn)) return { error: "Nivel de combustible no válido" };
   const returnNotes = toNullable(String(formData.get("return_notes") ?? "").trim());
   if (returnNotes && returnNotes.length > 1000) return { error: "Las notas no pueden superar 1000 caracteres" };
+  // Condición al regresar y quién recibió el vehículo: texto libre y opcional.
+  const returnCondition = cleanExitText(String(formData.get("return_condition") ?? ""));
+  const returnReceivedBy = cleanExitText(String(formData.get("return_received_by") ?? ""));
+  const returnTextError = exitTextLengthError("La condición de regreso", returnCondition, EXIT_TEXT_LIMITS.condition)
+    ?? exitTextLengthError("Quien recibió el vehículo", returnReceivedBy, EXIT_TEXT_LIMITS.person);
+  if (returnTextError) return { error: returnTextError };
 
   const supabase = await createSupabaseServerClient();
   const { data: current } = await supabase
@@ -902,7 +908,7 @@ export const returnExitAction = withPermission("inventory", async (formData: For
 
   const { data: updated, error } = await supabase
     .from("vehicle_exits")
-    .update({ returned_at: new Date().toISOString(), odometer_in: odometerIn, fuel_in: fuelIn, return_notes: returnNotes })
+    .update({ returned_at: new Date().toISOString(), odometer_in: odometerIn, fuel_in: fuelIn, return_notes: returnNotes, return_condition: returnCondition, return_received_by: returnReceivedBy })
     .eq("id", exitId)
     .eq("dealer_id", dealerId)
     .is("returned_at", null)
@@ -911,7 +917,7 @@ export const returnExitAction = withPermission("inventory", async (formData: For
     .maybeSingle();
   if (error) return { error: error.message };
   if (!updated) return { error: "El conduce no existe, ya fue devuelto o está anulado." };
-  await logAudit({ action: "update", entity: "vehicle_exit", entityId: exitId, meta: { returned: true, vehicle_id: vehicleId, odometer_in: odometerIn }, dealerId });
+  await logAudit({ action: "update", entity: "vehicle_exit", entityId: exitId, meta: { returned: true, vehicle_id: vehicleId, odometer_in: odometerIn, return_received_by: returnReceivedBy }, dealerId });
   revalidatePath(`/inventory/${vehicleId}`);
   revalidatePath("/conduces");
   revalidatePath(`/conduces/${exitId}`);

@@ -106,6 +106,14 @@ export function ReturnExitDialog({ exit, vehicleId }: { exit: ExitRow; vehicleId
           </Select>
         </div>
         <div className="grid gap-2">
+          <Label htmlFor={`return-received-${exit.id}`}>Quién lo recibió</Label>
+          <Input id={`return-received-${exit.id}`} name="return_received_by" maxLength={EXIT_TEXT_LIMITS.person} placeholder="Persona que recibe el vehículo al regresar" />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={`return-condition-${exit.id}`}>Condición al regresar</Label>
+          <Textarea id={`return-condition-${exit.id}`} name="return_condition" rows={2} maxLength={EXIT_TEXT_LIMITS.condition} placeholder="Estado en que regresa: golpes, rayones, faltantes" />
+        </div>
+        <div className="grid gap-2">
           <Label htmlFor={`return-notes-${exit.id}`}>Notas</Label>
           <Input id={`return-notes-${exit.id}`} name="return_notes" maxLength={1000} />
         </div>
