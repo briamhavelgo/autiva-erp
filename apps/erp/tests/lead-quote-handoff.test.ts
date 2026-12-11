@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { salePriceFromListPrice, validateLeadQuoteHandoff, vehiclePriceBreakdown } from "../src/lib/lead-quote-handoff";
+import { buildCrmLeadHref, salePriceFromListPrice, validateLeadQuoteHandoff, vehiclePriceBreakdown } from "../src/lib/lead-quote-handoff";
 import { resolveSaleFeeOrigin } from "../src/lib/sale-fee-policy-draft";
 
 const dealerId = "dealer-a";
@@ -30,6 +30,12 @@ const validInput = {
     list_currency: "DOP"
   }
 };
+
+describe("buildCrmLeadHref", () => {
+  it("points to the lead screen in the CRM", () => {
+    expect(buildCrmLeadHref("https://crm.example.test", "lead-1")).toBe("https://crm.example.test/leads/lead-1");
+  });
+});
 
 describe("validateLeadQuoteHandoff", () => {
   it("accepts a current, unexpired accepted quote for the active dealer lead and vehicle", () => {

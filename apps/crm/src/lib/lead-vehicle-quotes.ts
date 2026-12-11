@@ -65,6 +65,10 @@ export function buildErpLeadHandoffHref(erpUrl: string, leadId: string, quoteId:
   return url.toString();
 }
 
+export function buildErpSaleHref(erpUrl: string, saleOrderId: string): string {
+  return new URL(`/sales/${encodeURIComponent(saleOrderId)}`, erpUrl).toString();
+}
+
 export function buildVehicleSnapshot(vehicle: CommercialVehicle): QuoteSnapshot {
   return {
     stock_no: vehicle.stock_no,

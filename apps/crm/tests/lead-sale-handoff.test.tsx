@@ -44,6 +44,40 @@ describe("accepted quote ERP handoff", () => {
     expect(html).not.toContain("QUOTEAVIN000000001");
   });
 
+  it("links a converted quote to its sale and no longer offers the handoff", () => {
+    const html = renderToStaticMarkup(
+      <LeadVehicleQuotes
+        leadId="lead-123"
+        vehicles={[]}
+        quotes={[{
+          id: "quote-456",
+          quote_no: "COT-2026-0001",
+          vehicle_snapshot: {
+            stock_no: "STK-001", vin: "QUOTEAVIN000000001", make: "Honda", model: "Civic",
+            year: 2021, color: null, mileage: 50000, engine: null, transmission: null,
+            location: null, description: null, photos: []
+          },
+          price: 850000,
+          currency: "DOP",
+          conditions: null,
+          valid_until: "2026-11-17",
+          status: "accepted",
+          created_at: "2026-11-03T16:00:00.000Z",
+          charges: [],
+          payment_form: null,
+          payment_details: null
+        }]}
+        saleOrders={[{ id: "order-1", order_no: "OV-0001", lead_quote_id: "quote-456" }]}
+        allowActions={false}
+        defaultValidUntil="2026-11-17"
+      />
+    );
+
+    expect(html).toContain("Ver venta OV-0001");
+    expect(html).toContain("/sales/order-1");
+    expect(html).not.toContain("Continuar venta en ERP");
+  });
+
   it("lists the estimated charges and the payment form of each quote", () => {
     const html = renderToStaticMarkup(
       <LeadVehicleQuotes

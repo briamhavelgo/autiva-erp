@@ -62,6 +62,11 @@ export function validateLeadQuoteHandoff(_input: HandoffInput): HandoffResult {
   return { ok: true, vehicleId: vehicle.id, listPrice, currency: quote.currency };
 }
 
+/** Enlace a la pantalla del prospecto en el CRM, donde viven sus cotizaciones. */
+export function buildCrmLeadHref(crmUrl: string, leadId: string): string {
+  return new URL(`/leads/${encodeURIComponent(leadId)}`, crmUrl).toString();
+}
+
 export function salePriceFromListPrice(
   listPrice: number,
   source: string,

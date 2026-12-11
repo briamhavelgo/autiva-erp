@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addCalendarDays, buildErpLeadHandoffHref, buildVehicleSnapshot, estimatedQuoteTotal, formatCommercialPrice, parseQuoteCharges, quoteFormSchema, quoteSnapshotSchema, santoDomingoDate, sumQuoteCharges } from "../src/lib/lead-vehicle-quotes";
+import { addCalendarDays, buildErpLeadHandoffHref, buildErpSaleHref, buildVehicleSnapshot, estimatedQuoteTotal, formatCommercialPrice, parseQuoteCharges, quoteFormSchema, quoteSnapshotSchema, santoDomingoDate, sumQuoteCharges } from "../src/lib/lead-vehicle-quotes";
 
 const vehicle = {
   id: "f5111111-1111-4111-8111-111111111301",
@@ -88,6 +88,10 @@ describe("CRM vehicle quote snapshot", () => {
     expect(addCalendarDays("2026-11-30", 14)).toBe("2026-12-14");
     expect(formatCommercialPrice(850000, "DOP")).toContain("850,000.00");
     expect(formatCommercialPrice(22000, "USD")).toContain("22,000.00");
+  });
+
+  it("links a quote to the ERP sale it originated", () => {
+    expect(buildErpSaleHref("https://erp.example.test", "order-1")).toBe("https://erp.example.test/sales/order-1");
   });
 
   it("builds an ERP handoff URL with only opaque lead and quote IDs", () => {

@@ -93,7 +93,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
   // Acuerdos de las ventas que nacieron de este prospecto.
   const { data: leadOrders, error: leadOrdersError } = await supabase
     .from("sale_orders")
-    .select("id, order_no")
+    .select("id, order_no, lead_quote_id")
     .eq("dealer_id", dealerId)
     .eq("lead_id", lead.id);
   if (leadOrdersError) throw leadOrdersError;
@@ -199,6 +199,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
             leadId={lead.id}
             vehicles={vehiclesResult.data ?? []}
             quotes={quotesResult.data ?? []}
+            saleOrders={(leadOrders ?? []).flatMap(({ id: orderId, order_no, lead_quote_id }) => lead_quote_id ? [{ id: orderId, order_no, lead_quote_id }] : [])}
             allowActions={!archived}
             defaultValidUntil={addCalendarDays(santoDomingoDate(), 14)}
           />

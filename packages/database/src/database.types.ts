@@ -6277,6 +6277,7 @@ export type Database = {
           interest_rate: number
           itbis: number
           lead_id: string | null
+          lead_quote_id: string | null
           marbete_amount: number
           ncf_type: Database["public"]["Enums"]["ncf_type"] | null
           notes: string | null
@@ -6320,6 +6321,7 @@ export type Database = {
           interest_rate?: number
           itbis?: number
           lead_id?: string | null
+          lead_quote_id?: string | null
           marbete_amount?: number
           ncf_type?: Database["public"]["Enums"]["ncf_type"] | null
           notes?: string | null
@@ -6362,6 +6364,7 @@ export type Database = {
           interest_rate?: number
           itbis?: number
           lead_id?: string | null
+          lead_quote_id?: string | null
           marbete_amount?: number
           ncf_type?: Database["public"]["Enums"]["ncf_type"] | null
           notes?: string | null
@@ -6411,6 +6414,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "leads"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_orders_lead_quote_fkey"
+            columns: ["dealer_id", "lead_quote_id"]
+            isOneToOne: false
+            referencedRelation: "lead_vehicle_quotes"
+            referencedColumns: ["dealer_id", "id"]
           },
           {
             foreignKeyName: "sale_orders_origin_bank_id_fkey"

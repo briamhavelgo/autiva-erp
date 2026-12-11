@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Badge, Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { toast } from "sonner";
 import type { CommercialVehicle, QuoteSnapshot } from "@/lib/lead-vehicle-quotes";
-import { QUOTE_PAYMENT_FORMS, buildErpLeadHandoffHref, estimatedQuoteTotal, formatCommercialPrice, parseQuoteCharges, sumQuoteCharges } from "@/lib/lead-vehicle-quotes";
+import { QUOTE_PAYMENT_FORMS, buildErpLeadHandoffHref, buildErpSaleHref, estimatedQuoteTotal, formatCommercialPrice, parseQuoteCharges, sumQuoteCharges } from "@/lib/lead-vehicle-quotes";
 import {
   createLeadVehicleQuoteAction,
   updateLeadVehicleQuoteStatusAction,
@@ -78,12 +78,14 @@ export function LeadVehicleQuotes({
   leadId,
   vehicles,
   quotes,
+  saleOrders = [],
   allowActions,
   defaultValidUntil
 }: {
   leadId: string;
   vehicles: CommercialVehicle[];
   quotes: Quote[];
+  saleOrders?: { id: string; order_no: string; lead_quote_id: string }[];
   allowActions: boolean;
   defaultValidUntil: string;
 }) {
@@ -200,6 +202,7 @@ export function LeadVehicleQuotes({
             const vehicle = quote.vehicle_snapshot as QuoteSnapshot;
             const charges = parseQuoteCharges(quote.charges);
             const estimatedTotal = estimatedQuoteTotal(quote.price, quote.currency, charges);
+            const saleOrder = saleOrders.find((order) => order.lead_quote_id === quote.id);
             return (
               <li key={quote.id} className="rounded-lg border p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -236,7 +239,14 @@ export function LeadVehicleQuotes({
                 {quote.conditions ? <p className="mt-3 whitespace-pre-wrap text-sm">{quote.conditions}</p> : null}
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <Button asChild size="sm" variant="outline"><Link href={`/api/quotes/${quote.id}/pdf`}>Descargar PDF</Link></Button>
-                  {quote.status === "accepted" ? (
+                  {saleOrder ? (
+                    <Button asChild size="sm" variant="outline">
+                      <Link href={buildErpSaleHref(process.env.NEXT_PUBLIC_ERP_URL ?? "http://localhost:3002", saleOrder.id)} target="_blank" rel="noreferrer">
+                        Ver venta {saleOrder.order_no}
+                      </Link>
+                    </Button>
+                  ) : null}
+                  {quote.status === "accepted" && !saleOrder ? (
                     <Button asChild size="sm">
                       <Link
                         href={buildErpLeadHandoffHref(process.env.NEXT_PUBLIC_ERP_URL ?? "http://localhost:3002", leadId, quote.id)}
