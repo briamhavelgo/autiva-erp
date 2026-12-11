@@ -43,6 +43,13 @@ export function santoDomingoDate(now = new Date()): string {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
+export type QuoteStatus = "draft" | "sent" | "accepted" | "rejected" | "converted" | "expired";
+
+/** Estado para mostrar: una cotización abierta cuya vigencia ya pasó se muestra vencida aunque la base aún no la haya marcado. */
+export function effectiveQuoteStatus(status: string, validUntil: string, today: string): string {
+  return ["draft", "sent", "accepted"].includes(status) && validUntil < today ? "expired" : status;
+}
+
 export function addCalendarDays(date: string, days: number): string {
   const value = new Date(`${date}T00:00:00.000Z`);
   value.setUTCDate(value.getUTCDate() + days);

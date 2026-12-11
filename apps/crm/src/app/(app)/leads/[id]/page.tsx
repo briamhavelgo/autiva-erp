@@ -49,6 +49,8 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
   if (profilesError) throw profilesError;
   const sameDealerProfiles = profiles ?? [];
   const archived = lead.archived_at !== null;
+  // Marca como vencidas las cotizaciones cuya vigencia pasó. Si falla, la pantalla igual las muestra vencidas.
+  await supabase.rpc("expire_lead_vehicle_quotes");
   const [activityResult, pipelineResult, pendingFollowupsResult, historyFollowupsResult, quotesResult, vehiclesResult] = await Promise.all([
     supabase.from("lead_activities")
       .select("id, activity_type, note, old_stage, new_stage, old_assigned_to, new_assigned_to, reason, actor_id, created_at")

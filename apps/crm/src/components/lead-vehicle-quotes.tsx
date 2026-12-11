@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Badge, Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { toast } from "sonner";
 import type { CommercialVehicle, QuoteSnapshot } from "@/lib/lead-vehicle-quotes";
-import { QUOTE_PAYMENT_FORMS, buildErpLeadHandoffHref, buildErpSaleHref, estimatedQuoteTotal, formatCommercialPrice, parseQuoteCharges, sumQuoteCharges } from "@/lib/lead-vehicle-quotes";
+import { QUOTE_PAYMENT_FORMS, buildErpLeadHandoffHref, buildErpSaleHref, effectiveQuoteStatus, estimatedQuoteTotal, formatCommercialPrice, parseQuoteCharges, santoDomingoDate, sumQuoteCharges } from "@/lib/lead-vehicle-quotes";
 import {
   createLeadVehicleQuoteAction,
   updateLeadVehicleQuoteStatusAction,
@@ -35,13 +35,17 @@ const statusLabels: Record<string, string> = {
   draft: "Borrador",
   sent: "Enviada",
   accepted: "Aceptada",
-  rejected: "Rechazada"
+  rejected: "Rechazada",
+  converted: "Convertida a venta",
+  expired: "Vencida"
 };
 const statusVariants: Record<string, "secondary" | "info" | "success" | "destructive"> = {
   draft: "secondary",
   sent: "info",
   accepted: "success",
-  rejected: "destructive"
+  rejected: "destructive",
+  converted: "success",
+  expired: "secondary"
 };
 
 function quoteDate(value: string): string {
@@ -91,6 +95,7 @@ export function LeadVehicleQuotes({
 }) {
   const [state, action, pending] = useActionState(createLeadVehicleQuoteAction.bind(null, leadId), initialState);
   const router = useRouter();
+  const today = santoDomingoDate();
   const [chargeRows, setChargeRows] = useState<ChargeRow[]>([]);
   const updateChargeRow = (index: number, patch: Partial<ChargeRow>) =>
     setChargeRows((rows) => rows.map((row, position) => (position === index ? { ...row, ...patch } : row)));
@@ -203,6 +208,7 @@ export function LeadVehicleQuotes({
             const charges = parseQuoteCharges(quote.charges);
             const estimatedTotal = estimatedQuoteTotal(quote.price, quote.currency, charges);
             const saleOrder = saleOrders.find((order) => order.lead_quote_id === quote.id);
+            const status = effectiveQuoteStatus(quote.status, quote.valid_until, today);
             return (
               <li key={quote.id} className="rounded-lg border p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -210,7 +216,7 @@ export function LeadVehicleQuotes({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs text-muted-foreground">{quote.quote_no}</span>
                       <h3 className="font-semibold">{vehicle.year ?? ""} {vehicle.make} {vehicle.model}</h3>
-                      <Badge variant={statusVariants[quote.status] ?? "secondary"}>{statusLabels[quote.status] ?? quote.status}</Badge>
+                      <Badge variant={statusVariants[status] ?? "secondary"}>{statusLabels[status] ?? status}</Badge>
                     </div>
                     <p className="text-sm text-muted-foreground">Stock {vehicle.stock_no} · {vehicle.mileage.toLocaleString("es-DO")} km · válida hasta {quoteDate(quote.valid_until)}</p>
                   </div>
@@ -246,7 +252,7 @@ export function LeadVehicleQuotes({
                       </Link>
                     </Button>
                   ) : null}
-                  {quote.status === "accepted" && !saleOrder ? (
+                  {status === "accepted" && !saleOrder ? (
                     <Button asChild size="sm">
                       <Link
                         href={buildErpLeadHandoffHref(process.env.NEXT_PUBLIC_ERP_URL ?? "http://localhost:3002", leadId, quote.id)}
@@ -257,7 +263,7 @@ export function LeadVehicleQuotes({
                       </Link>
                     </Button>
                   ) : null}
-                  <QuoteStatusActions quote={quote} allowActions={allowActions} />
+                  <QuoteStatusActions quote={{ ...quote, status }} allowActions={allowActions} />
                 </div>
               </li>
             );

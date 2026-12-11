@@ -59,6 +59,17 @@ describe("validateLeadQuoteHandoff", () => {
     expect(validateLeadQuoteHandoff({ ...validInput, quote: { ...validInput.quote, status: "sent" } })).toMatchObject({ ok: false });
   });
 
+  it("rejects a quote already converted into a sale or marked expired, with a specific message", () => {
+    const converted = validateLeadQuoteHandoff({ ...validInput, quote: { ...validInput.quote, status: "converted" } });
+    expect(converted).toEqual({ ok: false, error: "La cotización ya se convirtió en una venta." });
+    const expired = validateLeadQuoteHandoff({ ...validInput, quote: { ...validInput.quote, status: "expired" } });
+    expect(expired).toMatchObject({ ok: false });
+    expect(expired.ok === false && expired.error).toContain("vencida");
+    // Una cotización de otro prospecto no revela su estado.
+    expect(validateLeadQuoteHandoff({ ...validInput, quote: { ...validInput.quote, status: "converted", lead_id: "lead-b" } }))
+      .toEqual({ ok: false, error: "La cotización no está aceptada, vigente o vinculada al prospecto." });
+  });
+
   it("rejects an expired quote, unavailable vehicle, or changed price/currency", () => {
     expect(validateLeadQuoteHandoff({ ...validInput, quote: { ...validInput.quote, valid_until: "2026-11-02" } })).toMatchObject({ ok: false });
     expect(validateLeadQuoteHandoff({ ...validInput, vehicle: { ...validInput.vehicle, status: "reserved" } })).toMatchObject({ ok: false });

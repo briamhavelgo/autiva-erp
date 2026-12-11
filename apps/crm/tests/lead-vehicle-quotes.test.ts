@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addCalendarDays, buildErpLeadHandoffHref, buildErpSaleHref, buildVehicleSnapshot, estimatedQuoteTotal, formatCommercialPrice, parseQuoteCharges, quoteFormSchema, quoteSnapshotSchema, santoDomingoDate, sumQuoteCharges } from "../src/lib/lead-vehicle-quotes";
+import { addCalendarDays, buildErpLeadHandoffHref, buildErpSaleHref, buildVehicleSnapshot, effectiveQuoteStatus, estimatedQuoteTotal, formatCommercialPrice, parseQuoteCharges, quoteFormSchema, quoteSnapshotSchema, santoDomingoDate, sumQuoteCharges } from "../src/lib/lead-vehicle-quotes";
 
 const vehicle = {
   id: "f5111111-1111-4111-8111-111111111301",
@@ -88,6 +88,14 @@ describe("CRM vehicle quote snapshot", () => {
     expect(addCalendarDays("2026-11-30", 14)).toBe("2026-12-14");
     expect(formatCommercialPrice(850000, "DOP")).toContain("850,000.00");
     expect(formatCommercialPrice(22000, "USD")).toContain("22,000.00");
+  });
+
+  it("shows an open quote past its validity as expired, and leaves closed states alone", () => {
+    expect(effectiveQuoteStatus("sent", "2026-11-02", "2026-11-03")).toBe("expired");
+    expect(effectiveQuoteStatus("accepted", "2026-11-02", "2026-11-03")).toBe("expired");
+    expect(effectiveQuoteStatus("sent", "2026-11-03", "2026-11-03")).toBe("sent");
+    expect(effectiveQuoteStatus("converted", "2026-11-02", "2026-11-03")).toBe("converted");
+    expect(effectiveQuoteStatus("rejected", "2026-11-02", "2026-11-03")).toBe("rejected");
   });
 
   it("links a quote to the ERP sale it originated", () => {

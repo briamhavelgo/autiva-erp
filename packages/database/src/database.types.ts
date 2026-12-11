@@ -9636,6 +9636,7 @@ export type Database = {
         Returns: Json
       }
       current_dealer_id: { Args: never; Returns: string }
+      expire_lead_vehicle_quotes: { Args: never; Returns: number }
       get_service_customer_sales_history: {
         Args: { p_customer_id: string }
         Returns: {

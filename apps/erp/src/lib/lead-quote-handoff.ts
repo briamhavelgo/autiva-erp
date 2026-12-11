@@ -35,6 +35,10 @@ export function validateLeadQuoteHandoff(_input: HandoffInput): HandoffResult {
   if (!lead || lead.id !== leadId || lead.dealer_id !== dealerId || lead.archived_at) {
     return { ok: false, error: "El prospecto no está activo en este concesionario." };
   }
+  if (quote && quote.id === quoteId && quote.dealer_id === dealerId && quote.lead_id === leadId) {
+    if (quote.status === "converted") return { ok: false, error: "La cotización ya se convirtió en una venta." };
+    if (quote.status === "expired") return { ok: false, error: "La cotización está vencida; crea una cotización nueva." };
+  }
   if (!quote || quote.id !== quoteId || quote.dealer_id !== dealerId || quote.lead_id !== leadId
     || quote.status !== "accepted" || quote.valid_until < today) {
     return { ok: false, error: "La cotización no está aceptada, vigente o vinculada al prospecto." };
