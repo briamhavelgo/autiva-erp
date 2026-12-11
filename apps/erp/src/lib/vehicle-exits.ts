@@ -118,6 +118,9 @@ const NEVER_EXIT_STATUSES: Record<string, string> = {
   lost: "figura como perdido"
 };
 
+/** Estados desde los que un vehículo nunca puede salir (ver `vehicleExitBlockReason`). */
+export const EXIT_BLOCKED_STATUSES: readonly string[] = Object.keys(NEVER_EXIT_STATUSES);
+
 export interface VehicleExitCheckInput {
   status: string;
   reason: VehicleExitReason;

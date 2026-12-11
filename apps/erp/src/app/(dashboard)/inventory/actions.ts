@@ -775,7 +775,7 @@ const optionalKm = (label: string) => z.preprocess(
 );
 
 const exitSchema = z.object({
-  vehicle_id: z.string().min(1),
+  vehicle_id: z.string().min(1, "Elige un vehículo"),
   reason: z.string().default("test_drive"),
   customer_name: z.string().optional(),
   customer_phone: z.string().optional(),

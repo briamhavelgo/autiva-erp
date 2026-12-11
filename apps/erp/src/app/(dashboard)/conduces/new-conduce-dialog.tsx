@@ -5,9 +5,10 @@ import { Plus } from "lucide-react";
 import { createExitAction } from "@/app/(dashboard)/inventory/actions";
 import { FormDialog } from "@/components/form-dialog";
 import { ExitMovementFields } from "@/components/vehicle-exit-dialogs";
+import { VehiclePicker } from "./vehicle-picker";
 import { FUEL_LEVELS, FUEL_LEVEL_LABELS, VEHICLE_EXIT_REASONS, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
 
-export function NewConduceDialog({ vehicleOptions }: { vehicleOptions: { id: string; label: string }[] }) {
+export function NewConduceDialog() {
   return (
     <FormDialog
       title="Nuevo conduce de salida"
@@ -18,17 +19,7 @@ export function NewConduceDialog({ vehicleOptions }: { vehicleOptions: { id: str
       trigger={<Button type="button" size="sm"><Plus className="mr-1 h-4 w-4" aria-hidden="true" />Nuevo conduce</Button>}
     >
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="grid gap-2 md:col-span-2">
-          <Label>Vehículo *</Label>
-          <Select name="vehicle_id" required>
-            <SelectTrigger><SelectValue placeholder={vehicleOptions.length ? "Elige un vehículo" : "No hay vehículos disponibles para salir"} /></SelectTrigger>
-            <SelectContent>
-              {vehicleOptions.map((vehicle) => (
-                <SelectItem key={vehicle.id} value={vehicle.id}>{vehicle.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <VehiclePicker idPrefix="nc" />
         <div className="grid gap-2">
           <Label>Motivo</Label>
           <Select name="reason" defaultValue="test_drive">

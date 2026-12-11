@@ -36,21 +36,15 @@ export interface ConduceRow {
   state: VehicleExitState;
 }
 
-export interface VehicleOption {
-  id: string;
-  label: string;
-}
-
 interface Props {
   data: ConduceRow[];
   totalCount: number;
   filters: { state: ExitStateFilter; reason: VehicleExitReason | null; from: string | null; to: string | null };
   canEdit: boolean;
   canVoid: boolean;
-  vehicleOptions: VehicleOption[];
 }
 
-export function ConducesTable({ data, totalCount, filters, canEdit, canVoid, vehicleOptions }: Props) {
+export function ConducesTable({ data, totalCount, filters, canEdit, canVoid }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -144,7 +138,7 @@ export function ConducesTable({ data, totalCount, filters, canEdit, canVoid, veh
           {filters.state !== "all" || filters.reason || filters.from || filters.to ? (
             <Button type="button" variant="ghost" size="sm" onClick={() => router.push("/conduces")}>Limpiar filtros</Button>
           ) : null}
-          {canEdit ? <NewConduceDialog vehicleOptions={vehicleOptions} /> : null}
+          {canEdit ? <NewConduceDialog /> : null}
         </div>
       }
     />
