@@ -47,7 +47,7 @@ describe("reports catalog", () => {
     const mechanicCategories = getVisibleReportCategories("mechanic");
     expect(mechanicCategories).toHaveLength(1);
     expect(mechanicCategories[0]?.id).toBe("inventory");
-    expect(mechanicCategories[0]?.reports.map((r) => r.id)).toEqual(["inventory"]);
+    expect(mechanicCategories[0]?.reports.map((r) => r.id)).toEqual(["inventory", "conduces"]);
 
     const financeReports = getVisibleReports("finance").map((r) => r.id);
     expect(financeReports).toContain("receivables");

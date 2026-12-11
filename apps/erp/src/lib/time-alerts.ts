@@ -13,6 +13,8 @@ export interface DailyAlertData {
   ecf?: EcfReadinessInput;
   /** Series NCF habilitadas (B01, B02, B14, B15) con su rango y vencimiento. */
   fiscalSeries?: FiscalSeriesRow[];
+  /** Conduces de salida abiertos cuya hora esperada de regreso ya pasó. */
+  overdueConduces?: number;
 }
 
 export interface DailyAlert {
@@ -109,6 +111,18 @@ export function buildDailyAlerts(data: DailyAlertData): DailyAlert[] {
       link: "/inventory",
       app: "erp",
       dedupe_key: `aged-inventory:${data.date}`
+    });
+  }
+
+  if ((data.overdueConduces ?? 0) > 0) {
+    const count = data.overdueConduces as number;
+    alerts.push({
+      type: "conduces_overdue",
+      title: `Conduces atrasados: ${count} ${count === 1 ? "vehículo" : "vehículos"}`,
+      body: "Pasó la hora esperada de regreso y el vehículo sigue fuera del dealer.",
+      link: "/conduces?state=overdue",
+      app: "erp",
+      dedupe_key: `conduces-overdue:${data.date}`
     });
   }
 

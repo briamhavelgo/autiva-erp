@@ -19,7 +19,10 @@ export interface BuildSaleDocumentVariablesInput {
     dealer_term_months?: number | null;
     dealer_interest_rate?: number | string | null;
     operation_context?: Record<string, unknown> | null;
+    sale_type?: string | null;
   };
+  /** Registro de entrega de la venta: llena los datos reales del conduce de entrega. */
+  delivery?: SaleDeliveryDocumentInput | null;
   chargeableFeesTotal: number;
   dealer: {
     name: string;
@@ -78,6 +81,58 @@ export interface BuildSaleDocumentVariablesInput {
   disbursedTotal?: number;
   feesSummary?: string;
   extras?: Record<string, string | null | undefined>;
+}
+
+export interface SaleDeliveryDocumentInput {
+  delivered_at: string;
+  odometer_km: number;
+  received_by: string;
+  vehicle_condition: string;
+  accessories: string | null;
+  keys_count: number;
+  documents_delivered: string;
+  pending_commitments: string | null;
+}
+
+/** Tipo de operación del conduce según la venta: contado o crédito. */
+export function saleOperationTypeLabel(saleType: string | null | undefined): string {
+  if (saleType === "cash") return "Venta contado";
+  if (saleType === "financed") return "Venta crédito";
+  return "";
+}
+
+/**
+ * Variables del conduce de entrega que salen de la venta y de su registro de entrega. Solo se incluyen las que tienen
+ * valor: una variable vacía debe seguir pidiéndose como campo manual en vez de quedar fija en blanco.
+ */
+export function saleDeliveryVariables(
+  saleType: string | null | undefined,
+  delivery: SaleDeliveryDocumentInput | null | undefined
+): Record<string, string> {
+  const vars: Record<string, string> = {};
+  const operationType = saleOperationTypeLabel(saleType);
+  if (operationType) vars.operation_type = operationType;
+  // Un registro incompleto (sin kilometraje o sin llaves) no se usa a medias.
+  if (!delivery || typeof delivery.odometer_km !== "number" || typeof delivery.keys_count !== "number") return vars;
+
+  const condition = delivery.vehicle_condition.trim();
+  const accessories = (delivery.accessories ?? "").trim();
+  const pending = (delivery.pending_commitments ?? "").trim();
+  vars.delivery_odometer = `${delivery.odometer_km.toLocaleString("es-DO")} km`;
+  vars.delivery_keys_count = String(delivery.keys_count);
+  vars.delivery_received_by = delivery.received_by.trim();
+  vars.delivery_documents = delivery.documents_delivered.trim();
+  if (condition) vars.delivery_vehicle_condition = condition;
+  if (accessories) vars.delivery_accessories = accessories;
+  if (pending) vars.delivery_pending_commitments = pending;
+  const notes = [
+    condition ? `Estado del vehículo: ${condition}.` : "",
+    accessories ? `Accesorios: ${accessories}.` : "",
+    `Llaves entregadas: ${delivery.keys_count}.`,
+    pending ? `Compromisos pendientes: ${pending}.` : ""
+  ].filter(Boolean);
+  vars.delivery_notes = notes.join(" ");
+  return vars;
 }
 
 const MONTHS_ES = [
@@ -277,6 +332,10 @@ export function buildSaleDocumentVariables(input: BuildSaleDocumentVariablesInpu
     base.trade_in_settlement_summary = `${base.trade_in_vehicle_make} ${base.trade_in_vehicle_model} (${base.trade_in_vehicle_vin}) recibido por ${tiCurr} ${base.trade_in_agreed_value}.`;
   } else {
     base.trade_in_settlement_summary = "No aplica vehículo recibido en parte de pago.";
+  }
+
+  for (const [k, v] of Object.entries(saleDeliveryVariables(input.order.sale_type, input.delivery))) {
+    if (!Object.prototype.hasOwnProperty.call(base, k)) base[k] = v;
   }
 
   if (input.extras) {

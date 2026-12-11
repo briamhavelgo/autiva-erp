@@ -22,6 +22,7 @@ import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { OrderActions } from "./order-actions";
 import { SaleDocumentsPanel } from "./documents-panel";
 import { SaleDeliveryPanel, type DeliveryView, type PendingAgreementView } from "./delivery-panel";
+import { SaleDeliveryConduceCard, type DeliveryConduceView } from "./delivery-conduce-card";
 import { SaleTradeInPanel, type TradeInRecordView } from "./trade-in-panel";
 import { SaleAgreementsPanel } from "@/components/sale-agreements-panel";
 import { JournalLinkPanel } from "@/components/journal-link-panel";
@@ -225,7 +226,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       templateRequiredVars[tpl.code] = req.map(String);
     }
   }
-  const [{ data: deliveryRow }, { data: pendingAgreementRows }] = await Promise.all([
+  const [{ data: deliveryRow }, { data: pendingAgreementRows }, { data: conduceRow }] = await Promise.all([
     supabase
       .from("sale_deliveries")
       .select("delivered_at, odometer_km, received_by, vehicle_condition, accessories, keys_count, documents_delivered, pending_commitments, authorized_at, profiles!sale_deliveries_authorized_by_fkey(full_name)")
@@ -239,8 +240,18 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       .eq("dealer_id", dealerId)
       .eq("sale_order_id", id)
       .eq("status", "pending")
-      .order("committed_date")
+      .order("committed_date"),
+    supabase
+      .from("vehicle_exits")
+      .select("id, conduce_no, returned_at, signed_at")
+      .eq("dealer_id", dealerId)
+      .eq("sale_order_id", id)
+      .is("voided_at", null)
+      .maybeSingle()
   ]);
+  const conduceView: DeliveryConduceView | null = conduceRow
+    ? { id: conduceRow.id, conduce_no: conduceRow.conduce_no, delivered: Boolean(conduceRow.returned_at), signed: Boolean(conduceRow.signed_at) }
+    : null;
   const deliveryView: DeliveryView | null = deliveryRow
     ? {
         delivered_at: deliveryRow.delivered_at,
@@ -399,6 +410,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             currency: tradeInRecord.currency
           }
         : null,
+      delivery: deliveryRow,
       paymentsSummary
     });
 
@@ -452,6 +464,13 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         canAuthorize={canAuthorizeDelivery(session.profile.role)}
         pendingAgreements={pendingAgreementViews}
         nowIso={new Date().toISOString()}
+      />
+
+      <SaleDeliveryConduceCard
+        orderId={order.id}
+        status={order.status}
+        conduce={conduceView}
+        canEdit={canEditModule(session.profile.role, "sales")}
       />
 
       <div className="grid min-w-0 gap-6 lg:grid-cols-2 [&>*]:min-w-0">

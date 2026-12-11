@@ -23,7 +23,8 @@ export const OPERATIONAL_REPORTS = {
   "cost-of-sales": { title: "Costo de venta", description: "Costo reconocido y margen almacenado por unidad; requiere lectura de finanzas.", module: "finance", filename: "costo-de-ventas.csv" },
   "vehicle-history": { title: "Historial por vehículo", description: "Eventos comerciales, costos y asientos visibles para roles con lectura de finanzas.", module: "finance", filename: "historial-por-vehiculo.csv" },
   "dealer-reservations": { title: "Reservas para dealers", description: "Reservas activas, vencidas, canceladas y las que terminaron en venta.", module: "sales", filename: "reservas-dealers.csv" },
-  referrals: { title: "Referidos y conversiones", description: "Referidos registrados y los que generaron una reserva o una venta.", module: "sales", filename: "referidos.csv" }
+  referrals: { title: "Referidos y conversiones", description: "Referidos registrados y los que generaron una reserva o una venta.", module: "sales", filename: "referidos.csv" },
+  conduces: { title: "Conduces de salida", description: "Vehículos fuera ahora, conduces atrasados, pendientes de firma e historial por vehículo y por cliente.", module: "inventory", filename: "conduces.csv" }
 } as const;
 
 export type OperationalReport = keyof typeof OPERATIONAL_REPORTS;
@@ -42,7 +43,8 @@ export const OPERATIONAL_REPORT_HEADERS: Record<OperationalReport, readonly stri
   "cost-of-sales": ["VIN", "Factura", "Orden", "Fecha", "Tipo", "Costo DOP", "Estado del costo", "Versión de política", "Margen DOP"],
   "vehicle-history": ["Fecha", "Tipo de evento", "Referencia", "Descripción", "Estado", "Actor", "Importe", "Moneda"],
   "dealer-reservations": ["Reservada", "Vence", "Unidad", "VIN", "Dealer aliado", "Responsable", "Estado", "Venta", "Cierre", "Motivo"],
-  referrals: ["Fecha", "Quién refiere", "Tipo de referente", "Referido", "Tipo de referido", "Responsable", "Estado", "Conversión", "Reserva", "Venta", "Estado de la venta"]
+  referrals: ["Fecha", "Quién refiere", "Tipo de referente", "Referido", "Tipo de referido", "Responsable", "Estado", "Conversión", "Reserva", "Venta", "Estado de la venta"],
+  conduces: ["Conduce", "Salida", "Motivo", "Vehículo", "VIN", "Cliente", "Chofer", "Regreso esperado", "Regreso", "Km de salida", "Km de regreso", "Combustible de salida", "Combustible de regreso", "Estado", "Firmado", "Venta"]
 };
 
 const RECEIVABLE_STATUSES = ["cancelled", "active", "paid", "defaulted"] as const;

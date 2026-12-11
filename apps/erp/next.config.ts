@@ -35,6 +35,10 @@ const nextConfig: NextConfig = {
       "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/standard-fonts/**",
       "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/data/**"
     ],
+    "/api/conduces/[id]/pdf": [
+      "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/standard-fonts/**",
+      "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/data/**"
+    ],
     "/api/ncf/606/retentions/[id]": [
       "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/standard-fonts/**",
       "../../node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/data/**"
