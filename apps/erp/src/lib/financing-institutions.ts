@@ -1,7 +1,23 @@
 import { z } from "zod";
+import type { ActionResult } from "@/lib/use-toast-action";
 
 // Financieras que se agregan al catálogo desde el formulario de venta. Las reglas de quién puede las impone la base
 // (`20261130100000_financing_entities_insert_sales_roles.sql`): gerencia y ventas solo crean financieras, no bancos.
+// Reactivar una desactivada pasa por el RPC `reactivate_financing_entity`
+// (`20261214111500_financing_entities_reactivate.sql`), con los mismos roles.
+
+/** La financiera tal como la necesita el selector de la venta. */
+export interface QuickFinancingInstitution {
+  id: string;
+  name: string;
+}
+
+export interface FinancingInstitutionResult extends ActionResult {
+  /** La financiera recién creada o reactivada, para dejarla seleccionada. */
+  institution?: QuickFinancingInstitution;
+  /** Ya existe una con ese nombre, pero desactivada: no aparece en el selector y se ofrece reactivarla. */
+  inactive?: QuickFinancingInstitution;
+}
 
 export const financingInstitutionSchema = z.object({
   name: z
@@ -16,6 +32,16 @@ export function sameInstitutionName(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
+/** Busca en el catálogo la financiera que choca con un nombre, con el mismo criterio que el índice único. */
+export function findInstitutionByName<T extends { name: string }>(rows: readonly T[], name: string): T | null {
+  return rows.find((row) => sameInstitutionName(row.name, name)) ?? null;
+}
+
+/** Aviso cuando el nombre choca con una financiera desactivada: se dice qué pasa y que se puede reactivar. */
+export function inactiveInstitutionMessage(name: string): string {
+  return `«${name}» ya existe en el catálogo, pero está desactivada. Reactívala para usarla en esta venta.`;
+}
+
 export function financingInstitutionErrorMessage(
   error: { code?: string | null; message?: string | null } | null | undefined,
   fallback: string
@@ -23,5 +49,15 @@ export function financingInstitutionErrorMessage(
   if (!error) return fallback;
   if (error.code === "23505") return "Ya existe una financiera con ese nombre";
   if (error.code === "42501") return "Tu rol no puede agregar financieras";
+  return fallback;
+}
+
+export function reactivateInstitutionErrorMessage(
+  error: { code?: string | null; message?: string | null } | null | undefined,
+  fallback: string
+): string {
+  if (!error) return fallback;
+  if (error.code === "42501") return "Tu rol no puede reactivar financieras";
+  if (error.code === "P0002") return "Esa financiera ya no está en el catálogo. Agrégala de nuevo.";
   return fallback;
 }

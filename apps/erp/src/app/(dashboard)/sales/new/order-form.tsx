@@ -14,7 +14,7 @@ import { salePriceFromListPrice } from "@/lib/lead-quote-handoff";
 import { resolveSaleFeeOrigin, type SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
 import { HelpLabel } from "@/components/help-label";
 import { REFERENCE_LINKS } from "@/lib/reference-links";
-import { sameInstitutionName } from "@/lib/financing-institutions";
+import { useQuickCreate } from "@/lib/use-quick-create";
 import { NewFinancingInstitutionDialog } from "./new-financing-institution-dialog";
 
 const initialState: ActionResult = {};
@@ -98,7 +98,7 @@ interface ChargeRow {
 
 const BENEFICIARY_LABELS: Record<ChargeBeneficiary, string> = { dealer: "El dealer", financier: "La financiera", third_party: "Un tercero" };
 
-export function OrderForm({ customers, vehicles, salespeople, financingEntities, banks, cashBoxes, bankAccounts, tradeInVehicles = [], ecfWarnings, saleFeeOriginRules, saleFeePolicyReadError, showSettingsLink, showNcfLink, leadHandoff, leadHandoffError }: Props) {
+export function OrderForm({ customers, vehicles, salespeople, financingEntities: catalogFinancingEntities, banks, cashBoxes, bankAccounts, tradeInVehicles = [], ecfWarnings, saleFeeOriginRules, saleFeePolicyReadError, showSettingsLink, showNcfLink, leadHandoff, leadHandoffError }: Props) {
   const [state, action, pending] = useActionState(createSaleOrderAction, initialState);
   const [customerId, setCustomerId] = useState("");
   const [vehicleId, setVehicleId] = useState(leadHandoff?.vehicleId ?? "");
@@ -119,8 +119,9 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
   const [charges, setCharges] = useState<ChargeRow[]>([]);
   const [nextChargeKey, setNextChargeKey] = useState(1);
   const [customInstitution, setCustomInstitution] = useState("");
-  const [newInstitutionOpen, setNewInstitutionOpen] = useState(false);
-  const [pendingInstitutionName, setPendingInstitutionName] = useState<string | null>(null);
+  // Financieras del selector: las activas que trajo la página más las que se agregan o reactivan desde el diálogo.
+  const institutionQuick = useQuickCreate(catalogFinancingEntities);
+  const financingEntities = institutionQuick.options;
   const [originBankId, setOriginBankId] = useState("none");
   const [customBank, setCustomBank] = useState("");
   const [saleType, setSaleType] = useState("financed");
@@ -333,14 +334,6 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
     }
   };
   const expectedCashDownPayment = Math.max(0, Math.round((totalVenta - appliedTradeInAmount) * 100) / 100);
-  // La financiera recién agregada llega con el catálogo actualizado: se deja elegida como principal si todavía no había una.
-  useEffect(() => {
-    if (!pendingInstitutionName) return;
-    const created = financingEntities.find((entity) => sameInstitutionName(entity.name, pendingInstitutionName));
-    if (!created) return;
-    if (financingInstitutionId === "none" || financingInstitutionId === "custom") setFinancingInstitutionId(created.id);
-    setPendingInstitutionName(null);
-  }, [financingEntities, pendingInstitutionName, financingInstitutionId]);
   useEffect(() => {
     if (saleType === "cash" && vehicle && downPayment !== expectedCashDownPayment) {
       setDownPayment(expectedCashDownPayment);
@@ -973,7 +966,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
               {financingInstitutionId === "custom" ? (
                 <Input value={customInstitution} onChange={(e) => setCustomInstitution(e.target.value)} placeholder="Nombre de la institución" maxLength={80} />
               ) : null}
-              <Button type="button" variant="link" size="sm" className="h-auto justify-start p-0 text-xs" onClick={() => setNewInstitutionOpen(true)}>
+              <Button type="button" variant="link" size="sm" className="h-auto justify-start p-0 text-xs" onClick={() => institutionQuick.setOpen(true)}>
                 ¿No está en la lista? Agregar una financiera
               </Button>
             </div>
@@ -1420,9 +1413,13 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
     </form>
     {/* Fuera del formulario de la venta: un envío dentro de él subiría hasta ese formulario y crearía la orden. */}
     <NewFinancingInstitutionDialog
-      open={newInstitutionOpen}
-      onOpenChange={setNewInstitutionOpen}
-      onCreated={setPendingInstitutionName}
+      open={institutionQuick.open}
+      onOpenChange={institutionQuick.setOpen}
+      // La financiera recién agregada (o reactivada) entra al selector y queda elegida como principal.
+      onCreated={(institution) => {
+        institutionQuick.add(institution);
+        setFinancingInstitutionId(institution.id);
+      }}
     />
     </>
   );

@@ -9638,6 +9638,18 @@ export type Database = {
         Args: { p_order_id: string }
         Returns: undefined
       }
+      reactivate_financing_entity: {
+        Args: { p_entity_id: string }
+        Returns: {
+          created_at: string
+          dealer_id: string
+          id: string
+          is_active: boolean
+          kind: string
+          name: string
+          rnc: string | null
+        }
+      }
       get_service_claim_orders: {
         Args: { p_claim_order_ids?: string[] | null; p_customer_id?: string | null }
         Returns: {
