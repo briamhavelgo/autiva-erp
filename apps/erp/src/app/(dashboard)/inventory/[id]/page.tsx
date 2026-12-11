@@ -7,7 +7,8 @@ import { SaleDossierPanel } from "@/components/sale-dossier-panel";
 import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { Badge, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
-import { fmtMoneyDecimal, fmtDate, VEHICLE_SOURCE_LABELS, VEHICLE_STATUS_LABELS } from "@/lib/format";
+import { fmtMoneyDecimal, fmtDate, fmtDateTime, VEHICLE_SOURCE_LABELS, VEHICLE_STATUS_LABELS } from "@/lib/format";
+import { vehicleExitReasonLabel } from "@/lib/vehicle-exits";
 import { VehicleActions, ExitsTable } from "./vehicle-actions";
 import { VehiclePhotosGallery } from "./vehicle-photos-gallery";
 import { VehicleProfitabilityCard } from "./vehicle-profitability-card";
@@ -99,6 +100,8 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
     ["CIF emitido", vehicle.cif_issued_at ? fmtDate(vehicle.cif_issued_at) : null],
     ["Llegada", vehicle.arrived_at ? fmtDate(vehicle.arrived_at) : null]
   ];
+
+  const openExit = (exits ?? []).find((exit) => !exit.returned_at) ?? null;
 
   return (
     <div className="space-y-6">
@@ -367,6 +370,13 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
           </Card>
         </div>
       </div>
+
+      {openExit ? (
+        <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <strong>Vehículo fuera del dealer.</strong> Salió el {fmtDateTime(openExit.out_at)} ({vehicleExitReasonLabel(openExit.reason)}
+          {openExit.customer_name ? ` · ${openExit.customer_name}` : ""}). Marca el conduce como devuelto cuando regrese.
+        </div>
+      ) : null}
 
       <SaleDossierPanel vehicleId={vehicle.id} />
       <JournalLinkPanel vehicleId={vehicle.id} />

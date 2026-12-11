@@ -5,6 +5,7 @@ import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, Select
 import { addVehicleCostAction, createExitAction, deleteVehicleAction, returnExitAction, updateVehicleStatusAction } from "../actions";
 import { useToastAction } from "@/lib/use-toast-action";
 import { fmtDateTime, VEHICLE_STATUS_LABELS } from "@/lib/format";
+import { vehicleExitReasonLabel } from "@/lib/vehicle-exits";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { HelpLabel } from "@/components/help-label";
 
@@ -153,7 +154,7 @@ export function ExitsTable({ exits, vehicleId }: { exits: { id: string; reason: 
       <TableBody>
         {exits.map((e) => (
           <TableRow key={e.id}>
-            <TableCell>{e.reason}</TableCell>
+            <TableCell>{vehicleExitReasonLabel(e.reason)}</TableCell>
             <TableCell>{e.customer_name ?? "-"}</TableCell>
             <TableCell>{fmtDateTime(e.out_at)}</TableCell>
             <TableCell>{e.returned_at ? fmtDateTime(e.returned_at) : <span className="text-amber-600">Pendiente</span>}</TableCell>

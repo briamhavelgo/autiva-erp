@@ -10,6 +10,7 @@ import { withPermission } from "@/lib/server-action";
 import { calcularImpuestosVehiculo, calcularPrecioCompraDealer } from "@/lib/dgii-tax";
 import { syncVehicleBaseCosts } from "@/lib/vehicle-costs-sync";
 import { statusForStage, stagesForSource, VEHICLE_TRACKING_LABELS } from "@/lib/vehicle-tracking";
+import { isVehicleExitReason, vehicleExitBlockReason } from "@/lib/vehicle-exits";
 
 export interface ActionResult {
   error?: string;
@@ -780,18 +781,50 @@ export const createExitAction = withPermission("inventory", async (formData: For
   const parsed = exitSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
+  const reason = parsed.data.reason;
+  if (!isVehicleExitReason(reason)) return { error: "Motivo de salida no válido" };
+
   const supabase = await createSupabaseServerClient();
-  const { error } = await supabase.from("vehicle_exits").insert({
+  const { data: vehicle } = await supabase
+    .from("vehicles")
+    .select("id, status")
+    .eq("id", parsed.data.vehicle_id)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (!vehicle) return { error: "Vehículo no encontrado" };
+
+  const { data: openExit, error: openExitError } = await supabase
+    .from("vehicle_exits")
+    .select("out_at")
+    .eq("dealer_id", dealerId)
+    .eq("vehicle_id", vehicle.id)
+    .is("returned_at", null)
+    .limit(1)
+    .maybeSingle();
+  if (openExitError) return { error: "No se pudo verificar si el vehículo ya tiene una salida abierta." };
+  const hasSale = await hasInvoicedSale(supabase, dealerId, vehicle.id);
+  if (hasSale === null) return { error: "No se pudo verificar si el vehículo tiene una venta facturada." };
+
+  const blocked = vehicleExitBlockReason({
+    status: vehicle.status,
+    reason,
+    hasInvoicedSale: hasSale,
+    openExitOutAt: openExit?.out_at ?? null
+  });
+  if (blocked) return { error: blocked };
+
+  const { data: created, error } = await supabase.from("vehicle_exits").insert({
     dealer_id: dealerId,
-    vehicle_id: parsed.data.vehicle_id,
-    reason: parsed.data.reason,
+    vehicle_id: vehicle.id,
+    reason,
     customer_name: toNullable(parsed.data.customer_name),
     customer_phone: toNullable(parsed.data.customer_phone),
     driver_name: toNullable(parsed.data.driver_name),
     notes: toNullable(parsed.data.notes)
-  });
+  }).select("id").single();
   if (error) return { error: error.message };
-  revalidatePath(`/inventory/${parsed.data.vehicle_id}`);
+  await logAudit({ action: "create", entity: "vehicle_exit", entityId: created.id, meta: { vehicle_id: vehicle.id, reason }, dealerId });
+  revalidatePath(`/inventory/${vehicle.id}`);
   return { success: "Conduce registrado" };
 });
 
@@ -799,12 +832,17 @@ export const returnExitAction = withPermission("inventory", async (formData: For
   const exitId = String(formData.get("exit_id"));
   const vehicleId = String(formData.get("vehicle_id"));
   const supabase = await createSupabaseServerClient();
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("vehicle_exits")
     .update({ returned_at: new Date().toISOString() })
     .eq("id", exitId)
-    .eq("dealer_id", dealerId);
+    .eq("dealer_id", dealerId)
+    .is("returned_at", null)
+    .select("id")
+    .maybeSingle();
   if (error) return { error: error.message };
+  if (!updated) return { error: "El conduce no existe o ya fue devuelto." };
+  await logAudit({ action: "update", entity: "vehicle_exit", entityId: exitId, meta: { returned: true, vehicle_id: vehicleId }, dealerId });
   revalidatePath(`/inventory/${vehicleId}`);
   return { success: "Vehículo devuelto" };
 });
