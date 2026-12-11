@@ -27,3 +27,6 @@ drop trigger if exists vehicle_exits_guard_insert on public.vehicle_exits;
 create trigger vehicle_exits_guard_insert
   before insert on public.vehicle_exits
   for each row execute function public.vehicle_exits_guard_insert();
+
+-- Los triggers no deben ser ejecutables directamente por usuarios (prueba function_privileges).
+revoke all on function public.vehicle_exits_guard_insert() from public, anon, authenticated;
