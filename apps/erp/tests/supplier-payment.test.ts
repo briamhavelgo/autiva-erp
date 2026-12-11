@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ISR_RETENTION_TYPES,
+  documentsForPayable,
   isrRetentionLabel,
   parseSupplierPayment,
   resolvePaymentSource,
@@ -147,7 +148,39 @@ describe("supplierPaymentErrorMessage", () => {
     expect(supplierPaymentErrorMessage({ message: "The cash box does not have enough balance for this payment" })).toBe("La caja no tiene saldo suficiente para este pago");
     expect(supplierPaymentErrorMessage({ message: "The bank account currency does not match the payable" })).toContain("moneda de la cuenta bancaria");
     expect(supplierPaymentErrorMessage({ message: "Payment exceeds the remaining payable balance" })).toContain("supera el saldo pendiente");
+    expect(supplierPaymentErrorMessage({ message: "Supplier invoice must be paid from its own payable" })).toContain("propia cuenta por pagar");
+    expect(supplierPaymentErrorMessage({ message: "This payable belongs to a different supplier invoice" })).toContain("es de otra factura");
+    expect(supplierPaymentErrorMessage({ message: "Payment exceeds the supplier invoice total" })).toContain("queda por pagar de la factura 606");
     expect(supplierPaymentErrorMessage({ message: "algo inesperado" })).toBe("algo inesperado");
     expect(supplierPaymentErrorMessage(null)).toBe("No se pudo registrar el pago");
+  });
+});
+
+describe("documentsForPayable", () => {
+  const documents = [
+    { id: "doc-propia", supplier_id: "prov-1", currency: "DOP", ncf: "B0100000001" },
+    { id: "doc-sin-cuenta", supplier_id: "prov-1", currency: "DOP", ncf: "B0100000002" },
+    { id: "doc-dolares", supplier_id: "prov-1", currency: "USD", ncf: "B0100000003" },
+    { id: "doc-otro-proveedor", supplier_id: "prov-2", currency: "DOP", ncf: "B0100000004" }
+  ];
+  const conCuentaPropia = new Set(["doc-propia"]);
+
+  it("una cuenta enlazada a una factura ofrece solo esa factura", () => {
+    const options = documentsForPayable(documents, { supplier_id: "prov-1", currency: "DOP", supplier_tax_document_id: "doc-propia" }, conCuentaPropia);
+    expect(options.map((document) => document.id)).toEqual(["doc-propia"]);
+  });
+
+  it("una cuenta manual no ofrece facturas que ya tienen su propia cuenta por pagar", () => {
+    const options = documentsForPayable(documents, { supplier_id: "prov-1", currency: "DOP", supplier_tax_document_id: null }, conCuentaPropia);
+    expect(options.map((document) => document.id)).toEqual(["doc-sin-cuenta"]);
+  });
+
+  it("respeta el proveedor y la moneda de la cuenta", () => {
+    expect(documentsForPayable(documents, { supplier_id: "prov-1", currency: "USD", supplier_tax_document_id: null }, new Set()).map((document) => document.id)).toEqual(["doc-dolares"]);
+    expect(documentsForPayable(documents, { supplier_id: "prov-2", currency: "DOP", supplier_tax_document_id: null }, new Set()).map((document) => document.id)).toEqual(["doc-otro-proveedor"]);
+  });
+
+  it("una cuenta sin proveedor no ofrece facturas", () => {
+    expect(documentsForPayable(documents, { supplier_id: null, currency: "DOP", supplier_tax_document_id: null }, new Set())).toEqual([]);
   });
 });

@@ -90,6 +90,23 @@ export function resolvePaymentSource(input: {
   }
 }
 
+/**
+ * Facturas 606 que se pueden asociar al pago de una cuenta por pagar. Una factura solo se paga desde su propia cuenta por
+ * pagar (`record_supplier_payable_payment` lo exige): una cuenta enlazada ofrece únicamente su factura, y una cuenta
+ * manual ofrece las facturas del proveedor y la moneda que no tienen cuenta propia. La base es la que decide.
+ */
+export function documentsForPayable<T extends { id: string; supplier_id: string | null; currency: string }>(
+  documents: readonly T[],
+  payable: { supplier_id: string | null; currency: string; supplier_tax_document_id: string | null },
+  documentIdsWithOwnPayable: ReadonlySet<string>
+): T[] {
+  if (payable.supplier_tax_document_id) return documents.filter((document) => document.id === payable.supplier_tax_document_id);
+  if (payable.supplier_id === null) return [];
+  return documents.filter(
+    (document) => document.supplier_id === payable.supplier_id && document.currency === payable.currency && !documentIdsWithOwnPayable.has(document.id)
+  );
+}
+
 const schema = z.object({
   payment_id: z.string().uuid(),
   payable_id: z.string().uuid(),
@@ -207,6 +224,9 @@ export function supplierPaymentErrorMessage(error: { code?: string | null; messa
   if (/bank account does not belong/i.test(message)) return "La cuenta bancaria no pertenece a este concesionario";
   if (/exceeds the remaining payable balance/i.test(message)) return "El pago (más las retenciones) supera el saldo pendiente de la cuenta por pagar";
   if (/Payable is not open/i.test(message)) return "La cuenta por pagar no está disponible";
+  if (/must be paid from its own payable/i.test(message)) return "Esa factura tiene su propia cuenta por pagar: págala desde allí, no desde otra cuenta";
+  if (/belongs to a different supplier invoice/i.test(message)) return "Esta cuenta por pagar es de otra factura: no se puede pagar contra una factura distinta";
+  if (/exceeds the supplier invoice total/i.test(message)) return "El pago (más las retenciones) supera lo que queda por pagar de la factura 606";
   if (/belongs to a payment batch/i.test(message)) return "Este pago pertenece a un pago de varias facturas: anula el lote completo desde el historial de pagos";
   if (/same supplier/i.test(message)) return "Todas las facturas de un pago deben ser del mismo proveedor";
   if (/same currency/i.test(message)) return "Todas las facturas de un pago deben estar en la misma moneda";
