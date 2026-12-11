@@ -1,0 +1,130 @@
+# Plan: módulo de conduces completo y funcional
+
+- **Fecha:** 2026-12-11
+- **Estado:** propuesto (sin código; esperando respuestas de la Fase 0)
+- **Origen:** investigación del código, el esquema de base de datos y los documentos del proyecto. No se abrió el sistema en pantalla; lo marcado «a confirmar» hay que probarlo.
+- **Reglas del repo que aplican a todas las fases:** ver `AGENTS.md`. En particular: RLS por `dealer_id`; `EXECUTE` explícito en cada RPC nuevo; mutaciones con Server Actions + `withPermission` + `useActionState`/`useToastAction` (sin React Hook Form); `DataTable` recibe columnas con callbacks desde un wrapper cliente; tipos nuevos de RPC a mano en `packages/database/src/database.types.ts` (no correr `db:gen-types`); migraciones solo por CI, nunca SQL remoto directo; ramas `feature/*` desde `develop`.
+
+## 1. Punto de partida (qué existe hoy)
+
+El sistema usa la palabra «conduce» para dos cosas que no se conectan entre sí.
+
+### 1.1 Conduce de salida (`vehicle_exits`)
+- Tabla creada en `supabase/migrations/00000000000001_schema.sql`: motivo, cliente y teléfono (texto libre), chofer, `out_at`, `returned_at`, notas. Sin número, sin estado, sin autor.
+- Solo existe dentro de la ficha del vehículo: `apps/erp/src/app/(dashboard)/inventory/[id]/` (`vehicle-actions.tsx`, `page.tsx`) y las acciones `createExitAction` / `returnExitAction` en `inventory/actions.ts`.
+- Motivos fijos: `test_drive`, `delivery`, `external` (la tabla muestra el código crudo).
+- Permisos: escritura owner/admin/manager/sales; lectura también viewer/service/mechanic.
+- No hay pruebas (ni de app ni pgTAP) que toquen `vehicle_exits`. El seed demo trae 2 filas.
+
+### 1.2 Conduce de entrega y conduce del vehículo recibido (expediente de venta)
+- Documentos generables en `apps/erp/src/lib/document-process-rules.ts`: `conduce_vehiculo` (etapa `before_delivery`, firman Comprador y Despachador) y `conduce_vehiculo_recibido` (etapa `before_confirm`, solo con vehículo recibido). Plantillas en `docs/plantillas-ventas/` y `docs/plantillas-limpias/recepcion-entrega/`.
+- `conduce_vehiculo` es exigido antes de entregar en las modalidades contado, banco, financiamiento y banco con pago adicional (`sale-document-requirements.ts`).
+- La entrega real se registra aparte en `sale_deliveries` (`supabase/migrations/20261118140000_sale_deliveries.sql`): fecha y hora, kilometraje, quién recibe, estado, accesorios, llaves, documentos entregados, compromisos pendientes. La autoriza el administrador (`authorize_sale_delivery`), y recién ahí la venta pasa a «entregada».
+- `conduce_vehiculo_en_proceso_venta` aparece en las reglas y los alcances de datos, pero no se encontró su plantilla entre los documentos generables (a confirmar).
+
+## 2. Brechas detectadas
+
+### Conduce de salida
+1. Sin módulo propio: no hay menú, lista, búsqueda ni vista «vehículos fuera ahora».
+2. Sin número de conduce, sin PDF para imprimir, sin firma ni evidencia.
+3. El vehículo sigue «disponible» mientras está fuera. No hay validaciones: se puede abrir una segunda salida del mismo carro y sacar uno vendido, reservado o en taller.
+4. Motivos mostrados en código y sin traslado entre sucursales (lo menciona `docs/estado-del-proyecto-autiva.md`), taller, exhibición ni consignación.
+5. Datos insuficientes para controlar un carro prestado: cliente real vinculado, licencia del chofer, kilometraje y combustible al salir y al volver, daños y accesorios, hora esperada de regreso, quién autorizó, fotos.
+6. El retorno es solo un botón: sin kilometraje, estado ni observaciones. No se puede editar ni anular.
+7. Sin auditoría (`logAudit`) ni evento en el seguimiento del vehículo.
+8. Sin pruebas.
+
+### Conduce de entrega y recepción
+1. Dos registros paralelos que no se hablan: el panel de entrega captura kilometraje, llaves y accesorios, pero el conduce impreso trae el checklist en blanco (`[ ] Sí / [ ] No`). `sale-document-data.ts` no alimenta accesorios, kilometraje ni llaves.
+2. Variables de la plantilla como `operation_type`, `delivery_notes` y el checklist no aparecen entre los datos que llena el sistema (a confirmar imprimiendo uno).
+3. La fecha del conduce sale de `order.delivery_date`, no de la entrega real registrada.
+4. El conduce no tiene número propio; solo se identifica por la orden.
+5. Entregar el carro no cierra ningún conduce de salida; si alguien registra una salida «delivery» a mano quedan dos registros del mismo hecho.
+6. Falta (a confirmar) la plantilla de «conduce de vehículo en proceso de venta».
+
+### Transversal
+- Sin reportes ni alertas: carros fuera, conduces atrasados, pendientes de firma, historial por vehículo o cliente.
+- Documentación del proyecto sin confirmar si el flujo está cerrado.
+
+## 3. Fases
+
+Tamaños relativos: S = unos pocos archivos; M = una migración más pantallas; L = varias piezas coordinadas. Cada fase termina en uno o más PR hacia `develop`, con `typecheck`, `lint`, `test` y, si hay SQL, prueba pgTAP.
+
+### Fase 0 — Decisiones y verificación (sin código) · S
+Objetivo: no construir sobre suposiciones.
+- Imprimir un `conduce_vehiculo` real desde el demo y anotar qué variables salen vacías (cierra la brecha 2 de entrega).
+- Confirmar si existe plantilla de «en proceso de venta» y si el negocio la usa.
+- Respuestas del negocio (ver sección 5).
+- Confirmar con el contador que el conduce no lleva NCF ni numeración fiscal.
+- **Decisión de diseño:** cómo mostrar «vehículo fuera». Recomendado: derivarlo de «tiene conduce abierto», sin agregar un estado nuevo a `vehicle_status`, para no romper reglas de venta, reserva y reportes que dependen de ese enum.
+- **Salida:** este plan actualizado con las respuestas.
+
+### Fase 1 — Arreglos seguros sobre lo existente · S–M
+Objetivo: cerrar los huecos de integridad sin rediseñar.
+- Etiquetas en español para los motivos en `ExitsTable`.
+- `logAudit` en `createExitAction` y `returnExitAction`.
+- Validaciones en `createExitAction`: vehículo del dealer, estado permitido (no `sold`, no vendido con factura, no `in_repair`), y sin otra salida abierta.
+- Migración: índice único parcial «una salida abierta por vehículo» (`where returned_at is null`). Revisar antes si hay salidas abiertas duplicadas en producción.
+- Mostrar en la ficha del vehículo un aviso «Fuera desde …» cuando hay salida abierta.
+- Pruebas: unitarias de las validaciones y pgTAP del índice.
+- **Criterio de aceptación:** no se puede abrir una segunda salida ni sacar un carro vendido; cada alta y retorno deja auditoría.
+
+### Fase 2 — Modelo de datos unificado · M
+Objetivo: un solo registro de conduce, con número y estados.
+- Tabla nueva `vehicle_conduces` (nombre a confirmar en Fase 0) con: `dealer_id`, número correlativo por dealer y año (contador atómico igual al de `vehicle_stock_counters`), `kind` (entrega, recepción, prueba de manejo, traslado, taller, externo), `status` (borrador, emitido, firmado, cerrado, anulado), `vehicle_id`, `customer_id` y `sale_order_id` opcionales, sucursal origen y destino, chofer y licencia, kilometraje y combustible de salida y de retorno, `expected_return_at`, `authorized_by`, `created_by`, datos de anulación.
+- Checklist estructurado de accesorios en tabla hija (`vehicle_conduce_items`) en vez de texto libre.
+- Migración de datos de `vehicle_exits` a la tabla nueva y vista de compatibilidad mientras se cambia la app.
+- RPCs atómicos y protegidos: emitir, registrar retorno, anular. `EXECUTE` explícito a `authenticated`; sin `PUBLIC`.
+- RLS por `dealer_id` con los mismos roles de hoy (decidir en Fase 0 si lleva su propio permiso de módulo).
+- Tipos de los RPC a mano en `database.types.ts`; actualizar `seed-demo.mjs`.
+- Pruebas pgTAP: contador sin duplicados, aislamiento entre dealers, permisos, migración de filas antiguas, transición de estados válidas e inválidas.
+- **Criterio de aceptación:** todas las salidas existentes quedan migradas con número; no hay forma de dos conduces con el mismo número.
+
+### Fase 3 — Módulo «Conduces» en la app · M–L
+Objetivo: que se use sin entrar a cada vehículo.
+- Ruta `/conduces`: lista con filtros (tipo, estado, vehículo, cliente, fechas, «solo abiertos»), detalle y formularios de crear, registrar retorno y anular. Entrada en el menú y regla en `module-access-path.ts` (probar con `canAccessPath`; ver la lección de la PR #252 sobre rutas sin módulo).
+- La ficha del vehículo pasa a mostrar su historial de conduces desde la tabla nueva y un acceso para crear uno.
+- Cliente seleccionable desde `customers` (con opción de texto libre para prospectos).
+- Registro en el seguimiento del vehículo al salir y al volver.
+- **Criterio de aceptación:** un vendedor registra una prueba de manejo, la cierra con kilometraje y combustible, y la ve en la lista y en la ficha.
+
+### Fase 4 — PDF y firma · M
+Objetivo: documento imprimible y evidencia.
+- Plantilla de conduce por tipo, usando el sistema de plantillas existente (`apps/erp/src/lib/templates/`) y una ruta de PDF como las de contratos y facturas (revisar `api/*/pdf/route.tsx` y recordar que PDFKit necesita incluir sus fuentes en rutas serverless, como en el hotfix #139/#140).
+- Número, fecha, datos del vehículo y cliente, checklist con lo registrado, kilometraje y combustible, y firmas.
+- Subir el conduce firmado como evidencia y pasar el estado a «firmado» (reutilizar el mecanismo de evidencias del expediente).
+- **Criterio de aceptación:** se imprime un conduce con su número y lo firmado queda adjunto.
+
+### Fase 5 — Integración con la venta · M–L
+Objetivo: que el conduce de entrega no sea un papel aparte.
+- Pasar a `sale-document-data.ts` los datos reales de la entrega: kilometraje, llaves, accesorios, estado, quién recibe y fecha de `sale_deliveries`; completar `operation_type` y `delivery_notes`.
+- Crear o enlazar automáticamente el conduce de entrega de la venta, con la orden, el cliente y el vehículo.
+- Autorizar la entrega cierra ese conduce; eliminar la posibilidad de duplicar con una salida «delivery» manual.
+- Conduce del vehículo recibido con los datos de la ficha de inspección del `trade-in`.
+- Plantilla de «en proceso de venta» solo si la Fase 0 confirma que se usa.
+- Actualizar las pruebas del expediente (`sale-document-*.test.ts` y pgTAP de documentos) para los datos nuevos.
+- **Criterio de aceptación:** el conduce de una venta sale con kilometraje, llaves y accesorios reales, sin volver a escribirlos.
+
+### Fase 6 — Reportes, alertas y cierre · S–M
+- Reportes: vehículos fuera ahora, conduces atrasados, pendientes de firma, historial por vehículo y por cliente, con exportación como los demás reportes.
+- Aviso en el inicio o la lista cuando una salida pasó su hora esperada de regreso.
+- Documentación: actualizar `docs/estado-del-proyecto-autiva.md` y `docs/documento-funcional-tecnico.md`, y agregar el capítulo a la guía de usuario.
+- Revisión final en el demo con datos de seed y pase de QA.
+
+## 4. Riesgos y dependencias
+- **Datos en producción:** la Fase 2 migra filas reales; la migración corre sola en CI tras el merge a `main`. Probar primero el backfill en una copia y revisar salidas abiertas duplicadas.
+- **Enum de estado de vehículo:** agregar un estado nuevo toca ventas, reservas y reportes; por eso se recomienda derivar «fuera» de los conduces.
+- **Dos fuentes de verdad:** hasta terminar la Fase 5 conviven el panel de entrega y el conduce documental; no desactivar nada antes.
+- **PDF en Vercel:** las fuentes de PDFKit deben incluirse en las rutas (hay antecedente de falla).
+- **Permisos:** una ruta nueva sin regla en `module-access-path.ts` redirige a «Acceso denegado» (error ya corregido en la PR #252, que sigue sin mergear).
+- **Trabajo relacionado ya integrado:** la PR #253 (stock automático) ya está en `develop`; el conduce puede mostrar el número `STK-AAAA-NNNN` sin más cambios. La PR #252 (rutas sin módulo) sigue abierta.
+
+## 5. Preguntas abiertas para el negocio
+1. ¿Qué papel usan hoy para pruebas de manejo y traslados? ¿Hay un formato en Word?
+2. ¿Quién firma cada tipo de conduce y quién autoriza una salida?
+3. ¿Mueven vehículos entre sucursales?
+4. ¿El conduce lleva numeración correlativa propia? ¿Con qué formato?
+5. ¿Piden licencia, cédula o seguro al chofer en una prueba de manejo?
+6. ¿Cuánto tiempo puede estar fuera un carro antes de considerarse atrasado?
+7. ¿El conduce de vehículo en proceso de venta se usa de verdad?
+8. ¿Los conduces los puede ver todo el personal o solo ventas y gerencia?
