@@ -38,6 +38,8 @@ describe("canAccessPath", () => {
         expect(canAccessPath(role, path)).toBe(canAccessPath(role, "/inventory"));
       }
     }
+  });
+
   it("Contabilidad y Rentabilidad siguen el permiso de Finanzas y mandan a Acceso denegado, no a «no encontrado»", () => {
     for (const path of ["/accounting", "/accounting/journal", "/accounting/reports", "/reports/profitability"]) {
       for (const role of ["owner", "admin", "manager", "finance", "viewer"]) expect(canAccessPath(role, path)).toBe(true);
