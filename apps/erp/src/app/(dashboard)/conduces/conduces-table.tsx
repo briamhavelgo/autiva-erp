@@ -27,6 +27,7 @@ export interface ConduceRow {
   fuel_in: string | null;
   void_reason: string | null;
   signed_at: string | null;
+  sale_order_id: string | null;
   state: VehicleExitState;
 }
 
@@ -95,7 +96,7 @@ export function ConducesTable({ data, totalCount, filters, canEdit, canVoid, veh
       cell: (row) => canEdit ? (
         <div className="flex gap-2">
           <Button asChild size="sm" variant="outline"><a href={`/api/conduces/${row.id}/pdf`} target="_blank" rel="noopener noreferrer">Imprimir</a></Button>
-          {row.state === "open" || row.state === "overdue" ? <ReturnExitDialog exit={row} vehicleId={row.vehicle_id} /> : null}
+          {(row.state === "open" || row.state === "overdue") && !row.sale_order_id ? <ReturnExitDialog exit={row} vehicleId={row.vehicle_id} /> : null}
           {canVoid && row.state !== "voided" ? <VoidExitDialog exit={row} vehicleId={row.vehicle_id} /> : null}
         </div>
       ) : null

@@ -285,7 +285,7 @@ export async function loadSaleDocumentOrderData(
     .filter((p) => p.record_status === "active")
     .sort((a, b) => `${a.date}|${a.id}`.localeCompare(`${b.date}|${b.id}`));
 
-  const [creditorRes, tradeInVehicleRes, tradeInOwnerRes] = await Promise.all([
+  const [creditorRes, tradeInVehicleRes, tradeInOwnerRes, deliveryRes] = await Promise.all([
     order.financing_institution_id
       ? admin.from("dealer_financial_entities").select("name, rnc").eq("id", order.financing_institution_id).eq("dealer_id", dealerId).maybeSingle()
       : Promise.resolve({ data: null }),
@@ -294,7 +294,13 @@ export async function loadSaleDocumentOrderData(
       : Promise.resolve({ data: null }),
     tradeIn
       ? admin.from("customers").select("full_name, address, cedula_enc, rnc_enc").eq("id", tradeIn.owner_id).eq("dealer_id", dealerId).maybeSingle()
-      : Promise.resolve({ data: null })
+      : Promise.resolve({ data: null }),
+    admin
+      .from("sale_deliveries")
+      .select("delivered_at, odometer_km, received_by, vehicle_condition, accessories, keys_count, documents_delivered, pending_commitments")
+      .eq("dealer_id", dealerId)
+      .eq("sale_order_id", orderId)
+      .maybeSingle()
   ]);
 
   const feeGroups = groupSaleOrderFees(feeRows ?? []);
@@ -351,6 +357,7 @@ export async function loadSaleDocumentOrderData(
     vehicle: order.vehicles,
     salespersonName: order.profiles?.full_name ?? null,
     tradeIn: tradeInData,
+    delivery: deliveryRes.data,
     paymentsSummary,
     feesSummary
   };

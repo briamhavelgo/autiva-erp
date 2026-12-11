@@ -1,9 +1,10 @@
 import { renderToBuffer } from "@react-pdf/renderer";
 import { z } from "zod";
 import { requireActiveDealer } from "@autiva/auth";
-import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { ConducePdf } from "@/lib/conduce-pdf";
 import {
+  type ConduceDeliveryInfo,
   conduceControlLines,
   conduceDateParts,
   conduceMarkedOperation,
@@ -45,6 +46,43 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     ? await supabase.from("profiles").select("full_name").eq("id", exit.created_by).maybeSingle()
     : { data: null };
 
+  // Conduce de entrega de una venta: contado o crédito, cliente y entrega real salen de la venta.
+  let saleType: string | null = null;
+  let customerDocument = "";
+  let customerAddress = "";
+  let delivery: ConduceDeliveryInfo | null = null;
+  let receivedBy: string | null = null;
+  let deliveredAt: string | null = null;
+  if (exit.sale_order_id) {
+    const [{ data: order }, { data: deliveryRow }] = await Promise.all([
+      supabase
+        .from("sale_orders")
+        .select("order_no, sale_type, customers!sale_orders_same_dealer_customer_fkey(address, cedula_enc, rnc_enc)")
+        .eq("id", exit.sale_order_id)
+        .eq("dealer_id", dealerId)
+        .maybeSingle(),
+      supabase
+        .from("sale_deliveries")
+        .select("delivered_at, odometer_km, received_by, vehicle_condition, accessories, keys_count, documents_delivered, pending_commitments")
+        .eq("sale_order_id", exit.sale_order_id)
+        .eq("dealer_id", dealerId)
+        .maybeSingle()
+    ]);
+    saleType = order?.sale_type ?? null;
+    customerAddress = order?.customers?.address ?? "";
+    try {
+      if (order?.customers?.cedula_enc) customerDocument = `Cédula No. ${decryptPii(order.customers.cedula_enc)}`;
+      else if (order?.customers?.rnc_enc) customerDocument = `RNC No. ${decryptPii(order.customers.rnc_enc)}`;
+    } catch {
+      customerDocument = "";
+    }
+    if (deliveryRow) {
+      delivery = deliveryRow;
+      receivedBy = deliveryRow.received_by;
+      deliveredAt = deliveryRow.delivered_at;
+    }
+  }
+
   const vehicle = exit.vehicles;
   try {
     const buffer = await renderToBuffer(
@@ -58,10 +96,13 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
           logoUrl: dealer.logo_url
         }}
         conduceNo={exit.conduce_no}
-        date={conduceDateParts(exit.out_at)}
-        markedOperation={conduceMarkedOperation(exit.reason)}
+        date={conduceDateParts(deliveredAt ?? exit.out_at)}
+        markedOperation={conduceMarkedOperation(exit.reason, saleType)}
         customerName={exit.customer_name ?? ""}
         customerPhone={exit.customer_phone ?? ""}
+        customerDocument={customerDocument}
+        customerAddress={customerAddress}
+        receivedBy={receivedBy}
         vehicle={{
           type: vehicle?.vehicle_type ?? "",
           make: vehicle?.make ?? "",
@@ -72,7 +113,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
           engine: vehicle?.engine ?? "",
           plate: vehicle?.plate ?? ""
         }}
-        observations={conduceObservations(exit.reason, exit.notes)}
+        observations={conduceObservations(exit.reason, exit.notes, delivery)}
         control={conduceControlLines(exit)}
         deliveredBy={creator.data?.full_name ?? null}
         voided={exit.voided_at !== null}

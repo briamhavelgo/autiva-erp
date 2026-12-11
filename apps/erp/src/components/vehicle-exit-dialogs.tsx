@@ -18,6 +18,7 @@ export interface ExitRow {
   fuel_out: string | null;
   fuel_in: string | null;
   void_reason: string | null;
+  sale_order_id?: string | null;
   state: VehicleExitState;
 }
 
@@ -25,6 +26,7 @@ export const STATE_BADGE: Record<VehicleExitState, "warning" | "destructive" | "
   open: "warning",
   overdue: "destructive",
   returned: "success",
+  delivered: "success",
   voided: "outline"
 };
 

@@ -56,6 +56,11 @@ export type ConducePdfProps = {
   markedOperation: ConduceOperationKey | null;
   customerName: string;
   customerPhone: string;
+  /** Cédula o RNC y dirección del cliente; solo cuando el conduce viene de una venta. */
+  customerDocument?: string;
+  customerAddress?: string;
+  /** Quien recibe según la entrega registrada; si falta se imprime el cliente. */
+  receivedBy?: string | null;
   vehicle: { type: string; make: string; model: string; vin: string; year: string; color: string; engine: string; plate: string };
   observations: string;
   control: ConduceControlLine[];
@@ -76,7 +81,7 @@ function Field({ label, value, flex = 1 }: { label: string; value: string; flex?
   );
 }
 
-export function ConducePdf({ dealer, conduceNo, date, markedOperation, customerName, customerPhone, vehicle, observations, control, deliveredBy, voided }: ConducePdfProps) {
+export function ConducePdf({ dealer, conduceNo, date, markedOperation, customerName, customerPhone, customerDocument = "", customerAddress = "", receivedBy = null, vehicle, observations, control, deliveredBy, voided }: ConducePdfProps) {
   return (
     <Document title={`Conduce ${conduceNo}`} author="Autiva">
       <Page size="LETTER" style={styles.page}>
@@ -124,6 +129,12 @@ export function ConducePdf({ dealer, conduceNo, date, markedOperation, customerN
           <Field label="CLIENTE" value={customerName} flex={2} />
           <Field label="TELÉFONO" value={customerPhone} />
         </View>
+        {customerDocument || customerAddress ? (
+          <View style={styles.fieldRow}>
+            <Field label="CÉDULA / RNC" value={customerDocument} />
+            <Field label="DIRECCIÓN" value={customerAddress} flex={2} />
+          </View>
+        ) : null}
 
         <View style={styles.fieldRow}>
           <Field label="VEHÍCULO" value={vehicle.type} />
@@ -185,7 +196,7 @@ export function ConducePdf({ dealer, conduceNo, date, markedOperation, customerN
           </View>
           <View style={styles.signature}>
             <Text>Recibido conforme por</Text>
-            {customerName ? <Text style={{ marginTop: 2 }}>{customerName}</Text> : null}
+            {receivedBy || customerName ? <Text style={{ marginTop: 2 }}>{receivedBy || customerName}</Text> : null}
           </View>
         </View>
 

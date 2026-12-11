@@ -78,22 +78,26 @@ export function fuelLevelLabel(value: string | null | undefined): string {
   return FUEL_LEVEL_LABELS[value as FuelLevel] ?? value;
 }
 
-export type VehicleExitState = "open" | "overdue" | "returned" | "voided";
+export type VehicleExitState = "open" | "overdue" | "returned" | "delivered" | "voided";
 
 export const VEHICLE_EXIT_STATE_LABELS: Record<VehicleExitState, string> = {
   open: "Abierto",
   overdue: "Atrasado",
   returned: "Devuelto",
+  delivered: "Entregado",
   voided: "Anulado"
 };
 
-/** Estado de un conduce: anulado y devuelto cierran; uno abierto pasa a atrasado al vencer la hora esperada. */
+/**
+ * Estado de un conduce: anulado y devuelto cierran; uno abierto pasa a atrasado al vencer la hora esperada.
+ * Un conduce enlazado a una venta que se cierra queda «entregado» (el vehículo no vuelve): lo cierra la autorización de la entrega.
+ */
 export function vehicleExitState(
-  exit: { returned_at: string | null; voided_at: string | null; expected_return_at: string | null },
+  exit: { returned_at: string | null; voided_at: string | null; expected_return_at: string | null; sale_order_id?: string | null },
   now: Date = new Date()
 ): VehicleExitState {
   if (exit.voided_at) return "voided";
-  if (exit.returned_at) return "returned";
+  if (exit.returned_at) return exit.sale_order_id ? "delivered" : "returned";
   if (exit.expected_return_at && new Date(exit.expected_return_at).getTime() < now.getTime()) return "overdue";
   return "open";
 }

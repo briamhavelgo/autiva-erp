@@ -84,3 +84,36 @@ describe("conducePdfFileName", () => {
     expect(conducePdfFileName("")).toBe("CONDUCE_SIN_NUMERO.pdf");
   });
 });
+
+describe("conduce de entrega de una venta", () => {
+  it("toma contado o crédito de la venta", () => {
+    expect(conduceMarkedOperation("delivery", "cash")).toBe("cash");
+    expect(conduceMarkedOperation("delivery", "financed")).toBe("credit");
+    expect(conduceMarkedOperation("delivery", null)).toBeNull();
+    expect(conduceMarkedOperation("test_drive", "cash")).toBe("other");
+  });
+
+  it("agrega los datos reales de la entrega a las observaciones", () => {
+    const text = conduceObservations("delivery", "Entrega de la venta OV-1", {
+      odometer_km: 45210,
+      keys_count: 2,
+      accessories: "Gato y triángulo",
+      vehicle_condition: "Rayón leve en el parachoques",
+      documents_delivered: "Matrícula",
+      pending_commitments: "Segunda llave"
+    });
+    expect(text).toContain("ENTREGA. Entrega de la venta OV-1");
+    expect(text).toContain("Llaves entregadas: 2");
+    expect(text).toContain("Accesorios: Gato y triángulo");
+    expect(text).toContain("Documentos entregados: Matrícula");
+    expect(text).toContain("Compromisos pendientes: Segunda llave");
+  });
+
+  it("omite accesorios y compromisos cuando están vacíos", () => {
+    const text = conduceObservations("delivery", null, {
+      odometer_km: 10, keys_count: 1, accessories: " ", vehicle_condition: "Bien", documents_delivered: "Matrícula", pending_commitments: null
+    });
+    expect(text).not.toContain("Accesorios");
+    expect(text).not.toContain("Compromisos");
+  });
+});

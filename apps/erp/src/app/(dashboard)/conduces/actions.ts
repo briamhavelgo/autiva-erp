@@ -8,6 +8,7 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { claimAttachmentPath, validateClaimAttachment } from "@/lib/claim-attachments";
+import { vehicleExitBlockReason } from "@/lib/vehicle-exits";
 
 const CONDUCE_BUCKET = "conduce-signed";
 
@@ -72,4 +73,75 @@ export const uploadSignedConduceAction = withPermission("inventory", async (form
   revalidatePath(`/conduces/${exitId}`);
   revalidatePath(`/inventory/${exit.vehicle_id}`);
   return { success: exit.signed_file_path ? "Conduce firmado reemplazado" : "Conduce firmado adjuntado" };
+});
+
+/**
+ * Crea el conduce de entrega de una venta facturada, con la venta, el cliente y el vehículo ya enlazados.
+ * Hay uno vigente por venta; se cierra solo cuando el administrador autoriza la entrega.
+ */
+export const createSaleDeliveryConduceAction = withPermission("sales", async (formData: FormData, dealerId: string) => {
+  const orderId = String(formData.get("order_id") ?? "");
+  if (!z.uuid().safeParse(orderId).success) return { error: "Orden no encontrada" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: order } = await supabase
+    .from("sale_orders")
+    .select("id, order_no, status, vehicle_id, customers!sale_orders_same_dealer_customer_fkey(full_name, phone), vehicles!sale_orders_same_dealer_vehicle_fkey(id, status, mileage)")
+    .eq("id", orderId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (!order) return { error: "Orden no encontrada" };
+  if (order.status !== "invoiced") return { error: "El conduce de entrega se crea sobre una venta facturada y pendiente de entregar." };
+  const vehicle = order.vehicles;
+  if (!vehicle) return { error: "La venta no tiene un vehículo." };
+
+  const { data: existing, error: existingError } = await supabase
+    .from("vehicle_exits")
+    .select("conduce_no")
+    .eq("dealer_id", dealerId)
+    .eq("sale_order_id", orderId)
+    .is("voided_at", null)
+    .maybeSingle();
+  if (existingError) return { error: "No se pudo verificar si la venta ya tiene un conduce de entrega." };
+  if (existing) return { error: `Esta venta ya tiene el conduce de entrega ${existing.conduce_no}.` };
+
+  const { data: openExit, error: openError } = await supabase
+    .from("vehicle_exits")
+    .select("out_at")
+    .eq("dealer_id", dealerId)
+    .eq("vehicle_id", vehicle.id)
+    .is("returned_at", null)
+    .is("voided_at", null)
+    .limit(1)
+    .maybeSingle();
+  if (openError) return { error: "No se pudo verificar si el vehículo ya tiene una salida abierta." };
+  const blocked = vehicleExitBlockReason({ status: vehicle.status, reason: "delivery", hasInvoicedSale: true, openExitOutAt: openExit?.out_at ?? null });
+  if (blocked) return { error: blocked };
+
+  const { data: created, error } = await supabase
+    .from("vehicle_exits")
+    .insert({
+      dealer_id: dealerId,
+      vehicle_id: vehicle.id,
+      reason: "delivery",
+      sale_order_id: orderId,
+      customer_name: order.customers?.full_name ?? null,
+      customer_phone: order.customers?.phone ?? null,
+      odometer_out: vehicle.mileage > 0 ? vehicle.mileage : null,
+      notes: `Entrega de la venta ${order.order_no}`
+    })
+    .select("id, conduce_no")
+    .single();
+  if (error) return { error: error.message };
+  await logAudit({
+    action: "create",
+    entity: "vehicle_exit",
+    entityId: created.id,
+    meta: { vehicle_id: vehicle.id, reason: "delivery", conduce_no: created.conduce_no, sale_order_id: orderId },
+    dealerId
+  });
+  revalidatePath(`/sales/${orderId}`);
+  revalidatePath("/conduces");
+  revalidatePath(`/inventory/${vehicle.id}`);
+  return { success: `Conduce ${created.conduce_no} creado` };
 });

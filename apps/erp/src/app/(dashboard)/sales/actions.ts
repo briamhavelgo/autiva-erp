@@ -1016,6 +1016,7 @@ async function authorizeDelivery(orderId: string, dealerId: string): Promise<Act
   await logAudit({ action: "update", entity: "sale_order", entityId: orderId, meta: { to: "delivered", authorized: true }, dealerId });
   revalidatePath(`/sales/${orderId}`);
   revalidatePath("/sales");
+  revalidatePath("/conduces");
   return { success: "Entrega autorizada y registrada" };
 }
 
