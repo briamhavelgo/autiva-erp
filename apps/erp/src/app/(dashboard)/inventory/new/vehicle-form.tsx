@@ -346,8 +346,14 @@ export function VehicleForm({
         >
           <div className="grid gap-4 md:grid-cols-2">
           <div className="grid gap-2">
-            <HelpLabel htmlFor="stock_no" help="Identificador interno único del vehículo dentro del inventario.">Stock *</HelpLabel>
-            <Input id="stock_no" name="stock_no" placeholder="A-0004" defaultValue={vehicle?.stock_no} required />
+            <HelpLabel htmlFor="stock_no" help="Identificador interno único del vehículo. Lo asigna el sistema (STK-año-número) y no se puede cambiar.">Stock</HelpLabel>
+            <Input
+              id="stock_no"
+              value={vehicle?.stock_no ?? ""}
+              placeholder="Se asigna al guardar"
+              readOnly
+              disabled
+            />
           </div>
           <div className="grid gap-2">
             <HelpLabel htmlFor="vin" help="Código de identificación del fabricante, normalmente de 17 caracteres alfanuméricos.">VIN *</HelpLabel>

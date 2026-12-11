@@ -9659,6 +9659,7 @@ export type Database = {
         Args: { p_dealer: string; p_type: string }
         Returns: string
       }
+      next_vehicle_stock_no: { Args: { p_dealer: string }; Returns: string }
       next_ncf: {
         Args: {
           p_branch?: string

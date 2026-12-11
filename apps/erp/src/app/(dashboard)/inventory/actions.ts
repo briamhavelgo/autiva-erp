@@ -19,7 +19,6 @@ export interface ActionResult {
 const optionalMoney = z.preprocess((value) => value === "" ? undefined : value, z.coerce.number().min(0).optional());
 
 const vehicleSchema = z.object({
-  stock_no: z.string().min(1, "Stock requerido"),
   vin: z.string().min(5, "VIN inválido").max(17),
   make: z.string().min(1, "Marca requerida"),
   model: z.string().min(1, "Modelo requerido"),
@@ -416,15 +415,19 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
   if ("error" in financials) return financials;
   if (await isForeignBranch(supabase, dealerId, d.branch_id)) return { error: "Sucursal no válida" };
 
+  // El número de stock lo asigna el sistema (STK-AAAA-NNNN); el formulario no lo pide.
+  const { data: stockNo, error: stockError } = await supabase.rpc("next_vehicle_stock_no", { p_dealer: dealerId });
+  if (stockError || !stockNo) return { error: "No se pudo asignar el número de stock. Inténtalo de nuevo." };
+
   const photoFiles = formData.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0);
-  const uploadResult = await uploadVehiclePhotos(supabase, dealerId, d.stock_no, photoFiles, []);
+  const uploadResult = await uploadVehiclePhotos(supabase, dealerId, stockNo, photoFiles, []);
   if (uploadResult.error) return { error: uploadResult.error };
 
   const { data, error } = await supabase
     .from("vehicles")
     .insert({
       dealer_id: dealerId,
-      stock_no: d.stock_no,
+      stock_no: stockNo,
       vin: d.vin.toUpperCase(),
       make: d.make,
       model: d.model,
@@ -513,7 +516,7 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
   await logAudit({ action: "create", entity: "vehicle", entityId: data.id, dealerId });
   revalidatePath("/inventory");
   revalidatePath("/purchases");
-  if (!costSync.success) return { error: `Vehículo ${d.stock_no} creado, pero sus costos no se sincronizaron: ${costSync.error}` };
+  if (!costSync.success) return { error: `Vehículo ${stockNo} creado, pero sus costos no se sincronizaron: ${costSync.error}` };
   redirect(`/inventory/${data.id}`);
 });
 
@@ -530,7 +533,7 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
 
   const { data: existing } = await supabase
     .from("vehicles")
-    .select("photos")
+    .select("stock_no, photos")
     .eq("id", vehicleId)
     .eq("dealer_id", dealerId)
     .single();
@@ -541,11 +544,11 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
   if (await isForeignBranch(supabase, dealerId, d.branch_id)) return { error: "Sucursal no válida" };
 
   const photoFiles = formData.getAll("photos").filter((f): f is File => f instanceof File && f.size > 0);
-  const uploadResult = await uploadVehiclePhotos(supabase, dealerId, d.stock_no, photoFiles, existing?.photos ?? []);
+  const uploadResult = await uploadVehiclePhotos(supabase, dealerId, existing.stock_no, photoFiles, existing.photos ?? []);
   if (uploadResult.error) return { error: uploadResult.error };
 
   const { error } = await supabase.from("vehicles").update({
-    stock_no: d.stock_no, vin: d.vin.toUpperCase(), make: d.make, model: d.model,
+    vin: d.vin.toUpperCase(), make: d.make, model: d.model,
     year: d.year ?? null, color: toNullable(d.color), mileage: d.mileage,
     engine: toNullable(d.engine), transmission: toNullable(d.transmission), status: d.status,
     source: d.source, lot_number: toNullable(d.lot_number), purchase_price: d.purchase_price ?? null,
