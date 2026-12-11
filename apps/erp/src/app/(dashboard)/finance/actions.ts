@@ -186,7 +186,9 @@ export const createTransactionAction = withPermission("finance", async (formData
     conceptName = concept.name;
   }
 
-  const counterpartyAccountId = conceptId ? null : optionalAccountId(formData, "counterparty_account_id");
+  // Un concepto con cuenta manda sobre la contrapartida; uno sin cuenta usa la que se eligió en el formulario.
+  const counterpartyAccountId = conceptId && conceptAccountId ? null : optionalAccountId(formData, "counterparty_account_id");
+  const postingAccountId = conceptAccountId ?? counterpartyAccountId;
   const rateValue = String(formData.get("exchange_rate") ?? "").trim();
   const exchangeRate = rateValue ? Number(rateValue) : null;
   if (exchangeRate !== null && (!Number.isFinite(exchangeRate) || exchangeRate <= 0)) {
@@ -235,11 +237,11 @@ export const createTransactionAction = withPermission("finance", async (formData
   revalidatePath("/finance");
   if (isCheckOrTransfer) revalidatePath("/finance/documents");
   if (source.kind === "cash") revalidatePath(`/finance/cash-boxes/${source.id}`);
-  if (conceptId ? conceptAccountId : counterpartyAccountId) {
+  if (postingAccountId) {
     const adminSupabase = createSupabaseAdminClient();
     const { error: postingError } = await adminSupabase.rpc("post_manual_transaction", {
       p_transaction_id: data.id,
-      p_counterparty_account_id: conceptId ? conceptAccountId : null,
+      p_counterparty_account_id: conceptAccountId,
       ...(currency === "USD" ? { p_exchange_rate: exchangeRate } : {})
     });
     if (postingError) {
@@ -252,7 +254,7 @@ export const createTransactionAction = withPermission("finance", async (formData
       };
     }
   }
-  if (conceptId && !conceptAccountId) {
+  if (conceptId && !postingAccountId) {
     return {
       success: `Movimiento guardado sin asiento: el concepto «${conceptName}» no tiene cuenta contable. Asígnale una en Contabilidad → Conceptos contables y contabiliza el movimiento desde «Sin asiento». No es necesario volver a registrarlo.`,
       transactionId: data.id,

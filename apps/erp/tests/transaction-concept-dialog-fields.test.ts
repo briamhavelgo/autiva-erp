@@ -1,27 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { compatibleTransactionConcepts, conceptDialogFieldsOnOpen, shouldPreselectConcept } from "../src/app/(dashboard)/finance/transaction-concepts";
+import { compatibleTransactionConcepts, conceptFieldsForMovement, shouldPreselectConcept } from "../src/app/(dashboard)/finance/transaction-concepts";
 
-describe("«Nuevo concepto» dentro del movimiento: valores al abrir", () => {
-  // El diálogo se monta con el movimiento en su estado inicial (ingreso en banco: banco/entrada).
-  const mounted = { scope: "banco", direction: "entrada" } as const;
-  const forExpense = { scope: "gasto", direction: "salida" } as const;
-
-  it("al abrirse toma el ámbito y el sentido del movimiento actual, no los del montaje", () => {
-    expect(conceptDialogFieldsOnOpen(false, true, mounted, forExpense)).toEqual(forExpense);
+describe("«Nuevo concepto» dentro del movimiento: ámbito y sentido", () => {
+  it("un egreso crea un concepto de gasto y salida, sea cual sea la cuenta", () => {
+    expect(conceptFieldsForMovement("bank", "expense")).toEqual({ scope: "gasto", direction: "salida" });
+    expect(conceptFieldsForMovement("cash", "expense")).toEqual({ scope: "gasto", direction: "salida" });
   });
 
-  it("mientras sigue abierto respeta lo que el usuario cambió", () => {
-    const edited = { scope: "caja", direction: "salida" } as const;
-    expect(conceptDialogFieldsOnOpen(true, true, edited, forExpense)).toEqual(edited);
+  it("un ingreso crea un concepto de entrada en el banco o la caja del movimiento", () => {
+    expect(conceptFieldsForMovement("bank", "income")).toEqual({ scope: "banco", direction: "entrada" });
+    expect(conceptFieldsForMovement("cash", "income")).toEqual({ scope: "caja", direction: "entrada" });
   });
 
-  it("al cerrarse conserva los valores (no hay nada que reiniciar hasta la próxima apertura)", () => {
-    expect(conceptDialogFieldsOnOpen(true, false, forExpense, mounted)).toEqual(forExpense);
-  });
-
-  it("el concepto creado con los valores por defecto de un egreso en banco es compatible con ese egreso", async () => {
-    const fields = conceptDialogFieldsOnOpen(false, true, mounted, forExpense);
-    expect(shouldPreselectConcept({ id: "c1", name: "Comisión", account_id: null, ...fields }, "bank", "expense")).toBe(true);
+  it("el concepto creado con esos valores es compatible con el movimiento que lo originó", () => {
+    for (const [source, type] of [["bank", "expense"], ["cash", "expense"], ["bank", "income"], ["cash", "income"]] as const) {
+      expect(shouldPreselectConcept({ id: "c1", name: "Comisión", account_id: null, ...conceptFieldsForMovement(source, type) }, source, type)).toBe(true);
+    }
   });
 });
 

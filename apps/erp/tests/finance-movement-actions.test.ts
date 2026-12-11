@@ -168,6 +168,18 @@ describe("finance movement accounting actions", () => {
     });
   });
 
+  it("contabiliza con la contrapartida elegida cuando el concepto no tiene cuenta", async () => {
+    selectedConcept = { ...selectedConcept!, account_id: null };
+    const result = await createTransactionAction({}, form({
+      source: "bank:bank-1", type: "expense", amount: "20", date: "2026-12-01",
+      conceptId: "concept-1", counterparty_account_id: "account-chosen"
+    }));
+
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1", posted: true });
+    expect(insertedTransaction).toMatchObject({ concept_id: "concept-1", counterparty_account_id: "account-chosen" });
+    expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", { p_transaction_id: "transaction-1", p_counterparty_account_id: null });
+  });
+
   it("guarda el vínculo de concepto sin cuenta y no contabiliza", async () => {
     selectedConcept = { ...selectedConcept!, account_id: null };
     const result = await createTransactionAction({}, form({

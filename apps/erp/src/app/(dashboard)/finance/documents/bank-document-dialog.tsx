@@ -184,8 +184,8 @@ export function BankDocumentDialog({
       <NewTransactionConceptDialog
         open={conceptDialogOpen}
         onOpenChange={setConceptDialogOpen}
-        defaultScope="gasto"
-        defaultDirection="salida"
+        scope="gasto"
+        direction="salida"
         accounts={accountingAccounts}
         onCreated={(concept) => {
           setConcepts((current) => [...current.filter((item) => item.id !== concept.id), concept]);
