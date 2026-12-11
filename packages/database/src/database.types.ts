@@ -8405,6 +8405,70 @@ export type Database = {
           },
         ]
       }
+      vehicle_exit_evidences: {
+        Row: {
+          content_type: string
+          created_at: string
+          dealer_id: string
+          exit_id: string
+          file_name: string
+          file_path: string
+          id: string
+          note: string | null
+          phase: string
+          size_bytes: number
+          uploaded_by: string | null
+        }
+        Insert: {
+          content_type: string
+          created_at?: string
+          dealer_id: string
+          exit_id: string
+          file_name: string
+          file_path: string
+          id?: string
+          note?: string | null
+          phase: string
+          size_bytes: number
+          uploaded_by?: string | null
+        }
+        Update: {
+          content_type?: string
+          created_at?: string
+          dealer_id?: string
+          exit_id?: string
+          file_name?: string
+          file_path?: string
+          id?: string
+          note?: string | null
+          phase?: string
+          size_bytes?: number
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vehicle_exit_evidences_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_exit_evidences_exit_id_fkey"
+            columns: ["exit_id"]
+            isOneToOne: false
+            referencedRelation: "vehicle_exits"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_exit_evidences_uploaded_by_fkey"
+            columns: ["uploaded_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       vehicle_exits: {
         Row: {
           conduce_no: string
