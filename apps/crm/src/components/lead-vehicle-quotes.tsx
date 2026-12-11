@@ -15,6 +15,7 @@ import {
 
 type Quote = {
   id: string;
+  quote_no: string;
   vehicle_snapshot: unknown;
   price: number;
   currency: "DOP" | "USD";
@@ -204,6 +205,7 @@ export function LeadVehicleQuotes({
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs text-muted-foreground">{quote.quote_no}</span>
                       <h3 className="font-semibold">{vehicle.year ?? ""} {vehicle.make} {vehicle.model}</h3>
                       <Badge variant={statusVariants[quote.status] ?? "secondary"}>{statusLabels[quote.status] ?? quote.status}</Badge>
                     </div>

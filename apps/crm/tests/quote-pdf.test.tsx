@@ -23,6 +23,10 @@ describe("commercial quote PDF", () => {
         ]}
         paymentForm="financing"
         paymentDetails="Inicial de 20 % y 48 meses"
+        quoteNo="COT-2026-0007"
+        dealer={{ legalName: "Autiva Demo SRL", rnc: "131000001", address: "Av. Principal 1, Santo Domingo", phone: "809-555-0100", email: "ventas@autiva.test" }}
+        customer={{ phone: "809-555-0199", email: "cliente@example.test" }}
+        sellerName="Vendedor de prueba"
       />
     );
 

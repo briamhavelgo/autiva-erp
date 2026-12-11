@@ -2093,6 +2093,7 @@ export type Database = {
           payment_details: string | null
           payment_form: string | null
           price: number
+          quote_no: string
           status: string
           updated_at: string
           valid_until: string
@@ -2111,6 +2112,7 @@ export type Database = {
           payment_details?: string | null
           payment_form?: string | null
           price: number
+          quote_no?: string
           status?: string
           updated_at?: string
           valid_until: string
@@ -2129,6 +2131,7 @@ export type Database = {
           payment_details?: string | null
           payment_form?: string | null
           price?: number
+          quote_no?: string
           status?: string
           updated_at?: string
           valid_until?: string

@@ -17,7 +17,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
 
   const supabase = await createSupabaseServerClient();
   const { data: quote, error: quoteError } = await supabase.from("lead_vehicle_quotes")
-    .select("id, dealer_id, lead_id, vehicle_snapshot, price, currency, conditions, valid_until, created_at, charges, payment_form, payment_details")
+    .select("id, dealer_id, lead_id, vehicle_snapshot, price, currency, conditions, valid_until, created_at, created_by, quote_no, charges, payment_form, payment_details")
     .eq("id", id)
     .eq("dealer_id", dealerId)
     .maybeSingle();
@@ -25,20 +25,32 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   if (!quote) return new Response("Cotización no encontrada", { status: 404, headers: { "Cache-Control": "private, no-store" } });
 
   const { data: customer, error: customerError } = await supabase.from("leads")
-    .select("id, name")
+    .select("id, name, phone, email")
     .eq("id", quote.lead_id)
     .eq("dealer_id", dealerId)
     .maybeSingle();
   if (customerError) return new Response("No se pudo generar la cotización", { status: 500, headers: { "Cache-Control": "private, no-store" } });
   if (!customer) return new Response("Cotización no encontrada", { status: 404, headers: { "Cache-Control": "private, no-store" } });
 
+  const [{ data: dealer, error: dealerError }, { data: seller, error: sellerError }] = await Promise.all([
+    supabase.from("dealers").select("name, legal_name, rnc, address, phone, email").eq("id", dealerId).maybeSingle(),
+    quote.created_by
+      ? supabase.from("profiles").select("full_name").eq("id", quote.created_by).eq("dealer_id", dealerId).maybeSingle()
+      : Promise.resolve({ data: null, error: null })
+  ]);
+  if (dealerError || sellerError) return new Response("No se pudo generar la cotización", { status: 500, headers: { "Cache-Control": "private, no-store" } });
+
   const vehicle = quoteSnapshotSchema.safeParse(quote.vehicle_snapshot);
   if (!vehicle.success) return new Response("La cotización no tiene un snapshot válido", { status: 500, headers: { "Cache-Control": "private, no-store" } });
 
   const pdf = await renderToBuffer(
     <QuotePdf
-      dealerName={session.dealer?.name ?? "Concesionario"}
+      dealerName={dealer?.name ?? session.dealer?.name ?? "Concesionario"}
+      dealer={dealer ? { legalName: dealer.legal_name, rnc: dealer.rnc, address: dealer.address, phone: dealer.phone, email: dealer.email } : null}
       customerName={customer.name}
+      customer={{ phone: customer.phone, email: customer.email }}
+      sellerName={seller?.full_name?.trim() || null}
+      quoteNo={quote.quote_no}
       vehicle={vehicle.data}
       price={quote.price}
       currency={quote.currency}

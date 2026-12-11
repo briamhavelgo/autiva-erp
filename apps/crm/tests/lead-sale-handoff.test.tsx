@@ -17,6 +17,7 @@ describe("accepted quote ERP handoff", () => {
         vehicles={[]}
         quotes={[{
           id: "quote-456",
+          quote_no: "COT-2026-0001",
           vehicle_snapshot: {
             stock_no: "STK-001", vin: "QUOTEAVIN000000001", make: "Honda", model: "Civic",
             year: 2021, color: null, mileage: 50000, engine: null, transmission: null,
@@ -50,6 +51,7 @@ describe("accepted quote ERP handoff", () => {
         vehicles={[]}
         quotes={[{
           id: "quote-789",
+          quote_no: "COT-2026-0002",
           vehicle_snapshot: {
             stock_no: "STK-002", vin: "QUOTEAVIN000000002", make: "Toyota", model: "Camry",
             year: 2022, color: null, mileage: 30000, engine: null, transmission: null,
@@ -70,6 +72,7 @@ describe("accepted quote ERP handoff", () => {
       />
     );
 
+    expect(html).toContain("COT-2026-0002");
     expect(html).toContain("Cargos estimados");
     expect(html).toContain("Placa");
     expect(html).toContain("Precio más cargos estimados");

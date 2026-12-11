@@ -8,6 +8,8 @@ const styles = StyleSheet.create({
   dealer: { fontSize: 17, fontFamily: "Helvetica-Bold" },
   eyebrow: { color: "#0369a1", fontSize: 9, fontFamily: "Helvetica-Bold", letterSpacing: 1.2 },
   title: { marginTop: 7, fontSize: 20, fontFamily: "Helvetica-Bold" },
+  quoteNo: { marginTop: 4, fontSize: 12, fontFamily: "Helvetica-Bold", color: "#0369a1" },
+  small: { fontSize: 9, color: "#475569", lineHeight: 1.4 },
   label: { color: "#64748b", fontSize: 8, fontFamily: "Helvetica-Bold", marginBottom: 4 },
   meta: { textAlign: "right", lineHeight: 1.5 },
   warning: { marginTop: 18, padding: 10, backgroundColor: "#f0f9ff", borderLeft: "3px solid #0ea5e9", color: "#075985", fontFamily: "Helvetica-Bold", fontSize: 9 },
@@ -26,6 +28,14 @@ const styles = StyleSheet.create({
   footer: { position: "absolute", bottom: 32, left: 42, right: 42, borderTop: "1px solid #cbd5e1", paddingTop: 8, color: "#64748b", fontSize: 8, lineHeight: 1.4 }
 });
 
+export type QuotePdfDealer = {
+  legalName: string | null;
+  rnc: string | null;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+};
+
 export function QuotePdf({
   dealerName,
   customerName,
@@ -37,7 +47,11 @@ export function QuotePdf({
   createdAt,
   charges = [],
   paymentForm = null,
-  paymentDetails = null
+  paymentDetails = null,
+  quoteNo = null,
+  dealer = null,
+  customer = null,
+  sellerName = null
 }: {
   dealerName: string;
   customerName: string;
@@ -50,6 +64,10 @@ export function QuotePdf({
   charges?: QuoteCharge[];
   paymentForm?: QuotePaymentForm | null;
   paymentDetails?: string | null;
+  quoteNo?: string | null;
+  dealer?: QuotePdfDealer | null;
+  customer?: { phone: string | null; email: string | null } | null;
+  sellerName?: string | null;
 }) {
   const format = (amount: number, code: "DOP" | "USD") => new Intl.NumberFormat("es-DO", { style: "currency", currency: code, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
   const money = format(price, currency);
@@ -68,19 +86,27 @@ export function QuotePdf({
   ];
 
   return (
-    <Document title={`Cotización ${vehicle.stock_no}`} author={dealerName}>
+    <Document title={`Cotización ${quoteNo ?? vehicle.stock_no}`} author={dealerName}>
       <Page size="LETTER" style={styles.page}>
         <View style={styles.topRule} />
         <View style={styles.header}>
           <View>
             <Text style={styles.dealer}>{dealerName}</Text>
-            <Text style={styles.eyebrow}>PROPUESTA COMERCIAL</Text>
+            {dealer?.legalName && dealer.legalName !== dealerName ? <Text style={styles.small}>{dealer.legalName}</Text> : null}
+            {dealer?.rnc ? <Text style={styles.small}>RNC: {dealer.rnc}</Text> : null}
+            {dealer?.address ? <Text style={styles.small}>{dealer.address}</Text> : null}
+            {dealer?.phone || dealer?.email ? <Text style={styles.small}>{[dealer.phone, dealer.email].filter(Boolean).join(" · ")}</Text> : null}
+            <Text style={[styles.eyebrow, { marginTop: 8 }]}>PROPUESTA COMERCIAL</Text>
             <Text style={styles.title}>Cotización de vehículo</Text>
+            {quoteNo ? <Text style={styles.quoteNo}>No. {quoteNo}</Text> : null}
           </View>
           <View style={styles.meta}>
             <Text style={styles.label}>PREPARADA PARA</Text>
             <Text>{customerName}</Text>
-            <Text style={{ marginTop: 8 }}>Emitida: {date(createdAt)}</Text>
+            {customer?.phone ? <Text>{customer.phone}</Text> : null}
+            {customer?.email ? <Text>{customer.email}</Text> : null}
+            {sellerName ? <Text style={{ marginTop: 8 }}>Atendido por: {sellerName}</Text> : null}
+            <Text style={{ marginTop: sellerName ? 0 : 8 }}>Emitida: {date(createdAt)}</Text>
             <Text>Válida hasta: {date(validUntil)}</Text>
           </View>
         </View>
