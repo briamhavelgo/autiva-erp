@@ -6,6 +6,7 @@ import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { canEditModule } from "@/lib/permissions";
 import { buildDgii607Text, Dgii607ValidationError, type Dgii607Invoice, type Dgii607PaymentSplit } from "@/lib/dgii-607";
 import { buildInvoice607PaymentSplit } from "@/lib/sale-trade-in";
+import { summarizeNcfSequences } from "@/lib/dgii-ncf-sequence";
 import { readPaginatedRows } from "@/lib/read-paginated-rows";
 
 export const runtime = "nodejs";
@@ -159,6 +160,7 @@ export async function GET(request: NextRequest) {
       excluded_consumo: excludedConsumo,
       excluded_amount_dop: excludedAmountDop,
       excluded_ecf: excludedEcf,
+      sequences: summarizeNcfSequences((invoices ?? []).map((invoice) => invoice.ncf)),
       monto_facturado_dop: Math.round(montoDop * 100) / 100,
       itbis_dop: Math.round(itbisDop * 100) / 100,
       otros_impuestos_dop: Math.round(otrosDop * 100) / 100,
