@@ -2082,6 +2082,7 @@ export type Database = {
       }
       lead_vehicle_quotes: {
         Row: {
+          charges: Json
           conditions: string | null
           created_at: string
           created_by: string | null
@@ -2089,7 +2090,10 @@ export type Database = {
           dealer_id: string
           id: string
           lead_id: string
+          payment_details: string | null
+          payment_form: string | null
           price: number
+          quote_no: string
           status: string
           updated_at: string
           valid_until: string
@@ -2097,6 +2101,7 @@ export type Database = {
           vehicle_snapshot: Json
         }
         Insert: {
+          charges?: Json
           conditions?: string | null
           created_at?: string
           created_by?: string | null
@@ -2104,7 +2109,10 @@ export type Database = {
           dealer_id: string
           id?: string
           lead_id: string
+          payment_details?: string | null
+          payment_form?: string | null
           price: number
+          quote_no?: string
           status?: string
           updated_at?: string
           valid_until: string
@@ -2112,6 +2120,7 @@ export type Database = {
           vehicle_snapshot: Json
         }
         Update: {
+          charges?: Json
           conditions?: string | null
           created_at?: string
           created_by?: string | null
@@ -2119,7 +2128,10 @@ export type Database = {
           dealer_id?: string
           id?: string
           lead_id?: string
+          payment_details?: string | null
+          payment_form?: string | null
           price?: number
+          quote_no?: string
           status?: string
           updated_at?: string
           valid_until?: string
@@ -6265,6 +6277,7 @@ export type Database = {
           interest_rate: number
           itbis: number
           lead_id: string | null
+          lead_quote_id: string | null
           marbete_amount: number
           ncf_type: Database["public"]["Enums"]["ncf_type"] | null
           notes: string | null
@@ -6308,6 +6321,7 @@ export type Database = {
           interest_rate?: number
           itbis?: number
           lead_id?: string | null
+          lead_quote_id?: string | null
           marbete_amount?: number
           ncf_type?: Database["public"]["Enums"]["ncf_type"] | null
           notes?: string | null
@@ -6350,6 +6364,7 @@ export type Database = {
           interest_rate?: number
           itbis?: number
           lead_id?: string | null
+          lead_quote_id?: string | null
           marbete_amount?: number
           ncf_type?: Database["public"]["Enums"]["ncf_type"] | null
           notes?: string | null
@@ -6399,6 +6414,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "leads"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sale_orders_lead_quote_fkey"
+            columns: ["dealer_id", "lead_quote_id"]
+            isOneToOne: false
+            referencedRelation: "lead_vehicle_quotes"
+            referencedColumns: ["dealer_id", "id"]
           },
           {
             foreignKeyName: "sale_orders_origin_bank_id_fkey"
@@ -9614,6 +9636,7 @@ export type Database = {
         Returns: Json
       }
       current_dealer_id: { Args: never; Returns: string }
+      expire_lead_vehicle_quotes: { Args: never; Returns: number }
       get_service_customer_sales_history: {
         Args: { p_customer_id: string }
         Returns: {

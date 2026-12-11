@@ -49,6 +49,8 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
   if (profilesError) throw profilesError;
   const sameDealerProfiles = profiles ?? [];
   const archived = lead.archived_at !== null;
+  // Marca como vencidas las cotizaciones cuya vigencia pasó. Si falla, la pantalla igual las muestra vencidas.
+  await supabase.rpc("expire_lead_vehicle_quotes");
   const [activityResult, pipelineResult, pendingFollowupsResult, historyFollowupsResult, quotesResult, vehiclesResult] = await Promise.all([
     supabase.from("lead_activities")
       .select("id, activity_type, note, old_stage, new_stage, old_assigned_to, new_assigned_to, reason, actor_id, created_at")
@@ -73,7 +75,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
       .order("scheduled_at", { ascending: false })
       .limit(10),
     supabase.from("lead_vehicle_quotes")
-      .select("id, vehicle_snapshot, price, currency, conditions, valid_until, status, created_at")
+      .select("id, quote_no, vehicle_snapshot, price, currency, conditions, valid_until, status, created_at, charges, payment_form, payment_details")
       .eq("dealer_id", dealerId)
       .eq("lead_id", lead.id)
       .order("created_at", { ascending: false }),
@@ -93,7 +95,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
   // Acuerdos de las ventas que nacieron de este prospecto.
   const { data: leadOrders, error: leadOrdersError } = await supabase
     .from("sale_orders")
-    .select("id, order_no")
+    .select("id, order_no, lead_quote_id")
     .eq("dealer_id", dealerId)
     .eq("lead_id", lead.id);
   if (leadOrdersError) throw leadOrdersError;
@@ -199,6 +201,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
             leadId={lead.id}
             vehicles={vehiclesResult.data ?? []}
             quotes={quotesResult.data ?? []}
+            saleOrders={(leadOrders ?? []).flatMap(({ id: orderId, order_no, lead_quote_id }) => lead_quote_id ? [{ id: orderId, order_no, lead_quote_id }] : [])}
             allowActions={!archived}
             defaultValidUntil={addCalendarDays(santoDomingoDate(), 14)}
           />

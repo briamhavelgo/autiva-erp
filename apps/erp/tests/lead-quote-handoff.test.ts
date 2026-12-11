@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { salePriceFromListPrice, validateLeadQuoteHandoff, vehiclePriceBreakdown } from "../src/lib/lead-quote-handoff";
+import { buildCrmLeadHref, salePriceFromListPrice, validateLeadQuoteHandoff, vehiclePriceBreakdown } from "../src/lib/lead-quote-handoff";
 import { resolveSaleFeeOrigin } from "../src/lib/sale-fee-policy-draft";
 
 const dealerId = "dealer-a";
@@ -31,6 +31,12 @@ const validInput = {
   }
 };
 
+describe("buildCrmLeadHref", () => {
+  it("points to the lead screen in the CRM", () => {
+    expect(buildCrmLeadHref("https://crm.example.test", "lead-1")).toBe("https://crm.example.test/leads/lead-1");
+  });
+});
+
 describe("validateLeadQuoteHandoff", () => {
   it("accepts a current, unexpired accepted quote for the active dealer lead and vehicle", () => {
     expect(validateLeadQuoteHandoff(validInput)).toEqual({
@@ -51,6 +57,17 @@ describe("validateLeadQuoteHandoff", () => {
     expect(validateLeadQuoteHandoff({ ...validInput, lead: { ...validInput.lead, archived_at: "2026-11-03T12:00:00Z" } })).toMatchObject({ ok: false });
     expect(validateLeadQuoteHandoff({ ...validInput, quote: { ...validInput.quote, lead_id: "lead-b" } })).toMatchObject({ ok: false });
     expect(validateLeadQuoteHandoff({ ...validInput, quote: { ...validInput.quote, status: "sent" } })).toMatchObject({ ok: false });
+  });
+
+  it("rejects a quote already converted into a sale or marked expired, with a specific message", () => {
+    const converted = validateLeadQuoteHandoff({ ...validInput, quote: { ...validInput.quote, status: "converted" } });
+    expect(converted).toEqual({ ok: false, error: "La cotización ya se convirtió en una venta." });
+    const expired = validateLeadQuoteHandoff({ ...validInput, quote: { ...validInput.quote, status: "expired" } });
+    expect(expired).toMatchObject({ ok: false });
+    expect(expired.ok === false && expired.error).toContain("vencida");
+    // Una cotización de otro prospecto no revela su estado.
+    expect(validateLeadQuoteHandoff({ ...validInput, quote: { ...validInput.quote, status: "converted", lead_id: "lead-b" } }))
+      .toEqual({ ok: false, error: "La cotización no está aceptada, vigente o vinculada al prospecto." });
   });
 
   it("rejects an expired quote, unavailable vehicle, or changed price/currency", () => {
