@@ -27,6 +27,14 @@ describe("vehicleExitState", () => {
     expect(vehicleExitState({ ...open, ...late, voided_at: "2026-12-11T14:30:00Z" }, now)).toBe("voided");
   });
 
+  it("un conduce enlazado a una venta que se cierra queda entregado, no devuelto", () => {
+    const closed = { ...open, returned_at: "2026-12-11T14:30:00Z" };
+    expect(vehicleExitState({ ...closed, sale_order_id: "venta-1" }, now)).toBe("delivered");
+    expect(vehicleExitState({ ...closed, sale_order_id: null }, now)).toBe("returned");
+    expect(vehicleExitState({ ...open, sale_order_id: "venta-1" }, now)).toBe("open");
+    expect(vehicleExitState({ ...closed, sale_order_id: "venta-1", voided_at: "2026-12-11T15:00:00Z" }, now)).toBe("voided");
+  });
+
   it("anulada tiene prioridad sobre devuelta", () => {
     expect(vehicleExitState({ returned_at: "2026-12-10T10:00:00Z", voided_at: "2026-12-11T10:00:00Z", expected_return_at: null }, now)).toBe("voided");
   });

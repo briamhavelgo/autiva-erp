@@ -868,11 +868,12 @@ export const returnExitAction = withPermission("inventory", async (formData: For
   const supabase = await createSupabaseServerClient();
   const { data: current } = await supabase
     .from("vehicle_exits")
-    .select("odometer_out")
+    .select("odometer_out, sale_order_id")
     .eq("id", exitId)
     .eq("dealer_id", dealerId)
     .maybeSingle();
   if (!current) return { error: "El conduce no existe." };
+  if (current.sale_order_id) return { error: "Este conduce se cierra al autorizar la entrega de la venta. Si se hizo por error, anúlalo." };
   const odometerError = odometerReturnError(current.odometer_out, odometerIn);
   if (odometerError) return { error: odometerError };
 

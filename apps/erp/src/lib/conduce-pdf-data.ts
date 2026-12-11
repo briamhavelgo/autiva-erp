@@ -37,13 +37,16 @@ export const CONDUCE_OPERATIONS = [
 export type ConduceOperationKey = (typeof CONDUCE_OPERATIONS)[number]["key"];
 
 /**
- * Casilla de tipo de operación que se imprime marcada. Una entrega no dice si fue de contado o a
- * crédito (el conduce de salida todavía no se enlaza a la venta), así que queda sin marcar para
- * llenarla a mano; pruebas de manejo y salidas externas se imprimen como «OTROS», igual que el
- * formulario original cuando no es una venta.
+ * Casilla de tipo de operación que se imprime marcada. Un conduce de entrega enlazado a una venta toma
+ * contado o crédito de la venta; sin venta queda sin marcar para llenarla a mano. Pruebas de manejo y
+ * salidas externas se imprimen como «OTROS», igual que el formulario original cuando no es una venta.
  */
-export function conduceMarkedOperation(reason: string | null | undefined): ConduceOperationKey | null {
+export function conduceMarkedOperation(reason: string | null | undefined, saleType?: string | null): ConduceOperationKey | null {
   if (reason === "test_drive" || reason === "external") return "other";
+  if (reason === "delivery") {
+    if (saleType === "cash") return "cash";
+    if (saleType === "financed") return "credit";
+  }
   return null;
 }
 
@@ -66,10 +69,32 @@ export function conduceDateTime(iso: string | null | undefined): string {
   return new Intl.DateTimeFormat("es-DO", { timeZone: DEALER_TIME_ZONE, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
 }
 
-export function conduceObservations(reason: string | null | undefined, notes: string | null | undefined): string {
+/** Datos reales de la entrega (registro de entrega de la venta) que se imprimen como observaciones. */
+export interface ConduceDeliveryInfo {
+  odometer_km: number;
+  keys_count: number;
+  accessories: string | null;
+  vehicle_condition: string;
+  documents_delivered: string;
+  pending_commitments: string | null;
+}
+
+export function conduceObservations(
+  reason: string | null | undefined,
+  notes: string | null | undefined,
+  delivery?: ConduceDeliveryInfo | null
+): string {
   const label = vehicleExitReasonLabel(reason);
   const text = (notes ?? "").trim();
-  return text ? `${label.toUpperCase()}. ${text}` : label.toUpperCase();
+  const parts = [text ? `${label.toUpperCase()}. ${text}` : label.toUpperCase()];
+  if (delivery) {
+    parts.push(`Kilometraje al entregar: ${conduceKm(delivery.odometer_km)}. Llaves entregadas: ${delivery.keys_count}.`);
+    parts.push(`Estado: ${delivery.vehicle_condition.trim()}`);
+    if (delivery.accessories?.trim()) parts.push(`Accesorios: ${delivery.accessories.trim()}`);
+    parts.push(`Documentos entregados: ${delivery.documents_delivered.trim()}`);
+    if (delivery.pending_commitments?.trim()) parts.push(`Compromisos pendientes: ${delivery.pending_commitments.trim()}`);
+  }
+  return parts.join(" ");
 }
 
 export function conduceKm(value: number | null | undefined): string {

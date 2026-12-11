@@ -8432,6 +8432,7 @@ export type Database = {
           notes: string | null
           out_at: string
           reason: string
+          sale_order_id: string | null
           returned_at: string | null
           vehicle_id: string
         }
@@ -8461,6 +8462,7 @@ export type Database = {
           notes?: string | null
           out_at?: string
           reason?: string
+          sale_order_id?: string | null
           returned_at?: string | null
           vehicle_id: string
         }
@@ -8490,6 +8492,7 @@ export type Database = {
           notes?: string | null
           out_at?: string
           reason?: string
+          sale_order_id?: string | null
           returned_at?: string | null
           vehicle_id?: string
         }

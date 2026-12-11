@@ -39,10 +39,11 @@ export default async function ConduceDetailPage({ params }: { params: Promise<{ 
   const canEdit = canEditModule(session.profile.role, "inventory");
   const canVoid = ["owner", "admin", "manager"].includes(session.profile.role);
 
-  const [creator, voider, signer] = await Promise.all([
+  const [creator, voider, signer, saleOrder] = await Promise.all([
     exit.created_by ? supabase.from("profiles").select("full_name").eq("id", exit.created_by).maybeSingle() : Promise.resolve({ data: null }),
     exit.voided_by ? supabase.from("profiles").select("full_name").eq("id", exit.voided_by).maybeSingle() : Promise.resolve({ data: null }),
-    exit.signed_by ? supabase.from("profiles").select("full_name").eq("id", exit.signed_by).maybeSingle() : Promise.resolve({ data: null })
+    exit.signed_by ? supabase.from("profiles").select("full_name").eq("id", exit.signed_by).maybeSingle() : Promise.resolve({ data: null }),
+    exit.sale_order_id ? supabase.from("sale_orders").select("order_no").eq("id", exit.sale_order_id).eq("dealer_id", dealerId).maybeSingle() : Promise.resolve({ data: null })
   ]);
 
   return (
@@ -55,7 +56,7 @@ export default async function ConduceDetailPage({ params }: { params: Promise<{ 
         <Button asChild size="sm" variant="outline">
           <a href={`/api/conduces/${exit.id}/pdf`} target="_blank" rel="noopener noreferrer">Imprimir conduce</a>
         </Button>
-        {canEdit && (state === "open" || state === "overdue") ? <ReturnExitDialog exit={{ ...exit, state }} vehicleId={exit.vehicle_id} /> : null}
+        {canEdit && (state === "open" || state === "overdue") && !exit.sale_order_id ? <ReturnExitDialog exit={{ ...exit, state }} vehicleId={exit.vehicle_id} /> : null}
         {canEdit && canVoid && state !== "voided" ? <VoidExitDialog exit={{ ...exit, state }} vehicleId={exit.vehicle_id} /> : null}
       </div>
 
@@ -119,6 +120,9 @@ export default async function ConduceDetailPage({ params }: { params: Promise<{ 
           <CardHeader><CardTitle>Salida</CardTitle></CardHeader>
           <CardContent>
             <dl className="grid gap-4 sm:grid-cols-2">
+              {exit.sale_order_id ? (
+                <Field label="Venta"><Link href={`/sales/${exit.sale_order_id}`} className="text-primary hover:underline">{saleOrder.data?.order_no ?? "Ver venta"}</Link></Field>
+              ) : null}
               <Field label="Fecha y hora">{fmtDateTime(exit.out_at)}</Field>
               <Field label="Regreso esperado">{exit.expected_return_at ? fmtDateTime(exit.expected_return_at) : "-"}</Field>
               <Field label="Kilometraje">{exit.odometer_out != null ? exit.odometer_out.toLocaleString("en-US") : "-"}</Field>
@@ -142,7 +146,11 @@ export default async function ConduceDetailPage({ params }: { params: Promise<{ 
                 <Field label="Combustible">{fuelLevelLabel(exit.fuel_in)}</Field>
                 <Field label="Notas">{exit.return_notes}</Field>
               </dl>
-            ) : <p className="text-sm text-muted-foreground">El vehículo todavía no ha regresado.</p>}
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {exit.sale_order_id ? "Este conduce se cierra solo cuando el administrador autoriza la entrega de la venta." : "El vehículo todavía no ha regresado."}
+              </p>
+            )}
           </CardContent>
         </Card>
       </div>

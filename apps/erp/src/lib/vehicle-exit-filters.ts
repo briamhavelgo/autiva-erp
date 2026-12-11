@@ -8,7 +8,7 @@ export const EXIT_STATE_FILTER_LABELS: Record<ExitStateFilter, string> = {
   active: "Fuera ahora (abiertos y atrasados)",
   open: "Abiertos",
   overdue: "Atrasados",
-  returned: "Devueltos",
+  returned: "Devueltos y entregados",
   voided: "Anulados"
 };
 

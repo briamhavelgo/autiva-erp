@@ -198,7 +198,7 @@ export function ExitsTable({ exits, vehicleId, canVoid }: { exits: ExitRow[]; ve
             </TableCell>
             <TableCell>
               <div className="flex gap-2">
-                {e.state === "open" || e.state === "overdue" ? <ReturnExitDialog exit={e} vehicleId={vehicleId} /> : null}
+                {(e.state === "open" || e.state === "overdue") && !e.sale_order_id ? <ReturnExitDialog exit={e} vehicleId={vehicleId} /> : null}
                 {canVoid && e.state !== "voided" ? <VoidExitDialog exit={e} vehicleId={vehicleId} /> : null}
               </div>
             </TableCell>

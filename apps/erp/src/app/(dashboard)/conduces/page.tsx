@@ -36,7 +36,7 @@ export default async function ConducesPage(props: { searchParams: Promise<Record
   let query = supabase
     .from("vehicle_exits")
     .select(
-      "id, conduce_no, vehicle_id, reason, customer_name, driver_name, out_at, returned_at, expected_return_at, odometer_out, odometer_in, fuel_out, fuel_in, voided_at, void_reason, signed_at, vehicles(id, stock_no, make, model, year)",
+      "id, conduce_no, vehicle_id, reason, customer_name, driver_name, out_at, returned_at, expected_return_at, odometer_out, odometer_in, fuel_out, fuel_in, voided_at, void_reason, signed_at, sale_order_id, vehicles(id, stock_no, make, model, year)",
       { count: "exact" }
     )
     .eq("dealer_id", dealerId);
@@ -80,6 +80,7 @@ export default async function ConducesPage(props: { searchParams: Promise<Record
     fuel_in: row.fuel_in,
     void_reason: row.void_reason,
     signed_at: row.signed_at,
+    sale_order_id: row.sale_order_id,
     state: vehicleExitState(row)
   }));
 
