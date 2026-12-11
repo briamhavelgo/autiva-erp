@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
+import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { DataTable, type Column } from "@/components/data-table";
 import { ExitStateBadge, ReturnExitDialog, VoidExitDialog, formatFuel, formatKm } from "@/components/vehicle-exit-dialogs";
 import { fmtDateTime } from "@/lib/format";
@@ -26,6 +26,7 @@ export interface ConduceRow {
   fuel_out: string | null;
   fuel_in: string | null;
   void_reason: string | null;
+  signed_at: string | null;
   state: VehicleExitState;
 }
 
@@ -83,10 +84,17 @@ export function ConducesTable({ data, totalCount, filters, canEdit, canVoid, veh
     { key: "fuel", header: "Combustible", hideOnMobile: true, cell: (row) => <span className="whitespace-nowrap">{formatFuel(row.fuel_out, row.fuel_in)}</span> },
     { key: "state", header: "Estado", cell: (row) => <ExitStateBadge state={row.state} voidReason={row.void_reason} /> },
     {
+      key: "signed",
+      header: "Firma",
+      hideOnMobile: true,
+      cell: (row) => row.signed_at ? <Badge variant="success">Firmado</Badge> : row.state === "voided" ? "-" : <Badge variant="outline">Sin firma</Badge>
+    },
+    {
       key: "actions",
       header: "",
       cell: (row) => canEdit ? (
         <div className="flex gap-2">
+          <Button asChild size="sm" variant="outline"><a href={`/api/conduces/${row.id}/pdf`} target="_blank" rel="noopener noreferrer">Imprimir</a></Button>
           {row.state === "open" || row.state === "overdue" ? <ReturnExitDialog exit={row} vehicleId={row.vehicle_id} /> : null}
           {canVoid && row.state !== "voided" ? <VoidExitDialog exit={row} vehicleId={row.vehicle_id} /> : null}
         </div>

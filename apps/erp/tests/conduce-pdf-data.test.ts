@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import {
+  CONDUCE_ACCESSORIES,
+  CONDUCE_NOTICE,
+  CONDUCE_OPERATIONS,
+  CONDUCE_RISK_CLAUSE,
+  conduceControlLines,
+  conduceDateParts,
+  conduceDateTime,
+  conduceKm,
+  conduceMarkedOperation,
+  conduceObservations,
+  conducePdfFileName
+} from "@/lib/conduce-pdf-data";
+
+describe("formulario del conduce", () => {
+  it("mantiene los diez accesorios y las cuatro operaciones del formulario original", () => {
+    expect(CONDUCE_ACCESSORIES.flat()).toHaveLength(10);
+    expect(CONDUCE_OPERATIONS.map((operation) => operation.label)).toEqual(["VENTA CONTADO", "VENTA CRÉDITO", "DEVOLUCIÓN", "OTROS"]);
+  });
+
+  it("incluye la advertencia y la cláusula de riesgos completas", () => {
+    expect(CONDUCE_NOTICE[0]).toContain("no firme este conduce en caso de diferencia");
+    expect(CONDUCE_RISK_CLAUSE).toContain("quedan a cargo del comprador los riesgos del mueble");
+    expect(CONDUCE_RISK_CLAUSE).toContain("incluyendo los costos de cualquier litigo");
+  });
+});
+
+describe("conduceMarkedOperation", () => {
+  it("marca OTROS en pruebas de manejo y salidas externas", () => {
+    expect(conduceMarkedOperation("test_drive")).toBe("other");
+    expect(conduceMarkedOperation("external")).toBe("other");
+  });
+
+  it("deja sin marcar la entrega, que no dice si fue de contado o a crédito", () => {
+    expect(conduceMarkedOperation("delivery")).toBeNull();
+    expect(conduceMarkedOperation(null)).toBeNull();
+  });
+});
+
+describe("fechas del conduce", () => {
+  it("usa la hora de República Dominicana (UTC-4)", () => {
+    // 01:30 UTC del 12 de diciembre sigue siendo 11 de diciembre a las 21:30 en Santo Domingo.
+    expect(conduceDateParts("2026-12-12T01:30:00.000Z")).toEqual({ day: "11", month: "Diciembre", year: "2026" });
+    expect(conduceDateTime("2026-12-12T01:30:00.000Z")).toContain("21:30");
+  });
+
+  it("devuelve vacío o guion ante fechas ausentes o inválidas", () => {
+    expect(conduceDateParts(null)).toBeNull();
+    expect(conduceDateParts("no-es-fecha")).toBeNull();
+    expect(conduceDateTime(undefined)).toBe("-");
+  });
+});
+
+describe("observaciones y control", () => {
+  it("antepone el motivo a las notas", () => {
+    expect(conduceObservations("test_drive", "  Cliente con licencia vigente ")).toBe("PRUEBA DE MANEJO. Cliente con licencia vigente");
+    expect(conduceObservations("delivery", "")).toBe("ENTREGA");
+  });
+
+  it("resume chofer, licencia, kilometraje, combustible y regreso esperado", () => {
+    const lines = conduceControlLines({
+      driver_name: "Juan Pérez",
+      driver_license: null,
+      odometer_out: 12500,
+      fuel_out: "half",
+      expected_return_at: null
+    });
+    expect(Object.fromEntries(lines.map((line) => [line.label, line.value]))).toEqual({
+      Chofer: "Juan Pérez",
+      Licencia: "-",
+      "Kilometraje de salida": conduceKm(12500),
+      "Combustible de salida": "1/2",
+      "Regreso esperado": "-"
+    });
+    expect(conduceKm(null)).toBe("-");
+  });
+});
+
+describe("conducePdfFileName", () => {
+  it("usa el número del conduce y limpia caracteres raros", () => {
+    expect(conducePdfFileName("CD-2026-0007")).toBe("CONDUCE_CD-2026-0007.pdf");
+    expect(conducePdfFileName("CD/2026 0007")).toBe("CONDUCE_CD_2026_0007.pdf");
+    expect(conducePdfFileName("")).toBe("CONDUCE_SIN_NUMERO.pdf");
+  });
+});

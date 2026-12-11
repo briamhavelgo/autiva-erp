@@ -8419,6 +8419,10 @@ export type Database = {
           void_reason: string | null
           voided_at: string | null
           voided_by: string | null
+          signed_at: string | null
+          signed_by: string | null
+          signed_file_name: string | null
+          signed_file_path: string | null
           created_at: string
           customer_name: string | null
           customer_phone: string | null
@@ -8444,6 +8448,10 @@ export type Database = {
           void_reason?: string | null
           voided_at?: string | null
           voided_by?: string | null
+          signed_at?: string | null
+          signed_by?: string | null
+          signed_file_name?: string | null
+          signed_file_path?: string | null
           created_at?: string
           customer_name?: string | null
           customer_phone?: string | null
@@ -8469,6 +8477,10 @@ export type Database = {
           void_reason?: string | null
           voided_at?: string | null
           voided_by?: string | null
+          signed_at?: string | null
+          signed_by?: string | null
+          signed_file_name?: string | null
+          signed_file_path?: string | null
           created_at?: string
           customer_name?: string | null
           customer_phone?: string | null

@@ -1,0 +1,104 @@
+/**
+ * Datos del conduce impreso. Sigue el formulario original del negocio (`CONDUCE (5).docx`):
+ * fecha, tipo de operación, cliente, vehículo, observaciones, checklist de accesorios,
+ * advertencia, cláusula de riesgos y dos firmas («Entregado por» y «Recibido conforme por»).
+ */
+import { fuelLevelLabel, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
+
+const DEALER_TIME_ZONE = "America/Santo_Domingo";
+
+const MONTHS = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+
+/** Los diez accesorios del formulario, en el orden de sus dos columnas. */
+export const CONDUCE_ACCESSORIES: ReadonlyArray<readonly [string, string]> = [
+  ["Tapón radiador", "Tapa de aro"],
+  ["Radio", "Llave de rueda"],
+  ["Gato", "Encendedor"],
+  ["Goma de repuesto", "Juego de herramientas"],
+  ["Tapón de gasolina", "Manual de propietario"]
+];
+
+export const CONDUCE_NOTICE = [
+  "IMPORTANTE: Revise su vehículo contra su conocimiento, no firme este conduce en caso de diferencia.",
+  "La aceptación de este conduce implica la conformidad con lo detallado en el mismo."
+] as const;
+
+/** Cláusula de traspaso de riesgos tal como aparece en el formulario original del negocio. */
+export const CONDUCE_RISK_CLAUSE =
+  "Desde la fecha de este conduce quedan a cargo del comprador los riesgos del mueble, siendo por tanto responsable de la pérdida, destrucción o deterioro que sufra, así como de los daños que causa. En consecuencia el vendedor no podrá en ningún caso ser responsable en cualesquiera daños u otras responsabilidades u obligaciones en que incurra el comprador respecto de terceras personas por accidentes, por cualquier otra causa: Obligándose expresa e irrevocablemente el mencionado comprador, en caso de que cualquier persona intentare contra el vendedor alguna acción en cobro de indemnización o de otro género por causa de accidente o por otros motivos causados por el comprador o por el mueble mismo o quien lo tuviere en su poder o guarda, a tomar en caso las obligaciones que por tal concepto pudiera perseguirse contra el vendedor, y indemnizar a este cualesquiera desembolso que tuviere que hacer, incluyendo los costos de cualquier litigo que dicho vendedor se viera obligado a sostener.";
+
+export const CONDUCE_OPERATIONS = [
+  { key: "cash", label: "VENTA CONTADO" },
+  { key: "credit", label: "VENTA CRÉDITO" },
+  { key: "return", label: "DEVOLUCIÓN" },
+  { key: "other", label: "OTROS" }
+] as const;
+
+export type ConduceOperationKey = (typeof CONDUCE_OPERATIONS)[number]["key"];
+
+/**
+ * Casilla de tipo de operación que se imprime marcada. Una entrega no dice si fue de contado o a
+ * crédito (el conduce de salida todavía no se enlaza a la venta), así que queda sin marcar para
+ * llenarla a mano; pruebas de manejo y salidas externas se imprimen como «OTROS», igual que el
+ * formulario original cuando no es una venta.
+ */
+export function conduceMarkedOperation(reason: string | null | undefined): ConduceOperationKey | null {
+  if (reason === "test_drive" || reason === "external") return "other";
+  return null;
+}
+
+/** Parte de una fecha en la hora de República Dominicana. */
+export function conduceDateParts(iso: string | null | undefined): { day: string; month: string; year: string } | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: DEALER_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  const month = Number(pick("month"));
+  return { day: pick("day"), month: MONTHS[month - 1] ?? pick("month"), year: pick("year") };
+}
+
+/** Fecha y hora corta en la hora de República Dominicana, p. ej. «11/12/2026 14:30». */
+export function conduceDateTime(iso: string | null | undefined): string {
+  if (!iso) return "-";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "-";
+  return new Intl.DateTimeFormat("es-DO", { timeZone: DEALER_TIME_ZONE, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
+}
+
+export function conduceObservations(reason: string | null | undefined, notes: string | null | undefined): string {
+  const label = vehicleExitReasonLabel(reason);
+  const text = (notes ?? "").trim();
+  return text ? `${label.toUpperCase()}. ${text}` : label.toUpperCase();
+}
+
+export function conduceKm(value: number | null | undefined): string {
+  return value == null ? "-" : `${new Intl.NumberFormat("es-DO").format(value)} km`;
+}
+
+export interface ConduceControlLine {
+  label: string;
+  value: string;
+}
+
+/** Datos de control propios del sistema (el formulario original no los trae). */
+export function conduceControlLines(exit: {
+  driver_name: string | null;
+  driver_license: string | null;
+  odometer_out: number | null;
+  fuel_out: string | null;
+  expected_return_at: string | null;
+}): ConduceControlLine[] {
+  return [
+    { label: "Chofer", value: exit.driver_name?.trim() || "-" },
+    { label: "Licencia", value: exit.driver_license?.trim() || "-" },
+    { label: "Kilometraje de salida", value: conduceKm(exit.odometer_out) },
+    { label: "Combustible de salida", value: fuelLevelLabel(exit.fuel_out) },
+    { label: "Regreso esperado", value: conduceDateTime(exit.expected_return_at) }
+  ];
+}
+
+export function conducePdfFileName(conduceNo: string): string {
+  const safe = conduceNo.replace(/[^A-Za-z0-9-]+/g, "_").replace(/^_+|_+$/g, "");
+  return `CONDUCE_${safe || "SIN_NUMERO"}.pdf`;
+}
