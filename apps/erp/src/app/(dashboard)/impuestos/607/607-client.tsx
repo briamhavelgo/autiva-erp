@@ -47,6 +47,7 @@ interface Dgii607Preview {
   records: number;
   excluded_consumo?: number;
   excluded_amount_dop?: number;
+  excluded_ecf?: number;
   sequences?: NcfSequenceSummary;
   monto_facturado_dop?: number;
   itbis_dop?: number;
@@ -137,6 +138,11 @@ export function Sales607Client({ reports }: { reports: SalesTax607ReportRow[] })
               {preview.excluded_consumo ? (
                 <p className="text-xs text-muted-foreground">
                   Se excluyen {preview.excluded_consumo} {preview.excluded_consumo === 1 ? "factura de consumo" : "facturas de consumo"} menores a RD$250,000 ({fmtMoney(preview.excluded_amount_dop ?? 0, "DOP")}) según la NG 10-18.
+                </p>
+              ) : null}
+              {preview.excluded_ecf ? (
+                <p className="text-xs text-muted-foreground">
+                  Se excluyen {preview.excluded_ecf} {preview.excluded_ecf === 1 ? "venta" : "ventas"} con comprobante electrónico (e-CF): la DGII ya {preview.excluded_ecf === 1 ? "la recibió" : "las recibió"} en línea y no va en el TXT 607.
                 </p>
               ) : null}
               <DgiiNcfSequences sequences={preview.sequences} showGaps gapsNote="Un número que falta puede ser un comprobante anulado (va en el 608), de otro mes o no emitido: confírmalo antes de presentar." />
