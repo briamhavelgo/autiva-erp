@@ -83,6 +83,8 @@ interface Dgii606Preview {
   records: number;
   total_amount_dop?: number;
   itbis_dop?: number;
+  /** Cantidad y total por tipo de comprobante (B01, B11, E31…); las notas de crédito restan. */
+  by_type?: Array<{ type: string; count: number; totalAmount: number; itbis: number }>;
   sha256?: string;
   confirmation_sha256?: string;
   format_version?: string;
@@ -342,6 +344,16 @@ export function Ncf606Client({
             <>
               <h3 className="font-semibold">Vista previa lista · {preview.records} {preview.records === 1 ? "registro" : "registros"}</h3>
               <p className="text-sm text-muted-foreground">Monto facturado: {fmtMoney(preview.total_amount_dop ?? 0, "DOP")} · ITBIS: {fmtMoney(preview.itbis_dop ?? 0, "DOP")}</p>
+              {preview.by_type?.length ? (
+                <div className="space-y-1 rounded-md border bg-muted/30 p-3">
+                  <h4 className="text-sm font-semibold">Por tipo de comprobante</h4>
+                  <ul className="space-y-0.5 text-xs">
+                    {preview.by_type.map((entry) => (
+                      <li key={entry.type}><span className="font-mono font-semibold">{entry.type}</span> · {entry.count} {entry.count === 1 ? "comprobante" : "comprobantes"} · {fmtMoney(entry.totalAmount, "DOP")} · ITBIS {fmtMoney(entry.itbis, "DOP")}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
               <p className="break-all text-xs text-muted-foreground">{preview.format_version} · SHA-256 {preview.sha256}</p>
               {preview.excluded?.length ? (
                 <div role="alert" className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
