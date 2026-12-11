@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { validateDocument } from "@/lib/document-validation";
 import type { ActionResult } from "@/lib/use-toast-action";
 
 // Financieras que se agregan al catálogo desde el formulario de venta. Las reglas de quién puede las impone la base
@@ -24,8 +25,36 @@ export const financingInstitutionSchema = z.object({
     .string()
     .trim()
     .min(2, "Escribe el nombre de la financiera (mínimo 2 letras)")
-    .max(80, "El nombre no puede superar 80 caracteres")
+    .max(80, "El nombre no puede superar 80 caracteres"),
+  // Opcional: sale en los documentos de la venta como RNC del acreedor.
+  rnc: z.string().trim().max(30, "El RNC no puede superar 30 caracteres").optional()
 });
+
+/** Quita guiones, espacios y cualquier otro carácter que no sea un dígito. */
+export function normalizeInstitutionRnc(value: string): string {
+  return value.replace(/\D/g, "");
+}
+
+export type FinancingInstitutionInput =
+  | { ok: true; data: { name: string; rnc: string | null } }
+  | { ok: false; error: string };
+
+/**
+ * Valida lo que pide el diálogo. El RNC es opcional; si se escribe, se guarda solo el número (sin guiones) y se
+ * verifica igual que el de un proveedor: 9 dígitos y dígito verificador.
+ */
+export function parseFinancingInstitution(raw: { name: unknown; rnc?: unknown }): FinancingInstitutionInput {
+  const parsed = financingInstitutionSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+
+  if (!parsed.data.rnc) return { ok: true, data: { name: parsed.data.name, rnc: null } };
+
+  const rnc = normalizeInstitutionRnc(parsed.data.rnc);
+  if (rnc.length !== 9) return { ok: false, error: "El RNC debe tener 9 dígitos" };
+  if (!validateDocument(rnc, "rnc").verified) return { ok: false, error: "El RNC no es válido: revisa el dígito verificador" };
+
+  return { ok: true, data: { name: parsed.data.name, rnc } };
+}
 
 /** Mismo criterio de unicidad que la base: sin importar mayúsculas ni espacios de los extremos. */
 export function sameInstitutionName(a: string, b: string): boolean {

@@ -7,9 +7,9 @@ import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import {
   financingInstitutionErrorMessage,
-  financingInstitutionSchema,
   findInstitutionByName,
   inactiveInstitutionMessage,
+  parseFinancingInstitution,
   reactivateInstitutionErrorMessage,
   type FinancingInstitutionResult
 } from "@/lib/financing-institutions";
@@ -19,13 +19,13 @@ type InstitutionAction = (prev: FinancingInstitutionResult, formData: FormData) 
 // Agrega una financiera al catálogo desde el formulario de venta. Renombrarla, desactivarla o eliminarla sigue siendo
 // de propietario y administración, en Configuración.
 export const createFinancingInstitutionAction = withPermission("sales", async (formData, dealerId): Promise<FinancingInstitutionResult> => {
-  const parsed = financingInstitutionSchema.safeParse({ name: formData.get("name") ?? "" });
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
+  const parsed = parseFinancingInstitution({ name: formData.get("name") ?? "", rnc: formData.get("rnc") ?? "" });
+  if (!parsed.ok) return { error: parsed.error };
 
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase
     .from("dealer_financial_entities")
-    .insert({ dealer_id: dealerId, kind: "financing", name: parsed.data.name })
+    .insert({ dealer_id: dealerId, kind: "financing", name: parsed.data.name, rnc: parsed.data.rnc })
     .select("id, name")
     .maybeSingle();
 
@@ -48,7 +48,7 @@ export const createFinancingInstitutionAction = withPermission("sales", async (f
     action: "create",
     entity: "dealer_financial_entity",
     entityId: data.id,
-    meta: { kind: "financing", name: data.name, from: "sale_form" },
+    meta: { kind: "financing", name: data.name, has_rnc: Boolean(parsed.data.rnc), from: "sale_form" },
     dealerId
   });
   revalidatePath("/sales/new");

@@ -99,6 +99,21 @@ export function NewFinancingInstitutionDialog({
           placeholder="Ej. Banco Popular"
         />
       </div>
+      <div className="grid gap-2">
+        <Label htmlFor="new-financing-institution-rnc">RNC</Label>
+        <Input
+          id="new-financing-institution-rnc"
+          name="rnc"
+          inputMode="numeric"
+          maxLength={30}
+          autoComplete="off"
+          placeholder="Sin guiones"
+          aria-describedby="new-financing-institution-rnc-help"
+        />
+        <p id="new-financing-institution-rnc-help" className="text-xs text-muted-foreground">
+          Opcional. Sale en los documentos de la venta como RNC de la financiera.
+        </p>
+      </div>
     </QuickCreateDialog>
   );
 }

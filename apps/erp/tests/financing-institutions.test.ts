@@ -28,12 +28,17 @@ import {
   financingInstitutionSchema,
   findInstitutionByName,
   inactiveInstitutionMessage,
+  normalizeInstitutionRnc,
+  parseFinancingInstitution,
   reactivateInstitutionErrorMessage,
   sameInstitutionName
 } from "@/lib/financing-institutions";
 
 const DEALER_ID = "f1222222-2222-4222-8222-000000000001";
 const ENTITY_ID = "f1222222-2222-4222-8222-000000000901";
+// Mismo par que las pruebas del alta rápida de proveedores: el segundo falla el dígito verificador.
+const VALID_RNC = "131000002";
+const INVALID_RNC = "131000003";
 
 function form(fields: Record<string, string | undefined>) {
   const formData = new FormData();
@@ -75,6 +80,29 @@ describe("financing institution validation", () => {
     expect(financingInstitutionSchema.safeParse({ name: " a " }).success).toBe(false);
     expect(financingInstitutionSchema.safeParse({ name: "x".repeat(81) }).success).toBe(false);
     expect(financingInstitutionSchema.safeParse({ name: "x".repeat(80) }).success).toBe(true);
+  });
+
+  it("acepta la financiera sin RNC: es opcional", () => {
+    expect(parseFinancingInstitution({ name: "  Alfa Global  " })).toEqual({ ok: true, data: { name: "Alfa Global", rnc: null } });
+    expect(parseFinancingInstitution({ name: "Alfa Global", rnc: "" })).toEqual({ ok: true, data: { name: "Alfa Global", rnc: null } });
+    expect(parseFinancingInstitution({ name: "Alfa Global", rnc: "   " })).toEqual({ ok: true, data: { name: "Alfa Global", rnc: null } });
+  });
+
+  it("guarda el RNC solo con dígitos, se escriba con o sin guiones", () => {
+    expect(normalizeInstitutionRnc(" 1-31-00000-2 ")).toBe(VALID_RNC);
+    expect(parseFinancingInstitution({ name: "Alfa Global", rnc: VALID_RNC })).toEqual({ ok: true, data: { name: "Alfa Global", rnc: VALID_RNC } });
+    expect(parseFinancingInstitution({ name: "Alfa Global", rnc: " 1-31-00000-2 " })).toEqual({ ok: true, data: { name: "Alfa Global", rnc: VALID_RNC } });
+  });
+
+  it("rechaza un RNC con otra cantidad de dígitos o con el dígito verificador mal", () => {
+    expect(parseFinancingInstitution({ name: "Alfa Global", rnc: "13100000" })).toEqual({ ok: false, error: "El RNC debe tener 9 dígitos" });
+    expect(parseFinancingInstitution({ name: "Alfa Global", rnc: "00112345678" })).toEqual({ ok: false, error: "El RNC debe tener 9 dígitos" });
+    expect(parseFinancingInstitution({ name: "Alfa Global", rnc: "sin número" })).toEqual({ ok: false, error: "El RNC debe tener 9 dígitos" });
+    expect(parseFinancingInstitution({ name: "Alfa Global", rnc: INVALID_RNC })).toEqual({ ok: false, error: "El RNC no es válido: revisa el dígito verificador" });
+  });
+
+  it("valida el nombre antes que el RNC", () => {
+    expect(parseFinancingInstitution({ name: "a", rnc: INVALID_RNC })).toEqual({ ok: false, error: expect.stringContaining("nombre") });
   });
 
   it("compara nombres sin importar mayúsculas ni espacios de los extremos", () => {
@@ -125,12 +153,28 @@ describe("createFinancingInstitutionAction", () => {
     tableResult({ data: { id: "entity-1", name: "Alfa Nueva" }, error: null });
     const result = await createFinancingInstitutionAction({}, form({ name: "  Alfa Nueva  " }));
     expect(result).toEqual({ success: "Financiera agregada al catálogo", institution: { id: "entity-1", name: "Alfa Nueva" } });
-    expect(mocks.insert).toHaveBeenCalledWith({ dealer_id: DEALER_ID, kind: "financing", name: "Alfa Nueva" });
+    expect(mocks.insert).toHaveBeenCalledWith({ dealer_id: DEALER_ID, kind: "financing", name: "Alfa Nueva", rnc: null });
     expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({
-      entity: "dealer_financial_entity", entityId: "entity-1", meta: expect.objectContaining({ kind: "financing", from: "sale_form" })
+      entity: "dealer_financial_entity", entityId: "entity-1", meta: expect.objectContaining({ kind: "financing", has_rnc: false, from: "sale_form" })
     }));
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/sales/new");
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/settings");
+  });
+
+  it("guarda el RNC normalizado cuando se escribe", async () => {
+    tableResult({ data: { id: "entity-2", name: "Alfa Global" }, error: null });
+    const result = await createFinancingInstitutionAction({}, form({ name: "Alfa Global", rnc: "1-31-00000-2" }));
+    expect(result).toEqual({ success: "Financiera agregada al catálogo", institution: { id: "entity-2", name: "Alfa Global" } });
+    expect(mocks.insert).toHaveBeenCalledWith({ dealer_id: DEALER_ID, kind: "financing", name: "Alfa Global", rnc: VALID_RNC });
+    expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({ meta: expect.objectContaining({ has_rnc: true }) }));
+  });
+
+  it("rechaza un RNC inválido sin tocar la base", async () => {
+    for (const rnc of ["123", INVALID_RNC]) {
+      const result = await createFinancingInstitutionAction({}, form({ name: "Alfa Global", rnc }));
+      expect(result).toEqual({ error: expect.stringContaining("RNC") });
+    }
+    expect(mocks.serverFrom).not.toHaveBeenCalled();
   });
 
   it("rechaza un nombre vacío o demasiado corto sin tocar la base", async () => {
