@@ -22,6 +22,18 @@ El sistema usa la palabra «conduce» para dos cosas que no se conectan entre s�
 - La entrega real se registra aparte en `sale_deliveries` (`supabase/migrations/20261118140000_sale_deliveries.sql`): fecha y hora, kilometraje, quién recibe, estado, accesorios, llaves, documentos entregados, compromisos pendientes. La autoriza el administrador (`authorize_sale_delivery`), y recién ahí la venta pasa a «entregada».
 - `conduce_vehiculo_en_proceso_venta` aparece en las reglas y los alcances de datos, pero no se encontró su plantilla entre los documentos generables (a confirmar).
 
+### 1.3 Documentos fuente encontrados (búsqueda del 2026-12-11)
+Se buscó en toda la carpeta GitHub (los worktrees repiten los mismos archivos), en Descargas, Documentos y Escritorio, en el historial de git y en `docs/plantillas-ventas.zip`.
+
+- **Original del negocio:** `docs/expedientes/**/CONDUCE (5).docx`, 6 copias en los expedientes (una por expediente, más `CONDUCE (5)_1.docx`), todas del mismo formato. Es un solo formulario: fecha (día, mes, año), encabezado con RNC y teléfono, tipo de operación (venta contado, venta crédito, devolución, otros), cliente, vehículo (tipo, marca, modelo, chasis, año, color, motor, placa), observaciones, checklist de diez accesorios con Sí/No, la advertencia «Revise su vehículo…», la cláusula de traspaso de riesgos y dos firmas: «Entregado por» y «Recibido conforme por». **No tiene número de conduce.**
+- **Mismo formulario, dos usos:** entrega al comprador (observaciones «ENTREGA FUL DE EQUIPOS Y ACCESORIOS, NO DEVOLUCION») y recepción de un vehículo recibido, marcando «OTROS» con la observación «PARA PONER A LA VENTA» (expediente «por banco recibiendo vehículo»).
+- **Plantillas del repo:** `docs/plantillas-limpias/recepcion-entrega/conduce_entrega.md` y `docs/plantillas-ventas/conduce_vehiculo.md` (entrega), y `conduce_vehiculo_recibido.md`. El catálogo (`catalogo.json`) declara como fuente del conduce recibido «CONDUCE (5)(3).docx (familia documental)».
+- **Diferencias entre el original y las plantillas** (a corregir en la Fase 5):
+  1. La cláusula de riesgos del original es larga (responsabilidad por accidentes, terceros, indemnización y costos de litigio); la plantilla la resume en una frase. Hay que restituir el texto completo.
+  2. El original marca el tipo de operación con casillas (contado, crédito, devolución, otros); la plantilla lo trae como una variable `operation_type`.
+  3. `conduce_vehiculo_recibido.md` tiene otra estructura (propietario, motivo, inspección, accesorios, documentos pendientes) que no sale del original, que es el mismo formulario con «OTROS». Hay que decidir si se conserva como propuesta o se alinea al original.
+- **No existe ningún documento** de prueba de manejo, traslado entre sucursales ni salida a taller, ni en el repo ni en el resto de carpetas revisadas. El conduce de salida que hoy tiene el sistema (`vehicle_exits`) no tiene un papel del negocio que lo respalde.
+
 ## 2. Brechas detectadas
 
 ### Conduce de salida
@@ -38,7 +50,7 @@ El sistema usa la palabra «conduce» para dos cosas que no se conectan entre s�
 1. Dos registros paralelos que no se hablan: el panel de entrega captura kilometraje, llaves y accesorios, pero el conduce impreso trae el checklist en blanco (`[ ] Sí / [ ] No`). `sale-document-data.ts` no alimenta accesorios, kilometraje ni llaves.
 2. Variables de la plantilla como `operation_type`, `delivery_notes` y el checklist no aparecen entre los datos que llena el sistema (a confirmar imprimiendo uno).
 3. La fecha del conduce sale de `order.delivery_date`, no de la entrega real registrada.
-4. El conduce no tiene número propio; solo se identifica por la orden.
+4. El conduce no tiene número propio; solo se identifica por la orden. (El formulario original del negocio tampoco lo tiene.)
 5. Entregar el carro no cierra ningún conduce de salida; si alguien registra una salida «delivery» a mano quedan dos registros del mismo hecho.
 6. Falta (a confirmar) la plantilla de «conduce de vehículo en proceso de venta».
 
@@ -52,6 +64,7 @@ Tamaños relativos: S = unos pocos archivos; M = una migración más pantallas; 
 
 ### Fase 0 — Decisiones y verificación (sin código) · S
 Objetivo: no construir sobre suposiciones.
+- Confirmar con el dueño lo que los documentos no responden (sección 5, preguntas marcadas con *). Las preguntas 1, 2 y 4 ya tienen respuesta parcial en los documentos originales.
 - Imprimir un `conduce_vehiculo` real desde el demo y anotar qué variables salen vacías (cierra la brecha 2 de entrega).
 - Confirmar si existe plantilla de «en proceso de venta» y si el negocio la usa.
 - Respuestas del negocio (ver sección 5).
@@ -96,7 +109,8 @@ Objetivo: documento imprimible y evidencia.
 - **Criterio de aceptación:** se imprime un conduce con su número y lo firmado queda adjunto.
 
 ### Fase 5 — Integración con la venta · M–L
-Objetivo: que el conduce de entrega no sea un papel aparte.
+Objetivo: que el conduce de entrega no sea un papel aparte y salga igual al formulario original.
+- Alinear las plantillas al `CONDUCE (5).docx` original: cláusula de riesgos completa, casillas de tipo de operación (contado, crédito, devolución, otros), observaciones por defecto y encabezado del dealer.
 - Pasar a `sale-document-data.ts` los datos reales de la entrega: kilometraje, llaves, accesorios, estado, quién recibe y fecha de `sale_deliveries`; completar `operation_type` y `delivery_notes`.
 - Crear o enlazar automáticamente el conduce de entrega de la venta, con la orden, el cliente y el vehículo.
 - Autorizar la entrega cierra ese conduce; eliminar la posibilidad de duplicar con una salida «delivery» manual.
@@ -120,10 +134,12 @@ Objetivo: que el conduce de entrega no sea un papel aparte.
 - **Trabajo relacionado ya integrado:** la PR #253 (stock automático) ya está en `develop`; el conduce puede mostrar el número `STK-AAAA-NNNN` sin más cambios. La PR #252 (rutas sin módulo) sigue abierta.
 
 ## 5. Preguntas abiertas para el negocio
-1. ¿Qué papel usan hoy para pruebas de manejo y traslados? ¿Hay un formato en Word?
-2. ¿Quién firma cada tipo de conduce y quién autoriza una salida?
-3. ¿Mueven vehículos entre sucursales?
-4. ¿El conduce lleva numeración correlativa propia? ¿Con qué formato?
+Respondidas por los documentos: el conduce de entrega y de recepción usan el formulario `CONDUCE (5).docx` con las firmas «Entregado por» y «Recibido conforme por» (el expediente exige Comprador y Despachador). El formulario no lleva número.
+
+1. * ¿Usan algún papel para pruebas de manejo y traslados? No se encontró ninguno. Si no existe, ¿quieren que el sistema lo cree?
+2. * ¿Quién autoriza que un carro salga en prueba de manejo o traslado?
+3. * ¿Mueven vehículos entre sucursales?
+4. * ¿Quieren numerar los conduces (por ejemplo CD-2026-0001), aunque el papel actual no tenga número?
 5. ¿Piden licencia, cédula o seguro al chofer en una prueba de manejo?
 6. ¿Cuánto tiempo puede estar fuera un carro antes de considerarse atrasado?
 7. ¿El conduce de vehículo en proceso de venta se usa de verdad?
