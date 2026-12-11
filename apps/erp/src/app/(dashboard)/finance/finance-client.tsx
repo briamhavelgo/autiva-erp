@@ -4,6 +4,10 @@ import { useState } from "react";
 import Link from "next/link";
 import { Button, Checkbox, Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
 import { Plus } from "lucide-react";
+import { toast } from "sonner";
+
+// Debe coincidir con el motivo que devuelve createTransactionAction cuando el concepto no tiene cuenta.
+const CONCEPT_WITHOUT_ACCOUNT_REASON = "El concepto seleccionado aún no tiene cuenta contable asignada";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
 import { StatusBadge } from "@/components/status-badge";
@@ -15,6 +19,7 @@ import { CancelPayableDialog, EditPayableDialog } from "./payable-edit-dialogs";
 import { NewSupplierDialog } from "@/components/new-supplier-dialog";
 import { fmtMoney, fmtMoneyDecimal, fmtDate } from "@/lib/format";
 import type { ActionResult } from "@/lib/use-toast-action";
+import type { MovementOriginSummary } from "@/lib/movement-origin";
 import {
   CashBoxQuickActions,
   CommissionPayButton,
@@ -42,7 +47,7 @@ import { createBankAccountAction, createCashBoxAction, createPayableAction, crea
 import { NewTransactionConceptDialog } from "./new-transaction-concept-dialog";
 import { SupplierAdvancesSection, type AdvancePayableOption, type SupplierAdvanceRow } from "./supplier-advances-section";
 import { SupplierCreditNotesSection, type SupplierCreditNoteRow } from "./supplier-credit-notes-section";
-import { compatibleTransactionConcepts, shouldPreselectConcept, type TransactionConceptOption } from "./transaction-concepts";
+import { compatibleTransactionConcepts, conceptFieldsForMovement, shouldPreselectConcept, type TransactionConceptOption } from "./transaction-concepts";
 
 export interface AccountRow {
   id: string;
@@ -77,6 +82,8 @@ export interface TxnRow {
   default_counterparty_account_id?: string | null;
   exchange_rate?: number | null;
   has_journal_entry: boolean;
+  /** De dónde salió el movimiento: su documento de origen, o que lo registró una persona. */
+  origin: MovementOriginSummary;
 }
 
 export interface BoxRow {
@@ -247,9 +254,25 @@ const txnColumns = (role: string, accountingAccounts: AccountingAccountOption[],
   { key: "counterparty", header: "Beneficiario", hideOnMobile: true, cell: (t) => <span className="text-muted-foreground">{t.counterparty ?? "-"}</span> },
   { key: "note", header: "Concepto", cell: (t) => <span className="flex max-w-[240px] flex-col truncate text-muted-foreground"><span>{t.note || "-"}</span>{t.concept_name ? <span className="text-[11px]">Catálogo: {t.concept_name}</span> : null}</span> },
   {
+    key: "origin",
+    header: "Origen",
+    hideOnMobile: true,
+    sortValue: (t) => t.origin.label,
+    cell: (t) => t.origin.href
+      ? <Link href={t.origin.href} className="whitespace-nowrap text-xs underline underline-offset-2">{t.origin.label}</Link>
+      : <span className="whitespace-nowrap text-xs text-muted-foreground">{t.origin.label}</span>
+  },
+  {
     key: "journal",
     header: "Asiento",
-    cell: (t) => <StatusBadge value={t.has_journal_entry ? "posted" : "missing"} variants={{ posted: "success", missing: "warning" }} labels={{ posted: "Contabilizado", missing: "Sin asiento" }} />
+    // Un movimiento automático no lleva asiento propio: lo genera su documento de origen.
+    cell: (t) => (
+      <StatusBadge
+        value={t.has_journal_entry ? "posted" : t.origin_type === "automatic" ? "origin" : "missing"}
+        variants={{ posted: "success", missing: "warning", origin: "outline" }}
+        labels={{ posted: "Contabilizado", missing: "Sin asiento", origin: "En su origen" }}
+      />
+    )
   },
   {
     key: "amount",
@@ -589,7 +612,8 @@ export function FinanceClient({
   role,
   truncated,
   listCap,
-  pendingPaymentRequestsCount = 0
+  pendingPaymentRequestsCount = 0,
+  hasConceptApprover = true
 }: {
   accounts: AccountRow[];
   txns: TxnRow[];
@@ -621,6 +645,8 @@ export function FinanceClient({
   truncated: { transactions: boolean; receivables: boolean; payables: boolean };
   listCap: number;
   pendingPaymentRequestsCount?: number;
+  /** Hay al menos un contador designado para aprobar cuentas de conceptos (Contabilidad › Conceptos). */
+  hasConceptApprover?: boolean;
 }) {
   const [commissionFilter, setCommissionFilter] = useState<"pending" | "paid" | "all">("pending");
   const [onlyUnposted, setOnlyUnposted] = useState(false);
@@ -628,10 +654,15 @@ export function FinanceClient({
   const [movementSource, setMovementSource] = useState("");
   const movementCurrency = transferOptions.find((option) => option.value === movementSource)?.currency;
   const [movementDocumentKind, setMovementDocumentKind] = useState<"standard" | "bank_charge" | "bank_credit">("standard");
-  const [movementType, setMovementType] = useState<"income" | "expense">("income");
+  // Sin tipo por defecto: quien registra elige a conciencia si entra o sale dinero.
+  const [movementType, setMovementType] = useState<"income" | "expense" | "">("");
   const [selectedConceptId, setSelectedConceptId] = useState("");
   const [conceptDialogOpen, setConceptDialogOpen] = useState(false);
   const [movementNotice, setMovementNotice] = useState("");
+  // Se guardó sin asiento porque el concepto no tiene cuenta: el aviso ofrece los dos caminos para resolverlo.
+  const [conceptWithoutAccount, setConceptWithoutAccount] = useState(false);
+  const conceptFields = conceptFieldsForMovement(movementSource.startsWith("bank:") ? "bank" : movementSource.startsWith("cash:") ? "cash" : "", movementType);
+  const selectedConceptHasAccount = Boolean(concepts.find((concept) => concept.id === selectedConceptId)?.account_id);
   const compatibleConcepts = compatibleTransactionConcepts(
     concepts,
     movementSource.startsWith("bank:") ? "bank" : movementSource.startsWith("cash:") ? "cash" : "",
@@ -646,6 +677,7 @@ export function FinanceClient({
     if (result.success && result.transactionId) {
       // El mensaje del servidor ya dice por qué quedó sin asiento; no se reescribe ni se muestra el UUID.
       setMovementNotice(result.posted === true ? "Movimiento guardado y contabilizado." : result.success);
+      setConceptWithoutAccount(result.posted === false && result.postingReason === CONCEPT_WITHOUT_ACCOUNT_REASON);
     }
     return result;
   };
@@ -699,7 +731,31 @@ export function FinanceClient({
 
       <TabsContent value="transactions" className="space-y-4">
         <ListCapNotice truncated={truncated.transactions} cap={listCap} noun="movimientos" />
-        {movementNotice ? <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{movementNotice}</p> : null}
+        {movementNotice ? (
+          <div role="status" className="space-y-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+            <p>{movementNotice}</p>
+            {conceptWithoutAccount ? (
+              <>
+                <div className="flex flex-wrap gap-3 text-xs">
+                  <Link href="/accounting/concepts" className="font-medium underline underline-offset-2">Proponer cuenta</Link>
+                  <button
+                    type="button"
+                    className="font-medium underline underline-offset-2"
+                    onClick={() => setOnlyUnposted(true)}
+                  >
+                    Contabilizar ahora
+                  </button>
+                </div>
+                {!hasConceptApprover ? (
+                  <p role="alert" className="text-xs font-medium text-destructive">
+                    No hay un contador designado para aprobar cuentas de conceptos: la propuesta no tendrá quién la apruebe.
+                    Pide a un administrador que lo designe en Contabilidad › Conceptos.
+                  </p>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+        ) : null}
         <DataTable
           data={visibleTransactions}
           columns={txnColumns(role, accountingAccounts, onlyUnposted)}
@@ -723,7 +779,15 @@ export function FinanceClient({
                   description="Registra un ingreso o egreso en una cuenta bancaria o caja."
                   action={createMovement}
                   submitLabel="Registrar movimiento"
-                  onOpenChange={(open) => { if (open) setMovementNotice(""); }}
+                  onOpenChange={(open) => {
+                    if (!open) return;
+                    // Cada movimiento parte en blanco: no hereda la cuenta, la clase ni el tipo del anterior.
+                    setMovementNotice("");
+                    setMovementSource("");
+                    setMovementDocumentKind("standard");
+                    setMovementType("");
+                    setSelectedConceptId("");
+                  }}
                   trigger={<Button><Plus /> Nuevo movimiento</Button>}
                 >
                   <div className="space-y-3">
@@ -775,12 +839,12 @@ export function FinanceClient({
                       <div className="grid gap-2">
                         <HelpLabel help="Ingreso: entra dinero. Egreso: sale dinero.">Tipo *</HelpLabel>
                         {movementDocumentKind !== "standard" ? <input type="hidden" name="type" value={movementType} /> : null}
-                        <Select name="type" value={movementType} disabled={movementDocumentKind !== "standard"} onValueChange={(value) => {
+                        <Select name="type" value={movementType} disabled={movementDocumentKind !== "standard"} required onValueChange={(value) => {
                           const type = value as "income" | "expense";
                           setMovementType(type);
                           if (!compatibleTransactionConcepts(concepts, movementSource.startsWith("bank:") ? "bank" : movementSource.startsWith("cash:") ? "cash" : "", type).some((concept) => concept.id === selectedConceptId)) setSelectedConceptId("");
                         }}>
-                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectTrigger aria-label="Tipo de movimiento"><SelectValue placeholder="Selecciona" /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="income">Ingreso (entrada)</SelectItem>
                             <SelectItem value="expense">Egreso (salida)</SelectItem>
@@ -826,9 +890,25 @@ export function FinanceClient({
                       accounts={accountingAccounts}
                       value={selectedConceptId}
                       onChange={setSelectedConceptId}
-                      onCreate={() => setConceptDialogOpen(true)}
+                      onCreate={() => {
+                        // El concepto nace con el ámbito y el sentido del movimiento: sin cuenta y tipo no hay con qué crearlo.
+                        if (!movementSource || !movementType) {
+                          toast.error("Elige primero la cuenta o caja y el tipo del movimiento");
+                          return;
+                        }
+                        setConceptDialogOpen(true);
+                      }}
                     />
-                    {!selectedConceptId ? <AccountingAccountSelect name="counterparty_account_id" label="Contrapartida contable" accounts={accountingAccounts} hint="Opcional. Si queda vacía, el movimiento se guardará como «Sin asiento»." /> : null}
+                    {!selectedConceptHasAccount ? (
+                      <AccountingAccountSelect
+                        name="counterparty_account_id"
+                        label="Contrapartida contable"
+                        accounts={accountingAccounts}
+                        hint={selectedConceptId
+                          ? "El concepto no tiene cuenta contable: elige aquí la contrapartida para contabilizar este movimiento, o déjala vacía para guardarlo «Sin asiento»."
+                          : "Opcional. Si queda vacía, el movimiento se guardará como «Sin asiento»."}
+                      />
+                    ) : null}
                     <div className="grid grid-cols-2 gap-3">
                       <div className="grid gap-2"><HelpLabel htmlFor="tx-document-number" help="Número de factura, recibo u otro documento de respaldo.">Número de documento</HelpLabel><Input id="tx-document-number" name="document_number" maxLength={100} /></div>
                       <div className="grid gap-2"><HelpLabel htmlFor="tx-reference" help="Referencia bancaria u otro identificador externo.">Referencia</HelpLabel><Input id="tx-reference" name="reference" maxLength={200} /></div>
@@ -838,8 +918,8 @@ export function FinanceClient({
                 <NewTransactionConceptDialog
                   open={conceptDialogOpen}
                   onOpenChange={setConceptDialogOpen}
-                  defaultScope={movementType === "expense" ? "gasto" : movementSource.startsWith("cash:") ? "caja" : "banco"}
-                  defaultDirection={movementType === "income" ? "entrada" : "salida"}
+                  scope={conceptFields.scope}
+                  direction={conceptFields.direction}
                   accounts={accountingAccounts}
                   onCreated={(concept) => {
                     setConcepts((current) => [...current.filter((item) => item.id !== concept.id), concept]);

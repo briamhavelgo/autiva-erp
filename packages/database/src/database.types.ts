@@ -9142,6 +9142,19 @@ export type Database = {
         }
         Relationships: []
       },
+      transaction_origins: {
+        Row: {
+          dealer_id: string
+          origin_id: string
+          origin_kind: string
+          payable_id: string | null
+          receivable_id: string | null
+          sale_order_id: string | null
+          transaction_id: string
+          vehicle_id: string | null
+        }
+        Relationships: []
+      },
     },
     Functions: {
       get_vehicle_inventory_gl_reconciliation: {

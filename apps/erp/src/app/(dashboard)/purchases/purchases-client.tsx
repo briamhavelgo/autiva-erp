@@ -34,6 +34,8 @@ import { createConsignmentSettlementAction, payConsignmentSettlementAction, void
 export interface OrderRow {
   id: string;
   po_no: string;
+  /** Número de la orden de venta cuando la compra la generó una permuta. */
+  tradeInOrderNo?: string | null;
   supplier_id: string | null;
   supplier: string | null;
   placed_at: string | null;
@@ -341,7 +343,12 @@ function PurchaseOrderSupports({ order }: { order: OrderRow }) {
 }
 
 const orderColumns = (role: string, suppliers: SupplierRow[]): Column<OrderRow>[] => [
-  { key: "po_no", header: "PO", sortValue: (o) => o.po_no, cell: (o) => <span className="font-medium">{o.po_no}</span> },
+  { key: "po_no", header: "PO", sortValue: (o) => o.po_no, cell: (o) => (
+    <span className="flex flex-wrap items-center gap-2">
+      <span className="font-medium">{o.po_no}</span>
+      {o.tradeInOrderNo ? <Badge variant="outline">Permuta · orden {o.tradeInOrderNo}</Badge> : null}
+    </span>
+  ) },
   { key: "supplier", header: "Proveedor", sortValue: (o) => o.supplier ?? "", cell: (o) => o.supplier ?? "-" },
   { key: "placed_at", header: "Fecha", sortValue: (o) => o.placed_at ?? "", cell: (o) => (o.placed_at ? fmtDate(o.placed_at) : "-") },
   { key: "dealer_invoice_no", header: "Factura", cell: (o) => <span className="font-mono text-xs">{o.dealer_invoice_no ?? "-"}</span> },
