@@ -25,7 +25,8 @@ export interface ExitFilters {
 type RawParams = Record<string, string | string[] | undefined>;
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const PAGE_SIZES = [10, 25, 50];
+/** Los mismos tamaños que ofrece el selector «Filas por página» de DataTable (components/data-table.tsx). */
+export const EXIT_PAGE_SIZES: readonly number[] = [10, 20, 50, 100];
 
 function first(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
@@ -49,7 +50,7 @@ export function parseExitFilters(params: RawParams): ExitFilters {
   if (from && to && from > to) [from, to] = [to, from];
   const page = Math.max(1, Math.trunc(Number(first(params.page))) || 1);
   const sizeRaw = Math.trunc(Number(first(params.size)));
-  const size = PAGE_SIZES.includes(sizeRaw) ? sizeRaw : 10;
+  const size = EXIT_PAGE_SIZES.includes(sizeRaw) ? sizeRaw : 10;
   return { q, state, reason, from, to, page, size };
 }
 
