@@ -73,7 +73,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
       .order("scheduled_at", { ascending: false })
       .limit(10),
     supabase.from("lead_vehicle_quotes")
-      .select("id, vehicle_snapshot, price, currency, conditions, valid_until, status, created_at")
+      .select("id, vehicle_snapshot, price, currency, conditions, valid_until, status, created_at, charges, payment_form, payment_details")
       .eq("dealer_id", dealerId)
       .eq("lead_id", lead.id)
       .order("created_at", { ascending: false }),

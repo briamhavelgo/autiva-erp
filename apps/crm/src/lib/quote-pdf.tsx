@@ -1,8 +1,8 @@
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
-import type { QuoteSnapshot } from "./lead-vehicle-quotes";
+import { QUOTE_PAYMENT_FORMS, estimatedQuoteTotal, sumQuoteCharges, type QuoteCharge, type QuotePaymentForm, type QuoteSnapshot } from "./lead-vehicle-quotes";
 
 const styles = StyleSheet.create({
-  page: { padding: 42, fontFamily: "Helvetica", fontSize: 10, color: "#0f172a" },
+  page: { padding: 42, paddingBottom: 86, fontFamily: "Helvetica", fontSize: 10, color: "#0f172a" },
   topRule: { height: 5, backgroundColor: "#0ea5e9", marginBottom: 24 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid #cbd5e1", paddingBottom: 16 },
   dealer: { fontSize: 17, fontFamily: "Helvetica-Bold" },
@@ -20,6 +20,9 @@ const styles = StyleSheet.create({
   priceRow: { marginTop: 18, borderTop: "1px solid #cbd5e1", paddingTop: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" },
   price: { fontSize: 22, fontFamily: "Helvetica-Bold", color: "#0369a1" },
   conditions: { lineHeight: 1.5 },
+  chargeRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 4, borderBottom: "1px solid #e2e8f0" },
+  chargeTotal: { flexDirection: "row", justifyContent: "space-between", paddingTop: 6, fontFamily: "Helvetica-Bold" },
+  note: { marginTop: 8, color: "#475569", fontSize: 8.5, lineHeight: 1.4 },
   footer: { position: "absolute", bottom: 32, left: 42, right: 42, borderTop: "1px solid #cbd5e1", paddingTop: 8, color: "#64748b", fontSize: 8, lineHeight: 1.4 }
 });
 
@@ -31,7 +34,10 @@ export function QuotePdf({
   currency,
   conditions,
   validUntil,
-  createdAt
+  createdAt,
+  charges = [],
+  paymentForm = null,
+  paymentDetails = null
 }: {
   dealerName: string;
   customerName: string;
@@ -41,8 +47,14 @@ export function QuotePdf({
   conditions: string | null;
   validUntil: string;
   createdAt: string;
+  charges?: QuoteCharge[];
+  paymentForm?: QuotePaymentForm | null;
+  paymentDetails?: string | null;
 }) {
-  const money = new Intl.NumberFormat("es-DO", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(price);
+  const format = (amount: number, code: "DOP" | "USD") => new Intl.NumberFormat("es-DO", { style: "currency", currency: code, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
+  const money = format(price, currency);
+  const chargeTotals = sumQuoteCharges(charges);
+  const estimatedTotal = estimatedQuoteTotal(price, currency, charges);
   const date = (value: string) => new Intl.DateTimeFormat("es-DO", { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${value.slice(0, 10)}T00:00:00.000Z`));
   const specs: [string, string][] = [
     ["Stock", vehicle.stock_no],
@@ -89,6 +101,37 @@ export function QuotePdf({
             <View><Text style={styles.label}>PRECIO COTIZADO</Text><Text>Moneda: {currency}</Text></View>
             <Text style={styles.price}>{money}</Text>
           </View>
+        </View>
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Cargos estimados</Text>
+          {charges.length ? (
+            <View>
+              {charges.map((charge, index) => (
+                <View key={`${charge.concept}-${index}`} style={styles.chargeRow}>
+                  <Text>{charge.concept}</Text>
+                  <Text>{format(charge.amount, charge.currency)}</Text>
+                </View>
+              ))}
+              {chargeTotals.map(({ currency: code, total }) => (
+                <View key={code} style={styles.chargeTotal}>
+                  <Text>Total estimado de cargos ({code})</Text>
+                  <Text>{format(total, code)}</Text>
+                </View>
+              ))}
+              {estimatedTotal !== null ? (
+                <View style={styles.chargeTotal}>
+                  <Text>Precio más cargos estimados</Text>
+                  <Text>{format(estimatedTotal, currency)}</Text>
+                </View>
+              ) : null}
+            </View>
+          ) : <Text>Sin cargos adicionales estimados.</Text>}
+          <Text style={styles.note}>Los cargos son estimados: pueden variar y se confirman al formalizar la venta en el ERP.</Text>
+        </View>
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Forma de pago</Text>
+          <Text style={{ fontFamily: "Helvetica-Bold" }}>{paymentForm ? QUOTE_PAYMENT_FORMS[paymentForm] : "No especificada"}</Text>
+          {paymentDetails ? <Text style={{ marginTop: 4, lineHeight: 1.4 }}>{paymentDetails}</Text> : null}
         </View>
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Condiciones comerciales</Text>

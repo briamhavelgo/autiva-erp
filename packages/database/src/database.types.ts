@@ -2082,6 +2082,7 @@ export type Database = {
       }
       lead_vehicle_quotes: {
         Row: {
+          charges: Json
           conditions: string | null
           created_at: string
           created_by: string | null
@@ -2089,6 +2090,8 @@ export type Database = {
           dealer_id: string
           id: string
           lead_id: string
+          payment_details: string | null
+          payment_form: string | null
           price: number
           status: string
           updated_at: string
@@ -2097,6 +2100,7 @@ export type Database = {
           vehicle_snapshot: Json
         }
         Insert: {
+          charges?: Json
           conditions?: string | null
           created_at?: string
           created_by?: string | null
@@ -2104,6 +2108,8 @@ export type Database = {
           dealer_id: string
           id?: string
           lead_id: string
+          payment_details?: string | null
+          payment_form?: string | null
           price: number
           status?: string
           updated_at?: string
@@ -2112,6 +2118,7 @@ export type Database = {
           vehicle_snapshot: Json
         }
         Update: {
+          charges?: Json
           conditions?: string | null
           created_at?: string
           created_by?: string | null
@@ -2119,6 +2126,8 @@ export type Database = {
           dealer_id?: string
           id?: string
           lead_id?: string
+          payment_details?: string | null
+          payment_form?: string | null
           price?: number
           status?: string
           updated_at?: string

@@ -3,7 +3,7 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { QuotePdf } from "@/lib/quote-pdf";
 import { canAccessCRM } from "@/lib/permissions";
-import { quoteSnapshotSchema } from "@/lib/lead-vehicle-quotes";
+import { parseQuoteCharges, quoteSnapshotSchema } from "@/lib/lead-vehicle-quotes";
 
 export const runtime = "nodejs";
 
@@ -17,7 +17,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
 
   const supabase = await createSupabaseServerClient();
   const { data: quote, error: quoteError } = await supabase.from("lead_vehicle_quotes")
-    .select("id, dealer_id, lead_id, vehicle_snapshot, price, currency, conditions, valid_until, created_at")
+    .select("id, dealer_id, lead_id, vehicle_snapshot, price, currency, conditions, valid_until, created_at, charges, payment_form, payment_details")
     .eq("id", id)
     .eq("dealer_id", dealerId)
     .maybeSingle();
@@ -45,6 +45,9 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
       conditions={quote.conditions}
       validUntil={quote.valid_until}
       createdAt={quote.created_at}
+      charges={parseQuoteCharges(quote.charges)}
+      paymentForm={quote.payment_form === "cash" || quote.payment_form === "financing" ? quote.payment_form : null}
+      paymentDetails={quote.payment_details}
     />
   );
   const safeStockNo = vehicle.data.stock_no.replace(/[^a-zA-Z0-9_-]/g, "_");

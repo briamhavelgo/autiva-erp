@@ -27,7 +27,10 @@ describe("accepted quote ERP handoff", () => {
           conditions: null,
           valid_until: "2026-11-17",
           status: "accepted",
-          created_at: "2026-11-03T16:00:00.000Z"
+          created_at: "2026-11-03T16:00:00.000Z",
+          charges: [],
+          payment_form: null,
+          payment_details: null
         }]}
         allowActions={false}
         defaultValidUntil="2026-11-17"
@@ -38,5 +41,39 @@ describe("accepted quote ERP handoff", () => {
     expect(html).toContain("/sales/new?lead_id=lead-123&amp;quote_id=quote-456");
     expect(html).not.toContain("850000");
     expect(html).not.toContain("QUOTEAVIN000000001");
+  });
+
+  it("lists the estimated charges and the payment form of each quote", () => {
+    const html = renderToStaticMarkup(
+      <LeadVehicleQuotes
+        leadId="lead-123"
+        vehicles={[]}
+        quotes={[{
+          id: "quote-789",
+          vehicle_snapshot: {
+            stock_no: "STK-002", vin: "QUOTEAVIN000000002", make: "Toyota", model: "Camry",
+            year: 2022, color: null, mileage: 30000, engine: null, transmission: null,
+            location: null, description: null, photos: []
+          },
+          price: 850000,
+          currency: "DOP",
+          conditions: null,
+          valid_until: "2026-11-17",
+          status: "sent",
+          created_at: "2026-11-03T16:00:00.000Z",
+          charges: [{ concept: "Placa", amount: 3500, currency: "DOP" }, { concept: "Marbete", amount: 1500, currency: "DOP" }],
+          payment_form: "financing",
+          payment_details: "Inicial de 20 %"
+        }]}
+        allowActions={false}
+        defaultValidUntil="2026-11-17"
+      />
+    );
+
+    expect(html).toContain("Cargos estimados");
+    expect(html).toContain("Placa");
+    expect(html).toContain("Precio más cargos estimados");
+    expect(html).toContain("Financiamiento");
+    expect(html).toContain("Inicial de 20 %");
   });
 });

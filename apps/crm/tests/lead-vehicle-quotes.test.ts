@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addCalendarDays, buildErpLeadHandoffHref, buildVehicleSnapshot, formatCommercialPrice, quoteFormSchema, quoteSnapshotSchema, santoDomingoDate } from "../src/lib/lead-vehicle-quotes";
+import { addCalendarDays, buildErpLeadHandoffHref, buildVehicleSnapshot, estimatedQuoteTotal, formatCommercialPrice, parseQuoteCharges, quoteFormSchema, quoteSnapshotSchema, santoDomingoDate, sumQuoteCharges } from "../src/lib/lead-vehicle-quotes";
 
 const vehicle = {
   id: "f5111111-1111-4111-8111-111111111301",
@@ -46,10 +46,41 @@ describe("CRM vehicle quote snapshot", () => {
 
   it("accepts today or a future validity date in Santo Domingo, not a past or impossible date", () => {
     const schema = quoteFormSchema("2026-11-03");
-    expect(schema.safeParse({ vehicle_id: vehicle.id, valid_until: "2026-11-03", conditions: "" }).success).toBe(true);
-    expect(schema.safeParse({ vehicle_id: vehicle.id, valid_until: "2026-11-04", conditions: " sujeto a disponibilidad " }).success).toBe(true);
-    expect(schema.safeParse({ vehicle_id: vehicle.id, valid_until: "2026-11-02", conditions: "" }).success).toBe(false);
-    expect(schema.safeParse({ vehicle_id: vehicle.id, valid_until: "2026-02-30", conditions: "" }).success).toBe(false);
+    const base = { vehicle_id: vehicle.id, payment_form: "cash" };
+    expect(schema.safeParse({ ...base, valid_until: "2026-11-03", conditions: "" }).success).toBe(true);
+    expect(schema.safeParse({ ...base, valid_until: "2026-11-04", conditions: " sujeto a disponibilidad " }).success).toBe(true);
+    expect(schema.safeParse({ ...base, valid_until: "2026-11-02", conditions: "" }).success).toBe(false);
+    expect(schema.safeParse({ ...base, valid_until: "2026-02-30", conditions: "" }).success).toBe(false);
+  });
+
+  it("requires a known payment form and validates the estimated charges", () => {
+    const schema = quoteFormSchema("2026-11-03");
+    const base = { vehicle_id: vehicle.id, valid_until: "2026-11-04", payment_form: "financing" };
+    expect(schema.safeParse({ vehicle_id: vehicle.id, valid_until: "2026-11-04" }).success).toBe(false);
+    expect(schema.safeParse({ ...base, payment_form: "barter" }).success).toBe(false);
+
+    const ok = schema.safeParse({ ...base, payment_details: "Inicial 20 %", charges: JSON.stringify([{ concept: " Placa ", amount: 3500.5, currency: "DOP" }]) });
+    expect(ok.success && ok.data.charges).toEqual([{ concept: "Placa", amount: 3500.5, currency: "DOP" }]);
+    expect(schema.safeParse({ ...base, charges: "" }).success).toBe(true);
+    expect(schema.safeParse({ ...base, charges: "no es json" }).success).toBe(false);
+    expect(schema.safeParse({ ...base, charges: JSON.stringify([{ concept: "Placa", amount: -1, currency: "DOP" }]) }).success).toBe(false);
+    expect(schema.safeParse({ ...base, charges: JSON.stringify([{ concept: "Placa", amount: 1.234, currency: "DOP" }]) }).success).toBe(false);
+    expect(schema.safeParse({ ...base, charges: JSON.stringify([{ concept: "Placa", amount: null, currency: "DOP" }]) }).success).toBe(false);
+    expect(schema.safeParse({ ...base, charges: JSON.stringify([{ concept: "", amount: 1, currency: "DOP" }]) }).success).toBe(false);
+    expect(schema.safeParse({ ...base, charges: JSON.stringify([{ concept: "Placa", amount: 1, currency: "EUR" }]) }).success).toBe(false);
+    expect(schema.safeParse({ ...base, charges: JSON.stringify(Array.from({ length: 13 }, (_, i) => ({ concept: `Cargo ${i}`, amount: 1, currency: "DOP" }))) }).success).toBe(false);
+  });
+
+  it("sums charges per currency and only adds them to the price in the quote currency", () => {
+    const dop = parseQuoteCharges([{ concept: "Placa", amount: 3500.1, currency: "DOP" }, { concept: "Marbete", amount: 1200.2, currency: "DOP" }]);
+    expect(sumQuoteCharges(dop)).toEqual([{ currency: "DOP", total: 4700.3 }]);
+    expect(estimatedQuoteTotal(850000, "DOP", dop)).toBe(854700.3);
+    const mixed = parseQuoteCharges([{ concept: "Placa", amount: 3500, currency: "DOP" }, { concept: "Seguro", amount: 100, currency: "USD" }]);
+    expect(sumQuoteCharges(mixed)).toEqual([{ currency: "DOP", total: 3500 }, { currency: "USD", total: 100 }]);
+    expect(estimatedQuoteTotal(22000, "USD", mixed)).toBeNull();
+    expect(estimatedQuoteTotal(850000, "DOP", [])).toBeNull();
+    expect(parseQuoteCharges([{ concept: "Placa", amount: "mucho", currency: "DOP" }])).toEqual([]);
+    expect(parseQuoteCharges(null)).toEqual([]);
   });
 
   it("keeps quote dates and currencies explicit", () => {

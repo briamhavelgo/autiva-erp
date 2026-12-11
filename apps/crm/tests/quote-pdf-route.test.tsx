@@ -35,7 +35,10 @@ describe("GET quote PDF", () => {
         currency: "DOP",
         conditions: "Sujeto a disponibilidad",
         valid_until: "2026-11-17",
-        created_at: "2026-11-03T16:00:00.000Z"
+        created_at: "2026-11-03T16:00:00.000Z",
+        charges: [{ concept: "Placa", amount: 3500, currency: "DOP" }],
+        payment_form: "cash",
+        payment_details: null
       } : { id: "lead-123", name: "Cliente de prueba" };
       const query: { eq: (column: string, value: string) => typeof query; maybeSingle: () => Promise<unknown> } = {
         eq(column, value) {
