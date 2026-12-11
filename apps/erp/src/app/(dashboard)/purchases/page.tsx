@@ -24,6 +24,16 @@ export default async function PurchasesPage() {
       .in("purchase_order_id", orderIds)
       .order("created_at", { ascending: false })
     : { data: [] };
+  // Las órdenes de recepción por permuta las crea el sistema: se rotulan con la orden de venta.
+  const { data: tradeIns } = orderIds.length
+    ? await supabase.from("sale_trade_ins")
+      .select("purchase_order_id, sale_orders(order_no)")
+      .eq("dealer_id", session.dealer!.id)
+      .in("purchase_order_id", orderIds)
+    : { data: [] };
+  const tradeInOrderNoByPurchase = new Map(
+    (tradeIns ?? []).map((tradeIn) => [tradeIn.purchase_order_id, tradeIn.sale_orders?.order_no ?? null])
+  );
   const supportsByOrder = new Map<string, NonNullable<typeof supportDocuments>[number][]>();
   for (const support of supportDocuments ?? []) {
     const documents = supportsByOrder.get(support.purchase_order_id) ?? [];
@@ -77,6 +87,7 @@ export default async function PurchasesPage() {
         orders={(orders ?? []).map((o) => ({
           id: o.id,
           po_no: o.po_no,
+          tradeInOrderNo: tradeInOrderNoByPurchase.get(o.id) ?? null,
           supplier_id: o.supplier_id,
           supplier: o.suppliers?.name ?? null,
           placed_at: o.placed_at,
