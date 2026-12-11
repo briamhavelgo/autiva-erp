@@ -4,15 +4,28 @@
  * Las reglas son provisionales hasta que el negocio confirme sus flujos (plan del módulo de conduces,
  * Fase 0): solo impiden salidas que no tienen sentido físico o que duplicarían un registro abierto.
  */
-export const VEHICLE_EXIT_REASONS = ["test_drive", "delivery", "external"] as const;
+export const VEHICLE_EXIT_REASONS = ["test_drive", "delivery", "external", "workshop", "paint", "internal_transfer"] as const;
 
 export type VehicleExitReason = (typeof VEHICLE_EXIT_REASONS)[number];
 
 export const VEHICLE_EXIT_REASON_LABELS: Record<VehicleExitReason, string> = {
   test_drive: "Prueba de manejo",
   delivery: "Entrega",
-  external: "Externo"
+  external: "Externo",
+  workshop: "Taller",
+  paint: "Pintura",
+  internal_transfer: "Traslado interno"
 };
+
+/**
+ * Motivos de un movimiento interno: el vehículo sigue siendo del dealer y no hay cliente ni venta. No crean venta,
+ * movimiento bancario ni asiento contable.
+ */
+export const INTERNAL_MOVE_REASONS: readonly VehicleExitReason[] = ["workshop", "paint", "internal_transfer"];
+
+export function isInternalMoveReason(reason: string | null | undefined): boolean {
+  return INTERNAL_MOVE_REASONS.includes(reason as VehicleExitReason);
+}
 
 /** Etiqueta en español; un motivo desconocido (dato antiguo) se muestra tal cual. */
 export function vehicleExitReasonLabel(reason: string | null | undefined): string {

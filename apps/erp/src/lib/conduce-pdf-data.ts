@@ -3,7 +3,7 @@
  * fecha, tipo de operación, cliente, vehículo, observaciones, checklist de accesorios,
  * advertencia, cláusula de riesgos y dos firmas («Entregado por» y «Recibido conforme por»).
  */
-import { fuelLevelLabel, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
+import { fuelLevelLabel, isInternalMoveReason, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
 
 const DEALER_TIME_ZONE = "America/Santo_Domingo";
 
@@ -42,7 +42,7 @@ export type ConduceOperationKey = (typeof CONDUCE_OPERATIONS)[number]["key"];
  * salidas externas se imprimen como «OTROS», igual que el formulario original cuando no es una venta.
  */
 export function conduceMarkedOperation(reason: string | null | undefined, saleType?: string | null): ConduceOperationKey | null {
-  if (reason === "test_drive" || reason === "external") return "other";
+  if (reason === "test_drive" || reason === "external" || isInternalMoveReason(reason)) return "other";
   if (reason === "delivery") {
     if (saleType === "cash") return "cash";
     if (saleType === "financed") return "credit";

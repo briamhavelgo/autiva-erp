@@ -32,6 +32,10 @@ describe("conduceMarkedOperation", () => {
     expect(conduceMarkedOperation("external")).toBe("other");
   });
 
+  it("marca OTROS en taller, pintura y traslado interno", () => {
+    for (const reason of ["workshop", "paint", "internal_transfer"]) expect(conduceMarkedOperation(reason)).toBe("other");
+  });
+
   it("deja sin marcar la entrega, que no dice si fue de contado o a crédito", () => {
     expect(conduceMarkedOperation("delivery")).toBeNull();
     expect(conduceMarkedOperation(null)).toBeNull();

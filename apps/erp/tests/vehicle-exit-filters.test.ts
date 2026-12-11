@@ -26,6 +26,10 @@ describe("parseExitFilters", () => {
       .toEqual({ q: "CD-2026", state: "overdue", reason: "test_drive", from: "2026-12-01", to: "2026-12-10", page: 3, size: 25 });
   });
 
+  it("acepta como filtro los motivos de movimiento interno", () => {
+    for (const reason of ["workshop", "paint", "internal_transfer"]) expect(parseExitFilters({ reason }).reason).toBe(reason);
+  });
+
   it("ignora valores inválidos", () => {
     const parsed = parseExitFilters({ state: "x", reason: "y", from: "2026-13-45", to: "hoy", page: "-4", size: "999" });
     expect(parsed).toEqual(base);

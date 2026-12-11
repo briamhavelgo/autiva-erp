@@ -91,7 +91,7 @@ export default async function ConducesPage(props: { searchParams: Promise<Record
 
   return (
     <div>
-      <PageHeader title="Conduces" description="Salidas de vehículos del dealer: pruebas de manejo, entregas y salidas externas" />
+      <PageHeader title="Conduces" description="Salidas de vehículos del dealer: pruebas de manejo, entregas, salidas externas y traslados a taller, pintura u otra ubicación" />
       <div className="mb-4 grid gap-3 sm:grid-cols-2">
         <Card>
           <CardContent className="p-4">

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   VEHICLE_EXIT_REASONS,
+  isInternalMoveReason,
   isVehicleExitReason,
   vehicleExitBlockReason,
   vehicleExitReasonLabel
@@ -15,6 +16,16 @@ describe("vehicleExitReasonLabel", () => {
     expect(vehicleExitReasonLabel("external")).toBe("Externo");
   });
 
+  it("traduce los motivos de movimiento interno", () => {
+    expect(vehicleExitReasonLabel("workshop")).toBe("Taller");
+    expect(vehicleExitReasonLabel("paint")).toBe("Pintura");
+    expect(vehicleExitReasonLabel("internal_transfer")).toBe("Traslado interno");
+  });
+
+  it("todo motivo tiene etiqueta en español distinta de su código", () => {
+    for (const reason of VEHICLE_EXIT_REASONS) expect(vehicleExitReasonLabel(reason)).not.toBe(reason);
+  });
+
   it("muestra tal cual un motivo desconocido y un guion si no hay", () => {
     expect(vehicleExitReasonLabel("traslado")).toBe("traslado");
     expect(vehicleExitReasonLabel(null)).toBe("-");
@@ -26,6 +37,17 @@ describe("isVehicleExitReason", () => {
   it("acepta solo los motivos del formulario", () => {
     for (const reason of VEHICLE_EXIT_REASONS) expect(isVehicleExitReason(reason)).toBe(true);
     expect(isVehicleExitReason("otro")).toBe(false);
+  });
+
+  it("acepta taller, pintura y traslado interno", () => {
+    for (const reason of ["workshop", "paint", "internal_transfer"]) expect(isVehicleExitReason(reason)).toBe(true);
+  });
+});
+
+describe("isInternalMoveReason", () => {
+  it("reconoce solo taller, pintura y traslado interno", () => {
+    for (const reason of ["workshop", "paint", "internal_transfer"]) expect(isInternalMoveReason(reason)).toBe(true);
+    for (const reason of ["test_drive", "delivery", "external", "otro", "", null, undefined]) expect(isInternalMoveReason(reason)).toBe(false);
   });
 });
 
@@ -68,5 +90,12 @@ describe("vehicleExitBlockReason", () => {
   it("no permite una prueba de manejo en el taller, pero sí otros motivos", () => {
     expect(vehicleExitBlockReason({ ...base, status: "in_repair" })).toContain("taller");
     expect(vehicleExitBlockReason({ ...base, status: "in_repair", reason: "external" })).toBeNull();
+  });
+
+  it("un vehículo vendido no puede ir a taller, pintura ni traslado, pero uno en el taller sí puede ir a pintura", () => {
+    for (const reason of ["workshop", "paint", "internal_transfer"] as const) {
+      expect(vehicleExitBlockReason({ ...base, status: "sold", reason })).toContain("solo se puede registrar una salida por entrega");
+      expect(vehicleExitBlockReason({ ...base, status: "in_repair", reason })).toBeNull();
+    }
   });
 });

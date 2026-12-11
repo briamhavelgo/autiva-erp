@@ -6,7 +6,7 @@ import { addVehicleCostAction, createExitAction, deleteVehicleAction, updateVehi
 import { ExitStateBadge, ReturnExitDialog, VoidExitDialog, formatFuel, formatKm, type ExitRow } from "@/components/vehicle-exit-dialogs";
 import { useToastAction } from "@/lib/use-toast-action";
 import { fmtDateTime, VEHICLE_STATUS_LABELS } from "@/lib/format";
-import { FUEL_LEVELS, FUEL_LEVEL_LABELS, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
+import { FUEL_LEVELS, FUEL_LEVEL_LABELS, VEHICLE_EXIT_REASONS, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { HelpLabel } from "@/components/help-label";
 
@@ -107,9 +107,9 @@ export function VehicleActions({ vehicle }: { vehicle: { id: string; status: str
             <Select name="reason" defaultValue="test_drive">
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="test_drive">Prueba de manejo</SelectItem>
-                <SelectItem value="delivery">Entrega</SelectItem>
-                <SelectItem value="external">Externo</SelectItem>
+                {VEHICLE_EXIT_REASONS.map((reason) => (
+                  <SelectItem key={reason} value={reason}>{vehicleExitReasonLabel(reason)}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
