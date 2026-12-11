@@ -2,12 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { ExitStateBadge, ReturnExitDialog, VoidExitDialog } from "@/components/vehicle-exit-dialogs";
 import { fmtDateTime } from "@/lib/format";
 import { canEditModule, canViewModule } from "@/lib/permissions";
 import { fuelLevelLabel, vehicleExitReasonLabel, vehicleExitState } from "@/lib/vehicle-exits";
+import { SignedConduceDialog } from "../signed-conduce-dialog";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -38,9 +39,10 @@ export default async function ConduceDetailPage({ params }: { params: Promise<{ 
   const canEdit = canEditModule(session.profile.role, "inventory");
   const canVoid = ["owner", "admin", "manager"].includes(session.profile.role);
 
-  const [creator, voider] = await Promise.all([
+  const [creator, voider, signer] = await Promise.all([
     exit.created_by ? supabase.from("profiles").select("full_name").eq("id", exit.created_by).maybeSingle() : Promise.resolve({ data: null }),
-    exit.voided_by ? supabase.from("profiles").select("full_name").eq("id", exit.voided_by).maybeSingle() : Promise.resolve({ data: null })
+    exit.voided_by ? supabase.from("profiles").select("full_name").eq("id", exit.voided_by).maybeSingle() : Promise.resolve({ data: null }),
+    exit.signed_by ? supabase.from("profiles").select("full_name").eq("id", exit.signed_by).maybeSingle() : Promise.resolve({ data: null })
   ]);
 
   return (
@@ -49,6 +51,10 @@ export default async function ConduceDetailPage({ params }: { params: Promise<{ 
 
       <div className="flex flex-wrap items-center gap-3">
         <ExitStateBadge state={state} voidReason={exit.void_reason} />
+        {exit.signed_at ? <Badge variant="success">Firmado</Badge> : state !== "voided" ? <Badge variant="outline">Sin firma</Badge> : null}
+        <Button asChild size="sm" variant="outline">
+          <a href={`/api/conduces/${exit.id}/pdf`} target="_blank" rel="noopener noreferrer">Imprimir conduce</a>
+        </Button>
         {canEdit && (state === "open" || state === "overdue") ? <ReturnExitDialog exit={{ ...exit, state }} vehicleId={exit.vehicle_id} /> : null}
         {canEdit && canVoid && state !== "voided" ? <VoidExitDialog exit={{ ...exit, state }} vehicleId={exit.vehicle_id} /> : null}
       </div>
@@ -60,6 +66,29 @@ export default async function ConduceDetailPage({ params }: { params: Promise<{ 
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
+        <Card className="lg:col-span-2">
+          <CardHeader><CardTitle>Conduce firmado</CardTitle></CardHeader>
+          <CardContent className="flex flex-wrap items-center justify-between gap-3">
+            {exit.signed_at ? (
+              <p className="text-sm">
+                <strong>{exit.signed_file_name}</strong> · adjuntado el {fmtDateTime(exit.signed_at)}{signer.data?.full_name ? ` por ${signer.data.full_name}` : ""}
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {state === "voided" ? "El conduce está anulado." : "Imprime el conduce, hazlo firmar y adjunta aquí el papel o una foto."}
+              </p>
+            )}
+            <div className="flex gap-2">
+              {exit.signed_at ? (
+                <Button asChild size="sm" variant="outline">
+                  <a href={`/api/conduces/${exit.id}/signed`} target="_blank" rel="noopener noreferrer">Ver archivo firmado</a>
+                </Button>
+              ) : null}
+              {canEdit && state !== "voided" ? <SignedConduceDialog exitId={exit.id} conduceNo={exit.conduce_no} replacing={Boolean(exit.signed_at)} /> : null}
+            </div>
+          </CardContent>
+        </Card>
+
         <Card>
           <CardHeader><CardTitle>Vehículo</CardTitle></CardHeader>
           <CardContent>
