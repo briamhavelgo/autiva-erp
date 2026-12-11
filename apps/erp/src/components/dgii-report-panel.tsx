@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button, Input, Label } from "@autiva/ui/components";
 import { FormDialog } from "@/components/form-dialog";
+import { DgiiNcfSequences } from "@/components/dgii-ncf-sequences";
 import { fmtDate, fmtMoney } from "@/lib/format";
+import type { NcfSequenceSummary } from "@/lib/dgii-ncf-sequence";
 import { triggerDownload } from "@/lib/templates/excel-generator";
 import type { ActionResult } from "@/lib/use-toast-action";
 
@@ -44,6 +46,7 @@ interface DgiiPreview {
   period: string;
   records: number;
   excluded_ecf?: number;
+  sequences?: NcfSequenceSummary;
   amount_dop?: number;
   isr_dop?: number;
   sha256?: string;
@@ -142,6 +145,7 @@ export function DgiiReportPanel({
                   Se excluyen {preview.excluded_ecf} {preview.excluded_ecf === 1 ? "anulación" : "anulaciones"} de comprobantes electrónicos: su anulación se tramita con el servicio de anulación e-CF de la DGII.
                 </p>
               ) : null}
+              {kind === "608" ? <DgiiNcfSequences sequences={preview.sequences} showGaps={false} gapsNote="En el 608 solo se listan los NCF anulados: los números entre uno y otro no son faltantes." /> : null}
               <p className="break-all text-xs text-muted-foreground">{preview.format_version} · SHA-256 {preview.sha256}</p>
             </>
           ) : (
