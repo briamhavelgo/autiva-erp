@@ -6,10 +6,7 @@ import { Card, CardContent } from "@autiva/ui/components";
 import { canEditModule, canViewModule } from "@/lib/permissions";
 import { applyExitFilters, parseExitFilters } from "@/lib/vehicle-exit-filters";
 import { vehicleExitState } from "@/lib/vehicle-exits";
-import { ConducesTable, type ConduceRow, type VehicleOption } from "./conduces-table";
-
-// Estados desde los que un vehículo no puede salir (ver vehicleExitBlockReason).
-const NEVER_EXIT_STATUSES = ["in_transit", "in_auction", "returned", "lost"];
+import { ConducesTable, type ConduceRow } from "./conduces-table";
 
 export default async function ConducesPage(props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await props.searchParams;
@@ -36,7 +33,7 @@ export default async function ConducesPage(props: { searchParams: Promise<Record
   let query = supabase
     .from("vehicle_exits")
     .select(
-      "id, conduce_no, vehicle_id, reason, customer_name, driver_name, out_at, returned_at, expected_return_at, odometer_out, odometer_in, fuel_out, fuel_in, voided_at, void_reason, signed_at, sale_order_id, vehicles(id, stock_no, make, model, year)",
+      "id, conduce_no, vehicle_id, reason, customer_name, driver_name, out_at, returned_at, expected_return_at, odometer_out, odometer_in, fuel_out, fuel_in, voided_at, void_reason, signed_at, sale_order_id, from_location, to_location, handed_over_by, received_by, return_received_by, vehicles(id, stock_no, make, model, year)",
       { count: "exact" }
     )
     .eq("dealer_id", dealerId);
@@ -47,19 +44,12 @@ export default async function ConducesPage(props: { searchParams: Promise<Record
   }
   query = applyExitFilters(query, filters, nowIso);
 
-  const [{ data, count, error }, { count: outNow }, { count: overdue }, { data: openExits }, { data: vehicles }] = await Promise.all([
+  const [{ data, count, error }, { count: outNow }, { count: overdue }] = await Promise.all([
     query.order("out_at", { ascending: false }).range((filters.page - 1) * filters.size, filters.page * filters.size - 1),
     supabase.from("vehicle_exits").select("id", { count: "exact", head: true })
       .eq("dealer_id", dealerId).is("returned_at", null).is("voided_at", null),
     supabase.from("vehicle_exits").select("id", { count: "exact", head: true })
-      .eq("dealer_id", dealerId).is("returned_at", null).is("voided_at", null).lt("expected_return_at", nowIso),
-    canEdit
-      ? supabase.from("vehicle_exits").select("vehicle_id").eq("dealer_id", dealerId).is("returned_at", null).is("voided_at", null)
-      : Promise.resolve({ data: [] as { vehicle_id: string }[] }),
-    canEdit
-      ? supabase.from("vehicles").select("id, stock_no, make, model, year, status").eq("dealer_id", dealerId)
-          .not("status", "in", `(${NEVER_EXIT_STATUSES.join(",")})`).order("stock_no").limit(500)
-      : Promise.resolve({ data: [] as { id: string; stock_no: string; make: string; model: string; year: number | null; status: string }[] })
+      .eq("dealer_id", dealerId).is("returned_at", null).is("voided_at", null).lt("expected_return_at", nowIso)
   ]);
   if (error) throw new Error(error.message);
 
@@ -81,17 +71,17 @@ export default async function ConducesPage(props: { searchParams: Promise<Record
     void_reason: row.void_reason,
     signed_at: row.signed_at,
     sale_order_id: row.sale_order_id,
+    from_location: row.from_location,
+    to_location: row.to_location,
+    handed_over_by: row.handed_over_by,
+    received_by: row.received_by,
+    return_received_by: row.return_received_by,
     state: vehicleExitState(row)
   }));
 
-  const busy = new Set((openExits ?? []).map((exit) => exit.vehicle_id));
-  const vehicleOptions: VehicleOption[] = (vehicles ?? [])
-    .filter((vehicle) => !busy.has(vehicle.id))
-    .map((vehicle) => ({ id: vehicle.id, label: `${vehicle.stock_no} · ${vehicle.make} ${vehicle.model}${vehicle.year ? ` ${vehicle.year}` : ""}` }));
-
   return (
     <div>
-      <PageHeader title="Conduces" description="Salidas de vehículos del dealer: pruebas de manejo, entregas y salidas externas" />
+      <PageHeader title="Conduces" description="Salidas de vehículos del dealer: pruebas de manejo, entregas, salidas externas y traslados a taller, pintura u otra ubicación" />
       <div className="mb-4 grid gap-3 sm:grid-cols-2">
         <Card>
           <CardContent className="p-4">
@@ -112,7 +102,6 @@ export default async function ConducesPage(props: { searchParams: Promise<Record
         filters={{ state: filters.state, reason: filters.reason, from: filters.from, to: filters.to }}
         canEdit={canEdit}
         canVoid={["owner", "admin", "manager"].includes(session.profile.role)}
-        vehicleOptions={vehicleOptions}
       />
     </div>
   );

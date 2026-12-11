@@ -10,7 +10,7 @@ import { withPermission } from "@/lib/server-action";
 import { calcularImpuestosVehiculo, calcularPrecioCompraDealer } from "@/lib/dgii-tax";
 import { syncVehicleBaseCosts } from "@/lib/vehicle-costs-sync";
 import { statusForStage, stagesForSource, VEHICLE_TRACKING_LABELS } from "@/lib/vehicle-tracking";
-import { isFuelLevel, isVehicleExitReason, odometerReturnError, vehicleExitBlockReason } from "@/lib/vehicle-exits";
+import { EXIT_TEXT_LIMITS, cleanExitText, exitDateTimeError, exitDestinationError, exitTextLengthError, isFuelLevel, isVehicleExitReason, odometerReturnError, vehicleExitBlockReason } from "@/lib/vehicle-exits";
 import { dealerLocalToIso } from "@/lib/sale-delivery";
 
 export interface ActionResult {
@@ -775,7 +775,7 @@ const optionalKm = (label: string) => z.preprocess(
 );
 
 const exitSchema = z.object({
-  vehicle_id: z.string().min(1),
+  vehicle_id: z.string().min(1, "Elige un vehículo"),
   reason: z.string().default("test_drive"),
   customer_name: z.string().optional(),
   customer_phone: z.string().optional(),
@@ -784,7 +784,13 @@ const exitSchema = z.object({
   odometer_out: optionalKm("Kilometraje de salida"),
   fuel_out: z.string().optional(),
   expected_return_at: z.string().optional(),
-  notes: z.string().optional()
+  out_at: z.string().optional(),
+  notes: z.string().optional(),
+  from_location: z.string().optional(),
+  to_location: z.string().optional(),
+  handed_over_by: z.string().optional(),
+  received_by: z.string().optional(),
+  condition_out: z.string().optional()
 });
 
 export const createExitAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
@@ -793,12 +799,32 @@ export const createExitAction = withPermission("inventory", async (formData: For
 
   const reason = parsed.data.reason;
   if (!isVehicleExitReason(reason)) return { error: "Motivo de salida no válido" };
+  // Ubicaciones, personas y condición son texto libre; solo el destino es obligatorio en taller, pintura y traslado interno.
+  const fromLocation = cleanExitText(parsed.data.from_location);
+  const toLocation = cleanExitText(parsed.data.to_location);
+  const handedOverBy = cleanExitText(parsed.data.handed_over_by);
+  const receivedBy = cleanExitText(parsed.data.received_by);
+  const conditionOut = cleanExitText(parsed.data.condition_out);
+  const moveError = exitDestinationError(reason, toLocation)
+    ?? exitTextLengthError("La ubicación de salida", fromLocation, EXIT_TEXT_LIMITS.location)
+    ?? exitTextLengthError("El destino", toLocation, EXIT_TEXT_LIMITS.location)
+    ?? exitTextLengthError("Quien entrega", handedOverBy, EXIT_TEXT_LIMITS.person)
+    ?? exitTextLengthError("Quien recibe", receivedBy, EXIT_TEXT_LIMITS.person)
+    ?? exitTextLengthError("La condición", conditionOut, EXIT_TEXT_LIMITS.condition);
+  if (moveError) return { error: moveError };
   const fuelOut = toNullable(parsed.data.fuel_out);
   if (fuelOut && !isFuelLevel(fuelOut)) return { error: "Nivel de combustible no válido" };
+  // Fecha y hora de salida: vacía es «ahora»; indicada a mano permite registrar un traslado que ya ocurrió.
+  const now = new Date();
+  const outAtRaw = toNullable(parsed.data.out_at?.trim());
+  const outAt = outAtRaw ? dealerLocalToIso(outAtRaw) : null;
+  if (outAtRaw && !outAt) return { error: "La fecha y hora de salida no es válida" };
+  const outAtError = outAt ? exitDateTimeError("salida", outAt, now) : null;
+  if (outAtError) return { error: outAtError };
   const expectedReturnRaw = toNullable(parsed.data.expected_return_at);
   const expectedReturnAt = expectedReturnRaw ? dealerLocalToIso(expectedReturnRaw) : null;
   if (expectedReturnRaw && !expectedReturnAt) return { error: "La hora esperada de regreso no es válida" };
-  if (expectedReturnAt && new Date(expectedReturnAt).getTime() <= Date.now()) {
+  if (expectedReturnAt && new Date(expectedReturnAt).getTime() <= (outAt ? new Date(outAt).getTime() : now.getTime())) {
     return { error: "La hora esperada de regreso debe ser posterior a la salida" };
   }
 
@@ -836,6 +862,7 @@ export const createExitAction = withPermission("inventory", async (formData: For
     dealer_id: dealerId,
     vehicle_id: vehicle.id,
     reason,
+    ...(outAt ? { out_at: outAt } : {}),
     customer_name: toNullable(parsed.data.customer_name),
     customer_phone: toNullable(parsed.data.customer_phone),
     driver_name: toNullable(parsed.data.driver_name),
@@ -843,10 +870,15 @@ export const createExitAction = withPermission("inventory", async (formData: For
     odometer_out: parsed.data.odometer_out ?? null,
     fuel_out: fuelOut,
     expected_return_at: expectedReturnAt,
-    notes: toNullable(parsed.data.notes)
+    notes: toNullable(parsed.data.notes),
+    from_location: fromLocation,
+    to_location: toLocation,
+    handed_over_by: handedOverBy,
+    received_by: receivedBy,
+    condition_out: conditionOut
   }).select("id, conduce_no").single();
   if (error) return { error: error.message };
-  await logAudit({ action: "create", entity: "vehicle_exit", entityId: created.id, meta: { vehicle_id: vehicle.id, reason, conduce_no: created.conduce_no }, dealerId });
+  await logAudit({ action: "create", entity: "vehicle_exit", entityId: created.id, meta: { vehicle_id: vehicle.id, reason, conduce_no: created.conduce_no, from_location: fromLocation, to_location: toLocation }, dealerId });
   revalidatePath(`/inventory/${vehicle.id}`);
   revalidatePath("/conduces");
   return { success: `Conduce ${created.conduce_no} registrado` };
@@ -863,12 +895,22 @@ export const returnExitAction = withPermission("inventory", async (formData: For
   const fuelIn = toNullable(String(formData.get("fuel_in") ?? "").trim());
   if (fuelIn && !isFuelLevel(fuelIn)) return { error: "Nivel de combustible no válido" };
   const returnNotes = toNullable(String(formData.get("return_notes") ?? "").trim());
+  // Fecha y hora de regreso: vacía es «ahora»; indicada a mano permite registrar un regreso que ya ocurrió.
+  const returnedAtRaw = String(formData.get("returned_at") ?? "").trim();
+  const returnedAtManual = returnedAtRaw ? dealerLocalToIso(returnedAtRaw) : null;
+  if (returnedAtRaw && !returnedAtManual) return { error: "La fecha y hora de regreso no es válida" };
   if (returnNotes && returnNotes.length > 1000) return { error: "Las notas no pueden superar 1000 caracteres" };
+  // Condición al regresar y quién recibió el vehículo: texto libre y opcional.
+  const returnCondition = cleanExitText(String(formData.get("return_condition") ?? ""));
+  const returnReceivedBy = cleanExitText(String(formData.get("return_received_by") ?? ""));
+  const returnTextError = exitTextLengthError("La condición de regreso", returnCondition, EXIT_TEXT_LIMITS.condition)
+    ?? exitTextLengthError("Quien recibió el vehículo", returnReceivedBy, EXIT_TEXT_LIMITS.person);
+  if (returnTextError) return { error: returnTextError };
 
   const supabase = await createSupabaseServerClient();
   const { data: current } = await supabase
     .from("vehicle_exits")
-    .select("odometer_out, sale_order_id")
+    .select("odometer_out, sale_order_id, out_at")
     .eq("id", exitId)
     .eq("dealer_id", dealerId)
     .maybeSingle();
@@ -876,10 +918,13 @@ export const returnExitAction = withPermission("inventory", async (formData: For
   if (current.sale_order_id) return { error: "Este conduce se cierra al autorizar la entrega de la venta. Si se hizo por error, anúlalo." };
   const odometerError = odometerReturnError(current.odometer_out, odometerIn);
   if (odometerError) return { error: odometerError };
+  const returnedAt = returnedAtManual ?? new Date().toISOString();
+  const returnedAtError = returnedAtManual ? exitDateTimeError("regreso", returnedAtManual, new Date(), current.out_at) : null;
+  if (returnedAtError) return { error: returnedAtError };
 
   const { data: updated, error } = await supabase
     .from("vehicle_exits")
-    .update({ returned_at: new Date().toISOString(), odometer_in: odometerIn, fuel_in: fuelIn, return_notes: returnNotes })
+    .update({ returned_at: returnedAt, odometer_in: odometerIn, fuel_in: fuelIn, return_notes: returnNotes, return_condition: returnCondition, return_received_by: returnReceivedBy })
     .eq("id", exitId)
     .eq("dealer_id", dealerId)
     .is("returned_at", null)
@@ -888,7 +933,7 @@ export const returnExitAction = withPermission("inventory", async (formData: For
     .maybeSingle();
   if (error) return { error: error.message };
   if (!updated) return { error: "El conduce no existe, ya fue devuelto o está anulado." };
-  await logAudit({ action: "update", entity: "vehicle_exit", entityId: exitId, meta: { returned: true, vehicle_id: vehicleId, odometer_in: odometerIn }, dealerId });
+  await logAudit({ action: "update", entity: "vehicle_exit", entityId: exitId, meta: { returned: true, vehicle_id: vehicleId, odometer_in: odometerIn, return_received_by: returnReceivedBy }, dealerId });
   revalidatePath(`/inventory/${vehicleId}`);
   revalidatePath("/conduces");
   revalidatePath(`/conduces/${exitId}`);

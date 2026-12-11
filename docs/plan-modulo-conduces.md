@@ -161,7 +161,7 @@ Actualizado el 2026-12-11. Las Fases 1 a 6 se construyeron en ramas apiladas, ca
 
 ### 6.2 Desviaciones respecto al plan
 1. **Se extendió `vehicle_exits`; no se creó `vehicle_conduces`.** El plan proponía una tabla nueva con migración de datos y vista de compatibilidad (Fase 2). Se agregaron columnas a la tabla existente: no hay migración a otra tabla ni doble fuente de verdad. Las filas existentes se numeran en la propia migración, por orden de salida dentro de cada dealer y año.
-2. **Sin `kind` ni `status` guardados.** Los motivos siguen siendo tres (`test_drive`, `delivery`, `external`). El estado (Fuera, Atrasado, Devuelto, Anulado, Entregado) se calcula con `vehicleExitState` a partir de las columnas: anulado si hay `voided_at`; devuelto si hay `returned_at` (entregado si además tiene `sale_order_id`); atrasado si sigue abierto y pasó `expected_return_at`; no hay enum nuevo ni cambia `vehicle_status`, como recomendaba la Fase 0.
+2. **Sin `kind` ni `status` guardados.** Los motivos son texto (`test_drive`, `delivery`, `external` y, desde el traslado interno, `workshop`, `paint` e `internal_transfer`; ver 6.6). El estado (Fuera, Atrasado, Devuelto, Anulado, Entregado) se calcula con `vehicleExitState` a partir de las columnas: anulado si hay `voided_at`; devuelto si hay `returned_at` (entregado si además tiene `sale_order_id`); atrasado si sigue abierto y pasó `expected_return_at`; no hay enum nuevo ni cambia `vehicle_status`, como recomendaba la Fase 0.
 3. **«Firmado» es una marca aparte, no un estado.** Se guarda `signed_at` y la ruta del archivo; un conduce puede estar firmado y seguir fuera. El reporte lo filtra como «Sin firma».
 4. **Triggers y Server Actions en lugar de RPCs.** Las reglas de integridad viven en triggers `vehicle_exits_guard_*` (con `EXECUTE` revocado a `public`, `anon` y `authenticated`, como exige la prueba `function_privileges`) y las mutaciones en Server Actions con `withPermission`. La única función RPC tocada es `authorize_sale_delivery`, que ahora cierra el conduce vinculado.
 5. **Una sola salida abierta con trigger, no con índice único parcial** (Fase 1). El trigger solo valida las altas nuevas, así que no falla si en producción hay salidas abiertas duplicadas.
@@ -179,7 +179,7 @@ Actualizado el 2026-12-11. Las Fases 1 a 6 se construyeron en ramas apiladas, ca
 ### 6.4 Diferido (no construido)
 - Cliente seleccionable desde `customers` (hoy es texto libre) y `customer_id`.
 - Checklist estructurado de accesorios (`vehicle_conduce_items`) y daños.
-- Sucursal de origen y destino, autorizador (`authorized_by`) y fotos.
+- Sucursal de origen y destino como catálogo (hoy son ubicaciones en texto libre, ver 6.6), autorizador (`authorized_by`) y fotos.
 - Eventos en el seguimiento del vehículo al salir y al volver.
 - Conduce del vehículo recibido (`trade-in`) y plantilla «en proceso de venta».
 - Que las plantillas legales (`conduce_vehiculo.md` y afines) muestren accesorios, llaves y kilometraje reales: requiere una versión nueva aprobada de la plantilla.
@@ -189,3 +189,23 @@ Actualizado el 2026-12-11. Las Fases 1 a 6 se construyeron en ramas apiladas, ca
 - Revisión en navegador de `/conduces` y `/reports/conduces`.
 - Aspecto del PDF impreso.
 - Subida del conduce firmado contra Storage real.
+
+### 6.6 Traslado interno a taller, pintura u otra ubicación
+Tarjeta D2 de contabilidad: un movimiento interno por VIN, sin venta, movimiento bancario ni asiento. Se construyó sobre `vehicle_exits` (migración `20261215090000_vehicle_exits_traslado_interno.sql`, pgTAP `supabase/tests/vehicle_exits_traslado_interno.test.sql`).
+
+| Paso | Qué hay |
+| :--- | :--- |
+| Motivos | «Taller» (`workshop`), «Pintura» (`paint`) y «Traslado interno» (`internal_transfer`) en el formulario, los filtros, el PDF y el reporte. La columna `reason` no tiene CHECK: el motivo se valida en la app. |
+| Salida | `from_location` (ubicación de salida), `to_location` (destino), `handed_over_by` (quién entrega), `received_by` (quién recibe) y `condition_out` (condición), todo texto libre con CHECK de longitud (200, 200, 120, 120 y 1000). Se ve en el formulario (lista de conduces y ficha del vehículo), el detalle, las tablas, el PDF y el CSV. |
+| Regreso | `return_condition` y `return_received_by`, opcionales, en el diálogo de devolución y en el detalle. |
+| Fecha y hora | La salida y el regreso aceptan fecha y hora a mano (hora del dealer, UTC-4); vacío es «ahora». No pueden estar en el futuro (5 minutos de tolerancia) ni el regreso antes de la salida: lo valida la acción y los triggers `vehicle_exits_guard_insert` y `vehicle_exits_guard_update`. |
+| Selector de vehículo | Búsqueda en el servidor (`GET /api/conduces/vehicles?q=`) por stock, VIN o fragmento, marca o modelo; devuelve 20 y marca los que ya están fuera. Sustituye el tope de 500. |
+| Tamaños de página | `/conduces` acepta 10, 20, 50 y 100, igual que `DataTable`. |
+
+Valores por defecto usados mientras el negocio no responda las preguntas 9 y 10 de la sección 5 del tablero:
+- Ubicaciones, personas y condición son texto libre; no hay catálogo de ubicaciones ni se exige que sean usuarios del sistema.
+- Lo único obligatorio es el motivo y, en taller, pintura y traslado interno, el destino. El CHECK `vehicle_exits_internal_needs_destination` se creó `NOT VALID`: solo exige el destino en filas nuevas.
+- Pregunta 11 (reservar o vender mientras está en taller o pintura): no se bloquea nada nuevo; la ficha del vehículo ya avisa «Vehículo fuera del dealer» con el destino y quién lo tiene.
+- El PDF de un movimiento interno no imprime datos de cliente ni la cláusula de riesgos del comprador; sí el origen, el destino, la condición y las firmas «Entregado por» y «Recibido conforme por» con los nombres indicados.
+
+Sin verificar: la migración y el pgTAP no se ejecutaron contra una base de datos, y no se probó el formulario ni el PDF en el navegador.

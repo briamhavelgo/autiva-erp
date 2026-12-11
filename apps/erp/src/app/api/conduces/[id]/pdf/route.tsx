@@ -11,6 +11,7 @@ import {
   conduceObservations,
   conducePdfFileName
 } from "@/lib/conduce-pdf-data";
+import { isInternalMoveReason } from "@/lib/vehicle-exits";
 import { formatPhoneList, formatRnc } from "@/lib/format";
 import { canViewModule } from "@/lib/permissions";
 
@@ -102,7 +103,8 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
         customerPhone={exit.customer_phone ?? ""}
         customerDocument={customerDocument}
         customerAddress={customerAddress}
-        receivedBy={receivedBy}
+        receivedBy={receivedBy ?? exit.received_by}
+        internalMove={isInternalMoveReason(exit.reason)}
         vehicle={{
           type: vehicle?.vehicle_type ?? "",
           make: vehicle?.make ?? "",
@@ -113,9 +115,9 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
           engine: vehicle?.engine ?? "",
           plate: vehicle?.plate ?? ""
         }}
-        observations={conduceObservations(exit.reason, exit.notes, delivery)}
+        observations={conduceObservations(exit.reason, exit.notes, delivery, exit.condition_out)}
         control={conduceControlLines(exit)}
-        deliveredBy={creator.data?.full_name ?? null}
+        deliveredBy={exit.handed_over_by ?? creator.data?.full_name ?? null}
         voided={exit.voided_at !== null}
       />
     );

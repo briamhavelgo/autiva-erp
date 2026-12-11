@@ -44,7 +44,7 @@ export const OPERATIONAL_REPORT_HEADERS: Record<OperationalReport, readonly stri
   "vehicle-history": ["Fecha", "Tipo de evento", "Referencia", "Descripción", "Estado", "Actor", "Importe", "Moneda"],
   "dealer-reservations": ["Reservada", "Vence", "Unidad", "VIN", "Dealer aliado", "Responsable", "Estado", "Venta", "Cierre", "Motivo"],
   referrals: ["Fecha", "Quién refiere", "Tipo de referente", "Referido", "Tipo de referido", "Responsable", "Estado", "Conversión", "Reserva", "Venta", "Estado de la venta"],
-  conduces: ["Conduce", "Salida", "Motivo", "Vehículo", "VIN", "Cliente", "Chofer", "Regreso esperado", "Regreso", "Km de salida", "Km de regreso", "Combustible de salida", "Combustible de regreso", "Estado", "Firmado", "Venta"]
+  conduces: ["Conduce", "Salida", "Motivo", "Vehículo", "VIN", "Cliente", "Chofer", "Ubicación de salida", "Destino", "Entrega", "Recibe", "Regreso esperado", "Regreso", "Km de salida", "Km de regreso", "Combustible de salida", "Combustible de regreso", "Condición de salida", "Condición de regreso", "Recibió al regreso", "Estado", "Firmado", "Venta"]
 };
 
 const RECEIVABLE_STATUSES = ["cancelled", "active", "paid", "defaulted"] as const;
