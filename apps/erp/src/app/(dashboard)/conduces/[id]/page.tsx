@@ -1,0 +1,122 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireActiveDealer } from "@autiva/auth";
+import { createSupabaseServerClient } from "@autiva/database";
+import { Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
+import { PageHeader } from "@/components/page-header";
+import { ExitStateBadge, ReturnExitDialog, VoidExitDialog } from "@/components/vehicle-exit-dialogs";
+import { fmtDateTime } from "@/lib/format";
+import { canEditModule, canViewModule } from "@/lib/permissions";
+import { fuelLevelLabel, vehicleExitReasonLabel, vehicleExitState } from "@/lib/vehicle-exits";
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="text-xs uppercase tracking-wide text-muted-foreground">{label}</dt>
+      <dd className="mt-1 text-sm font-medium">{children ?? "-"}</dd>
+    </div>
+  );
+}
+
+export default async function ConduceDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const session = await requireActiveDealer();
+  if (!canViewModule(session.profile.role, "inventory")) notFound();
+  const dealerId = session.profile.dealer_id!;
+  const supabase = await createSupabaseServerClient();
+
+  const { data: exit } = await supabase
+    .from("vehicle_exits")
+    .select("*, vehicles(id, stock_no, vin, make, model, year, color)")
+    .eq("id", id)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (!exit) notFound();
+
+  const state = vehicleExitState(exit);
+  const vehicle = exit.vehicles;
+  const canEdit = canEditModule(session.profile.role, "inventory");
+  const canVoid = ["owner", "admin", "manager"].includes(session.profile.role);
+
+  const [creator, voider] = await Promise.all([
+    exit.created_by ? supabase.from("profiles").select("full_name").eq("id", exit.created_by).maybeSingle() : Promise.resolve({ data: null }),
+    exit.voided_by ? supabase.from("profiles").select("full_name").eq("id", exit.voided_by).maybeSingle() : Promise.resolve({ data: null })
+  ]);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title={`Conduce ${exit.conduce_no}`} description={vehicleExitReasonLabel(exit.reason)} backHref="/conduces" backLabel="Conduces" />
+
+      <div className="flex flex-wrap items-center gap-3">
+        <ExitStateBadge state={state} voidReason={exit.void_reason} />
+        {canEdit && (state === "open" || state === "overdue") ? <ReturnExitDialog exit={{ ...exit, state }} vehicleId={exit.vehicle_id} /> : null}
+        {canEdit && canVoid && state !== "voided" ? <VoidExitDialog exit={{ ...exit, state }} vehicleId={exit.vehicle_id} /> : null}
+      </div>
+
+      {state === "voided" ? (
+        <div role="status" className="rounded-lg border p-3 text-sm text-muted-foreground">
+          <strong>Conduce anulado</strong> el {fmtDateTime(exit.voided_at)}{voider.data?.full_name ? ` por ${voider.data.full_name}` : ""}. Motivo: {exit.void_reason}
+        </div>
+      ) : null}
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader><CardTitle>Vehículo</CardTitle></CardHeader>
+          <CardContent>
+            {vehicle ? (
+              <dl className="grid gap-4 sm:grid-cols-2">
+                <Field label="Stock"><Link href={`/inventory/${vehicle.id}`} className="text-primary hover:underline">{vehicle.stock_no}</Link></Field>
+                <Field label="VIN">{vehicle.vin}</Field>
+                <Field label="Marca y modelo">{vehicle.make} {vehicle.model}</Field>
+                <Field label="Año y color">{[vehicle.year, vehicle.color].filter(Boolean).join(" · ") || "-"}</Field>
+              </dl>
+            ) : <p className="text-sm text-muted-foreground">Vehículo no disponible.</p>}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle>Cliente y chofer</CardTitle></CardHeader>
+          <CardContent>
+            <dl className="grid gap-4 sm:grid-cols-2">
+              <Field label="Cliente">{exit.customer_name}</Field>
+              <Field label="Teléfono">{exit.customer_phone}</Field>
+              <Field label="Chofer">{exit.driver_name}</Field>
+              <Field label="Licencia">{exit.driver_license}</Field>
+            </dl>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle>Salida</CardTitle></CardHeader>
+          <CardContent>
+            <dl className="grid gap-4 sm:grid-cols-2">
+              <Field label="Fecha y hora">{fmtDateTime(exit.out_at)}</Field>
+              <Field label="Regreso esperado">{exit.expected_return_at ? fmtDateTime(exit.expected_return_at) : "-"}</Field>
+              <Field label="Kilometraje">{exit.odometer_out != null ? exit.odometer_out.toLocaleString("en-US") : "-"}</Field>
+              <Field label="Combustible">{fuelLevelLabel(exit.fuel_out)}</Field>
+              <Field label="Registrado por">{creator.data?.full_name}</Field>
+              <Field label="Notas">{exit.notes}</Field>
+            </dl>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader><CardTitle>Regreso</CardTitle></CardHeader>
+          <CardContent>
+            {exit.returned_at ? (
+              <dl className="grid gap-4 sm:grid-cols-2">
+                <Field label="Fecha y hora">{fmtDateTime(exit.returned_at)}</Field>
+                <Field label="Kilometraje">
+                  {exit.odometer_in != null ? exit.odometer_in.toLocaleString("en-US") : "-"}
+                  {exit.odometer_in != null && exit.odometer_out != null ? ` (${(exit.odometer_in - exit.odometer_out).toLocaleString("en-US")} km recorridos)` : ""}
+                </Field>
+                <Field label="Combustible">{fuelLevelLabel(exit.fuel_in)}</Field>
+                <Field label="Notas">{exit.return_notes}</Field>
+              </dl>
+            ) : <p className="text-sm text-muted-foreground">El vehículo todavía no ha regresado.</p>}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

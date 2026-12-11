@@ -30,6 +30,14 @@ describe("canAccessPath", () => {
     expect(canAccessPath("sales", "/impuestos-demo")).toBe(true);
   });
 
+  it("Conduces comparte el permiso del módulo de inventario", () => {
+    for (const path of ["/conduces", "/conduces/abc"]) {
+      expect(canAccessPath("owner", path)).toBe(true);
+      expect(canAccessPath("viewer", path)).toBe(true);
+      for (const role of ["sales", "finance", "service", "mechanic", "manager"] as const) {
+        expect(canAccessPath(role, path)).toBe(canAccessPath(role, "/inventory"));
+      }
+    }
   it("Contabilidad y Rentabilidad siguen el permiso de Finanzas y mandan a Acceso denegado, no a «no encontrado»", () => {
     for (const path of ["/accounting", "/accounting/journal", "/accounting/reports", "/reports/profitability"]) {
       for (const role of ["owner", "admin", "manager", "finance", "viewer"]) expect(canAccessPath(role, path)).toBe(true);

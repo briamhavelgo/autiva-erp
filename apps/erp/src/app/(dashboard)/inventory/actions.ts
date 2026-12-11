@@ -848,6 +848,7 @@ export const createExitAction = withPermission("inventory", async (formData: For
   if (error) return { error: error.message };
   await logAudit({ action: "create", entity: "vehicle_exit", entityId: created.id, meta: { vehicle_id: vehicle.id, reason, conduce_no: created.conduce_no }, dealerId });
   revalidatePath(`/inventory/${vehicle.id}`);
+  revalidatePath("/conduces");
   return { success: `Conduce ${created.conduce_no} registrado` };
 });
 
@@ -888,6 +889,8 @@ export const returnExitAction = withPermission("inventory", async (formData: For
   if (!updated) return { error: "El conduce no existe, ya fue devuelto o está anulado." };
   await logAudit({ action: "update", entity: "vehicle_exit", entityId: exitId, meta: { returned: true, vehicle_id: vehicleId, odometer_in: odometerIn }, dealerId });
   revalidatePath(`/inventory/${vehicleId}`);
+  revalidatePath("/conduces");
+  revalidatePath(`/conduces/${exitId}`);
   return { success: "Vehículo devuelto" };
 });
 
@@ -913,6 +916,8 @@ export const voidExitAction = withPermission("inventory", async (formData: FormD
   if (!voided) return { error: "El conduce no existe o ya está anulado." };
   await logAudit({ action: "update", entity: "vehicle_exit", entityId: exitId, meta: { to: "voided", reason, vehicle_id: voided.vehicle_id }, dealerId });
   revalidatePath(`/inventory/${vehicleId || voided.vehicle_id}`);
+  revalidatePath("/conduces");
+  revalidatePath(`/conduces/${exitId}`);
   return { success: "Conduce anulado" };
 }, { roles: ["owner", "admin", "manager"] });
 
