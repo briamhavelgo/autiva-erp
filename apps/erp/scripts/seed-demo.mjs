@@ -507,6 +507,9 @@ async function main() {
     auction_date: addDays(daysAgo(1), 2),
     notes: "Puja activa, cierre en 48 horas."
   });
+  // Conduces de salida: uno devuelto, uno atrasado, uno a tiempo y uno anulado.
+  // El número CD-AAAA-NNNN lo asigna el trigger al insertar.
+  const hoursFromNow = (hours) => new Date(Date.now() + hours * 3600000).toISOString();
   await many("vehicle_exits", [
     {
       dealer_id: dealerId,
@@ -514,9 +517,16 @@ async function main() {
       reason: "test_drive",
       customer_name: "José Alberto Rodríguez",
       customer_phone: "809-555-0110",
-      driver_name: "Violeta Ventas",
+      driver_name: "José Alberto Rodríguez",
+      driver_license: "DEMO-LIC-0001",
       out_at: new Date(Date.now() - 4 * 86400000).toISOString(),
+      expected_return_at: new Date(Date.now() - 4 * 86400000 + 60 * 60000).toISOString(),
       returned_at: new Date(Date.now() - 4 * 86400000 + 45 * 60000).toISOString(),
+      odometer_out: 21000,
+      odometer_in: 21018,
+      fuel_out: "half",
+      fuel_in: "half",
+      return_notes: "Sin novedades al regreso.",
       notes: "Prueba de manejo de 45 minutos."
     },
     {
@@ -525,9 +535,39 @@ async function main() {
       reason: "test_drive",
       customer_name: "María Fernanda Gómez",
       customer_phone: "829-555-0111",
-      driver_name: "Violeta Ventas",
+      driver_name: "María Fernanda Gómez",
+      driver_license: "DEMO-LIC-0002",
       out_at: new Date(Date.now() - 2 * 86400000).toISOString(),
-      notes: "Pendiente de retorno."
+      expected_return_at: new Date(Date.now() - 2 * 86400000 + 2 * 3600000).toISOString(),
+      odometer_out: 44000,
+      fuel_out: "three_quarters",
+      notes: "Atrasado: pasó la hora esperada de regreso."
+    },
+    {
+      dealer_id: dealerId,
+      vehicle_id: byStock["A-0005"].id,
+      reason: "test_drive",
+      customer_name: "Carlos Manuel Peña",
+      customer_phone: "809-555-0112",
+      driver_name: "Carlos Manuel Peña",
+      driver_license: "DEMO-LIC-0003",
+      out_at: hoursFromNow(-1),
+      expected_return_at: hoursFromNow(2),
+      odometer_out: 9500,
+      fuel_out: "full",
+      notes: "Prueba de manejo en curso, dentro del plazo."
+    },
+    {
+      dealer_id: dealerId,
+      vehicle_id: byStock["A-0006"].id,
+      reason: "test_drive",
+      customer_name: "Ana Lucía Familia",
+      customer_phone: "829-555-0113",
+      driver_name: "Ana Lucía Familia",
+      out_at: new Date(Date.now() - 6 * 86400000).toISOString(),
+      voided_at: new Date(Date.now() - 6 * 86400000 + 30 * 60000).toISOString(),
+      void_reason: "El cliente no se presentó a la cita.",
+      notes: "Conduce anulado de ejemplo."
     }
   ]);
 
