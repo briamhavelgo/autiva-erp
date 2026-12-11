@@ -56,3 +56,50 @@ export function vehicleExitBlockReason(input: VehicleExitCheckInput): string | n
   }
   return null;
 }
+
+export const FUEL_LEVELS = ["empty", "quarter", "half", "three_quarters", "full"] as const;
+
+export type FuelLevel = (typeof FUEL_LEVELS)[number];
+
+export const FUEL_LEVEL_LABELS: Record<FuelLevel, string> = {
+  empty: "Vacío",
+  quarter: "1/4",
+  half: "1/2",
+  three_quarters: "3/4",
+  full: "Lleno"
+};
+
+export function isFuelLevel(value: string): value is FuelLevel {
+  return (FUEL_LEVELS as readonly string[]).includes(value);
+}
+
+export function fuelLevelLabel(value: string | null | undefined): string {
+  if (!value) return "-";
+  return FUEL_LEVEL_LABELS[value as FuelLevel] ?? value;
+}
+
+export type VehicleExitState = "open" | "overdue" | "returned" | "voided";
+
+export const VEHICLE_EXIT_STATE_LABELS: Record<VehicleExitState, string> = {
+  open: "Abierto",
+  overdue: "Atrasado",
+  returned: "Devuelto",
+  voided: "Anulado"
+};
+
+/** Estado de un conduce: anulado y devuelto cierran; uno abierto pasa a atrasado al vencer la hora esperada. */
+export function vehicleExitState(
+  exit: { returned_at: string | null; voided_at: string | null; expected_return_at: string | null },
+  now: Date = new Date()
+): VehicleExitState {
+  if (exit.voided_at) return "voided";
+  if (exit.returned_at) return "returned";
+  if (exit.expected_return_at && new Date(exit.expected_return_at).getTime() < now.getTime()) return "overdue";
+  return "open";
+}
+
+/** Mensaje si el kilometraje de regreso es menor que el de salida; `null` si es válido o falta alguno. */
+export function odometerReturnError(out: number | null | undefined, back: number | null | undefined): string | null {
+  if (out == null || back == null) return null;
+  return back < out ? "El kilometraje de regreso no puede ser menor que el de salida." : null;
+}

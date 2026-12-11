@@ -10,7 +10,8 @@ import { withPermission } from "@/lib/server-action";
 import { calcularImpuestosVehiculo, calcularPrecioCompraDealer } from "@/lib/dgii-tax";
 import { syncVehicleBaseCosts } from "@/lib/vehicle-costs-sync";
 import { statusForStage, stagesForSource, VEHICLE_TRACKING_LABELS } from "@/lib/vehicle-tracking";
-import { isVehicleExitReason, vehicleExitBlockReason } from "@/lib/vehicle-exits";
+import { isFuelLevel, isVehicleExitReason, odometerReturnError, vehicleExitBlockReason } from "@/lib/vehicle-exits";
+import { dealerLocalToIso } from "@/lib/sale-delivery";
 
 export interface ActionResult {
   error?: string;
@@ -768,12 +769,21 @@ export const deleteVehicleCostAction = withPermission("inventory", async (formDa
   return { success: "Costo eliminado" };
 });
 
+const optionalKm = (label: string) => z.preprocess(
+  (value) => value === "" ? undefined : value,
+  z.coerce.number({ error: `${label} no es válido` }).int(`${label} debe ser un número entero`).min(0, `${label} no puede ser negativo`).max(10000000, `${label} no es válido`).optional()
+);
+
 const exitSchema = z.object({
   vehicle_id: z.string().min(1),
   reason: z.string().default("test_drive"),
   customer_name: z.string().optional(),
   customer_phone: z.string().optional(),
   driver_name: z.string().optional(),
+  driver_license: z.string().trim().max(60, "La licencia no puede superar 60 caracteres").optional(),
+  odometer_out: optionalKm("Kilometraje de salida"),
+  fuel_out: z.string().optional(),
+  expected_return_at: z.string().optional(),
   notes: z.string().optional()
 });
 
@@ -783,6 +793,14 @@ export const createExitAction = withPermission("inventory", async (formData: For
 
   const reason = parsed.data.reason;
   if (!isVehicleExitReason(reason)) return { error: "Motivo de salida no válido" };
+  const fuelOut = toNullable(parsed.data.fuel_out);
+  if (fuelOut && !isFuelLevel(fuelOut)) return { error: "Nivel de combustible no válido" };
+  const expectedReturnRaw = toNullable(parsed.data.expected_return_at);
+  const expectedReturnAt = expectedReturnRaw ? dealerLocalToIso(expectedReturnRaw) : null;
+  if (expectedReturnRaw && !expectedReturnAt) return { error: "La hora esperada de regreso no es válida" };
+  if (expectedReturnAt && new Date(expectedReturnAt).getTime() <= Date.now()) {
+    return { error: "La hora esperada de regreso debe ser posterior a la salida" };
+  }
 
   const supabase = await createSupabaseServerClient();
   const { data: vehicle } = await supabase
@@ -799,6 +817,7 @@ export const createExitAction = withPermission("inventory", async (formData: For
     .eq("dealer_id", dealerId)
     .eq("vehicle_id", vehicle.id)
     .is("returned_at", null)
+    .is("voided_at", null)
     .limit(1)
     .maybeSingle();
   if (openExitError) return { error: "No se pudo verificar si el vehículo ya tiene una salida abierta." };
@@ -820,32 +839,82 @@ export const createExitAction = withPermission("inventory", async (formData: For
     customer_name: toNullable(parsed.data.customer_name),
     customer_phone: toNullable(parsed.data.customer_phone),
     driver_name: toNullable(parsed.data.driver_name),
+    driver_license: toNullable(parsed.data.driver_license),
+    odometer_out: parsed.data.odometer_out ?? null,
+    fuel_out: fuelOut,
+    expected_return_at: expectedReturnAt,
     notes: toNullable(parsed.data.notes)
-  }).select("id").single();
+  }).select("id, conduce_no").single();
   if (error) return { error: error.message };
-  await logAudit({ action: "create", entity: "vehicle_exit", entityId: created.id, meta: { vehicle_id: vehicle.id, reason }, dealerId });
+  await logAudit({ action: "create", entity: "vehicle_exit", entityId: created.id, meta: { vehicle_id: vehicle.id, reason, conduce_no: created.conduce_no }, dealerId });
   revalidatePath(`/inventory/${vehicle.id}`);
-  return { success: "Conduce registrado" };
+  return { success: `Conduce ${created.conduce_no} registrado` };
 });
 
 export const returnExitAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
   const exitId = String(formData.get("exit_id"));
   const vehicleId = String(formData.get("vehicle_id"));
+  const odometerRaw = String(formData.get("odometer_in") ?? "").trim();
+  const odometerIn = odometerRaw === "" ? null : Number(odometerRaw);
+  if (odometerIn !== null && (!Number.isInteger(odometerIn) || odometerIn < 0 || odometerIn > 10000000)) {
+    return { error: "El kilometraje de regreso no es válido" };
+  }
+  const fuelIn = toNullable(String(formData.get("fuel_in") ?? "").trim());
+  if (fuelIn && !isFuelLevel(fuelIn)) return { error: "Nivel de combustible no válido" };
+  const returnNotes = toNullable(String(formData.get("return_notes") ?? "").trim());
+  if (returnNotes && returnNotes.length > 1000) return { error: "Las notas no pueden superar 1000 caracteres" };
+
   const supabase = await createSupabaseServerClient();
+  const { data: current } = await supabase
+    .from("vehicle_exits")
+    .select("odometer_out")
+    .eq("id", exitId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (!current) return { error: "El conduce no existe." };
+  const odometerError = odometerReturnError(current.odometer_out, odometerIn);
+  if (odometerError) return { error: odometerError };
+
   const { data: updated, error } = await supabase
     .from("vehicle_exits")
-    .update({ returned_at: new Date().toISOString() })
+    .update({ returned_at: new Date().toISOString(), odometer_in: odometerIn, fuel_in: fuelIn, return_notes: returnNotes })
     .eq("id", exitId)
     .eq("dealer_id", dealerId)
     .is("returned_at", null)
+    .is("voided_at", null)
     .select("id")
     .maybeSingle();
   if (error) return { error: error.message };
-  if (!updated) return { error: "El conduce no existe o ya fue devuelto." };
-  await logAudit({ action: "update", entity: "vehicle_exit", entityId: exitId, meta: { returned: true, vehicle_id: vehicleId }, dealerId });
+  if (!updated) return { error: "El conduce no existe, ya fue devuelto o está anulado." };
+  await logAudit({ action: "update", entity: "vehicle_exit", entityId: exitId, meta: { returned: true, vehicle_id: vehicleId, odometer_in: odometerIn }, dealerId });
   revalidatePath(`/inventory/${vehicleId}`);
   return { success: "Vehículo devuelto" };
 });
+
+// Anular un conduce lo deja fuera de las salidas abiertas pero conserva el registro (no se borra).
+export const voidExitAction = withPermission("inventory", async (formData: FormData, dealerId: string, userId: string) => {
+  const exitId = String(formData.get("exit_id") ?? "");
+  const vehicleId = String(formData.get("vehicle_id") ?? "");
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!exitId) return { error: "Conduce requerido" };
+  if (reason.length < 5) return { error: "Indica un motivo de al menos cinco caracteres" };
+  if (reason.length > 500) return { error: "El motivo no puede superar 500 caracteres" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: voided, error } = await supabase
+    .from("vehicle_exits")
+    .update({ voided_at: new Date().toISOString(), voided_by: userId, void_reason: reason })
+    .eq("id", exitId)
+    .eq("dealer_id", dealerId)
+    .is("voided_at", null)
+    .select("id, vehicle_id")
+    .maybeSingle();
+  if (error) return { error: error.message };
+  if (!voided) return { error: "El conduce no existe o ya está anulado." };
+  await logAudit({ action: "update", entity: "vehicle_exit", entityId: exitId, meta: { to: "voided", reason, vehicle_id: voided.vehicle_id }, dealerId });
+  revalidatePath(`/inventory/${vehicleId || voided.vehicle_id}`);
+  return { success: "Conduce anulado" };
+}, { roles: ["owner", "admin", "manager"] });
 
 export const updateVehicleStatusAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
   const vehicleId = String(formData.get("vehicle_id"));

@@ -8407,6 +8407,18 @@ export type Database = {
       }
       vehicle_exits: {
         Row: {
+          conduce_no: string
+          created_by: string | null
+          driver_license: string | null
+          expected_return_at: string | null
+          fuel_in: string | null
+          fuel_out: string | null
+          odometer_in: number | null
+          odometer_out: number | null
+          return_notes: string | null
+          void_reason: string | null
+          voided_at: string | null
+          voided_by: string | null
           created_at: string
           customer_name: string | null
           customer_phone: string | null
@@ -8420,6 +8432,18 @@ export type Database = {
           vehicle_id: string
         }
         Insert: {
+          conduce_no?: string
+          created_by?: string | null
+          driver_license?: string | null
+          expected_return_at?: string | null
+          fuel_in?: string | null
+          fuel_out?: string | null
+          odometer_in?: number | null
+          odometer_out?: number | null
+          return_notes?: string | null
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
           created_at?: string
           customer_name?: string | null
           customer_phone?: string | null
@@ -8433,6 +8457,18 @@ export type Database = {
           vehicle_id: string
         }
         Update: {
+          conduce_no?: string
+          created_by?: string | null
+          driver_license?: string | null
+          expected_return_at?: string | null
+          fuel_in?: string | null
+          fuel_out?: string | null
+          odometer_in?: number | null
+          odometer_out?: number | null
+          return_notes?: string | null
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
           created_at?: string
           customer_name?: string | null
           customer_phone?: string | null
