@@ -3,6 +3,7 @@ import {
   EXIT_TEXT_LIMITS,
   VEHICLE_EXIT_REASONS,
   cleanExitText,
+  exitDateTimeError,
   exitDestinationError,
   exitHandoffLabel,
   exitRouteLabel,
@@ -85,6 +86,32 @@ describe("texto libre del movimiento", () => {
     expect(exitWhereaboutsText({ to_location: "Pintura Express" })).toBe("Está en Pintura Express.");
     expect(exitWhereaboutsText({ driver_name: "Pedro" })).toBe("Lo tiene Pedro.");
     expect(exitWhereaboutsText({})).toBeNull();
+  });
+});
+
+describe("exitDateTimeError", () => {
+  const now = new Date("2026-12-15T16:00:00.000Z");
+
+  it("acepta una salida o un regreso pasados o de este momento", () => {
+    expect(exitDateTimeError("salida", "2026-12-14T10:00:00.000Z", now)).toBeNull();
+    expect(exitDateTimeError("salida", now.toISOString(), now)).toBeNull();
+    expect(exitDateTimeError("regreso", "2026-12-15T12:00:00.000Z", now, "2026-12-15T09:00:00.000Z")).toBeNull();
+  });
+
+  it("tolera unos minutos de diferencia entre el reloj del navegador y el del servidor", () => {
+    expect(exitDateTimeError("salida", "2026-12-15T16:04:00.000Z", now)).toBeNull();
+    expect(exitDateTimeError("salida", "2026-12-15T16:06:00.000Z", now)).toContain("futuro");
+  });
+
+  it("no acepta fechas futuras ni inválidas", () => {
+    expect(exitDateTimeError("salida", "2026-12-16T09:00:00.000Z", now)).toBe("La fecha y hora de salida no puede estar en el futuro");
+    expect(exitDateTimeError("regreso", "2026-12-16T09:00:00.000Z", now)).toBe("La fecha y hora de regreso no puede estar en el futuro");
+    expect(exitDateTimeError("salida", "no-es-fecha", now)).toBe("La fecha y hora de salida no es válida");
+  });
+
+  it("el regreso no puede ser anterior a la salida", () => {
+    expect(exitDateTimeError("regreso", "2026-12-15T08:59:00.000Z", now, "2026-12-15T09:00:00.000Z")).toBe("La fecha y hora de regreso no puede ser anterior a la de salida");
+    expect(exitDateTimeError("regreso", "2026-12-15T09:00:00.000Z", now, "2026-12-15T09:00:00.000Z")).toBeNull();
   });
 });
 

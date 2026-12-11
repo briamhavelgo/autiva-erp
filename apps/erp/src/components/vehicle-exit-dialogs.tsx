@@ -3,6 +3,7 @@
 import { Badge, Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
 import { returnExitAction, voidExitAction } from "@/app/(dashboard)/inventory/actions";
 import { FormDialog } from "@/components/form-dialog";
+import { isoToDealerLocal } from "@/lib/sale-delivery";
 import { EXIT_TEXT_LIMITS, FUEL_LEVELS, FUEL_LEVEL_LABELS, VEHICLE_EXIT_STATE_LABELS, fuelLevelLabel, type VehicleExitState } from "@/lib/vehicle-exits";
 
 export interface ExitRow {
@@ -35,6 +36,11 @@ export interface ExitRow {
 export function ExitMovementFields({ idPrefix }: { idPrefix: string }) {
   return (
     <>
+      <div className="grid gap-2">
+        <Label htmlFor={`${idPrefix}-out-at`}>Fecha y hora de salida</Label>
+        <Input id={`${idPrefix}-out-at`} name="out_at" type="datetime-local" />
+        <p className="text-xs text-muted-foreground">Déjala vacía para usar la hora actual. Indícala para registrar una salida que ya ocurrió.</p>
+      </div>
       <div className="grid gap-2">
         <Label htmlFor={`${idPrefix}-from`}>Ubicación de salida</Label>
         <Input id={`${idPrefix}-from`} name="from_location" maxLength={EXIT_TEXT_LIMITS.location} placeholder="Ej. Patio principal" />
@@ -90,6 +96,11 @@ export function ReturnExitDialog({ exit, vehicleId }: { exit: ExitRow; vehicleId
       trigger={<Button type="button" size="sm" variant="outline">Marcar devuelto</Button>}
     >
       <div className="grid gap-4">
+        <div className="grid gap-2">
+          <Label htmlFor={`return-at-${exit.id}`}>Fecha y hora de regreso</Label>
+          <Input id={`return-at-${exit.id}`} name="returned_at" type="datetime-local" min={isoToDealerLocal(exit.out_at)} />
+          <p className="text-xs text-muted-foreground">Déjala vacía para usar la hora actual. Indícala para registrar un regreso que ya ocurrió.</p>
+        </div>
         <div className="grid gap-2">
           <Label htmlFor={`return-km-${exit.id}`}>Kilometraje de regreso{exit.odometer_out != null ? ` (salió con ${exit.odometer_out.toLocaleString("en-US")})` : ""}</Label>
           <Input id={`return-km-${exit.id}`} name="odometer_in" type="number" min={exit.odometer_out ?? 0} max={10000000} step={1} inputMode="numeric" />

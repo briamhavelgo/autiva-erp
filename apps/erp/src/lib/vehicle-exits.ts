@@ -88,6 +88,23 @@ export function exitWhereaboutsText(exit: { to_location?: string | null; receive
   return null;
 }
 
+/** Una hora del navegador puede adelantarse un poco a la del servidor: se tolera ese margen (igual que en la base de datos). */
+const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
+
+/**
+ * Valida la fecha y hora indicadas a mano para una salida o un regreso (ya convertida a instante ISO).
+ * No puede estar en el futuro y un regreso no puede ser anterior a la salida. `null` si es válida.
+ */
+export function exitDateTimeError(kind: "salida" | "regreso", iso: string, now: Date, outAtIso?: string | null): string | null {
+  const time = new Date(iso).getTime();
+  if (Number.isNaN(time)) return `La fecha y hora de ${kind} no es válida`;
+  if (time > now.getTime() + FUTURE_TOLERANCE_MS) return `La fecha y hora de ${kind} no puede estar en el futuro`;
+  if (kind === "regreso" && outAtIso && time < new Date(outAtIso).getTime()) {
+    return "La fecha y hora de regreso no puede ser anterior a la de salida";
+  }
+  return null;
+}
+
 /** Mensaje si un texto libre supera su límite; `null` si cabe. */
 export function exitTextLengthError(label: string, value: string | null, max: number): string | null {
   return value !== null && value.length > max ? `${label} no puede superar ${max.toLocaleString("en-US")} caracteres` : null;

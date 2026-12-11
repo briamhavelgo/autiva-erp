@@ -101,6 +101,44 @@ describe("createExitAction: movimiento interno", () => {
   });
 });
 
+describe("createExitAction: fecha y hora manual de salida", () => {
+  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600000);
+  // La hora del dealer es UTC-4 todo el año: se escribe tal como la ve el usuario en el campo datetime-local.
+  const asLocal = (date: Date) => new Date(date.getTime() - 4 * 3600000).toISOString().slice(0, 16);
+
+  it("sin fecha, la salida usa la hora de la base de datos", async () => {
+    await createExitAction({}, form({ vehicle_id: VEHICLE, reason: "workshop", to_location: "Taller" }));
+    expect(inserted()).not.toHaveProperty("out_at");
+  });
+
+  it("guarda la fecha indicada a mano como instante UTC", async () => {
+    const past = hoursAgo(3);
+    const result = await createExitAction({}, form({ vehicle_id: VEHICLE, reason: "workshop", to_location: "Taller", out_at: asLocal(past) }));
+    expect(result).toEqual({ success: "Conduce CD-2026-0001 registrado" });
+    const saved = new Date(String(inserted()?.out_at)).getTime();
+    expect(Math.abs(saved - Math.floor(past.getTime() / 60000) * 60000)).toBeLessThan(1000);
+  });
+
+  it("rechaza una salida en el futuro o con formato inválido", async () => {
+    const future = new Date(Date.now() + 24 * 3600000);
+    expect(await createExitAction({}, form({ vehicle_id: VEHICLE, reason: "workshop", to_location: "Taller", out_at: asLocal(future) })))
+      .toEqual({ error: "La fecha y hora de salida no puede estar en el futuro" });
+    expect(await createExitAction({}, form({ vehicle_id: VEHICLE, reason: "workshop", to_location: "Taller", out_at: "ayer" })))
+      .toEqual({ error: "La fecha y hora de salida no es válida" });
+    expect(inserted()).toBeUndefined();
+  });
+
+  it("el regreso esperado debe ser posterior a la salida indicada, no a este momento", async () => {
+    const out = hoursAgo(5);
+    const ok = await createExitAction({}, form({ vehicle_id: VEHICLE, reason: "workshop", to_location: "Taller", out_at: asLocal(out), expected_return_at: asLocal(hoursAgo(2)) }));
+    expect(ok).toEqual({ success: "Conduce CD-2026-0001 registrado" });
+    mocks.calls.length = 0;
+    const bad = await createExitAction({}, form({ vehicle_id: VEHICLE, reason: "workshop", to_location: "Taller", out_at: asLocal(out), expected_return_at: asLocal(hoursAgo(6)) }));
+    expect(bad).toEqual({ error: "La hora esperada de regreso debe ser posterior a la salida" });
+    expect(inserted()).toBeUndefined();
+  });
+});
+
 describe("returnExitAction: condición y quién recibió", () => {
   beforeEach(() => {
     mocks.results = {
@@ -121,6 +159,31 @@ describe("returnExitAction: condición y quién recibió", () => {
     const result = await returnExitAction({}, form({ exit_id: EXIT, vehicle_id: VEHICLE }));
     expect(result).toEqual({ success: "Vehículo devuelto" });
     expect(updated()).toMatchObject({ return_condition: null, return_received_by: null });
+  });
+
+  it("sin fecha, el regreso usa la hora actual; con fecha, la indicada", async () => {
+    mocks.results["vehicle_exits.select"] = { data: { odometer_out: null, sale_order_id: null, out_at: new Date(Date.now() - 6 * 3600000).toISOString() }, error: null };
+    const before = Date.now();
+    await returnExitAction({}, form({ exit_id: EXIT, vehicle_id: VEHICLE }));
+    expect(new Date(String(updated()?.returned_at)).getTime()).toBeGreaterThanOrEqual(before);
+    mocks.calls.length = 0;
+    const when = new Date(Date.now() - 2 * 3600000);
+    const local = new Date(when.getTime() - 4 * 3600000).toISOString().slice(0, 16);
+    await returnExitAction({}, form({ exit_id: EXIT, vehicle_id: VEHICLE, returned_at: local }));
+    expect(Math.abs(new Date(String(updated()?.returned_at)).getTime() - Math.floor(when.getTime() / 60000) * 60000)).toBeLessThan(1000);
+  });
+
+  it("rechaza un regreso anterior a la salida, en el futuro o inválido", async () => {
+    const out = new Date(Date.now() - 3 * 3600000);
+    mocks.results["vehicle_exits.select"] = { data: { odometer_out: null, sale_order_id: null, out_at: out.toISOString() }, error: null };
+    const local = (date: Date) => new Date(date.getTime() - 4 * 3600000).toISOString().slice(0, 16);
+    expect(await returnExitAction({}, form({ exit_id: EXIT, vehicle_id: VEHICLE, returned_at: local(new Date(out.getTime() - 3600000)) })))
+      .toEqual({ error: "La fecha y hora de regreso no puede ser anterior a la de salida" });
+    expect(await returnExitAction({}, form({ exit_id: EXIT, vehicle_id: VEHICLE, returned_at: local(new Date(Date.now() + 24 * 3600000)) })))
+      .toEqual({ error: "La fecha y hora de regreso no puede estar en el futuro" });
+    expect(await returnExitAction({}, form({ exit_id: EXIT, vehicle_id: VEHICLE, returned_at: "mañana" })))
+      .toEqual({ error: "La fecha y hora de regreso no es válida" });
+    expect(updated()).toBeUndefined();
   });
 
   it("rechaza textos más largos que el límite", async () => {
