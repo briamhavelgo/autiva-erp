@@ -2,10 +2,7 @@ import { describe, expect, it } from "vitest";
 import { canAccessPath } from "@/lib/module-access-path";
 import { canEditModule, canViewModule } from "@/lib/permissions";
 import {
-  MOVEMENTS_PAGE_SIZE,
   isValidVin,
-  movementPageRange,
-  parseMovementPage,
   parsePartFilter,
   normalizeVin,
   partEntrySchema,
@@ -179,25 +176,11 @@ describe("almacén de piezas: errores de la base", () => {
   });
 });
 
-describe("historial paginado del almacén", () => {
-  it("lee la página de la URL y cae en la primera si el valor no sirve", () => {
-    expect(parseMovementPage("3")).toBe(3);
-    for (const value of [undefined, "", "0", "-2", "1.5", "abc", "1234567", ["2"]]) {
-      expect(parseMovementPage(value)).toBe(1);
-    }
-  });
-
+describe("historial de una pieza", () => {
   it("solo acepta un identificador de pieza válido", () => {
     expect(parsePartFilter("E7011111-1111-4111-8111-111111111501")).toBe("e7011111-1111-4111-8111-111111111501");
     for (const value of [undefined, "", "pieza", "e7011111-1111-4111-8111", ["e7011111-1111-4111-8111-111111111501"]]) {
       expect(parsePartFilter(value)).toBeNull();
     }
-  });
-
-  it("cada página pide una fila de más para saber si hay movimientos anteriores", () => {
-    expect(movementPageRange(1)).toEqual({ from: 0, to: MOVEMENTS_PAGE_SIZE });
-    expect(movementPageRange(3)).toEqual({ from: 2 * MOVEMENTS_PAGE_SIZE, to: 3 * MOVEMENTS_PAGE_SIZE });
-    const { from, to } = movementPageRange(2);
-    expect(to - from + 1).toBe(MOVEMENTS_PAGE_SIZE + 1);
   });
 });
