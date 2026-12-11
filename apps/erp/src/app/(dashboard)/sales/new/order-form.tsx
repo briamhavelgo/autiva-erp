@@ -38,6 +38,8 @@ function formatCustomerDoc(value: string): string {
 interface VehicleOption {
   id: string;
   label: string;
+  /** Aviso si el vehículo está fuera (conduce abierto); no impide la venta. */
+  out_notice?: string | null;
   source: string;
   cif_usd: number | null;
   cif_exchange_rate?: number | null;
@@ -570,6 +572,9 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
               </SelectContent>
             </Select>
           )}
+          {vehicle?.out_notice ? (
+            <p role="status" className="rounded-md border border-warning/40 bg-warning/15 p-2 text-xs text-warning">{vehicle.out_notice}</p>
+          ) : null}
         </div>
 
         <div className="grid gap-2">
