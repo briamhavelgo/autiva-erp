@@ -37,7 +37,7 @@ export async function loadBankReconciliationData({
       .order("date").order("created_at").order("id")
       .range(from, to), 1000, MAX_ROWS, { failOnIncomplete: true }),
     readPaginatedRows((from, to) => supabase.from("bank_statement_lines")
-      .select("id, posted_on, line_no, balance_cents, status, matched_transaction_id")
+      .select("id, posted_on, line_no, balance_cents, status, matched_transaction_id, bank_statement_imports!bank_statement_lines_import_fkey(imported_at)")
       .eq("dealer_id", dealerId)
       .eq("bank_account_id", bankAccountId)
       .gte("posted_on", monthStart).lte("posted_on", monthEnd)
@@ -56,8 +56,9 @@ export async function loadBankReconciliationData({
 
   const rawMatchedLines = await Promise.all(splitIntoChunks(rawTransactions.map(({ id }) => id), 500).map((ids) =>
     readPaginatedRows((from, to) => supabase.from("bank_statement_lines")
-      .select("id, posted_on, line_no, balance_cents, status, matched_transaction_id")
+      .select("id, posted_on, line_no, balance_cents, status, matched_transaction_id, import_id, bank_statement_imports!bank_statement_lines_import_fkey(imported_at)")
       .eq("dealer_id", dealerId)
+      .eq("bank_account_id", bankAccountId)
       .in("matched_transaction_id", ids)
       .eq("status", "matched")
       .order("id")
@@ -71,15 +72,16 @@ export async function loadBankReconciliationData({
       lineNo: line.line_no,
       balanceCents: line.balance_cents,
       status: line.status,
-      matchedTransactionId: line.matched_transaction_id
+      matchedTransactionId: line.matched_transaction_id,
+      importedAt: line.bank_statement_imports?.imported_at ?? ""
     });
   }
   const rawBridgeMatches = await Promise.all(splitIntoChunks(rawTransactions.map(({ id }) => id), 500).map((ids) =>
     readPaginatedRows((from, to) => supabase.from("bank_statement_line_matches")
-      .select("transaction_id")
+      .select("transaction_id, id")
       .eq("dealer_id", dealerId)
       .in("transaction_id", ids)
-      .order("transaction_id")
+      .order("transaction_id").order("id")
       .range(from, to), 1000, MAX_ROWS, { failOnIncomplete: true })
   ));
   const bridgeMatchedTransactionIds = new Set(rawBridgeMatches.flat().map(({ transaction_id }) => transaction_id));

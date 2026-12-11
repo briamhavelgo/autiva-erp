@@ -101,6 +101,22 @@ describe("buildBankReconciliationSummary", () => {
     expect(buildBankReconciliationSummary(input, "2026-11-16").statementBalanceCents).toBe(12_000);
   });
 
+  it("prefers the balance from the latest imported overlapping statement before comparing line number", () => {
+    const input = fixture();
+    input.statementLines = [
+      {
+        id: "old-import-line", postedOn: "2026-11-15", lineNo: 999, balanceCents: 11_100,
+        status: "unmatched", matchedTransactionId: null, importedAt: "2026-11-15T09:00:00Z"
+      },
+      {
+        id: "new-import-line", postedOn: "2026-11-15", lineNo: 1, balanceCents: 22_200,
+        status: "unmatched", matchedTransactionId: null, importedAt: "2026-11-15T10:00:00Z"
+      }
+    ];
+
+    expect(buildBankReconciliationSummary(input, "2026-11-15").statementBalanceCents).toBe(22_200);
+  });
+
   it("returns no statement balance or difference when no eligible balance exists", () => {
     const input = fixture();
     input.statementLines = [{ id: "no-balance", postedOn: "2026-11-15", lineNo: 1, balanceCents: null, status: "unmatched", matchedTransactionId: null }];
@@ -126,22 +142,34 @@ describe("buildBankReconciliationSummary", () => {
 function mockSupabase(tables: Record<string, { rows?: unknown[]; single?: unknown; error?: { message: string } }>) {
   const ranges: Record<string, number> = {};
   const filters: Record<string, unknown[][]> = {};
+  const queries: Record<string, unknown[][][]> = {};
   return {
     ranges,
     filters,
+    queries,
     from(table: string) {
       const result = tables[table] ?? { rows: [] };
-      filters[table] = [];
+      const queryFilters: unknown[][] = [];
+      filters[table] ??= [];
+      queries[table] ??= [];
+      queries[table].push(queryFilters);
       const query: Record<string, unknown> = {};
       for (const method of ["select", "eq", "gte", "lte", "in", "not", "order"]) {
         query[method] = (...args: unknown[]) => {
+          queryFilters.push([method, ...args]);
           filters[table]!.push([method, ...args]);
           return query;
         };
       }
       query.range = async (from: number, to: number) => {
         ranges[table] = (ranges[table] ?? 0) + 1;
-        return { data: (result.rows ?? []).slice(from, to + 1), error: result.error ?? null };
+        const rows = (result.rows ?? []).filter((row) =>
+          queryFilters.filter((filter) => filter[0] === "eq").every(([, column, value]) =>
+            !Object.prototype.hasOwnProperty.call(row, column as PropertyKey)
+            || (row as Record<string, unknown>)[column as string] === value
+          )
+        );
+        return { data: rows.slice(from, to + 1), error: result.error ?? null };
       };
       query.maybeSingle = async () => ({ data: result.single ?? null, error: result.error ?? null });
       query.then = (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) =>
@@ -224,5 +252,64 @@ describe("loadBankReconciliationData", () => {
       bankAccountId: "account-1",
       month: "2026-11"
     })).rejects.toThrow("La consulta supera el máximo de 100000 filas.");
+  });
+
+  it("scopes globally matched statement lines to the selected bank account", async () => {
+    const supabase = mockSupabase({
+      bank_accounts: { single: { id: "account-1", currency: "DOP", opening_balance_cents: 0 } },
+      transactions: { rows: [{
+        id: "tx-1", date: "2026-11-01", created_at: "2026-11-01T00:00:00Z",
+        type: "income", amount: 1, record_status: "active", note: null, counterparty: null
+      }] },
+      bank_statement_lines: { rows: [
+        {
+          id: "line-account-1", bank_account_id: "account-1", posted_on: "2026-11-02", line_no: 1,
+          balance_cents: 110, status: "matched", matched_transaction_id: "tx-1",
+          bank_statement_imports: { imported_at: "2026-11-02T10:00:00Z" }
+        },
+        {
+          id: "line-account-2", bank_account_id: "account-2", posted_on: "2026-11-02", line_no: 1,
+          balance_cents: 220, status: "matched", matched_transaction_id: "tx-1",
+          bank_statement_imports: { imported_at: "2026-11-02T11:00:00Z" }
+        }
+      ] }
+    });
+    mocks.createSupabaseServerClient.mockResolvedValue(supabase);
+
+    const result = await loadBankReconciliationData({ dealerId: "dealer-1", bankAccountId: "account-1", month: "2026-11" });
+
+    expect(supabase.queries.bank_statement_lines?.some((query) =>
+      query.some((filter) => filter[0] === "in" && filter[1] === "matched_transaction_id")
+      && query.some((filter) => filter[0] === "eq" && filter[1] === "bank_account_id" && filter[2] === "account-1")
+    )).toBe(true);
+    expect(result.statementLines.map(({ id, importedAt }) => [id, importedAt])).toEqual([
+      ["line-account-1", "2026-11-02T10:00:00Z"]
+    ]);
+  });
+
+  it("orders duplicate bridge transaction IDs by their unique primary key for complete pagination", async () => {
+    const transactions = [{
+      id: "tx-1", date: "2026-11-01", created_at: "2026-11-01T00:00:00Z",
+      type: "income", amount: 1, record_status: "active", note: null, counterparty: null
+    }];
+    const supabase = mockSupabase({
+      bank_accounts: { single: { id: "account-1", currency: "DOP", opening_balance_cents: 0 } },
+      transactions: { rows: transactions },
+      bank_statement_line_matches: {
+        rows: Array.from({ length: 1001 }, (_, index) => ({ id: `match-${index}`, transaction_id: "tx-1" }))
+      }
+    });
+    mocks.createSupabaseServerClient.mockResolvedValue(supabase);
+
+    const result = await loadBankReconciliationData({
+      dealerId: "dealer-1", bankAccountId: "account-1", month: "2026-11"
+    });
+
+    expect(supabase.ranges.bank_statement_line_matches).toBe(2);
+    expect(result.bridgeMatchedTransactionIds).toEqual(["tx-1"]);
+    expect(supabase.queries.bank_statement_line_matches?.some((query) =>
+      query.some((filter) => filter[0] === "order" && filter[1] === "transaction_id")
+      && query.some((filter) => filter[0] === "order" && filter[1] === "id")
+    )).toBe(true);
   });
 });

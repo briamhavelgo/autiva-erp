@@ -25,6 +25,7 @@ export type BankReconciliationStatementLine = {
   id: string;
   postedOn: string;
   lineNo: number;
+  importedAt?: string | null;
   balanceCents: number | null;
   status: string;
   matchedTransactionId: string | null;
@@ -114,7 +115,8 @@ export function buildBankReconciliationSummary(
       postedOn >= monthStart && postedOn <= cutoffDate && balanceCents !== null
     )
     .sort((a, b) =>
-      b.postedOn.localeCompare(a.postedOn) || b.lineNo - a.lineNo || a.id.localeCompare(b.id)
+      b.postedOn.localeCompare(a.postedOn) || (b.importedAt ?? "").localeCompare(a.importedAt ?? "")
+      || b.lineNo - a.lineNo || a.id.localeCompare(b.id)
     )[0]?.balanceCents ?? null;
   const statementBalanceCents = exactSavedBalance ?? latestLineBalance;
 
