@@ -9,6 +9,7 @@ import {
   loadBankDocuments,
   loadUsedCheckNumbers
 } from "@/lib/bank-documents-server";
+import { summarizeOpenPayablesBySupplier } from "@/lib/supplier-open-payables";
 import { DocumentsClient } from "./documents-client";
 
 function pick<T extends string>(value: string | undefined, allowed: Record<T, string>): T | null {
@@ -37,13 +38,21 @@ export default async function BankDocumentsPage({
       if (isBankDocumentsLimitError(error)) return { result: null, limitExceeded: true };
       throw error;
     });
-  const [{ result: documents, limitExceeded }, usedNumbers, { data: accounts }, { data: concepts }, { data: accountingAccounts }] = await Promise.all([
+  const [{ result: documents, limitExceeded }, usedNumbers, { data: accounts }, { data: concepts }, { data: accountingAccounts }, { data: suppliers }, { data: openPayables }, { data: settlementTotals }] = await Promise.all([
     documentsPromise,
     loadUsedCheckNumbers(supabase, dealerId),
     supabase.from("bank_accounts").select("id, name, currency").eq("dealer_id", dealerId).eq("is_active", true).order("name"),
     supabase.from("transaction_concepts").select("id, name, scope, direction, account_id").eq("dealer_id", dealerId).eq("is_active", true).order("name"),
-    supabase.from("accounting_accounts").select("id, code, name").eq("dealer_id", dealerId).eq("is_active", true).eq("is_postable", true).order("code")
+    supabase.from("accounting_accounts").select("id, code, name").eq("dealer_id", dealerId).eq("is_active", true).eq("is_postable", true).order("code"),
+    supabase.from("suppliers").select("id, name").eq("dealer_id", dealerId).eq("is_active", true).order("name"),
+    supabase.from("payables").select("id, supplier_id, amount, currency").eq("dealer_id", dealerId).eq("status", "open").order("created_at", { ascending: false }).limit(1000),
+    supabase.rpc("get_payable_settlement_totals")
   ]);
+  const supplierPayables = summarizeOpenPayablesBySupplier(
+    suppliers ?? [],
+    openPayables ?? [],
+    new Map((settlementTotals ?? []).map((settlement) => [settlement.payable_id, Number(settlement.settled_amount)]))
+  );
 
   const nextNumbers: Record<string, string> = {};
   for (const [accountId, numbers] of usedNumbers) nextNumbers[accountId] = nextCheckNumber(numbers);
@@ -74,6 +83,7 @@ export default async function BankDocumentsPage({
         concepts={(concepts ?? []) as never}
         accountingAccounts={accountingAccounts ?? []}
         today={new Date().toISOString().slice(0, 10)}
+        suppliers={supplierPayables}
         filters={{ account: account ?? "", kind: kind ?? "", status: status ?? "", from: from ?? "", to: to ?? "" }}
         exportHref={`/api/finance/documents/export${exportQuery ? `?${exportQuery}` : ""}`}
       />

@@ -10,9 +10,12 @@ import type { AdvancePayableOption, SupplierAdvanceRow } from "./supplier-advanc
 import type { SupplierCreditNoteRow } from "./supplier-credit-notes-section";
 import { advanceAvailable, advanceStatus, fetchAllPages } from "@/lib/supplier-advance";
 import { creditNoteStatus } from "@/lib/supplier-credit-note";
+import { documentsForPayable } from "@/lib/supplier-payment";
+import { financeTabFromParam, summarizeOpenPayablesBySupplier } from "@/lib/supplier-open-payables";
 import type { PayableBatchOption } from "./finance-forms";
 
-export default async function FinancePage() {
+export default async function FinancePage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
+  const params = (await searchParams) ?? {};
   const session = await requireActiveDealer();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
@@ -227,6 +230,11 @@ export default async function FinancePage() {
     status: payable.status,
     remaining: Math.max(Number(payable.amount) - (paidByPayable.get(payable.id) ?? 0), 0)
   }));
+  // Una factura 606 con cuenta por pagar propia solo se paga desde ella: no se ofrece en las demás cuentas (la base lo exige).
+  const documentIdsWithOwnPayable = new Set<string>();
+  for (const payable of [...(payables ?? []), ...(openSupplierPayables ?? [])]) {
+    if (payable.supplier_tax_document_id) documentIdsWithOwnPayable.add(payable.supplier_tax_document_id);
+  }
   const today = new Date().toISOString().slice(0, 10);
   const batchPayables: PayableBatchOption[] = (openSupplierPayables ?? []).flatMap((p) => {
     const remaining = Math.round((Number(p.amount) - (paidByPayable.get(p.id) ?? 0)) * 100) / 100;
@@ -240,7 +248,7 @@ export default async function FinancePage() {
       remaining,
       due_date: p.due_date,
       linked_document_id: p.supplier_tax_document_id,
-      taxDocuments: (taxDocuments ?? []).filter((document) => document.supplier_id === p.supplier_id && document.currency === p.currency).map((document) => ({ id: document.id, ncf: document.ncf, currency: document.currency, exchange_rate: Number(document.exchange_rate) }))
+      taxDocuments: documentsForPayable(taxDocuments ?? [], p, documentIdsWithOwnPayable).map((document) => ({ id: document.id, ncf: document.ncf, currency: document.currency, exchange_rate: Number(document.exchange_rate) }))
     }];
   });
   const openBoxes = (boxes ?? []).filter((b) => b.is_active && b.open_at && !b.closed_at);
@@ -364,7 +372,7 @@ export default async function FinancePage() {
             status: p.status,
             payment_id: randomUUID(),
             supplier_tax_document_id: p.supplier_tax_document_id,
-            taxDocuments: (taxDocuments ?? []).filter((document) => p.supplier_id !== null && document.supplier_id === p.supplier_id && document.currency === p.currency).map((document) => ({ id: document.id, ncf: document.ncf, currency: document.currency, exchange_rate: Number(document.exchange_rate) })),
+            taxDocuments: documentsForPayable(taxDocuments ?? [], p, documentIdsWithOwnPayable).map((document) => ({ id: document.id, ncf: document.ncf, currency: document.currency, exchange_rate: Number(document.exchange_rate) })),
             today
           };
         })}
@@ -378,6 +386,8 @@ export default async function FinancePage() {
         batchActorId={session.user.id}
         costCenters={costCenterOptions}
         supplierOptions={supplierOptions}
+        supplierPayables={summarizeOpenPayablesBySupplier(supplierOptions, openSupplierPayables ?? [], paidByPayable)}
+        initialTab={financeTabFromParam(params.tab)}
         branches={(branches ?? []).map((b) => ({ id: b.id, name: b.name, is_main: b.is_main }))}
         cashBoxOptions={cashBoxOptions}
         bankAccountOptions={bankAccountOptions}

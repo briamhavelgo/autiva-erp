@@ -14,6 +14,7 @@ import {
 import { FormDialog } from "@/components/form-dialog";
 import { HelpLabel } from "@/components/help-label";
 import type { BankDocumentKind } from "@/lib/bank-documents";
+import type { SupplierOpenPayables } from "@/lib/supplier-open-payables";
 import { createTransactionAction } from "../actions";
 import {
   AccountingAccountSelect,
@@ -22,6 +23,7 @@ import {
   type BankAccountOption
 } from "../finance-forms";
 import { NewTransactionConceptDialog } from "../new-transaction-concept-dialog";
+import { SupplierPayableField } from "../supplier-payable-field";
 import { compatibleTransactionConcepts, type TransactionConceptOption } from "../transaction-concepts";
 
 export interface BankDocumentInitial {
@@ -45,7 +47,8 @@ export function BankDocumentDialog({
   concepts: initialConcepts,
   accountingAccounts,
   today,
-  initial
+  initial,
+  suppliers = []
 }: {
   kind: BankDocumentKind;
   trigger: ReactNode;
@@ -57,12 +60,18 @@ export function BankDocumentDialog({
   accountingAccounts: AccountingAccountOption[];
   today: string;
   initial?: BankDocumentInitial;
+  /** Proveedores con sus cuentas por pagar abiertas: avisan antes de registrar un pago que debería hacerse desde la CxP. */
+  suppliers?: SupplierOpenPayables[];
 }) {
   const startAccount = initial?.accountId && accounts.some((a) => a.id === initial.accountId) ? initial.accountId : (accounts[0]?.id ?? "");
   const [accountId, setAccountId] = useState(startAccount);
   const [number, setNumber] = useState(kind === "check" ? (nextNumbers[startAccount] ?? "") : "");
   const [concepts, setConcepts] = useState(initialConcepts);
   const [conceptId, setConceptId] = useState(initial?.conceptId ?? "");
+  // Al clonar, el beneficiario que coincide con un proveedor lo preselecciona (y su aviso).
+  const startSupplier = initial?.beneficiary ? (suppliers.find((s) => s.name.trim().toLowerCase() === initial.beneficiary!.trim().toLowerCase())?.id ?? "") : "";
+  const [supplierId, setSupplierId] = useState(startSupplier);
+  const [beneficiary, setBeneficiary] = useState(initial?.beneficiary ?? "");
   const [conceptDialogOpen, setConceptDialogOpen] = useState(false);
   const compatible = compatibleTransactionConcepts(concepts, "bank", "expense");
   const conceptValue = compatible.some((concept) => concept.id === conceptId) ? conceptId : "";
@@ -74,6 +83,8 @@ export function BankDocumentDialog({
     setAccountId(startAccount);
     setNumber(kind === "check" ? (nextNumbers[startAccount] ?? "") : "");
     setConceptId(initial?.conceptId ?? "");
+    setSupplierId(startSupplier);
+    setBeneficiary(initial?.beneficiary ?? "");
   };
 
   return (
@@ -128,10 +139,19 @@ export function BankDocumentDialog({
               <Input id={`${idPrefix}-date`} name="date" type="date" defaultValue={today} required />
             </div>
           </div>
+          <SupplierPayableField
+            id={`${idPrefix}-supplier`}
+            suppliers={suppliers}
+            value={supplierId}
+            onChange={(supplier) => {
+              setSupplierId(supplier?.id ?? "");
+              if (supplier) setBeneficiary(supplier.name.slice(0, 120));
+            }}
+          />
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-2">
               <HelpLabel htmlFor={`${idPrefix}-beneficiary`} help="A quien se paga: nombre del proveedor o persona.">Beneficiario *</HelpLabel>
-              <Input id={`${idPrefix}-beneficiary`} name="counterparty" defaultValue={initial?.beneficiary ?? ""} maxLength={120} required />
+              <Input id={`${idPrefix}-beneficiary`} name="counterparty" value={beneficiary} onChange={(event) => setBeneficiary(event.target.value)} maxLength={120} required />
             </div>
             <div className="grid gap-2">
               <HelpLabel htmlFor={`${idPrefix}-amount`} help={`Valor ${kind === "check" ? "del cheque" : "de la transferencia"}${account ? ` en ${account.currency}` : ""}.`}>Monto *</HelpLabel>
