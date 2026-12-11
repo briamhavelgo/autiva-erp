@@ -3,6 +3,7 @@ import { getSession } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { canViewModule } from "@/lib/permissions";
+import { fetchConducesReport, toConducesCsv } from "@/lib/conduces-reports";
 import { fetchDealerReservationsReport, fetchReferralsReport, toDealerReservationsCsv, toReferralsCsv } from "@/lib/alliance-reports";
 import { fetchPayablesAgingReport, fetchPayablesStatementReport, toPayablesAgingCsv, toPayablesStatementCsv } from "@/lib/payables-reports";
 import {
@@ -74,6 +75,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       case "vehicle-history": csv = toVehicleHistoryCsv(await fetchVehicleHistoryReport(supabase, createSupabaseAdminClient(), session.dealer.id, filters)); break;
       case "dealer-reservations": csv = toDealerReservationsCsv(await fetchDealerReservationsReport(supabase, session.dealer.id, filters)); break;
       case "referrals": csv = toReferralsCsv(await fetchReferralsReport(supabase, session.dealer.id, filters)); break;
+      case "conduces": csv = toConducesCsv(await fetchConducesReport(supabase, session.dealer.id, filters)); break;
     }
   }
 

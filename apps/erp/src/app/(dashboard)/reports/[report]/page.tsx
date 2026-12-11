@@ -19,6 +19,9 @@ import { RESERVATION_STATUSES, RESERVATION_STATUS_LABELS } from "@/lib/vehicle-r
 import {
   fetchPayablesAgingReport, fetchPayablesStatementReport, fetchPayablesSupplierOptions, PAYABLES_STATEMENT_TYPE_LABELS
 } from "@/lib/payables-reports";
+import { CONDUCES_REPORT_STATUS_OPTIONS, conducesSummaryItems, fetchConducesReport } from "@/lib/conduces-reports";
+import { conduceDateTime } from "@/lib/conduce-pdf-data";
+import { fuelLevelLabel, VEHICLE_EXIT_STATE_LABELS, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
 import {
   buildReportExportHref,
   fetchConsignmentsReport,
@@ -55,7 +58,8 @@ const STATUS_OPTIONS: Record<OperationalReport, StatusOption[]> = {
   "cost-of-sales": [["validated", "Validado"], ["pending", "Pendiente"]],
   "vehicle-history": [],
   "dealer-reservations": RESERVATION_STATUSES.map((status) => [status.value, status.label]),
-  referrals: REFERRAL_STATUSES.map((status) => [status.value, status.label])
+  referrals: REFERRAL_STATUSES.map((status) => [status.value, status.label]),
+  conduces: CONDUCES_REPORT_STATUS_OPTIONS.map(([value, label]): StatusOption => [value, label])
 };
 
 const TEXT_FILTERS: Partial<Record<OperationalReport, Array<{ key: "ncf" | "customer" | "vin" | "owner"; label: string }>>> = {
@@ -64,7 +68,8 @@ const TEXT_FILTERS: Partial<Record<OperationalReport, Array<{ key: "ncf" | "cust
   inventory: [{ key: "vin", label: "VIN" }],
   consignments: [{ key: "owner", label: "Propietario" }, { key: "vin", label: "VIN" }],
   "cost-of-sales": [{ key: "vin", label: "VIN" }],
-  "vehicle-history": [{ key: "vin", label: "VIN" }]
+  "vehicle-history": [{ key: "vin", label: "VIN" }],
+  conduces: [{ key: "customer", label: "Cliente" }, { key: "vin", label: "VIN o stock" }]
 };
 
 const CUSTOMER_FILTER_REPORTS = new Set<OperationalReport>([
@@ -265,6 +270,25 @@ export default async function OperationalReportPage({
       ] }));
       break;
     }
+    case "conduces": {
+      const data = await fetchConducesReport(supabase, session.profile.dealer_id!, filters);
+      headers = [...OPERATIONAL_REPORT_HEADERS.conduces];
+      summary = conducesSummaryItems(data);
+      rows = data.map((row) => ({ id: row.id, cells: [
+        <Link className="underline underline-offset-2" href={`/conduces/${row.id}`} key="conduce">{row.conduce_no}</Link>,
+        conduceDateTime(row.out_at), vehicleExitReasonLabel(row.reason),
+        <Link className="underline underline-offset-2" href={`/inventory/${row.vehicle_id}`} key="vehicle">{row.vehicle || "—"}</Link>,
+        row.vin, row.customer || "—", row.driver || "—",
+        row.expected_return_at ? conduceDateTime(row.expected_return_at) : "—", row.returned_at ? conduceDateTime(row.returned_at) : "—",
+        row.odometer_out != null ? row.odometer_out.toLocaleString("es-DO") : "—", row.odometer_in != null ? row.odometer_in.toLocaleString("es-DO") : "—",
+        row.fuel_out ? fuelLevelLabel(row.fuel_out) : "—", row.fuel_in ? fuelLevelLabel(row.fuel_in) : "—",
+        VEHICLE_EXIT_STATE_LABELS[row.state], row.state === "voided" ? "—" : row.signed ? "Sí" : "No",
+        row.sale_order_id && row.order_no
+          ? <Link className="underline underline-offset-2" href={`/sales/${row.sale_order_id}`} key="order">{row.order_no}</Link>
+          : "—"
+      ] }));
+      break;
+    }
     case "referrals": {
       const data = await fetchReferralsReport(supabase, session.profile.dealer_id!, filters);
       headers = [...OPERATIONAL_REPORT_HEADERS.referrals];
@@ -442,6 +466,7 @@ export default async function OperationalReportPage({
           {report === "receivables-receipts" ? <p className="mt-3 text-xs text-muted-foreground">Los anticipos se identifican como pagos ligados a una orden con CxC, pero sin receivable_id.</p> : null}
            {report === "receivables-by-client" ? <p className="mt-3 text-xs text-muted-foreground">Se presenta una fila por cliente y moneda para no sumar importes de monedas distintas.</p> : null}
           {report === "dealer-reservations" ? <p className="mt-3 text-xs text-muted-foreground">Las fechas filtran por el día en que se reservó. Una reserva cuenta como vencida cuando pasó su plazo sin venta en curso, y como vendida cuando la venta al dealer quedó facturada.</p> : null}
+          {report === "conduces" ? <p className="mt-3 text-xs text-muted-foreground">Las fechas filtran por el día de salida del conduce. «Fuera ahora» incluye los atrasados (pasó la hora esperada de regreso). Para el historial de un vehículo escribe su VIN o stock; para el de un cliente, su nombre. Los conduces anulados no cuentan como pendientes de firma.</p> : null}
           {report === "referrals" ? <p className="mt-3 text-xs text-muted-foreground">Cada referido cuenta una sola vez: si generó reserva y venta, cuenta como venta. Una reserva o una venta pertenece a un solo referido, y una venta cancelada o una reserva cancelada o vencida deja de contar. El filtro de dealer aliado incluye al dealer que refiere, al dealer referido y al dealer de la reserva relacionada.</p> : null}
           {report === "vehicle-history" ? <p className="mt-3 text-xs text-muted-foreground">Cada importe pertenece a su evento y no es un total; una compra o costo puede tener registros operativos, fiscales y contables separados. Los ajustes sin moneda persistida se muestran sin símbolo de moneda.</p> : null}
         </CardContent>

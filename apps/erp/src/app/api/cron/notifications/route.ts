@@ -212,7 +212,7 @@ async function collectDailyAlerts(
       : null
   };
 
-  const [{ data: agreements }, { data: deliveries }, { data: postSaleFollowups }] = await Promise.all([
+  const [{ data: agreements }, { data: deliveries }, { data: postSaleFollowups }, { count: overdueConduces }] = await Promise.all([
     admin
       .from("sale_agreements")
       .select("id, dealer_id, status, committed_date, profiles!sale_agreements_assigned_to_fkey(full_name)")
@@ -231,7 +231,14 @@ async function collectDailyAlerts(
       .select("id, dealer_id, status, due_date")
       .eq("dealer_id", dealer.id)
       .eq("status", "pending")
-      .lte("due_date", date)
+      .lte("due_date", date),
+    admin
+      .from("vehicle_exits")
+      .select("id", { count: "exact", head: true })
+      .eq("dealer_id", dealer.id)
+      .is("returned_at", null)
+      .is("voided_at", null)
+      .lt("expected_return_at", new Date().toISOString())
   ]);
 
   const crmAlerts: CrmReminder[] = [
@@ -273,6 +280,7 @@ async function collectDailyAlerts(
     overdue,
     lowStock: { available: available ?? 0, threshold },
     aged: { count: aged ?? 0, days: agedDays },
+    overdueConduces: overdueConduces ?? 0,
     missingFiscal: reports.filter((report) => !report.exists).map((report) => report.label),
     ecf,
     fiscalSeries: (fiscalSeries ?? []).map((row) => ({

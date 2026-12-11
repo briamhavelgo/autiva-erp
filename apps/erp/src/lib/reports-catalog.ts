@@ -147,6 +147,14 @@ export const REPORTS_CATALOG: readonly ReportCatalogItem[] = [
     module: "purchases"
   },
   {
+    id: "conduces",
+    href: "/reports/conduces",
+    title: "Conduces de salida",
+    description: "Vehículos fuera ahora, atrasados, pendientes de firma e historial por vehículo y cliente.",
+    category: "inventory",
+    module: "inventory"
+  },
+  {
     id: "cost-of-sales",
     href: "/reports/cost-of-sales",
     title: "Costo de venta",
