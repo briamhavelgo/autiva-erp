@@ -163,8 +163,6 @@ export function summarizeStockByWarehouse(parts: readonly { warehouse_id: string
   return [...byWarehouse.values()];
 }
 
-/** Movimientos por página en el historial general del almacén. */
-export const MOVEMENTS_PAGE_SIZE = 500;
 /** Tope de piezas que carga la pantalla; por encima se avisa en vez de cortar en silencio. */
 export const PARTS_MAX_ROWS = 10_000;
 
@@ -172,21 +170,12 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 type SearchParam = string | string[] | undefined;
 
-/** Página del historial (1 = la más reciente) leída de la URL; un valor inválido cae en la primera. */
-export function parseMovementPage(value: SearchParam): number {
-  const page = typeof value === "string" && /^\d{1,6}$/.test(value) ? Number(value) : 1;
-  return page >= 1 ? page : 1;
-}
-
-/** Pieza cuyo historial se pide en la URL, o null si el valor no es un identificador. */
+/**
+ * Pieza cuyo historial se pide en la URL, o null si el valor no es un identificador. El resto de los filtros y la
+ * paginación del historial viven en `warehouse-movement-filters.ts`.
+ */
 export function parsePartFilter(value: SearchParam): string | null {
   return typeof value === "string" && UUID_RE.test(value) ? value.toLowerCase() : null;
-}
-
-/** Rango de filas de una página del historial; pide una fila de más para saber si hay movimientos anteriores. */
-export function movementPageRange(page: number): { from: number; to: number } {
-  const from = (page - 1) * MOVEMENTS_PAGE_SIZE;
-  return { from, to: from + MOVEMENTS_PAGE_SIZE };
 }
 
 const KNOWN_DB_CODES = new Set(["23514", "23503", "42501", "P0002"]);
