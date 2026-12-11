@@ -70,3 +70,7 @@ drop trigger if exists vehicles_assign_stock_no on public.vehicles;
 create trigger vehicles_assign_stock_no
   before insert on public.vehicles
   for each row execute function public.vehicles_assign_stock_no();
+
+-- Los triggers no se invocan vía API: sin este revoke, PUBLIC (heredado por
+-- anon/authenticated) queda con EXECUTE por defecto y falla function_privileges.
+revoke all on function public.vehicles_assign_stock_no() from public, anon, authenticated;

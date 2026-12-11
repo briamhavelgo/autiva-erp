@@ -10,7 +10,8 @@ const MODULE_PATHS: Record<Module, string[]> = {
   workshop: ["/workshop"],
   warehouse: ["/warehouse"],
   claims: ["/claims"],
-  finance: ["/finance"],
+  // Contabilidad cuelga del permiso de Finanzas, igual que su layout; Rentabilidad es el único informe con ese permiso fijo.
+  finance: ["/finance", "/accounting", "/reports/profitability"],
   ncf: ["/facturacion", "/impuestos", "/ncf"],
   branches: ["/branches"],
   users: ["/users"],
@@ -18,14 +19,24 @@ const MODULE_PATHS: Record<Module, string[]> = {
   settings: ["/settings"]
 };
 
+// Pantallas fuera del grupo del dashboard que se abren con el permiso de lectura de cualquiera de varios módulos:
+// el contrato exige Ventas y la factura, Comprobantes fiscales o Ventas (igual que su página).
+const ANY_MODULE_PATHS: Array<{ prefix: string; modules: Module[] }> = [
+  { prefix: "/contracts", modules: ["sales"] },
+  { prefix: "/invoices", modules: ["ncf", "sales"] }
+];
+
+const matchesPrefix = (pathname: string, prefix: string) => pathname === prefix || pathname.startsWith(`${prefix}/`);
+
 /** Guard de middleware: replica el canViewModule de los layouts antes de renderizar. */
 export function canAccessPath(role: string, pathname: string): boolean {
   for (const mod of Object.keys(MODULE_PATHS) as Module[]) {
     for (const prefix of MODULE_PATHS[mod]) {
-      if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
-        return canViewModule(role, mod);
-      }
+      if (matchesPrefix(pathname, prefix)) return canViewModule(role, mod);
     }
+  }
+  for (const { prefix, modules } of ANY_MODULE_PATHS) {
+    if (matchesPrefix(pathname, prefix)) return modules.some((mod) => canViewModule(role, mod));
   }
   return true;
 }

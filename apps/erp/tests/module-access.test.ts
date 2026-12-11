@@ -38,6 +38,26 @@ describe("canAccessPath", () => {
         expect(canAccessPath(role, path)).toBe(canAccessPath(role, "/inventory"));
       }
     }
+  it("Contabilidad y Rentabilidad siguen el permiso de Finanzas y mandan a Acceso denegado, no a «no encontrado»", () => {
+    for (const path of ["/accounting", "/accounting/journal", "/accounting/reports", "/reports/profitability"]) {
+      for (const role of ["owner", "admin", "manager", "finance", "viewer"]) expect(canAccessPath(role, path)).toBe(true);
+      for (const role of ["sales", "service", "mechanic"]) expect(canAccessPath(role, path)).toBe(false);
+    }
+    // Los demás informes siguen decidiendo por su propia categoría.
+    expect(canAccessPath("sales", "/reports")).toBe(true);
+    expect(canAccessPath("sales", "/reports/sales")).toBe(true);
+    expect(canAccessPath("sales", "/accounting-demo")).toBe(true);
+  });
+
+  it("el contrato exige poder ver Ventas", () => {
+    for (const role of ["owner", "admin", "manager", "sales", "viewer"]) expect(canAccessPath(role, "/contracts/abc")).toBe(true);
+    for (const role of ["finance", "service", "mechanic"]) expect(canAccessPath(role, "/contracts/abc")).toBe(false);
+  });
+
+  it("la factura se abre con Comprobantes fiscales o con Ventas", () => {
+    for (const role of ["owner", "admin", "manager", "finance", "sales", "viewer"]) expect(canAccessPath(role, "/invoices/abc")).toBe(true);
+    for (const role of ["service", "mechanic"]) expect(canAccessPath(role, "/invoices/abc")).toBe(false);
+    expect(canAccessPath("service", "/invoices-demo")).toBe(true);
   });
 
   it("cubre subrutas y no confunde prefijos parecidos", () => {
