@@ -1,7 +1,7 @@
 # Plan: módulo de conduces completo y funcional
 
 - **Fecha:** 2026-12-11
-- **Estado:** propuesto (sin código; esperando respuestas de la Fase 0)
+- **Estado:** Fases 1 a 6 implementadas en PR apilados (#256, #259, #260, #261, #262, #263), pendientes de fusión; la Fase 0 sigue esperando respuestas del negocio. Ver la sección 6 para las desviaciones del diseño.
 - **Origen:** investigación del código, el esquema de base de datos y los documentos del proyecto. No se abrió el sistema en pantalla; lo marcado «a confirmar» hay que probarlo.
 - **Reglas del repo que aplican a todas las fases:** ver `AGENTS.md`. En particular: RLS por `dealer_id`; `EXECUTE` explícito en cada RPC nuevo; mutaciones con Server Actions + `withPermission` + `useActionState`/`useToastAction` (sin React Hook Form); `DataTable` recibe columnas con callbacks desde un wrapper cliente; tipos nuevos de RPC a mano en `packages/database/src/database.types.ts` (no correr `db:gen-types`); migraciones solo por CI, nunca SQL remoto directo; ramas `feature/*` desde `develop`.
 
@@ -144,3 +144,48 @@ Respondidas por los documentos: el conduce de entrega y de recepción usan el fo
 6. ¿Cuánto tiempo puede estar fuera un carro antes de considerarse atrasado?
 7. ¿El conduce de vehículo en proceso de venta se usa de verdad?
 8. ¿Los conduces los puede ver todo el personal o solo ventas y gerencia?
+
+## 6. Estado de la implementación y desviaciones del diseño
+
+Actualizado el 2026-12-11. Las Fases 1 a 6 se construyeron en ramas apiladas, cada una con su PR hacia `develop` (Fase 1 #256, Fase 2 #259, Fase 3 #260, Fase 4 #261, Fase 5 #262, Fase 6 #263). Orden de fusión: #256 → #259 → #260 → #261 → #262 → #263. La Fase 0 sigue sin respuestas del negocio; lo construido usa los valores provisionales que se indican abajo. Este documento conserva el plan original (secciones 1 a 5) y esta sección registra en qué se apartó la implementación.
+
+### 6.1 Resumen por fase
+| Fase | PR | Resultado |
+| :--- | :--- | :--- |
+| 1 | #256 | Validaciones y auditoría en altas y retornos; una sola salida abierta por vehículo; motivos en español; aviso «Fuera desde…» en la ficha. |
+| 2 | #259 | Número `CD-AAAA-NNNN`, kilometraje y combustible de salida y de regreso, licencia del chofer, regreso esperado y anulación con motivo. |
+| 3 | #260 | Módulo `/conduces` con lista, detalle, filtros y alta; entrada en el menú y regla de acceso; historial en la ficha del vehículo. |
+| 4 | #261 | PDF imprimible con el formato del `CONDUCE (5).docx` original y subida del conduce firmado (bucket privado `conduce-signed`). |
+| 5 | #262 | Conduce de entrega enlazado a la venta (`sale_order_id`), cierre al autorizar la entrega y datos reales de la entrega en el PDF. |
+| 6 | #263 | Reporte `/reports/conduces` con exportación CSV, alerta diaria de conduces atrasados y documentación. |
+
+### 6.2 Desviaciones respecto al plan
+1. **Se extendió `vehicle_exits`; no se creó `vehicle_conduces`.** El plan proponía una tabla nueva con migración de datos y vista de compatibilidad (Fase 2). Se agregaron columnas a la tabla existente: no hay migración a otra tabla ni doble fuente de verdad. Las filas existentes se numeran en la propia migración, por orden de salida dentro de cada dealer y año.
+2. **Sin `kind` ni `status` guardados.** Los motivos siguen siendo tres (`test_drive`, `delivery`, `external`). El estado (Fuera, Atrasado, Devuelto, Anulado, Entregado) se calcula con `vehicleExitState` a partir de las columnas: anulado si hay `voided_at`; devuelto si hay `returned_at` (entregado si además tiene `sale_order_id`); atrasado si sigue abierto y pasó `expected_return_at`; no hay enum nuevo ni cambia `vehicle_status`, como recomendaba la Fase 0.
+3. **«Firmado» es una marca aparte, no un estado.** Se guarda `signed_at` y la ruta del archivo; un conduce puede estar firmado y seguir fuera. El reporte lo filtra como «Sin firma».
+4. **Triggers y Server Actions en lugar de RPCs.** Las reglas de integridad viven en triggers `vehicle_exits_guard_*` (con `EXECUTE` revocado a `public`, `anon` y `authenticated`, como exige la prueba `function_privileges`) y las mutaciones en Server Actions con `withPermission`. La única función RPC tocada es `authorize_sale_delivery`, que ahora cierra el conduce vinculado.
+5. **Una sola salida abierta con trigger, no con índice único parcial** (Fase 1). El trigger solo valida las altas nuevas, así que no falla si en producción hay salidas abiertas duplicadas.
+6. **Permiso del módulo compartido con inventario.** `/conduces` cuelga del módulo `inventory` (`inventory: ["/inventory", "/conduces"]` en `module-access-path.ts`); no tiene permiso propio. Es la respuesta provisional a la pregunta 8.
+7. **Un solo PDF, no uno por tipo** (Fase 4). Se reproduce el formulario original, que ya sirve para entrega, devolución y «otros»; no existe papel del negocio para pruebas de manejo ni traslados.
+8. **Un conduce de entrega por venta** (Fase 5). Se crea desde la ficha de la venta; un índice único impide un segundo conduce vinculado a la misma orden y solo el motivo `delivery` puede llevar `sale_order_id`; al autorizar la entrega queda «Entregado».
+9. **Reportes de historial por vehículo y por cliente sin reporte propio** (Fase 6). El reporte `conduces` filtra por «VIN o stock» y por cliente, y el historial por vehículo ya está en su ficha. El aviso de atrasados en la lista lo cubre el contador «Atrasados» de `/conduces` (Fase 3) más la alerta diaria.
+10. **Sin capítulo de guía de usuario:** el repo no tiene guía de usuario donde agregarlo. Se actualizaron `docs/estado-del-proyecto-autiva.md` y `docs/documento-funcional-tecnico.md`.
+
+### 6.3 Valores provisionales (pendientes de la Fase 0)
+- Numeración `CD-AAAA-NNNN` por dealer y año (pregunta 4).
+- Un conduce se considera atrasado cuando pasa su `expected_return_at`; no hay plazo máximo por defecto (pregunta 6).
+- La cláusula de riesgos del PDF es la del original, tal cual; puede no aplicar a una prueba de manejo.
+
+### 6.4 Diferido (no construido)
+- Cliente seleccionable desde `customers` (hoy es texto libre) y `customer_id`.
+- Checklist estructurado de accesorios (`vehicle_conduce_items`) y daños.
+- Sucursal de origen y destino, autorizador (`authorized_by`) y fotos.
+- Eventos en el seguimiento del vehículo al salir y al volver.
+- Conduce del vehículo recibido (`trade-in`) y plantilla «en proceso de venta».
+- Que las plantillas legales (`conduce_vehiculo.md` y afines) muestren accesorios, llaves y kilometraje reales: requiere una versión nueva aprobada de la plantilla.
+- Datos de conduces en `seed-demo.mjs`.
+
+### 6.5 Sin verificar
+- Revisión en navegador de `/conduces` y `/reports/conduces`.
+- Aspecto del PDF impreso.
+- Subida del conduce firmado contra Storage real.
