@@ -30,6 +30,16 @@ describe("canAccessPath", () => {
     expect(canAccessPath("sales", "/impuestos-demo")).toBe(true);
   });
 
+  it("Conduces comparte el permiso del módulo de inventario", () => {
+    for (const path of ["/conduces", "/conduces/abc"]) {
+      expect(canAccessPath("owner", path)).toBe(true);
+      expect(canAccessPath("viewer", path)).toBe(true);
+      for (const role of ["sales", "finance", "service", "mechanic", "manager"] as const) {
+        expect(canAccessPath(role, path)).toBe(canAccessPath(role, "/inventory"));
+      }
+    }
+  });
+
   it("cubre subrutas y no confunde prefijos parecidos", () => {
     expect(canAccessPath("finance", "/users/invitations")).toBe(false);
     expect(canAccessPath("sales", "/settings-backup")).toBe(true);
