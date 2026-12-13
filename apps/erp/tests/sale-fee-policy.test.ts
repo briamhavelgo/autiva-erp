@@ -485,6 +485,67 @@ describe("sale fee policy at order creation", () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
+  describe("tasa de cambio: fecha y fuente", () => {
+    const usdForm = (overrides: Record<string, string> = {}) => baseForm({
+      sale_currency: "USD",
+      sale_price: "20000",
+      tasa_cambio: "60.5",
+      sale_type: "financed",
+      down_payment: "0",
+      dealer_financed_amount: "0",
+      term_months: "12",
+      ...overrides
+    });
+
+    it("exige la fuente de la tasa en ventas en USD", async () => {
+      const result = await createSaleOrderAction({}, usdForm({ tasa_cambio_fecha: "2020-01-15" }));
+      expect(result).toEqual({ error: "Indica la fuente de la tasa de cambio: Banco Central, tasa del vehículo o manual." });
+      expect(mocks.rpc).not.toHaveBeenCalled();
+    });
+
+    it("exige la fecha de la tasa en ventas en USD", async () => {
+      const result = await createSaleOrderAction({}, usdForm({ tasa_cambio_fuente: "manual" }));
+      expect(result).toEqual({ error: "Indica la fecha a la que corresponde la tasa de cambio." });
+      expect(mocks.rpc).not.toHaveBeenCalled();
+    });
+
+    it("rechaza una fuente desconocida y una fecha futura", async () => {
+      const unknownSource = await createSaleOrderAction({}, usdForm({ tasa_cambio_fecha: "2020-01-15", tasa_cambio_fuente: "inventada" }));
+      expect(unknownSource).toMatchObject({ error: expect.any(String) });
+      const future = await createSaleOrderAction({}, usdForm({ tasa_cambio_fecha: "2099-01-01", tasa_cambio_fuente: "manual" }));
+      expect(future).toEqual({ error: "La fecha de la tasa de cambio no puede ser futura." });
+      expect(mocks.rpc).not.toHaveBeenCalled();
+    });
+
+    it("guarda tasa, fecha y fuente en la orden de una venta en USD", async () => {
+      await expect(createSaleOrderAction({}, usdForm({ tasa_cambio_fecha: "2020-01-15", tasa_cambio_fuente: "banco_central" })))
+        .rejects.toMatchObject({ digest: "NEXT_REDIRECT" });
+      expect(mocks.rpc).toHaveBeenCalledWith("create_sale_order_with_initial_payment_and_fees", expect.objectContaining({
+        p_order: expect.objectContaining({
+          sale_currency: "USD",
+          exchange_rate: 60.5,
+          exchange_rate_date: "2020-01-15",
+          exchange_rate_source: "banco_central"
+        })
+      }));
+    });
+
+    it("no guarda fecha ni fuente en una venta en DOP, aunque conserve la tasa del CIF", async () => {
+      await expect(createSaleOrderAction({}, baseForm({
+        sale_type: "financed",
+        down_payment: "0",
+        dealer_financed_amount: "0",
+        term_months: "12",
+        tasa_cambio: "60.5",
+        tasa_cambio_fecha: "2020-01-15",
+        tasa_cambio_fuente: "manual"
+      }))).rejects.toMatchObject({ digest: "NEXT_REDIRECT" });
+      expect(mocks.rpc).toHaveBeenCalledWith("create_sale_order_with_initial_payment_and_fees", expect.objectContaining({
+        p_order: expect.objectContaining({ sale_currency: "DOP", exchange_rate: 60.5, exchange_rate_date: null, exchange_rate_source: null })
+      }));
+    });
+  });
+
   it.each([
     ["unmapped", "trade_in", null, "available"],
     ["excluded", "consignment", "excluded", "consigned"],
