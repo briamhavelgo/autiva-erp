@@ -1,7 +1,7 @@
 ﻿create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(49);
+select plan(54);
 
 insert into public.dealers (id, name, slug, status)
 values ('c3600000-0000-4000-8000-000000000001', 'C36 Dealer', 'c36-dealer', 'active');
@@ -528,6 +528,89 @@ select lives_ok(
   )$$,
   'acepta base DOP parcial calculada con FX histórico del asiento, no con el FX del componente'
 );
+insert into public.vehicle_cost_components (
+  id, dealer_id, vehicle_id, concept, amount, currency, base_amount, exchange_rate, capitalization, validation_status
+) values (
+  'c3600000-0000-4000-8000-000000000542', 'c3600000-0000-4000-8000-000000000001',
+  'c3600000-0000-4000-8000-000000000402', 'other', 1, 'USD', 60, 60, 'exclude', 'pending'
+);
+select lives_ok(
+  $$select public.validate_vehicle_cost_component(
+    'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
+    'c3600000-0000-4000-8000-000000000542', 'c3600000-0000-4000-8000-000000000402',
+    'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000423', true
+  )$$,
+  'vincula una factura 606 válida a un componente exclude sin crear asiento propio'
+);
+reset role;
+select ok(
+  exists (
+    select 1
+    from private.vehicle_cost_supplier_document_allocations a
+    where a.dealer_id = 'c3600000-0000-4000-8000-000000000001'
+      and a.component_id = 'c3600000-0000-4000-8000-000000000542'
+      and a.document_id = 'c3600000-0000-4000-8000-000000000423'
+      and a.amount = 1 and a.currency = 'USD' and a.base_amount = 60
+  ),
+  'la validación exclude registra el marcador histórico exacto de su vínculo persistido'
+);
+set local role service_role;
+select ok(
+  exists (
+    select 1
+    from public.list_eligible_vehicle_cost_supplier_documents(
+      'c3600000-0000-4000-8000-000000000001',
+      'c3600000-0000-4000-8000-000000000542'
+    ) option
+    where option.document_id = 'c3600000-0000-4000-8000-000000000423'
+      and option.ncf = 'B0100001937'
+      and option.historical_base = 1000
+      and option.allocated_amount = 100
+      and option.available_amount = 900
+  ),
+  'el selector recupera como opción exacta la 606 persistida en costo exclude'
+);
+insert into public.vehicle_cost_components (
+  id, dealer_id, vehicle_id, concept, amount, currency, base_amount, exchange_rate, capitalization, validation_status
+) values (
+  'c3600000-0000-4000-8000-000000000543', 'c3600000-0000-4000-8000-000000000001',
+  'c3600000-0000-4000-8000-000000000402', 'other', 1, 'USD', 60, 60, 'exclude', 'pending'
+);
+select lives_ok(
+  $$select public.validate_vehicle_cost_component(
+    'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
+    'c3600000-0000-4000-8000-000000000543', 'c3600000-0000-4000-8000-000000000402',
+    'accounts_payable', null, null, null, true
+  )$$,
+  'valida un componente exclude sin factura vinculada'
+);
+reset role;
+select ok(
+  exists (
+    select 1
+    from public.vehicle_cost_components c
+    where c.id = 'c3600000-0000-4000-8000-000000000543'
+      and c.validation_status = 'validated'
+      and c.accounting_status = 'excluded'
+      and c.supplier_tax_document_id is null
+      and c.journal_entry_id is null
+  )
+  and not exists (
+    select 1
+    from private.vehicle_cost_supplier_document_allocations a
+    where a.dealer_id = 'c3600000-0000-4000-8000-000000000001'
+      and a.component_id = 'c3600000-0000-4000-8000-000000000543'
+  )
+  and not exists (
+    select 1
+    from public.accounting_event_outbox o
+    where o.dealer_id = 'c3600000-0000-4000-8000-000000000001'
+      and o.source_type = 'vehicle_cost_component'
+      and o.source_id = 'c3600000-0000-4000-8000-000000000543'
+  ),
+  'exclude sin factura no crea marcador ni asiento/outbox propio'
+);
+set local role service_role;
 select throws_ok(
   $throws$
   do $assert$
