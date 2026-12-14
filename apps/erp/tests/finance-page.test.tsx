@@ -271,7 +271,7 @@ describe("FinancePage regressions", () => {
     };
     createSupabaseServerClientMock.mockResolvedValue({ from, rpc });
 
-    const html = renderToStaticMarkup(await FinancePage());
+    const html = renderToStaticMarkup(await FinancePage({}));
 
     expect(recorded.filter(({ table, op }) => table === "supplier_tax_documents" && op === "range").map(({ range }) => range))
       .toEqual([[0, 999], [1000, 1999]]);
@@ -297,7 +297,7 @@ describe("FinancePage regressions", () => {
       balances: () => [{ note_id: "note-1", amount: 100, applied_amount: 0, available_amount: 100 }]
     });
 
-    const html = renderToStaticMarkup(await FinancePage());
+    const html = renderToStaticMarkup(await FinancePage({}));
 
     expect(html).not.toContain("B04000000001");
     expect(rpc).not.toHaveBeenCalledWith("get_supplier_credit_note_balances", expect.anything());
@@ -306,7 +306,7 @@ describe("FinancePage regressions", () => {
   it("rejects a null credit-note page instead of treating it as empty", async () => {
     mockFinanceData({ notes: [], noteDataNull: true, balances: () => [] });
 
-    await expect(FinancePage()).rejects.toThrow(/notas de crédito/i);
+    await expect(FinancePage({})).rejects.toThrow(/notas de crédito/i);
   });
 
   it("rejects a balance batch missing a requested note", async () => {
@@ -323,7 +323,7 @@ describe("FinancePage regressions", () => {
       }]
     });
 
-    await expect(FinancePage()).rejects.toThrow(/saldos.*inténtalo de nuevo/i);
+    await expect(FinancePage({})).rejects.toThrow(/saldos.*inténtalo de nuevo/i);
   });
 
   it("muestra el aviso de tope con 1,001 CxC, filtra por dealer_id y lee más de 20,000 cuotas sin cortar saldos", async () => {
@@ -353,7 +353,7 @@ describe("FinancePage regressions", () => {
     const { client, recordedFilters } = createFinanceSupabaseMock({ receivables, amortizations });
     createSupabaseServerClientMock.mockResolvedValue(client);
 
-    const html = renderToStaticMarkup(await FinancePage());
+    const html = renderToStaticMarkup(await FinancePage({}));
 
     expect(html).toContain("Se muestran los 1,000 cuentas por cobrar más recientes");
     expect(recordedFilters).toContainEqual({ table: "receivables", op: "eq", column: "dealer_id", value: "dealer-1" });
@@ -391,7 +391,7 @@ describe("FinancePage regressions", () => {
     });
     createSupabaseServerClientMock.mockResolvedValue(client);
 
-    await expect(FinancePage()).rejects.toThrow("amortizations late page error");
+    await expect(FinancePage({})).rejects.toThrow("amortizations late page error");
   });
 
   it("falla explícitamente si una página de cuentas por cobrar devuelve null sin error", async () => {
@@ -413,6 +413,6 @@ describe("FinancePage regressions", () => {
     });
     createSupabaseServerClientMock.mockResolvedValue(client);
 
-    await expect(FinancePage()).rejects.toThrow("No se pudo completar la lectura paginada");
+    await expect(FinancePage({})).rejects.toThrow("No se pudo completar la lectura paginada");
   });
 });
