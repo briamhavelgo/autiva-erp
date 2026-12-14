@@ -9159,6 +9159,28 @@ export type Database = {
           vin: string
         }[]
       }
+      get_vehicle_inventory_gl_reconciliation_as_of_date: {
+        Args: { p_cut_date: string; p_dealer_id: string }
+        Returns: {
+          account_code: string
+          account_id: string
+          account_name: string
+          base_credit: string
+          base_debit: string
+          description: string
+          entry_date: string
+          entry_id: string
+          journal_line_id: string
+          make: string | null
+          model: string | null
+          reversal_of: string | null
+          source_id: string | null
+          source_type: string | null
+          stock_no: string | null
+          vehicle_id: string | null
+          vin: string | null
+        }[]
+      }
       validate_vehicle_cost_component: {
         Args: {
           p_actor_id: string
