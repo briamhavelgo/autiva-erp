@@ -66,6 +66,8 @@ import {
   cloneJournalEntryAction,
   deleteJournalEntryAction,
   postJournalEntryAction,
+  previewAccountingYearCloseAction,
+  closeAccountingYearAction,
   recoverFailedAccountingEventsAction,
   reopenAccountingPeriodAction,
   retryAccountingEventAction,
@@ -74,6 +76,7 @@ import {
   updateJournalEntryAction,
   updateAccountingAccountAction
 } from "@/app/(dashboard)/accounting/actions";
+import { saveYearCloseResultAccountAction } from "@/app/(dashboard)/accounting/settings/actions";
 
 const accountA = "e6111111-1111-4111-8111-000000000101";
 const accountB = "e6111111-1111-4111-8111-000000000102";
@@ -227,6 +230,117 @@ describe("accounting actions", () => {
     const result = await updateAccountingAccountAction({}, form({ account_id: accountA, name: "Nueva" }));
     expect(result).toEqual({ error: "Acceso denegado. No tienes permisos para este módulo." });
     expect(mocks.adminFrom).not.toHaveBeenCalled();
+  });
+
+  describe("cierre anual", () => {
+    const dealerId = "e6111111-1111-4111-8111-000000000001";
+    const actorId = "e6111111-1111-4111-8111-000000000901";
+    const inputFor = (closing: boolean) => form({
+      fiscal_year: "2026",
+      result_account_id: accountA,
+      ...(closing ? { expected_result_account_id: accountA } : {}),
+      ...(closing ? { reason: "Cierre" } : {})
+    });
+
+    function setActor(profile: { dealer_id: string; is_active: boolean; role: string } | null) {
+      mocks.adminFrom.mockImplementation((table: string) =>
+        table === "profiles"
+          ? tableMock(() => ({ data: profile, error: null }))
+          : tableMock(() => ({ data: null, error: null }))
+      );
+    }
+
+    it.each([
+      ["preview", previewAccountingYearCloseAction, inputFor(false)],
+      ["ejecución", closeAccountingYearAction, inputFor(true)]
+    ] as const)("rechaza actor inactivo antes del RPC admin en %s", async (_label, action, input) => {
+      setActor({ dealer_id: dealerId, is_active: false, role: "owner" });
+
+      await expect(action({}, input)).resolves.toMatchObject({ error: expect.any(String) });
+
+      expect(mocks.adminRpc).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["preview", previewAccountingYearCloseAction, inputFor(false)],
+      ["ejecución", closeAccountingYearAction, inputFor(true)]
+    ] as const)("rechaza actor de otro dealer antes del RPC admin en %s", async (_label, action, input) => {
+      setActor({ dealer_id: "e6111111-1111-4111-8111-000000000002", is_active: true, role: "owner" });
+
+      await expect(action({}, input)).resolves.toMatchObject({ error: expect.any(String) });
+
+      expect(mocks.adminRpc).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["preview", previewAccountingYearCloseAction, inputFor(false)],
+      ["ejecución", closeAccountingYearAction, inputFor(true)]
+    ] as const)("conserva el permiso finance antes del RPC admin en %s", async (_label, action, input) => {
+      mocks.permissionAllowed = false;
+
+      await expect(action({}, input)).resolves.toEqual({ error: "Acceso denegado. No tienes permisos para este módulo." });
+
+      expect(mocks.adminRpc).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["preview", previewAccountingYearCloseAction, inputFor(false)],
+      ["ejecución", closeAccountingYearAction, inputFor(true)]
+    ] as const)("permite actor finance activo del dealer en %s", async (_label, action, input) => {
+      setActor({ dealer_id: dealerId, is_active: true, role: "owner" });
+
+      await action({}, input);
+
+      expect(mocks.adminRpc).toHaveBeenCalled();
+      expect(mocks.adminRpc.mock.calls[0]?.[0]).toBe(
+        _label === "preview" ? "preview_accounting_year_close" : "close_accounting_year"
+      );
+      expect(mocks.adminRpc).toHaveBeenCalledWith(
+        _label === "preview" ? "preview_accounting_year_close" : "close_accounting_year",
+        _label === "preview"
+          ? { p_dealer_id: dealerId, p_fiscal_year: 2026 }
+          : {
+              p_dealer_id: dealerId,
+              p_year: 2026,
+              p_reason: "Cierre",
+              p_actor_id: actorId,
+              p_close_open_periods: false,
+              p_expected_result_account_id: accountA
+            }
+      );
+      expect(dealerId).toBe("e6111111-1111-4111-8111-000000000001");
+      expect(actorId).toBe("e6111111-1111-4111-8111-000000000901");
+    });
+
+    it("no ejecuta el cierre sin UUID de cuenta esperado del preview", async () => {
+      setActor({ dealer_id: dealerId, is_active: true, role: "owner" });
+
+      await expect(closeAccountingYearAction({}, form({ fiscal_year: "2026", reason: "Cierre" })))
+        .resolves.toMatchObject({ error: expect.stringContaining("vista previa") });
+
+      expect(mocks.adminRpc).not.toHaveBeenCalled();
+    });
+  });
+
+  it("guarda la cuenta configurada usando el dealer de sesión y la RPC de settings", async () => {
+    mocks.adminFrom.mockImplementation((table: string) =>
+      table === "profiles"
+        ? tableMock(() => ({
+            data: { dealer_id: "e6111111-1111-4111-8111-000000000001", is_active: true },
+            error: null
+          }))
+        : tableMock(() => ({ data: null, error: null }))
+    );
+
+    await expect(saveYearCloseResultAccountAction({}, form({
+      account_id: accountA,
+      dealer_id: "e6111111-1111-4111-8111-000000000002"
+    }))).resolves.toEqual({ success: "Cuenta operativa del cierre anual guardada." });
+
+    expect(mocks.adminRpc).toHaveBeenCalledWith("set_dealer_year_close_result_account", {
+      p_dealer_id: "e6111111-1111-4111-8111-000000000001",
+      p_account_id: accountA
+    });
   });
 
   it("rechaza una cuenta padre de otro dealer al actualizar", async () => {

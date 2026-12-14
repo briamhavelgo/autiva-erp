@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { fmtDate } from "@/lib/format";
-import { activateAccountingProfileAction, saveAccountingProfileAction } from "./actions";
+import { activateAccountingProfileAction, saveAccountingProfileAction, saveYearCloseResultAccountAction } from "./actions";
 
 export interface AccountingProfile {
   id: string;
@@ -40,17 +40,24 @@ export function AccountingProfileForm({
   initial,
   active,
   history,
+  resultAccountOptions,
+  resultAccountId,
   canEdit,
-  canApprove
+  canApprove,
+  canEditYearCloseAccount
 }: {
   initial: AccountingProfile | null;
   active: AccountingProfile | null;
   history: AccountingProfile[];
+  resultAccountOptions: Array<{ id: string; code: string; name: string }>;
+  resultAccountId: string | null;
   canEdit: boolean;
   canApprove: boolean;
+  canEditYearCloseAccount: boolean;
 }) {
   const [saveState, saveAction, saving] = useActionState(saveAccountingProfileAction, {});
   const [activateState, activateAction, activating] = useActionState(activateAccountingProfileAction, {});
+  const [resultAccountState, resultAccountAction, savingResultAccount] = useActionState(saveYearCloseResultAccountAction, {});
   const [frameworkCode, setFrameworkCode] = useState(initial?.framework_code ?? "niif_pymes");
   const [frameworkName, setFrameworkName] = useState(initial?.framework_name ?? "NIIF para Pymes");
   const today = new Date().toISOString().slice(0, 10);
@@ -195,6 +202,32 @@ export function AccountingProfileForm({
           </CardContent>
         </Card>
       ) : null}
+
+      <Card>
+        <CardHeader><CardTitle>Cuenta operativa para el cierre anual</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-muted-foreground">El cierre anual usa esta selección guardada; si no hay una cuenta configurada, no se podrá ejecutar.</p>
+          <form action={resultAccountAction} className="flex flex-wrap items-end gap-3">
+            <div className="min-w-64 space-y-2">
+              <Label htmlFor="year-close-result-account">Cuenta de resultado acumulado</Label>
+              <Select name="account_id" defaultValue={resultAccountId ?? "unset"}>
+                <SelectTrigger id="year-close-result-account"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="unset">Sin seleccionar</SelectItem>
+                  {resultAccountOptions.map((account) => (
+                    <SelectItem key={account.id} value={account.id}>{account.code} · {account.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {canEditYearCloseAccount
+              ? <Button type="submit" size="sm" disabled={savingResultAccount}>{savingResultAccount ? "Guardando..." : "Guardar cuenta"}</Button>
+              : <p className="text-sm text-muted-foreground">Tu rol solo permite consultar la cuenta configurada.</p>}
+            {resultAccountState.error ? <p className="text-sm text-destructive">{resultAccountState.error}</p> : null}
+            {resultAccountState.success ? <p className="text-sm text-muted-foreground">{resultAccountState.success}</p> : null}
+          </form>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader><CardTitle>Historial de versiones</CardTitle></CardHeader>

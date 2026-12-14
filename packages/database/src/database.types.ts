@@ -203,6 +203,39 @@ export type Database = {
           },
         ]
       }
+      dealer_accounting_settings: {
+        Row: {
+          dealer_id: string
+          default_result_account_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          dealer_id: string
+          default_result_account_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          dealer_id?: string
+          default_result_account_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dealer_accounting_settings_account_fkey"
+            columns: ["dealer_id", "default_result_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounting_accounts"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "dealer_accounting_settings_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: true
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       accounting_accounts: {
         Row: {
           cash_flow_category: string
@@ -9380,16 +9413,24 @@ export type Database = {
         }
         Returns: string
       }
+      set_dealer_year_close_result_account: {
+        Args: { p_dealer_id: string; p_account_id: string | null }
+        Returns: undefined
+      }
       close_accounting_year: {
         Args: {
           p_dealer_id: string
           p_year: number
-          p_result_account_id: string
+          p_expected_result_account_id: string
           p_reason: string
           p_actor_id?: string | null
           p_close_open_periods?: boolean
         }
         Returns: string
+      }
+      preview_accounting_year_close: {
+        Args: { p_dealer_id: string; p_fiscal_year: number }
+        Returns: Json
       }
       generate_fiscal_year_periods: {
         Args: {
@@ -9399,14 +9440,6 @@ export type Database = {
           p_include_adjustment?: boolean
         }
         Returns: number
-      }
-      preview_accounting_year_close: {
-        Args: {
-          p_dealer_id: string
-          p_fiscal_year: number
-          p_result_account_id: string
-        }
-        Returns: Json
       }
       import_accounting_accounts: { Args: { p_dealer_id: string; p_rows: Json }; Returns: number }
       post_journal_entry: { Args: { p_entry_id: string }; Returns: string }

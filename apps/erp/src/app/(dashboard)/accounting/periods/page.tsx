@@ -5,6 +5,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { canEditModule, canViewModule } from "@/lib/permissions";
+import { loadYearCloseResultAccountOptions } from "@/lib/accounting-year-close-options";
 import { PeriodsClient } from "./periods-client";
 
 export default async function AccountingPeriodsPage() {
@@ -13,7 +14,7 @@ export default async function AccountingPeriodsPage() {
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: periods }, { data: equityAccounts }, { data: activeProfile }, { data: costCenters }] = await Promise.all([
+  const [{ data: periods }, { data: activeProfile }, { data: costCenters }, { data: setting }, resultAccountOptions] = await Promise.all([
     supabase
       .from("accounting_periods")
       .select("id, name, starts_on, ends_on, status, is_adjustment, closed_at, close_reason, reopen_reason, scheduled_open_on, scheduled_close_on")
@@ -21,16 +22,8 @@ export default async function AccountingPeriodsPage() {
       .order("starts_on", { ascending: false })
       .order("is_adjustment", { ascending: false }),
     supabase
-      .from("accounting_accounts")
-      .select("id, code, name")
-      .eq("dealer_id", dealerId)
-      .eq("type", "equity")
-      .eq("is_active", true)
-      .eq("is_postable", true)
-      .order("code"),
-    supabase
       .from("dealer_accounting_profiles")
-      .select("fiscal_year_start_month, base_currency, default_result_account_id")
+      .select("fiscal_year_start_month, base_currency")
       .eq("dealer_id", dealerId)
       .eq("status", "active")
       .maybeSingle(),
@@ -38,8 +31,11 @@ export default async function AccountingPeriodsPage() {
       .from("cost_centers")
       .select("id, name, budget, currency, is_active")
       .eq("dealer_id", dealerId)
-      .order("name")
+      .order("name"),
+    supabase.from("dealer_accounting_settings").select("default_result_account_id").eq("dealer_id", dealerId).maybeSingle(),
+    loadYearCloseResultAccountOptions(supabase, dealerId)
   ]);
+  const configuredResultAccount = resultAccountOptions.find((account) => account.id === setting?.default_result_account_id) ?? null;
 
   return (
     <div className="space-y-6">
@@ -54,11 +50,10 @@ export default async function AccountingPeriodsPage() {
       </div>
       <PeriodsClient
         periods={periods ?? []}
-        equityAccounts={equityAccounts ?? []}
+        configuredResultAccount={configuredResultAccount}
         costCenters={costCenters ?? []}
         fiscalYearStartMonth={activeProfile?.fiscal_year_start_month ?? 1}
         baseCurrency={activeProfile?.base_currency ?? "DOP"}
-        defaultResultAccountId={activeProfile?.default_result_account_id ?? null}
         canEdit={canEditModule(session.profile.role, "finance")}
       />
     </div>
