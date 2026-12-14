@@ -117,6 +117,59 @@ describe("buildBankReconciliationSummary", () => {
     expect(buildBankReconciliationSummary(input, "2026-11-15").statementBalanceCents).toBe(22_200);
   });
 
+  it("uses the balance from the latest discarded line without classifying its transaction as matched", () => {
+    const input = fixture();
+    input.statementLines = [
+      {
+        id: "eligible", postedOn: "2026-11-10", lineNo: 1, balanceCents: 12_000,
+        status: "matched", matchedTransactionId: "income"
+      },
+      {
+        id: "discarded", postedOn: "2026-11-15", lineNo: 1, balanceCents: 13_000,
+        status: "discarded", matchedTransactionId: "expense"
+      }
+    ];
+
+    const result = buildBankReconciliationSummary(input, "2026-11-15");
+
+    expect(result.statementBalanceCents).toBe(13_000);
+    expect(result.classifications.get("expense")).toBe("sin vínculo");
+  });
+
+  it("uses the latest eligible prior balance when a later statement line was reversed without changing classification", () => {
+    const input = fixture();
+    input.statementLines = [
+      {
+        id: "eligible", postedOn: "2026-11-10", lineNo: 1, balanceCents: 12_000,
+        status: "matched", matchedTransactionId: "income"
+      },
+      {
+        id: "reversed", postedOn: "2026-11-15", lineNo: 1, balanceCents: 13_000,
+        status: "reversed", matchedTransactionId: "income"
+      }
+    ];
+
+    const result = buildBankReconciliationSummary(input, "2026-11-15");
+
+    expect(result.statementBalanceCents).toBe(12_000);
+    expect(result.classifications.get("income")).toBe("conciliada");
+  });
+
+  it("returns no statement balance when every balance line in range is reversed", () => {
+    const input = fixture();
+    input.statementLines = [
+      {
+        id: "reversed", postedOn: "2026-11-15", lineNo: 1, balanceCents: 13_000,
+        status: "reversed", matchedTransactionId: null
+      }
+    ];
+
+    const result = buildBankReconciliationSummary(input, "2026-11-15");
+
+    expect(result.statementBalanceCents).toBeNull();
+    expect(result.differenceCents).toBeNull();
+  });
+
   it("returns no statement balance or difference when no eligible balance exists", () => {
     const input = fixture();
     input.statementLines = [{ id: "no-balance", postedOn: "2026-11-15", lineNo: 1, balanceCents: null, status: "unmatched", matchedTransactionId: null }];

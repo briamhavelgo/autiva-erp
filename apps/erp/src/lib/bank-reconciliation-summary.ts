@@ -111,8 +111,9 @@ export function buildBankReconciliationSummary(
     ? input.reconciliation.statementBalanceCents
     : null;
   const latestLineBalance = [...input.statementLines]
-    .filter(({ postedOn, balanceCents }) =>
+    .filter(({ postedOn, balanceCents, status }) =>
       postedOn >= monthStart && postedOn <= cutoffDate && balanceCents !== null
+      && status !== "reversed"
     )
     .sort((a, b) =>
       b.postedOn.localeCompare(a.postedOn) || (b.importedAt ?? "").localeCompare(a.importedAt ?? "")
