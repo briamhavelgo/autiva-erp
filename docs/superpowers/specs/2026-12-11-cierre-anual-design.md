@@ -1,6 +1,6 @@
 # Diseño: cierre anual y período de ajuste
 
-**Fecha:** 2026-12-11  
+**Fecha:** 2026-12-11
 **Estado:** propuesta para aprobación humana; no es un plan de implementación.
 
 ## Intención y alcance
