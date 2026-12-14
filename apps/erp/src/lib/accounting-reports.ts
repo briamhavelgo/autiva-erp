@@ -130,6 +130,10 @@ export interface AccountingReportLine {
 export interface IncomeStatementRow {
   account: AccountingAccountMeta;
   amount: number;
+  classification?: {
+    label: string;
+    explanation: string;
+  };
 }
 
 export interface IncomeStatement {
@@ -181,6 +185,37 @@ function amount(centsValue: bigint): number {
   return Number(centsValue) / 100;
 }
 
+function expenseClassification(account: AccountingAccountMeta): {
+  isCostOfSales: boolean;
+  classification: NonNullable<IncomeStatementRow["classification"]>;
+} {
+  if (account.group_key === "cost") {
+    return {
+      isCostOfSales: true,
+      classification: {
+        label: "Costo de ventas · por grupo contable",
+        explanation: "La cuenta está asignada explícitamente a Costo de ventas (group_key=cost)."
+      }
+    };
+  }
+  if ((!account.group_key || account.group_key === "expense") && account.code.startsWith("51")) {
+    return {
+      isCostOfSales: true,
+      classification: {
+        label: "Costo de ventas · por código 51*",
+        explanation: "Entra por la regla de prefijo 51*; no está asignada explícitamente al grupo Costo de ventas."
+      }
+    };
+  }
+  return {
+    isCostOfSales: false,
+    classification: {
+      label: "Gasto operativo",
+      explanation: "No cumple la regla vigente de Costo de ventas."
+    }
+  };
+}
+
 function balances(accounts: AccountingAccountMeta[], lines: AccountingReportLine[]) {
   const byId = new Map(accounts.map((account) => [account.id, account]));
   const result = new Map<string, bigint>();
@@ -218,11 +253,10 @@ export function buildIncomeStatement(
     } else if (account.type === "expense") {
       const value = net;
       if (value !== 0n) {
-        expenses.push({ account, amount: amount(value) });
+        const { isCostOfSales, classification } = expenseClassification(account);
+        expenses.push({ account, amount: amount(value), classification });
         expenseTotal += value;
-        if (account.group_key === "cost" || (!account.group_key && account.code.startsWith("51")) || (account.group_key === "expense" && account.code.startsWith("51"))) {
-          costOfSales += value;
-        }
+        if (isCostOfSales) costOfSales += value;
       }
     }
   }
