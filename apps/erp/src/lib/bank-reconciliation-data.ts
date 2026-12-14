@@ -78,13 +78,32 @@ export async function loadBankReconciliationData({
   }
   const rawBridgeMatches = await Promise.all(splitIntoChunks(rawTransactions.map(({ id }) => id), 500).map((ids) =>
     readPaginatedRows((from, to) => supabase.from("bank_statement_line_matches")
-      .select("transaction_id, id")
+      .select("transaction_id, statement_line_id, id")
       .eq("dealer_id", dealerId)
       .in("transaction_id", ids)
       .order("transaction_id").order("id")
       .range(from, to), 1000, MAX_ROWS, { failOnIncomplete: true })
   ));
-  const bridgeMatchedTransactionIds = new Set(rawBridgeMatches.flat().map(({ transaction_id }) => transaction_id));
+  // Some bridge lines predate this month or have no direct transaction link.
+  // Read their posting dates without adding those lines to the balance input.
+  const bridgeRows = rawBridgeMatches.flat();
+  const bridgeLineIds = [...new Set(bridgeRows.map(({ statement_line_id }) => statement_line_id))];
+  const bridgeLines = await Promise.all(splitIntoChunks(bridgeLineIds, 500).map((ids) =>
+    readPaginatedRows((from, to) => supabase.from("bank_statement_lines")
+      .select("id, posted_on")
+      .eq("dealer_id", dealerId)
+      .eq("bank_account_id", bankAccountId)
+      .eq("status", "matched")
+      .in("id", ids)
+      .lte("posted_on", monthEnd)
+      .order("id")
+      .range(from, to), 1000, MAX_ROWS, { failOnIncomplete: true })
+  ));
+  const bridgePostingDates = new Map(bridgeLines.flat().map(({ id, posted_on }) => [id, posted_on]));
+  const bridgeMatches = bridgeRows.flatMap(({ transaction_id, statement_line_id }) => {
+    const postedOn = bridgePostingDates.get(statement_line_id);
+    return postedOn ? [{ transactionId: transaction_id, postedOn }] : [];
+  });
 
   const account: BankReconciliationAccount = {
     id: accountResult.data.id,
@@ -106,7 +125,7 @@ export async function loadBankReconciliationData({
     account,
     transactions,
     statementLines: [...statementLines.values()],
-    bridgeMatchedTransactionIds: [...bridgeMatchedTransactionIds],
+    bridgeMatches,
     reconciliation: reconciliationResult.data
       ? {
           cutoffDate: reconciliationResult.data.cutoff_date,

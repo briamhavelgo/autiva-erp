@@ -36,7 +36,7 @@ export type BankReconciliationSummaryInput = {
   account: BankReconciliationAccount;
   transactions: BankReconciliationTransaction[];
   statementLines: BankReconciliationStatementLine[];
-  bridgeMatchedTransactionIds: string[];
+  bridgeMatches: { transactionId: string; postedOn: string }[];
   reconciliation: { cutoffDate: string; statementBalanceCents: number | null } | null;
 };
 
@@ -93,11 +93,15 @@ export function buildBankReconciliationSummary(
 
   const classifications = classifyBankReconciliation(
     activeTransactions.map(({ id }) => id),
-    input.statementLines.map(({ matchedTransactionId, status }) => ({
-      matched_transaction_id: matchedTransactionId,
-      status
-    })),
-    new Set(input.bridgeMatchedTransactionIds)
+    input.statementLines
+      .filter(({ postedOn }) => postedOn <= cutoffDate)
+      .map(({ matchedTransactionId, status }) => ({
+        matched_transaction_id: matchedTransactionId,
+        status
+      })),
+    new Set(input.bridgeMatches
+      .filter(({ postedOn }) => postedOn <= cutoffDate)
+      .map(({ transactionId }) => transactionId))
   );
   const counts = summarizeBankReconciliation(
     monthlyTransactions.map(({ id }) => id),

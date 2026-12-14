@@ -21,7 +21,7 @@ function fixture(): BankReconciliationSummaryInput {
       { id: "voided", date: "2026-11-04", createdAt: "2026-11-04T10:00:00Z", type: "income", amount: 999, recordStatus: "voided" }
     ],
     statementLines: [],
-    bridgeMatchedTransactionIds: [],
+    bridgeMatches: [],
     reconciliation: null
   };
 }
@@ -76,6 +76,30 @@ describe("buildBankReconciliationSummary", () => {
     expect(result.classifications.get("income")).toBe("en conflicto");
     expect(result.classifications.get("expense")).toBe("conciliada");
     expect(result.counts).toEqual({ reconciledCount: 1, inTransit: 1, conflictCount: 1 });
+  });
+
+  it.each(["direct", "bridge"] as const)("uses the inclusive posting-date cutoff for %s matches", (linkType) => {
+    const input = fixture();
+    const withdrawal = {
+      id: "prior-withdrawal", date: "2026-10-31", createdAt: "2026-10-31T12:00:00Z",
+      type: "expense", amount: 100, recordStatus: "active"
+    };
+    input.transactions = [withdrawal];
+    input.statementLines = [{
+      id: "later-line", postedOn: "2026-11-20", lineNo: 1, balanceCents: null, status: "matched",
+      matchedTransactionId: linkType === "direct" ? withdrawal.id : null
+    }];
+    if (linkType === "bridge") input.bridgeMatches = [{ transactionId: withdrawal.id, postedOn: "2026-11-20" }];
+
+    const beforePosting = buildBankReconciliationSummary(input, "2026-11-15");
+    const onPosting = buildBankReconciliationSummary(input, "2026-11-20");
+
+    expect(beforePosting.classifications.get(withdrawal.id)).toBe("sin vínculo");
+    expect(beforePosting.priorInTransit).toEqual([withdrawal]);
+    expect(onPosting.classifications.get(withdrawal.id)).toBe("conciliada");
+    expect(onPosting.priorInTransit).toEqual([]);
+    expect(beforePosting.bookBalanceCents).toBe(0);
+    expect(onPosting.bookBalanceCents).toBe(beforePosting.bookBalanceCents);
   });
 
   it("returns stable movement and prior-transit ordering", () => {
@@ -221,6 +245,8 @@ function mockSupabase(tables: Record<string, { rows?: unknown[]; single?: unknow
             !Object.prototype.hasOwnProperty.call(row, column as PropertyKey)
             || (row as Record<string, unknown>)[column as string] === value
           )
+          && queryFilters.filter(([method, column]) => method === "in" && (column === "id" || column === "transaction_id"))
+            .every(([, column, ids]) => (ids as unknown[]).includes((row as Record<string, unknown>)[column as string]))
         );
         return { data: rows.slice(from, to + 1), error: result.error ?? null };
       };
@@ -263,7 +289,8 @@ describe("loadBankReconciliationData", () => {
     const supabase = mockSupabase({
       bank_accounts: { single: { id: "account-1", currency: "DOP", opening_balance_cents: 450 } },
       transactions: { rows: transactions },
-      bank_statement_line_matches: { rows: transactions.map(({ id }) => ({ transaction_id: id })) },
+      bank_statement_line_matches: { rows: transactions.map(({ id }) => ({ transaction_id: id, statement_line_id: id })) },
+      bank_statement_lines: { rows: transactions.map(({ id }) => ({ id, posted_on: "2026-11-01", status: "matched" })) },
       bank_reconciliations: { single: { cutoff_date: "2026-11-30", statement_balance_cents: 1234 } }
     });
     mocks.createSupabaseServerClient.mockResolvedValue(supabase);
@@ -275,11 +302,11 @@ describe("loadBankReconciliationData", () => {
     });
 
     expect(supabase.ranges.transactions).toBe(2);
-    expect(supabase.ranges.bank_statement_line_matches).toBe(6);
+    expect(supabase.ranges.bank_statement_line_matches).toBe(3);
     expect(supabase.filters.transactions).toContainEqual(["eq", "dealer_id", "dealer-1"]);
     expect(supabase.filters.transactions).toContainEqual(["eq", "bank_account_id", "account-1"]);
     expect(result.transactions).toHaveLength(1001);
-    expect(result.bridgeMatchedTransactionIds).toHaveLength(1001);
+    expect(result.bridgeMatches).toHaveLength(1001);
     expect(result.account).toEqual({ id: "account-1", currency: "DOP", openingBalanceCents: 450 });
     expect(result.reconciliation).toEqual({ cutoffDate: "2026-11-30", statementBalanceCents: 1234 });
   });
@@ -349,8 +376,15 @@ describe("loadBankReconciliationData", () => {
       bank_accounts: { single: { id: "account-1", currency: "DOP", opening_balance_cents: 0 } },
       transactions: { rows: transactions },
       bank_statement_line_matches: {
-        rows: Array.from({ length: 1001 }, (_, index) => ({ id: `match-${index}`, transaction_id: "tx-1" }))
-      }
+        rows: Array.from({ length: 1001 }, (_, index) => ({
+          id: `match-${index}`, transaction_id: "tx-1", statement_line_id: `line-${index}`
+        }))
+      },
+      bank_statement_lines: { rows: [
+        { id: "line-0", bank_account_id: "account-1", posted_on: "2026-11-20", status: "matched" },
+        { id: "line-1", bank_account_id: "account-2", posted_on: "2026-11-01", status: "matched" },
+        { id: "line-1000", bank_account_id: "account-1", posted_on: "2026-11-01", status: "reversed" }
+      ] }
     });
     mocks.createSupabaseServerClient.mockResolvedValue(supabase);
 
@@ -359,7 +393,10 @@ describe("loadBankReconciliationData", () => {
     });
 
     expect(supabase.ranges.bank_statement_line_matches).toBe(2);
-    expect(result.bridgeMatchedTransactionIds).toEqual(["tx-1"]);
+    expect(supabase.ranges.bank_statement_line_matches).toBe(2);
+    expect(result.bridgeMatches).toEqual([{ transactionId: "tx-1", postedOn: "2026-11-20" }]);
+    expect(buildBankReconciliationSummary(result, "2026-11-15").counts.reconciledCount).toBe(0);
+    expect(buildBankReconciliationSummary(result, "2026-11-20").counts.reconciledCount).toBe(1);
     expect(supabase.queries.bank_statement_line_matches?.some((query) =>
       query.some((filter) => filter[0] === "order" && filter[1] === "transaction_id")
       && query.some((filter) => filter[0] === "order" && filter[1] === "id")
