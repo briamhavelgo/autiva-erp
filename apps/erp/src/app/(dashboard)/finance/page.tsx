@@ -14,7 +14,7 @@ import { documentsForPayable } from "@/lib/supplier-payment";
 import { financeTabFromParam, summarizeOpenPayablesBySupplier } from "@/lib/supplier-open-payables";
 import type { PayableBatchOption } from "./finance-forms";
 
-export default async function FinancePage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
+export default async function FinancePage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const params = (await searchParams) ?? {};
   const session = await requireActiveDealer();
   const dealerId = session.profile.dealer_id!;
