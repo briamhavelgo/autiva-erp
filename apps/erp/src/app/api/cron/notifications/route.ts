@@ -15,7 +15,7 @@ import {
   type CrmReminder
 } from "@/lib/crm-reminders";
 import { certificateValidTo, type EcfReadinessInput } from "@/lib/ecf-readiness";
-import { purgeOrphanClaimAttachments } from "@/lib/claim-attachments-cleanup";
+import { purgeOrphanClaimAttachments, purgeOrphanCustomerAttachments } from "@/lib/claim-attachments-cleanup";
 import { CXC_STRICT_MAX_ROWS, readPaginatedRows } from "@/lib/read-paginated-rows";
 
 export const runtime = "nodejs";
@@ -464,8 +464,10 @@ export async function GET(request: NextRequest) {
   }
 
   let claimAttachmentsPurged = 0;
+  let customerAttachmentsPurged = 0;
   for (const dealer of (dealers ?? []) as DealerRow[]) {
     claimAttachmentsPurged += await purgeOrphanClaimAttachments(dealer.id);
+    customerAttachmentsPurged += await purgeOrphanCustomerAttachments(dealer.id);
   }
 
   // Reservas para dealers aliados: cierra las que vencieron y libera sus unidades. La base aplica la misma regla
@@ -483,7 +485,7 @@ export async function GET(request: NextRequest) {
   }
 
   return NextResponse.json({
-    date, period, dealers: dealers?.length ?? 0, alerts: created, emails, skipped, claimAttachmentsPurged, reservationsExpired,
+    date, period, dealers: dealers?.length ?? 0, alerts: created, emails, skipped, claimAttachmentsPurged, customerAttachmentsPurged, reservationsExpired,
     overdueInstallmentsMarked, receivablesDefaulted, cxcFailures
   });
 }

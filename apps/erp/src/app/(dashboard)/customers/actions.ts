@@ -136,6 +136,13 @@ export const deleteCustomerAction = withPermission("customers", async (formData:
     .eq("dealer_id", dealerId);
   if (claimsError) return { error: "No se pudo validar las referencias del cliente" };
   if ((claimsCount ?? 0) > 0) return { error: "No se puede eliminar: el cliente tiene reclamaciones post-venta registradas" };
+  const { count: attachmentsCount, error: attachmentsError } = await supabase
+    .from("customer_attachments")
+    .select("id", { count: "exact", head: true })
+    .eq("customer_id", customerId)
+    .eq("dealer_id", dealerId);
+  if (attachmentsError) return { error: "No se pudo validar las referencias del cliente" };
+  if ((attachmentsCount ?? 0) > 0) return { error: "No se puede eliminar: el cliente tiene documentos adjuntos; retíralos primero" };
   const { error } = await supabase.from("customers").delete().eq("id", customerId).eq("dealer_id", dealerId);
   if (error) {
     if (error.code === "23503") return { error: "No se puede eliminar: el cliente tiene registros vinculados (facturas, cobros o reclamaciones)" };

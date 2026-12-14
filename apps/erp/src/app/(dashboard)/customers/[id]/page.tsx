@@ -8,6 +8,7 @@ import { fmtDate, fmtMoney, formatCedula, formatPhone } from "@/lib/format";
 import { canEditModule, canViewModule } from "@/lib/permissions";
 import { CLAIM_CATEGORY_LABELS, CLAIM_STATUS_LABELS, CLAIM_STATUS_VARIANTS } from "@/lib/claims";
 import { StatusBadge } from "@/components/status-badge";
+import { CustomerAttachmentsSection } from "@/components/customer-attachments-section";
 import { VerifyDocumentsForm } from "./verify-documents-form";
 import { CustomerActions } from "./customer-actions";
 import { PostSaleForm } from "./post-sale-form";
@@ -215,6 +216,8 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
           </CardContent>
         </Card>
       ) : null}
+
+      <CustomerAttachmentsSection customerId={customer.id} role={session.profile.role} />
 
       {/* Expediente Único: Historial de Compras, Vehículos Adquiridos, Contratos Legales y Facturas NCF */}
       <Card>
