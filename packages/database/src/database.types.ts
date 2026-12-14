@@ -9181,6 +9181,10 @@ export type Database = {
           vin: string | null
         }[]
       }
+      get_vehicle_inventory_gl_reconciliation_payload_as_of_date: {
+        Args: { p_cut_date: string; p_dealer_id: string }
+        Returns: Json
+      }
       validate_vehicle_cost_component: {
         Args: {
           p_actor_id: string
