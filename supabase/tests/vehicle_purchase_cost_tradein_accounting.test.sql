@@ -1,7 +1,7 @@
 ﻿create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(40);
+select plan(49);
 
 insert into public.dealers (id, name, slug, status)
 values ('c3600000-0000-4000-8000-000000000001', 'C36 Dealer', 'c36-dealer', 'active');
@@ -262,6 +262,62 @@ select throws_ok(
 );
 delete from public.vehicle_cost_components
 where id = 'c3600000-0000-4000-8000-000000000513';
+
+create function pg_temp.vehicle_cost_supplier_selector_contract()
+returns table (rpc_exists boolean, only_exact_candidate boolean, exact_base_and_balance boolean)
+language plpgsql
+as $eligible_documents$
+declare
+  v_count bigint;
+  v_candidate record;
+begin
+  if to_regprocedure('public.list_eligible_vehicle_cost_supplier_documents(uuid,uuid)') is null then
+    return query select false, false, false;
+    return;
+  end if;
+
+  execute $query$
+    select count(*)
+    from public.list_eligible_vehicle_cost_supplier_documents(
+      'c3600000-0000-4000-8000-000000000001',
+      'c3600000-0000-4000-8000-000000000505'
+    )
+  $query$ into v_count;
+
+  execute $query$
+    select ncf, supplier_name, purchase_order_no, vehicle_vin, currency,
+           historical_base, allocated_amount, available_amount
+    from public.list_eligible_vehicle_cost_supplier_documents(
+      'c3600000-0000-4000-8000-000000000001',
+      'c3600000-0000-4000-8000-000000000505'
+    )
+  $query$ into v_candidate;
+  return query select
+    true,
+    v_count = 1,
+    v_candidate.ncf = 'B0100000936'
+      and v_candidate.supplier_name = 'Dealer Proveedor C36'
+      and v_candidate.purchase_order_no = 'PO-C36-1'
+      and v_candidate.vehicle_vin = '1HGBH41JXMN109136'
+      and v_candidate.currency = 'DOP'
+      and v_candidate.historical_base = 1000000
+      and v_candidate.allocated_amount = 0
+      and v_candidate.available_amount = 1000000;
+end
+$eligible_documents$;
+
+select ok(
+  (select rpc_exists from pg_temp.vehicle_cost_supplier_selector_contract()),
+  'existe la consulta RPC de facturas elegibles para un componente'
+);
+select ok(
+  (select only_exact_candidate from pg_temp.vehicle_cost_supplier_selector_contract()),
+  'la consulta ofrece solo la factura 606 demostrable, no candidatos aproximados'
+);
+select ok(
+  (select exact_base_and_balance from pg_temp.vehicle_cost_supplier_selector_contract()),
+  'la opción publica base histórica y saldo exactos en moneda original'
+);
 
 select public.validate_vehicle_cost_component(
   'c3600000-0000-4000-8000-000000000001',
@@ -642,9 +698,99 @@ alter table public.vehicle_cost_components
 update public.vehicle_cost_components
 set supplier_tax_document_id = null
 where id = 'c3600000-0000-4000-8000-000000000525';
+update public.vehicle_cost_components
+set validation_status = 'pending',
+    accounting_status = 'pending'
+where id = 'c3600000-0000-4000-8000-000000000525';
 alter table public.vehicle_cost_components
   enable trigger vehicle_cost_components_validated_immutable;
 set local role service_role;
+select ok(
+  exists (
+    select 1
+    from public.list_eligible_vehicle_cost_supplier_documents(
+      'c3600000-0000-4000-8000-000000000001',
+      'c3600000-0000-4000-8000-000000000524'
+    ) option
+    where option.document_id = 'c3600000-0000-4000-8000-000000000424'
+      and option.historical_base = 0.03
+      and option.allocated_amount = 0.01
+      and option.available_amount = 0.02
+  ),
+  'recupera el marcador propio USD 0.01/DOP 0.02 tras liberar reserva sin recalcular el residuo DOP'
+);
+reset role;
+alter table public.vehicle_cost_components
+  disable trigger vehicle_cost_components_validated_immutable;
+update public.vehicle_cost_components
+set supplier_tax_document_id = null,
+    validation_status = 'pending',
+    accounting_status = 'pending'
+where id in (
+  'c3600000-0000-4000-8000-000000000524',
+  'c3600000-0000-4000-8000-000000000526'
+);
+alter table public.vehicle_cost_components
+  enable trigger vehicle_cost_components_validated_immutable;
+set local role service_role;
+select ok(
+  not exists (
+    select 1
+    from public.list_eligible_vehicle_cost_supplier_documents(
+      'c3600000-0000-4000-8000-000000000001',
+      'c3600000-0000-4000-8000-000000000525'
+    ) option
+    where option.document_id = 'c3600000-0000-4000-8000-000000000424'
+  ),
+  'un marcador previo DOP 0.01 no habilita nueva asignación cuando el saldo marginal exige DOP 0.02'
+);
+update public.vehicle_cost_components
+set base_amount = 0.02
+where dealer_id = 'c3600000-0000-4000-8000-000000000001'
+  and id = 'c3600000-0000-4000-8000-000000000525';
+select lives_ok(
+  $$select public.validate_vehicle_cost_component(
+    'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
+    'c3600000-0000-4000-8000-000000000525', 'c3600000-0000-4000-8000-000000000402',
+    'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000424', false
+  )$$,
+  'revincula al mismo documento con la base DOP incremental tras liberar las reservas anteriores'
+);
+reset role;
+select ok(
+  exists (
+    select 1
+    from private.vehicle_cost_supplier_document_allocations a
+    where a.dealer_id = 'c3600000-0000-4000-8000-000000000001'
+      and a.component_id = 'c3600000-0000-4000-8000-000000000525'
+      and a.document_id = 'c3600000-0000-4000-8000-000000000424'
+      and a.amount = 0.01 and a.currency = 'USD' and a.base_amount = 0.01
+  )
+  and exists (
+    select 1
+    from private.vehicle_cost_supplier_document_allocations a
+    where a.dealer_id = 'c3600000-0000-4000-8000-000000000001'
+      and a.component_id = 'c3600000-0000-4000-8000-000000000525'
+      and a.document_id = 'c3600000-0000-4000-8000-000000000424'
+      and a.amount = 0.01 and a.currency = 'USD' and a.base_amount = 0.02
+  ),
+  'conserva el marcador DOP 0.01 previo y agrega el nuevo marcador validado DOP 0.02'
+);
+set local role service_role;
+select ok(
+  exists (
+    select 1
+    from public.list_eligible_vehicle_cost_supplier_documents(
+      'c3600000-0000-4000-8000-000000000001',
+      'c3600000-0000-4000-8000-000000000525'
+    ) option
+    where option.document_id = 'c3600000-0000-4000-8000-000000000424'
+      and option.historical_base = 0.03
+      and option.allocated_amount = 0
+      and option.available_amount = 0.03
+  ),
+  'recupera el vínculo actual already_posted por su marcador exacto aunque conserve un marcador previo del mismo documento'
+);
 insert into public.vehicle_cost_components (
   id, dealer_id, vehicle_id, concept, amount, currency, base_amount, exchange_rate, capitalization, validation_status
 ) values (
@@ -695,8 +841,61 @@ select is(
      )),
   2::bigint,
   'conserva evidencia de ambos documentos y sus valores validados para el mismo componente'
+ );
+ set local role service_role;
+
+insert into public.vehicle_cost_components (
+  id, dealer_id, vehicle_id, concept, amount, currency, base_amount, exchange_rate,
+  capitalization, validation_status, journal_entry_id
+) values (
+  'c3600000-0000-4000-8000-000000000530', 'c3600000-0000-4000-8000-000000000001',
+  'c3600000-0000-4000-8000-000000000402', 'other', 0.01, 'USD', 0.60, 60,
+  'capitalize', 'pending',
+  (select o.processed_entry_id
+   from public.accounting_event_outbox o
+   where o.dealer_id = 'c3600000-0000-4000-8000-000000000001'
+     and o.source_type = 'supplier_tax_document'
+     and o.source_id = 'c3600000-0000-4000-8000-000000000423')
 );
-set local role service_role;
+insert into public.vehicle_cost_components (
+  id, dealer_id, vehicle_id, concept, amount, currency, base_amount, exchange_rate,
+  capitalization, validation_status
+) values (
+  'c3600000-0000-4000-8000-000000000531', 'c3600000-0000-4000-8000-000000000001',
+  'c3600000-0000-4000-8000-000000000402', 'other', 0.01, 'USD', 0.60, 60,
+  'capitalize', 'pending'
+);
+insert into public.accounting_event_outbox (
+  id, dealer_id, event_type, source_type, source_id, entry_date, description,
+  amounts, currency, exchange_rate, status, processed_entry_id
+) values (
+  'c3600000-0000-4000-8000-000000000541',
+  'c3600000-0000-4000-8000-000000000001',
+  'cost_of_sale', 'vehicle_cost_cogs_adjustment', 'c3600000-0000-4000-8000-000000000531',
+  current_date, 'fixture COGS propio procesado',
+  '{"cost_of_sales":0.60,"inventory":0.60}', 'DOP', 1, 'processed',
+  (select o.processed_entry_id
+   from public.accounting_event_outbox o
+   where o.dealer_id = 'c3600000-0000-4000-8000-000000000001'
+     and o.source_type = 'supplier_tax_document'
+     and o.source_id = 'c3600000-0000-4000-8000-000000000423')
+);
+select ok(
+  not exists (
+    select 1
+    from public.list_eligible_vehicle_cost_supplier_documents(
+      'c3600000-0000-4000-8000-000000000001',
+      'c3600000-0000-4000-8000-000000000530'
+    )
+    union all
+    select 1
+    from public.list_eligible_vehicle_cost_supplier_documents(
+      'c3600000-0000-4000-8000-000000000001',
+      'c3600000-0000-4000-8000-000000000531'
+    )
+  ),
+  'no ofrece factura si el componente tiene asiento propio o un outbox COGS procesado'
+);
 
 select public.validate_vehicle_cost_component(
   'c3600000-0000-4000-8000-000000000001',
