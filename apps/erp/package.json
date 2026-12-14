@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:seed-demo": "tsx --conditions=react-server --env-file=.env.local scripts/seed-demo.mjs",
+    "templates:build-sources": "node scripts/build-global-template-sources.mjs",
     "db:reencrypt-pii": "tsx --conditions=react-server --env-file=.env.local scripts/reencrypt-pii.mjs"
   },
   "dependencies": {

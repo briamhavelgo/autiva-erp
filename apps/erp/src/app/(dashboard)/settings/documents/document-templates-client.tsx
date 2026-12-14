@@ -7,6 +7,7 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label }
 import {
   FAMILY_LABELS,
   FULFILLMENT_LABELS,
+  GLOBAL_DOCUMENT_CATALOG,
   PROCESS_LABELS,
   type FulfillmentMode,
   type OperationalProcess,
@@ -24,6 +25,7 @@ import { useToastAction } from "@/lib/use-toast-action";
 import {
   approveDocumentTemplateVersionAction,
   createDocumentTemplateAction,
+  loadGlobalTemplateCatalogAction,
   retireDealerTemplateOverrideAction,
   retireGlobalTemplateVersionAction,
   updateDocumentTemplateAssignmentAction,
@@ -382,6 +384,7 @@ function TemplateCard({
 
 export function DocumentTemplatesClient({ templates, isSuperadmin }: { templates: Template[]; isSuperadmin: boolean }) {
   const create = useToastAction(createDocumentTemplateAction);
+  const loadCatalog = useToastAction(loadGlobalTemplateCatalogAction);
   const [search, setSearch] = useState("");
   const [familyFilter, setFamilyFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "draft" | "pending_content" | "customized">("all");
@@ -396,6 +399,13 @@ export function DocumentTemplatesClient({ templates, isSuperadmin }: { templates
   const [variantCode, setVariantCode] = useState("");
 
   const globalCodes = new Set(templates.filter((t) => t.scope === "global").map((t) => t.code));
+  // Plantillas del catálogo base que faltan: sin registrar, o generables sin versión aprobada.
+  const globalByCode = new Map(templates.filter((t) => t.scope === "global").map((t) => [t.code, t]));
+  const missingBaseCount = GLOBAL_DOCUMENT_CATALOG.filter((def) => {
+    const tpl = globalByCode.get(def.code);
+    if (!tpl) return true;
+    return def.fulfillmentMode === "generable" && Boolean(def.fileName) && !tpl.versions.some((v) => v.status === "approved");
+  }).length;
   const dealerOverrideByCode = new Map<string, Template>();
   for (const tpl of templates) {
     if (tpl.scope === "dealer" && tpl.status !== "retired") {
@@ -431,7 +441,37 @@ export function DocumentTemplatesClient({ templates, isSuperadmin }: { templates
 
   return (
     <div className="space-y-5">
-      {!isSuperadmin ? (
+      {isSuperadmin && missingBaseCount > 0 ? (
+        <Card className="border-amber-500/40 bg-amber-500/10">
+          <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1 text-sm">
+              <p className="font-medium">
+                {globalCodes.size === 0
+                  ? "El catálogo global está vacío."
+                  : `Al catálogo global le faltan plantillas por cargar o aprobar (${missingBaseCount} de ${GLOBAL_DOCUMENT_CATALOG.length}).`}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Al cargarlo se registran las {GLOBAL_DOCUMENT_CATALOG.length} plantillas maestras del sistema y se aprueban sus versiones
+                iniciales a tu nombre, con vigencia desde hoy. Las que ya tengan una versión aprobada no se tocan, y puedes repetirlo sin duplicar nada.
+              </p>
+            </div>
+            <form action={loadCatalog.submit}>
+              <Button type="submit" disabled={loadCatalog.pending}>
+                <FolderUp className="mr-1.5 h-4 w-4" />
+                {loadCatalog.pending ? "Cargando…" : "Cargar catálogo base"}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {!isSuperadmin && globalCodes.size === 0 ? (
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+          <strong>El catálogo global todavía no está cargado.</strong> Pídele al SuperAdmin que abra esta pantalla y use <strong>Cargar catálogo base</strong>; después las plantillas aparecerán aquí listas para usar.
+        </div>
+      ) : null}
+
+      {!isSuperadmin && globalCodes.size > 0 ? (
         <div className="rounded-lg border border-blue-500/30 bg-blue-500/10 p-3 text-xs text-blue-950 dark:text-blue-200">
           <strong>Catálogo global del sistema:</strong> estas plantillas maestras ya están listas para usar en tu concesionario. Si necesitas adaptar el texto de algún contrato o carta, haz clic en <strong>Personalizar para mi dealer</strong> para crear y aprobar tu propia versión sin afectar a otros concesionarios.
         </div>
