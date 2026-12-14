@@ -473,7 +473,11 @@ export function DocumentTemplatesClient({ templates, isSuperadmin }: { templates
 
       {!isSuperadmin && globalCodes.size > 0 ? (
         <div className="rounded-lg border border-blue-500/30 bg-blue-500/10 p-3 text-xs text-blue-950 dark:text-blue-200">
-          <strong>Catálogo global del sistema:</strong> estas plantillas maestras ya están listas para usar en tu concesionario. Si necesitas adaptar el texto de algún contrato o carta, haz clic en <strong>Personalizar para mi dealer</strong> para crear y aprobar tu propia versión sin afectar a otros concesionarios.
+          <strong>Catálogo global del sistema:</strong>{" "}
+          {missingBaseCount > 0
+            ? "las plantillas maestras con versión aprobada ya están listas para usar en tu concesionario; faltan algunas por cargar o aprobar (pídele al SuperAdmin que use «Cargar catálogo base»). "
+            : "estas plantillas maestras ya están listas para usar en tu concesionario. "}
+          Si necesitas adaptar el texto de algún contrato o carta, haz clic en <strong>Personalizar para mi dealer</strong> para crear y aprobar tu propia versión sin afectar a otros concesionarios.
         </div>
       ) : null}
 
