@@ -53,4 +53,44 @@ describe("AccountingCloseRequirementsPanel", () => {
     expect(html).toContain("event-123");
     expect(html).toContain("Evento");
   });
+
+  it("distinguishes equal requirements from different periods and renders their period context", () => {
+    const html = renderToStaticMarkup(createElement(AccountingCloseRequirementsPanel, {
+      requirements: [
+        {
+          id: "auxiliary:bank",
+          label: "Auxiliar de banco",
+          status: "blocking",
+          message: "No coincide con el mayor.",
+          period_id: "period-2026-01"
+        },
+        {
+          id: "auxiliary:bank",
+          label: "Auxiliar de banco",
+          status: "blocking",
+          message: "No coincide con el mayor.",
+          period_id: "period-2026-02"
+        }
+      ],
+      periodNames: {
+        "period-2026-01": "Enero 2026",
+        "period-2026-02": "Febrero 2026"
+      }
+    }));
+
+    expect(html).toContain("Período: Enero 2026");
+    expect(html).toContain("Período: Febrero 2026");
+    expect(html.match(/data-period-id="period-2026-0[12]"/g)).toHaveLength(2);
+
+    const fallbackHtml = renderToStaticMarkup(createElement(AccountingCloseRequirementsPanel, {
+      requirements: [{
+        id: "profile_active",
+        label: "Perfil contable",
+        status: "satisfied",
+        message: "El perfil contable está activo.",
+        period_id: "period-id-without-label"
+      }]
+    }));
+    expect(fallbackHtml).toContain("Período: period-id-without-label");
+  });
 });
