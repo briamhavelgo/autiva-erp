@@ -6,6 +6,9 @@ import { GLOBAL_TEMPLATE_SOURCES } from "./global-template-sources.generated";
 
 type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
 
+/** Marca las versiones creadas por esta carga, para distinguirlas de borradores subidos a mano. */
+export const CATALOG_CHANGE_NOTE = "Carga inicial del catálogo base desde docs/plantillas-ventas";
+
 export interface GlobalCatalogLoadResult {
   /** Plantillas del catálogo creadas en esta carga (no existían). */
   templatesCreated: number;
@@ -15,6 +18,8 @@ export interface GlobalCatalogLoadResult {
   alreadyApproved: number;
   /** Plantillas sin formato fuente (solo se registran, no tienen versión). */
   withoutSource: number;
+  /** Códigos de plantillas con un borrador subido a mano: no se tocan hasta que se apruebe o retire. */
+  skippedManualDrafts: string[];
   /** Errores por plantilla; una falla no detiene las demás. */
   errors: { code: string; message: string }[];
 }
@@ -25,7 +30,8 @@ export interface GlobalCatalogLoadResult {
  * como el SuperAdmin `actorId`.
  *
  * Es idempotente: no toca plantillas que ya tienen una versión aprobada (por ejemplo,
- * una que el SuperAdmin ya editó o subió a mano) y se puede repetir sin duplicar nada.
+ * una que el SuperAdmin ya editó o subió a mano) ni las que tienen un borrador subido a mano
+ * (se informan en `skippedManualDrafts`), y se puede repetir sin duplicar nada.
  */
 export async function loadGlobalTemplateCatalog(input: {
   admin: AdminClient;
@@ -39,6 +45,7 @@ export async function loadGlobalTemplateCatalog(input: {
     versionsApproved: 0,
     alreadyApproved: 0,
     withoutSource: 0,
+    skippedManualDrafts: [],
     errors: []
   };
 
@@ -98,14 +105,33 @@ export async function loadGlobalTemplateCatalog(input: {
         continue;
       }
 
-      // Un borrador anterior (por ejemplo, de una carga interrumpida) se reemplaza.
-      const { error: cleanupError } = await admin
+      // Un borrador de una carga interrumpida se reemplaza; uno subido a mano por el SuperAdmin
+      // (cualquier otro `change_note`) no se toca: la plantilla se salta y se informa.
+      const { data: drafts, error: draftsError } = await admin
         .from("document_template_versions")
-        .delete()
+        .select("id, file_path, change_note")
         .is("dealer_id", null)
         .eq("template_id", templateId)
         .eq("status", "draft");
-      if (cleanupError) throw new Error(cleanupError.message);
+      if (draftsError) throw new Error(draftsError.message);
+      const pendingDrafts = drafts ?? [];
+      if (pendingDrafts.some((draft) => draft.change_note !== CATALOG_CHANGE_NOTE)) {
+        result.skippedManualDrafts.push(def.code);
+        continue;
+      }
+      if (pendingDrafts.length > 0) {
+        const { error: cleanupError } = await admin
+          .from("document_template_versions")
+          .delete()
+          .is("dealer_id", null)
+          .eq("template_id", templateId)
+          .eq("status", "draft")
+          .eq("change_note", CATALOG_CHANGE_NOTE);
+        if (cleanupError) throw new Error(cleanupError.message);
+        // Mejor esfuerzo: si el archivo no se puede borrar solo queda un huérfano en Storage.
+        const orphanPaths = pendingDrafts.map((draft) => draft.file_path).filter(Boolean);
+        if (orphanPaths.length > 0) await admin.storage.from("documents").remove(orphanPaths);
+      }
 
       const { data: latest, error: latestError } = await admin
         .from("document_template_versions")
@@ -139,7 +165,7 @@ export async function loadGlobalTemplateCatalog(input: {
           size: buffer.length,
           sha256: createHash("sha256").update(buffer).digest("hex"),
           variables: { required: extractTemplateVariables(content) },
-          change_note: "Carga inicial del catálogo base desde docs/plantillas-ventas",
+          change_note: CATALOG_CHANGE_NOTE,
           custodian: "Catálogo Global Autiva",
           modality: def.defaultModality,
           required_phase: def.stage,

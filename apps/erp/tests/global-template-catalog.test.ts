@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GLOBAL_DOCUMENT_CATALOG } from "@/lib/document-process-rules";
-import { loadGlobalTemplateCatalog } from "@/lib/global-template-catalog";
+import { CATALOG_CHANGE_NOTE, loadGlobalTemplateCatalog } from "@/lib/global-template-catalog";
 
 type Row = Record<string, unknown>;
 
@@ -186,6 +186,62 @@ describe("loadGlobalTemplateCatalog", () => {
     const created = fake.tables.document_template_versions!.find((row) => row.template_id === "tpl-retirada" && row.status === "approved");
     expect(created?.version_no).toBe(2);
     expect(created?.file_path).toBe(`global/templates/${target.code}/v2.md`);
+  });
+
+  it("no borra un borrador subido a mano: salta esa plantilla, la informa y sigue con las demás", async () => {
+    const fake = createFakeAdmin();
+    const target = generableWithSource[0]!;
+    fake.tables.document_templates!.push({ id: "tpl-manual", scope: "global", dealer_id: null, code: target.code, status: "draft" });
+    fake.tables.document_template_versions!.push({
+      id: "ver-manual",
+      dealer_id: null,
+      template_id: "tpl-manual",
+      version_no: 1,
+      status: "draft",
+      retired_at: null,
+      file_path: "global/templates/tpl-manual/v1-contrato.docx",
+      change_note: "Ajuste legal pendiente de aprobar"
+    });
+    fake.uploads.set("global/templates/tpl-manual/v1-contrato.docx", 10);
+
+    const result = await loadGlobalTemplateCatalog({ admin: fake.admin, actorId: ACTOR, effectiveFrom: EFFECTIVE });
+
+    expect(result.errors).toEqual([]);
+    expect(result.skippedManualDrafts).toEqual([target.code]);
+    expect(result.versionsApproved).toBe(generableWithSource.length - 1);
+    const versionsOfTarget = fake.tables.document_template_versions!.filter((row) => row.template_id === "tpl-manual");
+    expect(versionsOfTarget).toHaveLength(1);
+    expect(versionsOfTarget[0]!.id).toBe("ver-manual");
+    expect(versionsOfTarget[0]!.status).toBe("draft");
+    expect(fake.uploads.has("global/templates/tpl-manual/v1-contrato.docx")).toBe(true);
+  });
+
+  it("reemplaza el borrador de una carga interrumpida y borra su archivo huérfano", async () => {
+    const fake = createFakeAdmin();
+    const target = generableWithSource[0]!;
+    fake.tables.document_templates!.push({ id: "tpl-interrumpida", scope: "global", dealer_id: null, code: target.code, status: "draft" });
+    fake.tables.document_template_versions!.push({
+      id: "ver-interrumpida",
+      dealer_id: null,
+      template_id: "tpl-interrumpida",
+      version_no: 1,
+      status: "draft",
+      retired_at: null,
+      file_path: "global/templates/huerfano/v1-previo.md",
+      change_note: CATALOG_CHANGE_NOTE
+    });
+    fake.uploads.set("global/templates/huerfano/v1-previo.md", 10);
+
+    const result = await loadGlobalTemplateCatalog({ admin: fake.admin, actorId: ACTOR, effectiveFrom: EFFECTIVE });
+
+    expect(result.errors).toEqual([]);
+    expect(result.skippedManualDrafts).toEqual([]);
+    expect(result.versionsApproved).toBe(generableWithSource.length);
+    expect(fake.tables.document_template_versions!.some((row) => row.id === "ver-interrumpida")).toBe(false);
+    expect(fake.uploads.has("global/templates/huerfano/v1-previo.md")).toBe(false);
+    const created = fake.tables.document_template_versions!.find((row) => row.template_id === "tpl-interrumpida");
+    expect(created?.status).toBe("approved");
+    expect(created?.version_no).toBe(1);
   });
 
   it("una falla en una plantilla no detiene las demás y se informa por código", async () => {

@@ -452,7 +452,7 @@ export function DocumentTemplatesClient({ templates, isSuperadmin }: { templates
               </p>
               <p className="text-xs text-muted-foreground">
                 Al cargarlo se registran las {GLOBAL_DOCUMENT_CATALOG.length} plantillas maestras del sistema y se aprueban sus versiones
-                iniciales a tu nombre, con vigencia desde hoy. Las que ya tengan una versión aprobada no se tocan, y puedes repetirlo sin duplicar nada.
+                iniciales a tu nombre, con vigencia desde hoy. Las que ya tengan una versión aprobada o un borrador tuyo pendiente no se tocan, y puedes repetirlo sin duplicar nada.
               </p>
             </div>
             <form action={loadCatalog.submit}>

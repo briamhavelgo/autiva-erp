@@ -332,12 +332,16 @@ export const loadGlobalTemplateCatalogAction = withPermission("settings", async 
   });
   revalidatePath("/settings/documents");
 
+  const skippedNote =
+    result.skippedManualDrafts.length > 0
+      ? ` ${result.skippedManualDrafts.length} tienen un borrador subido a mano y no se tocaron (${result.skippedManualDrafts.slice(0, 3).join(", ")}${result.skippedManualDrafts.length > 3 ? "…" : ""}): apruébalo o retíralo y vuelve a cargar.`
+      : "";
   if (result.errors.length > 0) {
     const detail = result.errors.slice(0, 3).map((item) => `${item.code}: ${item.message}`).join("; ");
-    return { error: `Se cargaron ${result.versionsApproved} plantillas, pero ${result.errors.length} fallaron (${detail}). Vuelve a intentar para completar las que faltan.` };
+    return { error: `Se cargaron ${result.versionsApproved} plantillas, pero ${result.errors.length} fallaron (${detail}). Vuelve a intentar para completar las que faltan.${skippedNote}` };
   }
   return {
-    success: `Catálogo cargado: ${result.templatesCreated} plantillas nuevas y ${result.versionsApproved} versiones aprobadas.${result.alreadyApproved > 0 ? ` ${result.alreadyApproved} ya estaban aprobadas y no se tocaron.` : ""}`
+    success: `Catálogo cargado: ${result.templatesCreated} plantillas nuevas y ${result.versionsApproved} versiones aprobadas.${result.alreadyApproved > 0 ? ` ${result.alreadyApproved} ya estaban aprobadas y no se tocaron.` : ""}${skippedNote}`
   };
 });
 
