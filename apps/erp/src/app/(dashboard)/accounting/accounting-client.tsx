@@ -399,7 +399,8 @@ function PeriodRow({ period, canEdit }: { period: { id: string; name: string; st
 
 function EventRow({ event, canEdit }: { event: AccountingEvent; canEdit: boolean }) {
   const retry = useToastAction(retryAccountingEventAction);
-  const variant = event.status === "processed" ? "default" : event.status === "failed" ? "destructive" : "secondary";
+  const variant = event.status === "processed" ? "default" : event.status === "failed" ? "destructive" : event.status === "superseded" ? "outline" : "secondary";
+  const label = event.status === "processed" ? "Contabilizado" : event.status === "failed" ? "Fallido" : event.status === "superseded" ? "Reemplazado por factura" : "Pendiente";
   return (
     <li className="space-y-1 rounded-lg border p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -407,10 +408,10 @@ function EventRow({ event, canEdit }: { event: AccountingEvent; canEdit: boolean
           <p className="font-medium">{EVENT_TYPE_LABELS[event.event_type] ?? event.event_type} · {eventSourceLabel(event.source_type, EVENT_SOURCE_LABELS)}</p>
           <p className="font-mono text-xs text-muted-foreground">{event.source_id}</p>
         </div>
-        <Badge variant={variant}>{event.status === "processed" ? "Contabilizado" : event.status === "failed" ? "Fallido" : "Pendiente"}</Badge>
+        <Badge variant={variant}>{label}</Badge>
       </div>
       <p className="text-xs text-muted-foreground">Intentos: {event.attempts}</p>
-      {canEdit && event.status !== "processed" ? (
+      {canEdit && (event.status === "pending" || event.status === "failed") ? (
         <form action={retry.submit}>
           <input type="hidden" name="event_id" value={event.id} />
           <Button type="submit" size="sm" variant="outline" disabled={retry.pending}>Reintentar</Button>
@@ -538,7 +539,8 @@ const RECON_STATUS_LABELS: Record<string, { label: string; variant: "default" | 
   pending: { label: "Pendiente", variant: "secondary" },
   failed: { label: "Fallido", variant: "destructive" },
   amount_mismatch: { label: "Diferencia", variant: "destructive" },
-  missing: { label: "Sin asiento", variant: "outline" }
+  missing: { label: "Sin asiento", variant: "outline" },
+  superseded: { label: "Reemplazado por factura", variant: "outline" }
 };
 
 export function AccountingClient({

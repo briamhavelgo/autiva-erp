@@ -1,4 +1,4 @@
-export type Json =
+﻿export type Json =
   | string
   | number
   | boolean
@@ -9217,6 +9217,25 @@ export type Database = {
       get_vehicle_inventory_gl_reconciliation_payload_as_of_date: {
         Args: { p_cut_date: string; p_dealer_id: string }
         Returns: Json
+      }
+      list_eligible_vehicle_cost_supplier_documents: {
+        Args: { p_component_id: string; p_dealer_id: string }
+        Returns: {
+          allocated_amount: number
+          available_amount: number
+          component_id: string
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          document_id: string
+          historical_base: number
+          ncf: string
+          purchase_order_id: string
+          purchase_order_no: string
+          supplier_id: string
+          supplier_name: string
+          vehicle_id: string
+          vehicle_vin: string
+        }[]
       }
       validate_vehicle_cost_component: {
         Args: {

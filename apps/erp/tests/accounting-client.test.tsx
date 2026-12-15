@@ -52,6 +52,37 @@ function renderWithEntry(sourceType: string | null, role = "finance") {
 }
 
 describe("AccountingClient", () => {
+  it("muestra eventos superseded como reemplazados, sin pendiente ni reintento, y conserva retry para failed", () => {
+    const html = renderToStaticMarkup(
+      <AccountingClient
+        accounts={[]}
+        periods={[]}
+        entries={[]}
+        reasons={[]}
+        postingRules={[]}
+        accountingEvents={[
+          { id: "replaced", event_type: "vehicle_cost_capitalized", source_type: "vehicle_cost_component", source_id: "component-1", status: "superseded", attempts: 2, created_at: "2026-12-01" },
+          { id: "failed", event_type: "vehicle_cost_capitalized", source_type: "vehicle_cost_component", source_id: "component-2", status: "failed", attempts: 2, created_at: "2026-12-01" }
+        ]}
+        reconciliationRows={[{
+          event_scope: "Costo de vehículo", source_type: "vehicle_cost_component", source_id: "component-1",
+          document_no: "COST-1", event_date: "2026-12-01", currency: "DOP", expected_amount: 100,
+          posted_amount: 0, outbox_status: "superseded", last_error: null, journal_entry_id: null,
+          entry_no: null, reconciliation_status: "superseded"
+        }]}
+        failedAccountingEventsCount={1}
+        role="finance"
+      />
+    );
+
+    expect(html).toContain("Reemplazado por factura");
+    expect(html).toContain("Eventos fallidos: 1");
+    expect(html.match(/Reintentar<\/button>/g)).toHaveLength(1);
+    expect(html).toContain("Reintentar el evento fallido");
+    expect(html).not.toContain(">Pendiente</span>");
+    expect(html.match(/Reemplazado por factura/g)).toHaveLength(2);
+  });
+
   it("oculta Reversar en asientos que nacen de un movimiento de Finanzas y explica cómo anularlos", () => {
     for (const sourceType of ["manual_transaction", "transaction_transfer"]) {
       const html = renderWithEntry(sourceType);
