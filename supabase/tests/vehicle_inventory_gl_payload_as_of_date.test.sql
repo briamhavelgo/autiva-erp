@@ -90,8 +90,6 @@ values
    'c1910000-0000-4000-8000-000000000303', 'c1910000-0000-4000-8000-000000000102',
    0.01, 0, 'DOP', 0.01, 0);
 
-update public.journal_entries
-set status = case id
 insert into public.accounting_periods (dealer_id, name, starts_on, ends_on, status)
 values ('c1910000-0000-4000-8000-000000000001', '2026', '2026-01-01', '2026-12-31', 'open');
 

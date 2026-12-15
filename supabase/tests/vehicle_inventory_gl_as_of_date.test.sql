@@ -40,7 +40,8 @@ select set_config('autiva.bypass_profile_trigger', 'false', true);
 insert into public.accounting_accounts (id, dealer_id, code, name, type) values
   ('c1900000-0000-4000-8000-000000000101', 'c1900000-0000-4000-8000-000000000001', '1200', 'Inventario principal', 'asset'),
   ('c1900000-0000-4000-8000-000000000102', 'c1900000-0000-4000-8000-000000000001', '1201', 'Inventario alterno', 'asset'),
-  ('c1900000-0000-4000-8000-000000000103', 'c1900000-0000-4000-8000-000000000002', '1200', 'Inventario B', 'asset');
+  ('c1900000-0000-4000-8000-000000000103', 'c1900000-0000-4000-8000-000000000002', '1200', 'Inventario B', 'asset'),
+  ('c1900000-0000-4000-8000-000000000104', 'c1900000-0000-4000-8000-000000000001', '2100', 'Contrapartida del fixture', 'liability');
 
 insert into public.accounting_posting_rules (dealer_id, event_type, role, account_id) values
   ('c1900000-0000-4000-8000-000000000001', 'purchase_credit', 'inventory', 'c1900000-0000-4000-8000-000000000101'),
@@ -60,6 +61,9 @@ insert into public.dealer_accounting_profiles
 values
   ('c1900000-0000-4000-8000-000000000001', 1, 'active', 'Inventory Cut', '000000019',
    'niif_pymes', 'NIIF para Pymes', current_date, now(), 'QA', 'QA', 'test');
+
+insert into public.accounting_periods (dealer_id, name, starts_on, ends_on, status)
+values ('c1900000-0000-4000-8000-000000000001', '2026', '2026-01-01', '2026-12-31', 'open');
 
 -- El original pasa a reversed, pero sigue formando parte de cortes anteriores al asiento compensatorio.
 insert into public.journal_entries (id, dealer_id, entry_date, description, status, vehicle_id, reversal_of) values
@@ -82,11 +86,15 @@ insert into public.journal_lines (id, dealer_id, entry_id, account_id, debit, cr
   ('c1900000-0000-4000-8000-000000000407', 'c1900000-0000-4000-8000-000000000001', 'c1900000-0000-4000-8000-000000000307', 'c1900000-0000-4000-8000-000000000101', 999.00, 0, 'DOP', 999.00, 0),
   ('c1900000-0000-4000-8000-000000000408', 'c1900000-0000-4000-8000-000000000001', 'c1900000-0000-4000-8000-000000000308', 'c1900000-0000-4000-8000-000000000101', 9999999999999999.99, 0, 'DOP', 9999999999999999.99, 0);
 
--- journal_lines_insert_draft solo permite líneas en borrador; se publican después.
-update public.journal_entries set status = case id
-  when 'c1900000-0000-4000-8000-000000000301' then 'reversed'
-  else 'posted'
-end
+-- Balancea cada asiento sin añadir líneas a las cuentas de inventario bajo prueba.
+insert into public.journal_lines
+  (dealer_id, entry_id, account_id, debit, credit, currency, base_debit, base_credit)
+select dealer_id, entry_id, 'c1900000-0000-4000-8000-000000000104',
+       credit, debit, currency, base_credit, base_debit
+from public.journal_lines
+where dealer_id = 'c1900000-0000-4000-8000-000000000001';
+
+-- Contabiliza primero el original y su compensación; luego marca el original.
 update public.journal_entries
 set status = 'posted'
 where dealer_id = 'c1900000-0000-4000-8000-000000000001'
@@ -103,7 +111,7 @@ where dealer_id = 'c1900000-0000-4000-8000-000000000001'
 update public.journal_entries
 set status = 'reversed'
 where dealer_id = 'c1900000-0000-4000-8000-000000000001'
-  and id = 'c1900000-0000-4000-8000-000000000305';
+  and id = 'c1900000-0000-4000-8000-000000000301';
 
 set local role authenticated;
 select set_config('request.jwt.claims',
