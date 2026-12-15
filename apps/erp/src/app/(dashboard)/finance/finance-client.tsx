@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Button, Checkbox, Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
+import { cn } from "@autiva/ui/lib/utils";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 
@@ -13,6 +14,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { RoleGate } from "@/components/role-gate";
 import { HelpLabel } from "@/components/help-label";
+import { isMovementNoticeResolved } from "@/lib/movement-notice";
 import { PAYABLE_STATUS_LABELS, PAYABLE_STATUS_VARIANTS, payableStatusKey } from "@/lib/expense-invoices";
 import { payableEditability } from "@/lib/payable-edit";
 import { CancelPayableDialog, EditPayableDialog } from "./payable-edit-dialogs";
@@ -661,6 +663,9 @@ export function FinanceClient({
   const [movementNotice, setMovementNotice] = useState("");
   // Se guardó sin asiento porque el concepto no tiene cuenta: el aviso ofrece los dos caminos para resolverlo.
   const [conceptWithoutAccount, setConceptWithoutAccount] = useState(false);
+  // Movimiento que originó el aviso y si quedó contabilizado: el aviso de «sin asiento» se retira cuando se resuelve.
+  const [movementNoticeTransactionId, setMovementNoticeTransactionId] = useState("");
+  const [movementNoticePosted, setMovementNoticePosted] = useState(false);
   const conceptFields = conceptFieldsForMovement(movementSource.startsWith("bank:") ? "bank" : movementSource.startsWith("cash:") ? "cash" : "", movementType);
   const selectedConceptHasAccount = Boolean(concepts.find((concept) => concept.id === selectedConceptId)?.account_id);
   const compatibleConcepts = compatibleTransactionConcepts(
@@ -677,10 +682,14 @@ export function FinanceClient({
     if (result.success && result.transactionId) {
       // El mensaje del servidor ya dice por qué quedó sin asiento; no se reescribe ni se muestra el UUID.
       setMovementNotice(result.posted === true ? "Movimiento guardado y contabilizado." : result.success);
+      setMovementNoticeTransactionId(result.transactionId);
+      setMovementNoticePosted(result.posted === true);
       setConceptWithoutAccount(result.posted === false && result.postingReason === CONCEPT_WITHOUT_ACCOUNT_REASON);
     }
     return result;
   };
+  const noticeTransaction = txns.find((transaction) => transaction.id === movementNoticeTransactionId);
+  const movementNoticeResolved = isMovementNoticeResolved({ posted: movementNoticePosted }, noticeTransaction);
   const visibleCommissions = commissionFilter === "all" ? commissions : commissions.filter((c) => c.status === commissionFilter);
   // «Nuevo proveedor» se monta fuera del formulario de la cuenta por pagar (ver NewSupplierDialog).
   const [supplierDialogOpen, setSupplierDialogOpen] = useState(false);
@@ -731,8 +740,14 @@ export function FinanceClient({
 
       <TabsContent value="transactions" className="space-y-4">
         <ListCapNotice truncated={truncated.transactions} cap={listCap} noun="movimientos" />
-        {movementNotice ? (
-          <div role="status" className="space-y-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+        {movementNotice && !movementNoticeResolved ? (
+          <div
+            role="status"
+            className={cn(
+              "space-y-2 rounded-md border px-3 py-2 text-sm",
+              movementNoticePosted ? "border-success/30 bg-success/10 text-success" : "border-warning/40 bg-warning/10"
+            )}
+          >
             <p>{movementNotice}</p>
             {conceptWithoutAccount ? (
               <>
@@ -783,6 +798,8 @@ export function FinanceClient({
                     if (!open) return;
                     // Cada movimiento parte en blanco: no hereda la cuenta, la clase ni el tipo del anterior.
                     setMovementNotice("");
+                    setMovementNoticeTransactionId("");
+                    setMovementNoticePosted(false);
                     setMovementSource("");
                     setMovementDocumentKind("standard");
                     setMovementType("");
