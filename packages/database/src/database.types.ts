@@ -1776,6 +1776,215 @@ export type Database = {
           }
         ]
       }
+      customer_kyc_profiles: {
+        Row: {
+          bank_reference: string | null
+          commercial_references: string | null
+          company_type: string | null
+          created_at: string
+          created_by: string | null
+          customer_id: string
+          dealer_id: string
+          id: string
+          id_doc_enc: string | null
+          id_doc_hash: string | null
+          id_doc_type: string | null
+          is_pep: boolean
+          last_reviewed_on: string | null
+          main_activity: string | null
+          next_review_on: string | null
+          occupation: string | null
+          origin_of_funds: string | null
+          pep_approved_at: string | null
+          pep_approved_by: string | null
+          pep_position: string | null
+          purpose: string | null
+          registry_jurisdiction: string | null
+          registry_number: string | null
+          residence_country: string | null
+          risk_flags: string[]
+          risk_level: string
+          risk_override_level: string | null
+          risk_override_reason: string | null
+          risk_score: number
+          sanctions_checked_on: string | null
+          updated_at: string
+          updated_by: string | null
+          verification_notes: string | null
+        }
+        Insert: {
+          bank_reference?: string | null
+          commercial_references?: string | null
+          company_type?: string | null
+          created_at?: string
+          created_by?: string | null
+          customer_id: string
+          dealer_id: string
+          id?: string
+          id_doc_enc?: string | null
+          id_doc_hash?: string | null
+          id_doc_type?: string | null
+          is_pep?: boolean
+          last_reviewed_on?: string | null
+          main_activity?: string | null
+          next_review_on?: string | null
+          occupation?: string | null
+          origin_of_funds?: string | null
+          pep_approved_at?: string | null
+          pep_approved_by?: string | null
+          pep_position?: string | null
+          purpose?: string | null
+          registry_jurisdiction?: string | null
+          registry_number?: string | null
+          residence_country?: string | null
+          risk_flags?: string[]
+          risk_level?: string
+          risk_override_level?: string | null
+          risk_override_reason?: string | null
+          risk_score?: number
+          sanctions_checked_on?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          verification_notes?: string | null
+        }
+        Update: {
+          bank_reference?: string | null
+          commercial_references?: string | null
+          company_type?: string | null
+          created_at?: string
+          created_by?: string | null
+          customer_id?: string
+          dealer_id?: string
+          id?: string
+          id_doc_enc?: string | null
+          id_doc_hash?: string | null
+          id_doc_type?: string | null
+          is_pep?: boolean
+          last_reviewed_on?: string | null
+          main_activity?: string | null
+          next_review_on?: string | null
+          occupation?: string | null
+          origin_of_funds?: string | null
+          pep_approved_at?: string | null
+          pep_approved_by?: string | null
+          pep_position?: string | null
+          purpose?: string | null
+          registry_jurisdiction?: string | null
+          registry_number?: string | null
+          residence_country?: string | null
+          risk_flags?: string[]
+          risk_level?: string
+          risk_override_level?: string | null
+          risk_override_reason?: string | null
+          risk_score?: number
+          sanctions_checked_on?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          verification_notes?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_kyc_profiles_customer_fkey"
+            columns: ["dealer_id", "customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "customer_kyc_profiles_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_kyc_profiles_pep_approved_by_fkey"
+            columns: ["pep_approved_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_kyc_profiles_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      customer_related_persons: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          customer_id: string
+          dealer_id: string
+          full_name: string
+          id: string
+          id_enc: string | null
+          id_hash: string | null
+          id_type: string
+          is_pep: boolean
+          nationality: string | null
+          notes: string | null
+          ownership_pct: number | null
+          position: string | null
+          role: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          customer_id: string
+          dealer_id: string
+          full_name: string
+          id?: string
+          id_enc?: string | null
+          id_hash?: string | null
+          id_type?: string
+          is_pep?: boolean
+          nationality?: string | null
+          notes?: string | null
+          ownership_pct?: number | null
+          position?: string | null
+          role: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          customer_id?: string
+          dealer_id?: string
+          full_name?: string
+          id?: string
+          id_enc?: string | null
+          id_hash?: string | null
+          id_type?: string
+          is_pep?: boolean
+          nationality?: string | null
+          notes?: string | null
+          ownership_pct?: number | null
+          position?: string | null
+          role?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_related_persons_customer_fkey"
+            columns: ["dealer_id", "customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "customer_related_persons_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       customers: {
         Row: {
           address: string | null
@@ -1809,12 +2018,14 @@ export type Database = {
           cedula_enc?: string | null
           cedula_hash?: string | null
           cedula_verified?: boolean
+          civil_status?: string | null
           created_at?: string
           dealer_id: string
           email?: string | null
           full_name: string
           id?: string
           is_company?: boolean
+          nationality?: string | null
           notes?: string | null
           phone?: string | null
           rnc_enc?: string | null
@@ -1833,12 +2044,14 @@ export type Database = {
           cedula_enc?: string | null
           cedula_hash?: string | null
           cedula_verified?: boolean
+          civil_status?: string | null
           created_at?: string
           dealer_id?: string
           email?: string | null
           full_name?: string
           id?: string
           is_company?: boolean
+          nationality?: string | null
           notes?: string | null
           phone?: string | null
           rnc_enc?: string | null
@@ -1866,6 +2079,81 @@ export type Database = {
             referencedRelation: "dealers"
             referencedColumns: ["id"]
           },
+        ]
+      }
+      dealer_compliance_settings: {
+        Row: {
+          beneficial_owner_threshold_pct: number
+          cash_report_threshold_usd: number
+          dealer_id: string
+          officer_email: string | null
+          officer_name: string | null
+          officer_phone: string | null
+          officer_position: string | null
+          officer_uaf_registered_on: string | null
+          required_fields_company: string[] | null
+          required_fields_individual: string[] | null
+          review_months_habitual: number
+          review_months_occasional: number
+          risk_factors: Json
+          risk_high_from: number
+          risk_medium_from: number
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          beneficial_owner_threshold_pct?: number
+          cash_report_threshold_usd?: number
+          dealer_id: string
+          officer_email?: string | null
+          officer_name?: string | null
+          officer_phone?: string | null
+          officer_position?: string | null
+          officer_uaf_registered_on?: string | null
+          required_fields_company?: string[] | null
+          required_fields_individual?: string[] | null
+          review_months_habitual?: number
+          review_months_occasional?: number
+          risk_factors?: Json
+          risk_high_from?: number
+          risk_medium_from?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          beneficial_owner_threshold_pct?: number
+          cash_report_threshold_usd?: number
+          dealer_id?: string
+          officer_email?: string | null
+          officer_name?: string | null
+          officer_phone?: string | null
+          officer_position?: string | null
+          officer_uaf_registered_on?: string | null
+          required_fields_company?: string[] | null
+          required_fields_individual?: string[] | null
+          review_months_habitual?: number
+          review_months_occasional?: number
+          risk_factors?: Json
+          risk_high_from?: number
+          risk_medium_from?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dealer_compliance_settings_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: true
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dealer_compliance_settings_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          }
         ]
       }
       dealer_financial_entities: {
