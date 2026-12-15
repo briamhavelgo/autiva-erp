@@ -2,8 +2,8 @@ import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { QUOTE_PAYMENT_FORMS, estimatedQuoteTotal, sumQuoteCharges, type QuoteCharge, type QuotePaymentForm, type QuoteSnapshot } from "./lead-vehicle-quotes";
 
 const styles = StyleSheet.create({
-  page: { padding: 42, paddingBottom: 86, fontFamily: "Helvetica", fontSize: 10, color: "#0f172a" },
-  topRule: { height: 5, backgroundColor: "#0ea5e9", marginBottom: 24 },
+  page: { paddingHorizontal: 42, paddingTop: 30, paddingBottom: 62, fontFamily: "Helvetica", fontSize: 10, color: "#0f172a" },
+  topRule: { height: 5, backgroundColor: "#0ea5e9", marginBottom: 16 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid #cbd5e1", paddingBottom: 16 },
   dealer: { fontSize: 17, fontFamily: "Helvetica-Bold" },
   eyebrow: { color: "#0369a1", fontSize: 9, fontFamily: "Helvetica-Bold", letterSpacing: 1.2 },
@@ -13,19 +13,21 @@ const styles = StyleSheet.create({
   label: { color: "#64748b", fontSize: 8, fontFamily: "Helvetica-Bold", marginBottom: 4 },
   meta: { textAlign: "right", lineHeight: 1.5 },
   warning: { marginTop: 18, padding: 10, backgroundColor: "#f0f9ff", borderLeft: "3px solid #0ea5e9", color: "#075985", fontFamily: "Helvetica-Bold", fontSize: 9 },
-  section: { marginTop: 22 },
+  section: { marginTop: 16 },
   sectionTitle: { fontSize: 11, fontFamily: "Helvetica-Bold", borderBottom: "1px solid #cbd5e1", paddingBottom: 6, marginBottom: 10 },
   vehicleTitle: { fontSize: 16, fontFamily: "Helvetica-Bold", marginBottom: 5 },
-  specs: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  spec: { width: "31%", paddingVertical: 6 },
+  specs: { flexDirection: "row", flexWrap: "wrap" },
+  spec: { width: "25%", paddingVertical: 4 },
   specValue: { fontFamily: "Helvetica-Bold" },
-  priceRow: { marginTop: 18, borderTop: "1px solid #cbd5e1", paddingTop: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" },
+  priceRow: { marginTop: 12, borderTop: "1px solid #cbd5e1", paddingTop: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" },
   price: { fontSize: 22, fontFamily: "Helvetica-Bold", color: "#0369a1" },
   conditions: { lineHeight: 1.5 },
   chargeRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 4, borderBottom: "1px solid #e2e8f0" },
   chargeTotal: { flexDirection: "row", justifyContent: "space-between", paddingTop: 6, fontFamily: "Helvetica-Bold" },
+  twoColumns: { marginTop: 16, flexDirection: "row", gap: 24 },
+  column: { flex: 1 },
   note: { marginTop: 8, color: "#475569", fontSize: 8.5, lineHeight: 1.4 },
-  footer: { position: "absolute", bottom: 32, left: 42, right: 42, borderTop: "1px solid #cbd5e1", paddingTop: 8, color: "#64748b", fontSize: 8, lineHeight: 1.4 }
+  footer: { position: "absolute", bottom: 24, left: 42, right: 42, borderTop: "1px solid #cbd5e1", paddingTop: 8, color: "#64748b", fontSize: 8, lineHeight: 1.4 }
 });
 
 export type QuotePdfDealer = {
@@ -111,7 +113,7 @@ export function QuotePdf({
           </View>
         </View>
         <Text style={styles.warning}>COTIZACIÓN NO FISCAL · NO ES FACTURA · NO RESERVA EL VEHÍCULO</Text>
-        <View style={styles.section}>
+        <View style={styles.section} wrap={false}>
           <Text style={styles.sectionTitle}>Vehículo propuesto</Text>
           <Text style={styles.vehicleTitle}>{vehicle.year ?? ""} {vehicle.make} {vehicle.model}</Text>
           <View style={styles.specs}>
@@ -128,7 +130,7 @@ export function QuotePdf({
             <Text style={styles.price}>{money}</Text>
           </View>
         </View>
-        <View style={styles.section}>
+        <View style={styles.section} wrap={false}>
           <Text style={styles.sectionTitle}>Cargos estimados</Text>
           {charges.length ? (
             <View>
@@ -154,16 +156,18 @@ export function QuotePdf({
           ) : <Text>Sin cargos adicionales estimados.</Text>}
           <Text style={styles.note}>Los cargos son estimados: pueden variar y se confirman al formalizar la venta en el ERP.</Text>
         </View>
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Forma de pago</Text>
-          <Text style={{ fontFamily: "Helvetica-Bold" }}>{paymentForm ? QUOTE_PAYMENT_FORMS[paymentForm] : "No especificada"}</Text>
-          {paymentDetails ? <Text style={{ marginTop: 4, lineHeight: 1.4 }}>{paymentDetails}</Text> : null}
+        <View style={styles.twoColumns} wrap={false}>
+          <View style={styles.column}>
+            <Text style={styles.sectionTitle}>Forma de pago</Text>
+            <Text style={{ fontFamily: "Helvetica-Bold" }}>{paymentForm ? QUOTE_PAYMENT_FORMS[paymentForm] : "No especificada"}</Text>
+            {paymentDetails ? <Text style={{ marginTop: 4, lineHeight: 1.4 }}>{paymentDetails}</Text> : null}
+          </View>
+          <View style={styles.column}>
+            <Text style={styles.sectionTitle}>Condiciones comerciales</Text>
+            <Text style={styles.conditions}>{conditions || "Sin condiciones adicionales."}</Text>
+          </View>
         </View>
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Condiciones comerciales</Text>
-          <Text style={styles.conditions}>{conditions || "Sin condiciones adicionales."}</Text>
-        </View>
-        <Text style={styles.footer}>
+        <Text style={styles.footer} fixed>
           La disponibilidad puede cambiar durante la vigencia. Esta propuesta no genera orden, cobro ni reserva; esas acciones solo se realizan al confirmar la operación en el ERP.
         </Text>
       </Page>
