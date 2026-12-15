@@ -12,23 +12,23 @@ export interface ConceptDialogFields {
 }
 
 /**
- * Ámbito y sentido con que abre «Nuevo concepto» dentro del movimiento: al abrirse vuelven a los valores del movimiento
- * actual (los del montaje pueden ser de otro tipo o cuenta); mientras sigue abierto se respeta lo que el usuario cambió.
+ * Ámbito y sentido del concepto que se crea desde un movimiento: salen del propio movimiento (un egreso es un
+ * «gasto» de salida; un ingreso es de entrada en el banco o la caja elegidos) y no se editan en el diálogo.
  */
-export function conceptDialogFieldsOnOpen(
-  wasOpen: boolean,
-  isOpen: boolean,
-  current: ConceptDialogFields,
-  defaults: ConceptDialogFields
-): ConceptDialogFields {
-  return isOpen && !wasOpen ? defaults : current;
+export function conceptFieldsForMovement(source: "bank" | "cash" | "", type: "income" | "expense" | ""): ConceptDialogFields {
+  return {
+    scope: type === "expense" ? "gasto" : source === "cash" ? "caja" : "banco",
+    direction: type === "income" ? "entrada" : "salida"
+  };
 }
 
 export function compatibleTransactionConcepts(
   concepts: TransactionConceptOption[],
   source: "bank" | "cash" | "",
-  type: "income" | "expense"
+  type: "income" | "expense" | ""
 ) {
+  // Sin tipo elegido todavía no hay sentido con el que comparar: ningún concepto es compatible.
+  if (!type) return [];
   const scope = source === "bank" ? "banco" : source === "cash" ? "caja" : null;
   const direction = type === "income" ? "entrada" : "salida";
   return concepts.filter((concept) =>
@@ -40,7 +40,7 @@ export function compatibleTransactionConcepts(
 export function shouldPreselectConcept(
   concept: TransactionConceptOption,
   source: "bank" | "cash" | "",
-  type: "income" | "expense"
+  type: "income" | "expense" | ""
 ) {
   return compatibleTransactionConcepts([concept], source, type).length > 0;
 }

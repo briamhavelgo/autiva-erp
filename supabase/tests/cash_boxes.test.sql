@@ -169,10 +169,10 @@ select throws_ok(
 );
 
 select is(
-  public.close_cash_box(
+  (public.close_cash_box(
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000020', 95, 'Faltante de prueba'
-  ),
+  )->>'difference')::numeric,
   -5::numeric,
   'closing computes the arqueo difference'
 );

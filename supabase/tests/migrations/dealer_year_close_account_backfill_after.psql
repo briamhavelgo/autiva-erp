@@ -1,0 +1,85 @@
+do $$
+begin
+  if exists (
+    (select * from dealer_year_close_profiles_before
+     except all
+     select p.* from public.dealer_accounting_profiles p
+     where p.dealer_id in (
+       'f7222222-2222-4222-8222-000000000401',
+       'f7222222-2222-4222-8222-000000000402',
+       'f7222222-2222-4222-8222-000000000403'
+     ))
+    union all
+    (select p.* from public.dealer_accounting_profiles p
+     where p.dealer_id in (
+       'f7222222-2222-4222-8222-000000000401',
+       'f7222222-2222-4222-8222-000000000402',
+       'f7222222-2222-4222-8222-000000000403'
+     )
+     except all
+     select * from dealer_year_close_profiles_before)
+  ) then
+    raise exception 'Actual migration changed, removed, or added dealer accounting profile rows';
+  end if;
+
+  if (select default_result_account_id
+      from public.dealer_accounting_settings
+      where dealer_id = 'f7222222-2222-4222-8222-000000000401')
+     is distinct from 'f7222222-2222-4222-8222-000000000102'::uuid then
+    raise exception 'Actual migration backfill did not copy the valid equity leaf';
+  end if;
+
+  if exists (
+    select 1 from public.dealer_accounting_settings
+    where dealer_id in (
+      'f7222222-2222-4222-8222-000000000402',
+      'f7222222-2222-4222-8222-000000000403'
+    )
+  ) then
+    raise exception 'Actual migration backfill copied an ineligible legacy account';
+  end if;
+end;
+$$;
+
+-- Prove the symmetric snapshot comparison detects a row mutation. The
+-- deliberate exception rolls back this block's update before the check ends.
+do $$
+begin
+  begin
+    update public.dealer_accounting_profiles
+    set evidence_reference = evidence_reference || '-mutation-probe'
+    where dealer_id = 'f7222222-2222-4222-8222-000000000401'
+      and version = 2;
+
+    if exists (
+      (select * from dealer_year_close_profiles_before
+       except all
+       select p.* from public.dealer_accounting_profiles p
+       where p.dealer_id in (
+         'f7222222-2222-4222-8222-000000000401',
+         'f7222222-2222-4222-8222-000000000402',
+         'f7222222-2222-4222-8222-000000000403'
+       ))
+      union all
+      (select p.* from public.dealer_accounting_profiles p
+       where p.dealer_id in (
+         'f7222222-2222-4222-8222-000000000401',
+         'f7222222-2222-4222-8222-000000000402',
+         'f7222222-2222-4222-8222-000000000403'
+       )
+       except all
+       select * from dealer_year_close_profiles_before)
+    ) then
+      raise exception 'expected profile mutation to be detected';
+    end if;
+
+    raise exception 'profile snapshot failed to detect a mutation';
+  exception when raise_exception then
+    if sqlerrm = 'profile snapshot failed to detect a mutation' then
+      raise;
+    end if;
+  end;
+end;
+$$;
+
+select 'actual migration backfill copied the valid leaf and ignored invalid legacy selections' as migration_backfill_verified;

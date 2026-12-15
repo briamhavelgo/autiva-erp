@@ -25,7 +25,7 @@ const EVENT_LABELS: Record<string, string> = {
   trade_in_received: "Permuta recibida"
 };
 
-const VALID_EVENT_STATUSES = new Set(["pending", "processed", "failed"]);
+const VALID_EVENT_STATUSES = new Set(["pending", "processed", "failed", "superseded"]);
 
 export async function JournalEntryPanel({
   sources,
@@ -103,6 +103,7 @@ export async function JournalEntryPanel({
                       ? <Badge variant="outline">{hasReversalEntry ? "Reverso contabilizado" : "Sin asiento que reversar"}</Badge>
                       : <Badge variant="outline">Contabilizado</Badge>
                   ) : null}
+                  {event.status === "superseded" ? <Badge variant="outline">Reemplazado por factura</Badge> : null}
                 </div>
               ))}
               {entries.map((entry) => {

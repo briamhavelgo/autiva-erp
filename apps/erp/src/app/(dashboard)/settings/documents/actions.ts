@@ -9,6 +9,7 @@ import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { validateDocumentFile } from "@/lib/document-files";
 import { extractDocxText, extractDocxVariables, extractTemplateVariables } from "@/lib/document-template-studio";
+import { loadGlobalTemplateCatalog } from "@/lib/global-template-catalog";
 
 const VALID_REQUIRED_PHASES = new Set(["before_confirm", "before_invoice", "before_delivery", "post_delivery"]);
 const VALID_FAMILIES = new Set([
@@ -308,6 +309,40 @@ export const approveDocumentTemplateVersionAction = withPermission("settings", a
   revalidatePath("/settings/documents");
   revalidatePath(`/settings/documents/${version.template_id}/edit`);
   return { success: "Versión aprobada y vigente" };
+});
+
+/** Carga y aprueba el catálogo base de plantillas globales (solo SuperAdmin; se puede repetir). */
+export const loadGlobalTemplateCatalogAction = withPermission("settings", async (_formData: FormData, dealerId: string, userId: string) => {
+  const isSuperadmin = await checkIsSuperadmin();
+  if (!isSuperadmin) return { error: "Solo el SuperAdmin puede cargar el catálogo global." };
+
+  const effectiveFrom = new Date().toLocaleDateString("en-CA", { timeZone: "America/Santo_Domingo" });
+  const result = await loadGlobalTemplateCatalog({ admin: createSupabaseAdminClient(), actorId: userId, effectiveFrom });
+
+  await logAudit({
+    action: "create",
+    entity: "document_template_catalog",
+    meta: {
+      templatesCreated: result.templatesCreated,
+      versionsApproved: result.versionsApproved,
+      alreadyApproved: result.alreadyApproved,
+      errors: result.errors.length
+    },
+    dealerId
+  });
+  revalidatePath("/settings/documents");
+
+  const skippedNote =
+    result.skippedManualDrafts.length > 0
+      ? ` ${result.skippedManualDrafts.length} tienen un borrador subido a mano y no se tocaron (${result.skippedManualDrafts.slice(0, 3).join(", ")}${result.skippedManualDrafts.length > 3 ? "…" : ""}): apruébalo o retíralo y vuelve a cargar.`
+      : "";
+  if (result.errors.length > 0) {
+    const detail = result.errors.slice(0, 3).map((item) => `${item.code}: ${item.message}`).join("; ");
+    return { error: `Se cargaron ${result.versionsApproved} plantillas, pero ${result.errors.length} fallaron (${detail}). Vuelve a intentar para completar las que faltan.${skippedNote}` };
+  }
+  return {
+    success: `Catálogo cargado: ${result.templatesCreated} plantillas nuevas y ${result.versionsApproved} versiones aprobadas.${result.alreadyApproved > 0 ? ` ${result.alreadyApproved} ya estaban aprobadas y no se tocaron.` : ""}${skippedNote}`
+  };
 });
 
 export const retireGlobalTemplateVersionAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
