@@ -152,7 +152,7 @@ describe("AccountingClient: períodos, cuentas y asientos", () => {
   }
 
   const writeControls = [
-    "Crear período", "Cerrar período", "Crear cuenta", "Desactivar", "Guardar asiento",
+    "Crear período", "Revisar requisitos de cierre", "Crear cuenta", "Desactivar", "Guardar asiento",
     "Contabilizar</button>", "Eliminar</button>", "Clonar</button>", "Reversar</button>"
   ];
 
@@ -168,5 +168,14 @@ describe("AccountingClient: períodos, cuentas y asientos", () => {
     const html = render("finance");
     for (const text of writeControls) expect(html, text).toContain(text);
     expect(html).toContain(">Editar<");
+  });
+
+  it("dirige el cierre mensual al panel de requisitos sin enviar cierre desde contabilidad", () => {
+    const html = render("finance");
+
+    expect(html).toContain('href="/accounting/periods#monthly-close"');
+    expect(html).toContain("Revisar requisitos de cierre");
+    expect(html).not.toContain("Cerrar período");
+    expect(html).not.toContain('name="period_id" value="p-1"');
   });
 });

@@ -2,6 +2,7 @@
 
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import type { AccountingPeriodClosePreview } from "@/lib/accounting-close-requirements";
 import { createSupabaseServerClient, type Json } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
@@ -433,6 +434,23 @@ export const closeAccountingPeriodAction = withPermission("finance", async (form
   revalidatePath("/accounting");
   revalidatePath("/accounting/periods");
   return { success: "Período cerrado" };
+});
+
+export const previewAccountingPeriodCloseAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  if (!(await isActiveDealerActor(userId, dealerId))) {
+    return { error: "Tu usuario no está activo en este concesionario." };
+  }
+  const periodId = String(formData.get("period_id") ?? "");
+  if (!periodId) return { error: "Período no encontrado" };
+
+  const { data, error } = await (await createSupabaseServerClient())
+    .rpc("preview_accounting_period_close", { p_period_id: periodId });
+  if (error) return { error: error.message };
+
+  return {
+    success: "Vista previa del cierre mensual calculada",
+    preview: data as unknown as AccountingPeriodClosePreview
+  };
 });
 
 export const reopenAccountingPeriodAction = withPermission("finance", async (formData: FormData, _dealerId: string) => {
