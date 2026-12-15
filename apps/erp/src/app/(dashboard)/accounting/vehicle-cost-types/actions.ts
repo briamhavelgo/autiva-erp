@@ -5,6 +5,7 @@ import { z } from "zod";
 import { logAudit } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { withPermission } from "@/lib/server-action";
+import { normalizeCostTypeCode } from "./cost-type-code";
 
 const CAPITALIZATION_VALUES = ["capitalize", "expense", "exclude"] as const;
 
@@ -23,17 +24,6 @@ const toggleSchema = z.object({
   id: z.string().uuid("Tipo inválido"),
   isActive: z.enum(["true", "false"]).transform((v) => v === "true"),
 });
-
-export function normalizeCostTypeCode(name: string): string {
-  const base = name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 50);
-  return base || "custom_cost";
-}
 
 export const createVehicleCostTypeAction = withPermission(
   "finance",

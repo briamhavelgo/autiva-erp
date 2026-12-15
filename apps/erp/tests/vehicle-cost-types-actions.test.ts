@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeCostTypeCode } from "@/app/(dashboard)/accounting/vehicle-cost-types/actions";
+import { normalizeCostTypeCode } from "@/app/(dashboard)/accounting/vehicle-cost-types/cost-type-code";
 
 describe("normalizeCostTypeCode", () => {
   it("normalizes accents, spaces, and punctuation to snake_case", () => {

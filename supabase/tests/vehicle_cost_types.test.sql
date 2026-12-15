@@ -1,5 +1,5 @@
 begin;
-select plan(8);
+select plan(10);
 
 -- Setup 2 dealers, users, and a vehicle
 insert into public.dealers (id, name, slug)
@@ -93,6 +93,22 @@ select throws_ok(
   $$,
   'El tipo de costo "gestoria" está inactivo o no existe para este dealer.',
   'New cost component cannot use an inactive cost type'
+);
+
+-- Parent cleanup cascades only for the deleted dealer.
+-- Skip the unrelated CRM fixture guard, as in other dealer teardown tests.
+alter table public.dealer_lead_stages disable trigger dealer_lead_stages_enforce_config;
+delete from public.dealers where id = 'aaaaaaaa-0000-0000-0000-000000000002';
+alter table public.dealer_lead_stages enable trigger dealer_lead_stages_enforce_config;
+
+select is(
+  (select count(*)::int from public.vehicle_cost_types where dealer_id = 'aaaaaaaa-0000-0000-0000-000000000002'),
+  0,
+  'Deleting a dealer cascades its seeded cost types'
+);
+select ok(
+  exists (select 1 from public.vehicle_cost_types where dealer_id = 'aaaaaaaa-0000-0000-0000-000000000001' and code = 'purchase'),
+  'Deleting one dealer does not affect the other dealer catalog'
 );
 
 select * from finish();

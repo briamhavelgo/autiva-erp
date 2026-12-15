@@ -64,7 +64,11 @@ function form(overrides: Record<string, string> = {}) {
 describe("vehicle cost component actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: { id: vehicleId }, error: null })));
+    mocks.serverFrom.mockImplementation((table: string) => tableMock(() => (
+      table === "vehicle_cost_types"
+        ? { data: { code: "freight", is_active: true }, error: null }
+        : { data: { id: vehicleId }, error: null }
+    )));
     mocks.adminFrom.mockImplementation(() => tableMock((operation) =>
       operation === "select" ? { data: { id: "component-1" }, error: null } : { data: { id: "component-1" }, error: null }
     ));
@@ -90,6 +94,20 @@ describe("vehicle cost component actions", () => {
       entity: "vehicle_cost_component",
       meta: expect.objectContaining({ base_amount: 6050, validation_status: "pending" })
     }));
+  });
+
+  it("rechaza un concepto inactivo del catálogo sin insertar el costo", async () => {
+    mocks.serverFrom.mockImplementation((table: string) => tableMock(() => (
+      table === "vehicle_cost_types"
+        ? { data: { code: "freight", is_active: false }, error: null }
+        : { data: { id: vehicleId }, error: null }
+    )));
+    const result = await addVehicleCostComponentAction({}, form({
+      vehicle_id: vehicleId, concept: "freight", amount: "100", currency: "DOP",
+      capitalization: "capitalize"
+    }));
+    expect(result).toEqual({ error: "Concepto de costo inválido o inactivo" });
+    expect(mocks.adminFrom).not.toHaveBeenCalled();
   });
 
   it("valida un costo pendiente", async () => {

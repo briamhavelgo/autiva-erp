@@ -10636,10 +10636,14 @@ export type Database = {
           p_counterparty?: string | null
           p_ncf?: string | null
           p_note?: string | null
+          p_bank_charge_type?: string | null
+          p_linked_transaction_id?: string | null
         }
         Returns: {
           transaction_id: string
           posted: boolean
+          journal_entry_id: string | null
+          amount: number
           document_kind: string
           type: string
         }
