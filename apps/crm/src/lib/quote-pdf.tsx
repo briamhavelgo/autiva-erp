@@ -3,8 +3,8 @@ import { QUOTE_PAYMENT_FORMS, estimatedQuoteTotal, sumQuoteCharges, type QuoteCh
 
 const styles = StyleSheet.create({
   page: { paddingHorizontal: 42, paddingTop: 30, paddingBottom: 62, fontFamily: "Helvetica", fontSize: 10, color: "#0f172a" },
-  topRule: { height: 5, backgroundColor: "#0ea5e9", marginBottom: 16 },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid #cbd5e1", paddingBottom: 16 },
+  topRule: { height: 5, backgroundColor: "#0ea5e9", marginBottom: 10 },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid #cbd5e1", paddingBottom: 10 },
   dealer: { fontSize: 17, fontFamily: "Helvetica-Bold" },
   eyebrow: { color: "#0369a1", fontSize: 9, fontFamily: "Helvetica-Bold", letterSpacing: 1.2 },
   title: { marginTop: 7, fontSize: 20, fontFamily: "Helvetica-Bold" },
@@ -12,8 +12,8 @@ const styles = StyleSheet.create({
   small: { fontSize: 9, color: "#475569", lineHeight: 1.4 },
   label: { color: "#64748b", fontSize: 8, fontFamily: "Helvetica-Bold", marginBottom: 4 },
   meta: { textAlign: "right", lineHeight: 1.5 },
-  warning: { marginTop: 18, padding: 10, backgroundColor: "#f0f9ff", borderLeft: "3px solid #0ea5e9", color: "#075985", fontFamily: "Helvetica-Bold", fontSize: 9 },
-  section: { marginTop: 16 },
+  warning: { marginTop: 12, padding: 10, backgroundColor: "#f0f9ff", borderLeft: "3px solid #0ea5e9", color: "#075985", fontFamily: "Helvetica-Bold", fontSize: 9 },
+  section: { marginTop: 12 },
   sectionTitle: { fontSize: 11, fontFamily: "Helvetica-Bold", borderBottom: "1px solid #cbd5e1", paddingBottom: 6, marginBottom: 10 },
   vehicleTitle: { fontSize: 16, fontFamily: "Helvetica-Bold", marginBottom: 5 },
   specs: { flexDirection: "row", flexWrap: "wrap" },
@@ -22,10 +22,11 @@ const styles = StyleSheet.create({
   priceRow: { marginTop: 12, borderTop: "1px solid #cbd5e1", paddingTop: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" },
   price: { fontSize: 22, fontFamily: "Helvetica-Bold", color: "#0369a1" },
   conditions: { lineHeight: 1.5 },
-  chargeRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 4, borderBottom: "1px solid #e2e8f0" },
-  chargeTotal: { flexDirection: "row", justifyContent: "space-between", paddingTop: 6, fontFamily: "Helvetica-Bold" },
-  twoColumns: { marginTop: 16, flexDirection: "row", gap: 24 },
+  chargeRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 3, borderBottom: "1px solid #e2e8f0" },
+  chargeTotal: { flexDirection: "row", justifyContent: "space-between", paddingTop: 4, fontFamily: "Helvetica-Bold" },
+  twoColumns: { marginTop: 12, flexDirection: "row", gap: 24 },
   column: { flex: 1 },
+  columnWide: { flex: 2 },
   note: { marginTop: 8, color: "#475569", fontSize: 8.5, lineHeight: 1.4 },
   footer: { position: "absolute", bottom: 24, left: 42, right: 42, borderTop: "1px solid #cbd5e1", paddingTop: 8, color: "#64748b", fontSize: 8, lineHeight: 1.4 }
 });
@@ -130,7 +131,7 @@ export function QuotePdf({
             <Text style={styles.price}>{money}</Text>
           </View>
         </View>
-        <View style={styles.section} wrap={false}>
+        <View style={styles.section}>
           <Text style={styles.sectionTitle}>Cargos estimados</Text>
           {charges.length ? (
             <View>
@@ -156,13 +157,13 @@ export function QuotePdf({
           ) : <Text>Sin cargos adicionales estimados.</Text>}
           <Text style={styles.note}>Los cargos son estimados: pueden variar y se confirman al formalizar la venta en el ERP.</Text>
         </View>
-        <View style={styles.twoColumns} wrap={false}>
+        <View style={styles.twoColumns}>
           <View style={styles.column}>
             <Text style={styles.sectionTitle}>Forma de pago</Text>
             <Text style={{ fontFamily: "Helvetica-Bold" }}>{paymentForm ? QUOTE_PAYMENT_FORMS[paymentForm] : "No especificada"}</Text>
             {paymentDetails ? <Text style={{ marginTop: 4, lineHeight: 1.4 }}>{paymentDetails}</Text> : null}
           </View>
-          <View style={styles.column}>
+          <View style={styles.columnWide}>
             <Text style={styles.sectionTitle}>Condiciones comerciales</Text>
             <Text style={styles.conditions}>{conditions || "Sin condiciones adicionales."}</Text>
           </View>
