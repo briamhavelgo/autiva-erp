@@ -220,7 +220,7 @@ export const GLOBAL_DOCUMENT_CATALOG: GlobalDocumentDefinition[] = [
     applies: hasInternalFinancing
   },
 
-  // 2. Formularios (pendientes de contenido fuente; nunca inventar formatos)
+  // 2. Formularios (la solicitud de crédito sigue pendiente de formato fuente; nunca inventar formatos)
   {
     code: "conozca_cliente",
     name: "Formulario Conozca su Cliente",
@@ -229,14 +229,14 @@ export const GLOBAL_DOCUMENT_CATALOG: GlobalDocumentDefinition[] = [
     variantCode: null,
     processCode: "registro_evaluacion_cliente",
     stage: "before_confirm",
-    fulfillmentMode: "pending_content",
-    requiresGeneration: false,
+    fulfillmentMode: "generable",
+    requiresGeneration: true,
     requiresSignature: true,
-    requiresExternalEvidence: true,
+    requiresExternalEvidence: false,
     requiredSigners: ["Cliente"],
     defaultModality: "all",
-    fileName: null,
-    notes: "Pendiente de formato fuente oficial; no publicar formulario inventado. Se adjunta el formulario firmado al expediente.",
+    fileName: "conozca_cliente.md",
+    notes: "No existe un formulario oficial único de la DGII: es un modelo propio basado en los datos mínimos del art. 23 de la Norma 02-2018. Cada empresa lo ajusta a su programa de cumplimiento.",
     applies: isNormalSale
   },
   {

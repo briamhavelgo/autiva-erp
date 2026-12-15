@@ -14,6 +14,7 @@ Paquete de 26 modelos Markdown con variables `{{campo}}`, compatible con la carg
 | Trámites | Poder de retiro de matrícula, carta DGII | Cuando el trámite lo requiera |
 | Desembolso y comisión | Autorización de entrega de cheque, solicitud de comisión, autorización de información del préstamo y autorización para saldar préstamo | Cuando exista banco, cheque, comisión o deuda previa |
 | Condicionales | Reconocimiento de descuento, compromiso de anular pagaré | Descuento concedido o pagaré sujeto a entrega de matrícula |
+| Cumplimiento | Ficha «Conozca su Cliente» (`conozca_cliente`) | Antes de confirmar la venta; se imprime con los datos del cliente, se llena a mano y se firma |
 
 La procedencia (importado, comprado a tercero, consignado o recibido) es independiente de las fuentes de pago. El vehículo vendido y el recibido conservan variables distintas. La consignación para aplicar su producto futuro al inicial debe conservar esa condición; no equivale a un pago ya cobrado.
 
@@ -37,7 +38,8 @@ El catálogo declara en `pending_variables` los datos legales que el ERP aún no
 
 - Placas provisionales, autorizaciones de pago DGII, comprobantes y aprobaciones bancarias recibidas: anexos originales del expediente.
 - Archivos de búsquedas web (`https.docx`): excluidos del catálogo.
-- Formulario Conozca su Cliente y solicitud de crédito: falta el formato fuente; no se inventaron formularios aprobados.
+- Solicitud de crédito: falta el formato fuente; no se inventó un formulario aprobado.
+- Ficha «Conozca su Cliente»: no existe un formulario oficial único de la DGII. `conozca_cliente.md` es un modelo propio basado en los datos mínimos del art. 23 de la Norma General DGII 02-2018 (persona física y jurídica, representante, beneficiarios finales, PEP, origen de fondos, documentos anexos, declaración y uso interno). Solo usa variables que toda venta resuelve (cliente, documento, dealer, fecha y orden); el resto son líneas en blanco para llenar a mano. Cada empresa lo ajusta copiando la plantilla en `/settings/documents`.
 - Los marcadores legales listados en `pending_variables` requieren definición de Negocio porque no se capturan hoy en los datos de venta; no se consideran aprobados ni se autocompletan.
 - Incautación y venta por entrega voluntaria ante atraso: se conservan en los originales como documentos del proceso de recuperación, fuera del paquete de venta. Su clasificación previa como faltantes queda corregida: existen fuentes locales en `docs/expedientes`.
 - Contratos con comprador en blanco: se utiliza un contrato parametrizado con partes identificadas. No se crea una versión destinada a firma con partes sin completar.

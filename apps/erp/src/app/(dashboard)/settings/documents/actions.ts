@@ -324,6 +324,7 @@ export const loadGlobalTemplateCatalogAction = withPermission("settings", async 
     entity: "document_template_catalog",
     meta: {
       templatesCreated: result.templatesCreated,
+      templatesUpdated: result.templatesUpdated,
       versionsApproved: result.versionsApproved,
       alreadyApproved: result.alreadyApproved,
       errors: result.errors.length
@@ -341,7 +342,7 @@ export const loadGlobalTemplateCatalogAction = withPermission("settings", async 
     return { error: `Se cargaron ${result.versionsApproved} plantillas, pero ${result.errors.length} fallaron (${detail}). Vuelve a intentar para completar las que faltan.${skippedNote}` };
   }
   return {
-    success: `Catálogo cargado: ${result.templatesCreated} plantillas nuevas y ${result.versionsApproved} versiones aprobadas.${result.alreadyApproved > 0 ? ` ${result.alreadyApproved} ya estaban aprobadas y no se tocaron.` : ""}${skippedNote}`
+    success: `Catálogo cargado: ${result.templatesCreated} plantillas nuevas, ${result.templatesUpdated} actualizadas y ${result.versionsApproved} versiones aprobadas.${result.alreadyApproved > 0 ? ` ${result.alreadyApproved} ya estaban aprobadas y no se tocaron.` : ""}${skippedNote}`
   };
 });
 

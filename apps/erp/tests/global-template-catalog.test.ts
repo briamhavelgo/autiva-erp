@@ -13,7 +13,7 @@ function createFakeAdmin(options: { failUploadFor?: string } = {}) {
 
   function query(table: string) {
     const filters: ((row: Row) => boolean)[] = [];
-    let op: "select" | "insert" | "delete" = "select";
+    let op: "select" | "insert" | "delete" | "update" = "select";
     let payload: Row | null = null;
     let order: { column: string; ascending: boolean } | null = null;
     let max = Infinity;
@@ -25,6 +25,10 @@ function createFakeAdmin(options: { failUploadFor?: string } = {}) {
         return [row];
       }
       let rows = tables[table]!.filter((row) => filters.every((f) => f(row)));
+      if (op === "update") {
+        for (const row of rows) Object.assign(row, payload);
+        return rows;
+      }
       if (op === "delete") {
         tables[table] = tables[table]!.filter((row) => !rows.includes(row));
         return rows;
@@ -41,6 +45,11 @@ function createFakeAdmin(options: { failUploadFor?: string } = {}) {
       insert: (row: Row) => {
         op = "insert";
         payload = row;
+        return builder;
+      },
+      update: (values: Row) => {
+        op = "update";
+        payload = values;
         return builder;
       },
       delete: () => {
@@ -165,6 +174,27 @@ describe("loadGlobalTemplateCatalog", () => {
     const versionsOfTarget = fake.tables.document_template_versions!.filter((row) => row.template_id === "tpl-existente");
     expect(versionsOfTarget).toHaveLength(1);
     expect(versionsOfTarget[0]!.file_path).toBe("global/templates/manual/v3.md");
+  });
+
+  it("actualiza el modo de una plantilla ya registrada cuando el catálogo lo cambió", async () => {
+    const fake = createFakeAdmin();
+    const target = generableWithSource[0]!;
+    fake.tables.document_templates!.push({
+      id: "tpl-pendiente",
+      scope: "global",
+      dealer_id: null,
+      code: target.code,
+      status: "draft",
+      fulfillment_mode: "pending_content"
+    });
+
+    const result = await loadGlobalTemplateCatalog({ admin: fake.admin, actorId: ACTOR, effectiveFrom: EFFECTIVE });
+
+    expect(result.errors).toEqual([]);
+    expect(result.templatesUpdated).toBe(1);
+    expect(fake.tables.document_templates!.find((row) => row.id === "tpl-pendiente")!.fulfillment_mode).toBe("generable");
+    const created = fake.tables.document_template_versions!.find((row) => row.template_id === "tpl-pendiente" && row.status === "approved");
+    expect(created).toBeDefined();
   });
 
   it("si una versión anterior quedó retirada, la nueva toma el siguiente número", async () => {

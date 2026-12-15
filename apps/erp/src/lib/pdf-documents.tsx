@@ -410,6 +410,8 @@ export type TemplateMarkdownPdfProps = {
   date: string;
   markdownContent: string;
   draftLabel?: string | null;
+  /** Menos espacio entre líneas: para formularios con muchos campos que se llenan a mano. */
+  compact?: boolean;
 };
 
 export function TemplateMarkdownPdf({
@@ -418,9 +420,12 @@ export function TemplateMarkdownPdf({
   orderNo,
   date,
   markdownContent,
-  draftLabel = null
+  draftLabel = null,
+  compact = false
 }: TemplateMarkdownPdfProps) {
   const lines = markdownContent.replace(/\r\n/g, "\n").split("\n");
+  const paragraphStyle = compact ? { marginTop: 5, lineHeight: 1.3 } : { lineHeight: 1.45 };
+  const sectionStyle = compact ? { marginTop: 9 } : {};
   return (
     <Document title={`${title} ${orderNo}`} author={dealer.name || "Autiva"}>
       <Page size="LETTER" style={styles.page}>
@@ -430,7 +435,7 @@ export function TemplateMarkdownPdf({
         <View style={{ marginTop: 10 }}>
           {lines.map((rawLine, index) => {
             const line = rawLine.trim();
-            if (!line) return <View key={index} style={{ height: 5 }} />;
+            if (!line) return <View key={index} style={{ height: compact ? 2 : 5 }} />;
             if (/^[-*_]{3,}$/.test(line)) {
               return <View key={index} style={{ borderBottom: "1px solid #cbd5e1", marginVertical: 8 }} />;
             }
@@ -443,7 +448,7 @@ export function TemplateMarkdownPdf({
             }
             if (line.startsWith("## ") || line.startsWith("### ")) {
               return (
-                <Text key={index} style={styles.sectionTitle}>
+                <Text key={index} style={[styles.sectionTitle, sectionStyle]} minPresenceAhead={compact ? 60 : 0}>
                   {line.replace(/^#{2,3}\s+/, "")}
                 </Text>
               );
@@ -456,7 +461,7 @@ export function TemplateMarkdownPdf({
               );
             }
             return (
-              <Text key={index} style={[styles.paragraph, { lineHeight: 1.45 }]}>
+              <Text key={index} style={[styles.paragraph, paragraphStyle]}>
                 {renderBoldInlineText(line)}
               </Text>
             );

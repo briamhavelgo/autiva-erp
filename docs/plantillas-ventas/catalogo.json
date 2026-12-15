@@ -1313,9 +1313,9 @@
     {
       "code": "conozca_cliente",
       "name": "Formulario Conozca su Cliente",
-      "file": null,
-      "status": "pending_content",
-      "source": null,
+      "file": "conozca_cliente.md",
+      "status": "draft",
+      "source": "Modelo propio basado en el art. 23 de la Norma General DGII 02-2018",
       "document_type": "formularios",
       "family": "formularios",
       "parent_code": null,
@@ -1323,8 +1323,16 @@
       "process_code": "registro_evaluacion_cliente",
       "required_phase": "before_confirm",
       "modality": "all",
-      "fulfillment_mode": "pending_content",
-      "variables": []
+      "fulfillment_mode": "generable",
+      "provenance": "No existe un formulario oficial único de la DGII. Ficha imprimible con los datos mínimos de persona física y jurídica, representante, beneficiarios finales, PEP, origen de fondos y uso interno. Cada empresa la ajusta a su programa de cumplimiento.",
+      "variables": [
+        "customer_document",
+        "customer_name",
+        "dealer_legal_name",
+        "dealer_rnc",
+        "issue_date",
+        "order_no"
+      ]
     },
     {
       "code": "solicitud_credito",
@@ -1344,7 +1352,6 @@
     }
   ],
   "missingSourceDocuments": [
-    "conozca_cliente",
     "solicitud_credito"
   ],
   "attachmentsOnly": [
