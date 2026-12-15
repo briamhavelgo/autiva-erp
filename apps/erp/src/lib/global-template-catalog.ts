@@ -12,6 +12,8 @@ export const CATALOG_CHANGE_NOTE = "Carga inicial del catálogo base desde docs/
 export interface GlobalCatalogLoadResult {
   /** Plantillas del catálogo creadas en esta carga (no existían). */
   templatesCreated: number;
+  /** Plantillas ya registradas cuyo modo (generable, pendiente de formato…) cambió en el catálogo y se actualizó. */
+  templatesUpdated: number;
   /** Versiones maestras subidas y aprobadas en esta carga. */
   versionsApproved: number;
   /** Plantillas que ya tenían una versión aprobada y no se tocaron. */
@@ -42,6 +44,7 @@ export async function loadGlobalTemplateCatalog(input: {
   const { admin, actorId, effectiveFrom } = input;
   const result: GlobalCatalogLoadResult = {
     templatesCreated: 0,
+    templatesUpdated: 0,
     versionsApproved: 0,
     alreadyApproved: 0,
     withoutSource: 0,
@@ -53,7 +56,7 @@ export async function loadGlobalTemplateCatalog(input: {
     try {
       const { data: existing, error: lookupError } = await admin
         .from("document_templates")
-        .select("id")
+        .select("id, fulfillment_mode")
         .eq("scope", "global")
         .is("dealer_id", null)
         .eq("code", def.code)
@@ -61,6 +64,16 @@ export async function loadGlobalTemplateCatalog(input: {
       if (lookupError) throw new Error(lookupError.message);
 
       let templateId = existing?.id;
+      if (existing && existing.fulfillment_mode !== def.fulfillmentMode) {
+        // Un formato que antes estaba pendiente y ahora tiene fuente (o al revés) debe reflejarlo en la base:
+        // el generador de PDF y las reglas de cumplimiento leen el modo de esta fila, no del catálogo en código.
+        const { error: modeError } = await admin
+          .from("document_templates")
+          .update({ fulfillment_mode: def.fulfillmentMode })
+          .eq("id", existing.id);
+        if (modeError) throw new Error(modeError.message);
+        result.templatesUpdated += 1;
+      }
       if (!templateId) {
         const { data: created, error: insertError } = await admin
           .from("document_templates")
