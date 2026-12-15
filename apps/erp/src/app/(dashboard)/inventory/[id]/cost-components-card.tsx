@@ -1,10 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { fmtMoney } from "@/lib/format";
-import { useToastAction } from "@/lib/use-toast-action";
-import { addVehicleCostComponentAction, validateVehicleCostComponentAction } from "./cost-actions";
+import { useToastAction, type ActionResult } from "@/lib/use-toast-action";
+import {
+  addVehicleCostComponentAction,
+  listEligibleVehicleCostSupplierDocumentsAction,
+  resolveVehicleCostSupplierDocumentLinkAction,
+  validateVehicleCostComponentAction,
+  type EligibleVehicleCostSupplierDocument
+} from "./cost-actions";
 
 const CONCEPT_LABELS: Record<string, string> = {
   purchase: "Compra",
@@ -41,6 +47,8 @@ interface CostComponent {
   validation_status: string;
   accounting_status: string;
   document_ref: string | null;
+  supplier_tax_document_id: string | null;
+  supplier_tax_document_ncf: string | null;
 }
 
 interface CashBoxOption {
@@ -55,10 +63,92 @@ interface BankAccountOption {
   currency: string;
 }
 
-interface TaxDocumentOption {
-  id: string;
-  ncf: string;
-  supplier_name: string;
+export function EligibleSupplierDocumentsSelect({
+  options,
+  selectedDocumentId,
+  onChange,
+  loading = false,
+  error = null,
+  readOnly = false
+}: {
+  options: EligibleVehicleCostSupplierDocument[];
+  selectedDocumentId: string;
+  onChange: (documentId: string) => void;
+  loading?: boolean;
+  error?: string | null;
+  readOnly?: boolean;
+}) {
+  if (loading) return <p role="status">Cargando facturas 606 elegibles…</p>;
+  if (error) return <p role="alert">{error}</p>;
+  if (options.length === 0) return <p role="status">No hay facturas 606 elegibles para este costo.</p>;
+
+  return (
+    <>
+      <select
+        name={readOnly ? undefined : "supplier_tax_document_id"}
+        aria-label="Factura 606 vinculada"
+        value={selectedDocumentId}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={readOnly}
+        required
+        className="h-8 max-w-full rounded-md border bg-background px-2 text-xs"
+      >
+        <option value="">Selecciona factura 606 elegible</option>
+        {options.map((document) => (
+          <option key={document.document_id} value={document.document_id}>
+            {document.ncf} · {document.supplier_name} · OC {document.purchase_order_no} · VIN {document.vehicle_vin} · {document.currency} · Base {fmtMoney(document.historical_base, document.currency)} · Asignado {fmtMoney(document.allocated_amount, document.currency)} · Saldo {fmtMoney(document.available_amount, document.currency)}
+          </option>
+        ))}
+      </select>
+      {readOnly && selectedDocumentId ? (
+        <input type="hidden" name="supplier_tax_document_id" value={selectedDocumentId} />
+      ) : null}
+    </>
+  );
+}
+
+export function canSubmitSupplierDocumentLink({
+  loading,
+  error,
+  options,
+  selectedDocumentId
+}: {
+  loading: boolean;
+  error: string | null;
+  options: EligibleVehicleCostSupplierDocument[];
+  selectedDocumentId: string;
+}) {
+  return !loading && !error && options.some((document) => document.document_id === selectedDocumentId);
+}
+
+export function getEffectiveValidationMode(linkOnly: boolean, mode: string, exclude: boolean) {
+  if (linkOnly) return "link_supplier_document";
+  if (exclude) return mode === "link_supplier_document" ? mode : "exclude_without_supplier_document";
+  return mode === "exclude_without_supplier_document" ? "accounts_payable" : mode;
+}
+
+export function transitionCostSettlement(
+  current: { mode: string; supplierTaxDocumentId: string },
+  mode: string
+) {
+  return {
+    mode,
+    supplierTaxDocumentId: mode === current.mode ? current.supplierTaxDocumentId : ""
+  };
+}
+
+export function requiresCostDecisionReason({
+  capitalization,
+  baseAmount,
+  mode,
+  supplierTaxDocumentId
+}: {
+  capitalization: string;
+  baseAmount: number;
+  mode: string;
+  supplierTaxDocumentId: string;
+}) {
+  return capitalization === "exclude" || baseAmount <= 0 || (mode === "already_posted" && !supplierTaxDocumentId);
 }
 
 function ComponentRow({
@@ -66,20 +156,72 @@ function ComponentRow({
   component,
   canValidate,
   cashBoxes,
-  bankAccounts,
-  taxDocuments
+  bankAccounts
 }: {
   vehicleId: string;
   component: CostComponent;
   canValidate: boolean;
   cashBoxes: CashBoxOption[];
   bankAccounts: BankAccountOption[];
-  taxDocuments: TaxDocumentOption[];
 }) {
   const validate = useToastAction(validateVehicleCostComponentAction);
-  const [mode, setMode] = useState("accounts_payable");
+  const resolveLink = useToastAction(resolveVehicleCostSupplierDocumentLinkAction);
+  const linkOnly = component.validation_status === "validated"
+    || component.accounting_status === "failed"
+    || Boolean(component.supplier_tax_document_id);
+  const [settlement, setSettlement] = useState({
+    mode: component.capitalization === "exclude" ? "exclude_without_supplier_document" : "accounts_payable",
+    supplierTaxDocumentId: ""
+  });
+  const { mode, supplierTaxDocumentId } = settlement;
+  const effectiveMode = getEffectiveValidationMode(linkOnly, mode, component.capitalization === "exclude");
+  const [supplierDocuments, setSupplierDocuments] = useState<EligibleVehicleCostSupplierDocument[]>([]);
+  const [supplierDocumentsError, setSupplierDocumentsError] = useState<string | null>(null);
+  const [supplierDocumentsLoading, setSupplierDocumentsLoading] = useState(false);
+  const selectedDocumentId = supplierTaxDocumentId;
+  const requiresReason = requiresCostDecisionReason({
+    capitalization: component.capitalization,
+    baseAmount: component.base_amount,
+    mode: effectiveMode,
+    supplierTaxDocumentId: selectedDocumentId
+  });
   const matchingBoxes = cashBoxes.filter((b) => b.currency === component.currency);
   const matchingBanks = bankAccounts.filter((b) => b.currency === component.currency);
+
+  useEffect(() => {
+    if (!canValidate || effectiveMode !== "link_supplier_document") return;
+    let active = true;
+    const formData = new FormData();
+    formData.set("component_id", component.id);
+    setSupplierDocuments([]);
+    setSettlement((current) => ({ ...current, supplierTaxDocumentId: "" }));
+    setSupplierDocumentsError(null);
+    setSupplierDocumentsLoading(true);
+    void listEligibleVehicleCostSupplierDocumentsAction({}, formData)
+      .then((rawResult) => rawResult as ActionResult & { options?: EligibleVehicleCostSupplierDocument[] })
+      .then((result) => {
+        if (!active) return;
+        if (result.error) {
+          setSupplierDocumentsError(result.error);
+          return;
+        }
+        setSupplierDocuments(result.options ?? []);
+        if (component.supplier_tax_document_id) {
+          if (result.options?.some((document) => document.document_id === component.supplier_tax_document_id)) {
+            setSettlement((current) => ({ ...current, supplierTaxDocumentId: component.supplier_tax_document_id! }));
+          } else {
+            setSupplierDocumentsError("La factura 606 vinculada no está disponible como evidencia elegible.");
+          }
+        }
+      })
+      .catch(() => {
+        if (active) setSupplierDocumentsError("No se pudieron cargar las facturas 606 elegibles.");
+      })
+      .finally(() => {
+        if (active) setSupplierDocumentsLoading(false);
+      });
+    return () => { active = false; };
+  }, [canValidate, component.id, component.supplier_tax_document_id, effectiveMode]);
 
   return (
     <li className="space-y-1.5 rounded-lg border p-2.5 text-xs">
@@ -100,46 +242,109 @@ function ComponentRow({
           </Badge>
         </div>
       </div>
-      {canValidate && component.validation_status === "pending" ? (
+      {canValidate && (component.validation_status === "pending" || component.validation_status === "validated" || component.accounting_status === "failed") ? (
         <form action={validate.submit} className="flex flex-wrap items-center gap-2 pt-1">
           <input type="hidden" name="vehicle_id" value={vehicleId} />
           <input type="hidden" name="component_id" value={component.id} />
-          {component.capitalization !== "exclude" ? (
+          {linkOnly ? (
+            <input type="hidden" name="settlement_mode" value="link_supplier_document" />
+          ) : component.capitalization === "exclude" ? (
+            <select
+              name="settlement_mode"
+              aria-label="Modo de exclusión"
+              value={effectiveMode}
+              onChange={(e) => setSettlement((current) => transitionCostSettlement(current, e.target.value))}
+              className="h-8 rounded-md border bg-background px-2 text-xs"
+            >
+              <option value="exclude_without_supplier_document">Validar exclusión sin factura 606</option>
+              <option value="link_supplier_document">Vincular factura 606 posteada</option>
+            </select>
+          ) : (
             <>
               <select
                 name="settlement_mode"
                 aria-label="Forma de contabilización"
                 value={mode}
-                onChange={(e) => setMode(e.target.value)}
+                onChange={(e) => setSettlement((current) => transitionCostSettlement(current, e.target.value))}
                 className="h-8 rounded-md border bg-background px-2 text-xs"
               >
                 <option value="accounts_payable">Cuentas por pagar</option>
                 <option value="cash">Caja</option>
                 <option value="bank">Banco</option>
-                <option value="already_posted">Ya en factura 606</option>
+                <option value="link_supplier_document">Vincular factura 606 posteada</option>
+                <option value="already_posted">Ya contabilizado sin factura 606</option>
               </select>
-              {mode === "cash" ? (
+              {effectiveMode === "cash" ? (
                 <select name="cash_box_id" aria-label="Caja" required className="h-8 rounded-md border bg-background px-2 text-xs">
                   <option value="">Selecciona caja ({component.currency})</option>
                   {matchingBoxes.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </select>
               ) : null}
-              {mode === "bank" ? (
+              {effectiveMode === "bank" ? (
                 <select name="bank_account_id" aria-label="Banco" required className="h-8 rounded-md border bg-background px-2 text-xs">
                   <option value="">Selecciona banco ({component.currency})</option>
                   {matchingBanks.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </select>
               ) : null}
-              {mode === "already_posted" && taxDocuments.length > 0 ? (
-                <select name="supplier_tax_document_id" aria-label="Factura 606 vinculada" className="h-8 max-w-56 rounded-md border bg-background px-2 text-xs">
-                  <option value="">Sin vincular NCF (solo marcar)</option>
-                  {taxDocuments.map((d) => <option key={d.id} value={d.id}>{d.ncf} · {d.supplier_name}</option>)}
-                </select>
-              ) : null}
             </>
+          )}
+          {effectiveMode === "link_supplier_document" ? (
+            <div className="flex flex-col gap-1">
+              <EligibleSupplierDocumentsSelect
+                options={supplierDocuments}
+                selectedDocumentId={selectedDocumentId}
+                onChange={(documentId) => setSettlement((current) => ({ ...current, supplierTaxDocumentId: documentId }))}
+                loading={supplierDocumentsLoading}
+                error={supplierDocumentsError}
+                readOnly={Boolean(component.supplier_tax_document_id)}
+              />
+            </div>
           ) : null}
-          <Button type="submit" size="sm" variant="outline" disabled={validate.pending}>Validar costo</Button>
+          {requiresReason ? (
+            <div className="min-w-48 flex-1 space-y-1">
+              <Label htmlFor={`cost-decision-reason-${component.id}`}>Motivo de la decisión *</Label>
+              <Input id={`cost-decision-reason-${component.id}`} name="reason" maxLength={500} required />
+            </div>
+          ) : null}
+          <Button
+            type="submit"
+            size="sm"
+            variant="outline"
+            disabled={validate.pending || (effectiveMode === "link_supplier_document" && !canSubmitSupplierDocumentLink({
+              loading: supplierDocumentsLoading,
+              error: supplierDocumentsError,
+              options: supplierDocuments,
+              selectedDocumentId
+            }))}
+          >
+            {effectiveMode === "link_supplier_document"
+              ? "Vincular factura 606"
+              : effectiveMode === "exclude_without_supplier_document"
+                ? "Validar exclusión"
+                : "Validar costo"}
+          </Button>
         </form>
+      ) : null}
+      {canValidate && component.supplier_tax_document_id ? (
+        <details className="pt-1">
+          <summary className="cursor-pointer font-medium underline">Desligar de factura</summary>
+          <form action={resolveLink.submit} className="mt-2 flex flex-wrap items-end gap-2">
+            <input type="hidden" name="vehicle_id" value={vehicleId} />
+            <input type="hidden" name="component_id" value={component.id} />
+            <input type="hidden" name="expected_supplier_tax_document_id" value={component.supplier_tax_document_id} />
+            <p>Factura 606 vinculada: {component.supplier_tax_document_ncf ?? component.supplier_tax_document_id}</p>
+            <p className="text-muted-foreground">Si el vínculo cambió, recarga la página antes de volver a intentarlo.</p>
+            <div className="min-w-48 flex-1 space-y-1">
+              <Label htmlFor={`cost-unlink-reason-${component.id}`}>Motivo para desligar la factura *</Label>
+              <Input id={`cost-unlink-reason-${component.id}`} name="reason" maxLength={500} required />
+            </div>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" name="confirmation" value="confirm" required />
+              Confirmo desligar esta factura y devolver el costo a pendiente
+            </label>
+            <Button type="submit" size="sm" variant="outline" disabled={resolveLink.pending}>Confirmar desligado</Button>
+          </form>
+        </details>
       ) : null}
     </li>
   );
@@ -150,15 +355,13 @@ export function VehicleCostComponentsCard({
   components,
   canValidate,
   cashBoxes = [],
-  bankAccounts = [],
-  taxDocuments = []
+  bankAccounts = []
 }: {
   vehicleId: string;
   components: CostComponent[];
   canValidate: boolean;
   cashBoxes?: CashBoxOption[];
   bankAccounts?: BankAccountOption[];
-  taxDocuments?: TaxDocumentOption[];
 }) {
   const add = useToastAction(addVehicleCostComponentAction);
   const validatedTotal = components
@@ -234,7 +437,6 @@ export function VehicleCostComponentsCard({
                 canValidate={canValidate}
                 cashBoxes={cashBoxes}
                 bankAccounts={bankAccounts}
-                taxDocuments={taxDocuments}
               />
             ))}
           </ul>

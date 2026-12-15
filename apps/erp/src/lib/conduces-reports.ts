@@ -27,6 +27,13 @@ export interface ConducesReportRow {
   vin: string;
   customer: string;
   driver: string;
+  from_location: string;
+  to_location: string;
+  handed_over_by: string;
+  received_by: string;
+  condition_out: string;
+  return_condition: string;
+  return_received_by: string;
   expected_return_at: string | null;
   returned_at: string | null;
   odometer_out: number | null;
@@ -61,9 +68,11 @@ export function toConducesCsv(rows: ConducesReportRow[]): string {
     OPERATIONAL_REPORT_HEADERS.conduces,
     rows.map((row) => [
       row.conduce_no, conduceDateTime(row.out_at), vehicleExitReasonLabel(row.reason), row.vehicle, row.vin, row.customer,
-      row.driver, row.expected_return_at ? conduceDateTime(row.expected_return_at) : "",
+      row.driver, row.from_location, row.to_location, row.handed_over_by, row.received_by,
+      row.expected_return_at ? conduceDateTime(row.expected_return_at) : "",
       row.returned_at ? conduceDateTime(row.returned_at) : "", km(row.odometer_out), km(row.odometer_in),
       row.fuel_out ? fuelLevelLabel(row.fuel_out) : "", row.fuel_in ? fuelLevelLabel(row.fuel_in) : "",
+      row.condition_out, row.return_condition, row.return_received_by,
       VEHICLE_EXIT_STATE_LABELS[row.state], row.state === "voided" ? "" : row.signed ? "Sí" : "No", row.order_no
     ])
   );
@@ -120,7 +129,7 @@ export async function fetchConducesReport(
   const exits = await readPaginatedRows((from, to) => {
     let query = supabase
       .from("vehicle_exits")
-      .select("id, conduce_no, vehicle_id, reason, customer_name, driver_name, out_at, returned_at, expected_return_at, odometer_out, odometer_in, fuel_out, fuel_in, voided_at, signed_at, sale_order_id, vehicles(stock_no, make, model, year, vin)")
+      .select("id, conduce_no, vehicle_id, reason, customer_name, driver_name, out_at, returned_at, expected_return_at, odometer_out, odometer_in, fuel_out, fuel_in, voided_at, signed_at, sale_order_id, from_location, to_location, handed_over_by, received_by, condition_out, return_condition, return_received_by, vehicles(stock_no, make, model, year, vin)")
       .eq("dealer_id", dealerId)
       .order("out_at", { ascending: false })
       .order("id", { ascending: true });
@@ -155,6 +164,13 @@ export async function fetchConducesReport(
       vin: vehicle?.vin ?? "",
       customer: exit.customer_name ?? "",
       driver: exit.driver_name ?? "",
+      from_location: exit.from_location ?? "",
+      to_location: exit.to_location ?? "",
+      handed_over_by: exit.handed_over_by ?? "",
+      received_by: exit.received_by ?? "",
+      condition_out: exit.condition_out ?? "",
+      return_condition: exit.return_condition ?? "",
+      return_received_by: exit.return_received_by ?? "",
       expected_return_at: exit.expected_return_at,
       returned_at: exit.returned_at,
       odometer_out: exit.odometer_out,

@@ -6,6 +6,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { canEditModule } from "@/lib/permissions";
 import { buildDgii608Text, dgii608PeriodRange, Dgii608ValidationError, type Dgii608Cancellation } from "@/lib/dgii-608";
 import { readPaginatedRows } from "@/lib/read-paginated-rows";
+import { summarizeNcfSequences } from "@/lib/dgii-ncf-sequence";
 
 export const runtime = "nodejs";
 
@@ -93,6 +94,7 @@ export async function GET(request: NextRequest) {
       period,
       records: recordCount,
       excluded_ecf: excludedEcf,
+      sequences: summarizeNcfSequences((cancelled ?? []).map((invoice) => invoice.ncf)),
       sha256: hash,
       format_version: DGII_608_FORMAT_VERSION
     }, { headers: { "Cache-Control": "private, no-store" } });
