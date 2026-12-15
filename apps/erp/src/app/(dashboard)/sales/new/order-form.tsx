@@ -7,6 +7,7 @@ import type { EcfReadinessWarning } from "@/lib/ecf-readiness";
 import { createSaleOrderAction, getCustomerDocAction, type ActionResult } from "../actions";
 import { formatCedula, fmtMoney, fmtMoneyDecimal } from "@/lib/format";
 import { calcularFacturaDgii, calcularImpuestosVehiculo } from "@/lib/dgii-tax";
+import { saleTypeFromQuotePaymentForm } from "@/lib/lead-quote-handoff";
 import { buildFinancingPortion, splitSaleFinancing } from "@/lib/sale-financing";
 import { computeClosingCharge, type ChargeBasis, type ChargeBeneficiary, type ChargeMode, type ChargeTaxTreatment } from "@/lib/closing-charges";
 import { convertTradeInToSaleCurrency } from "@/lib/sale-trade-in";
@@ -29,6 +30,8 @@ interface LeadHandoff {
   vehicleId: string;
   listPrice: number;
   currency: "DOP" | "USD";
+  paymentForm?: "cash" | "financing" | null;
+  paymentDetails?: string | null;
 }
 
 function formatCustomerDoc(value: string): string {
@@ -133,8 +136,8 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities:
   };
   const [originBankId, setOriginBankId] = useState("none");
   const [customBank, setCustomBank] = useState("");
-  const [saleType, setSaleType] = useState("financed");
-  const [paymentMethod, setPaymentMethod] = useState("financiamiento");
+  const [saleType, setSaleType] = useState<string>(() => saleTypeFromQuotePaymentForm(leadHandoff?.paymentForm));
+  const [paymentMethod, setPaymentMethod] = useState(() => (saleTypeFromQuotePaymentForm(leadHandoff?.paymentForm) === "cash" ? "efectivo" : "financiamiento"));
   const [initialPaymentMethod, setInitialPaymentMethod] = useState("");
   const [initialPaymentSourceId, setInitialPaymentSourceId] = useState("");
   const [ncfType, setNcfType] = useState("");
@@ -540,6 +543,11 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities:
           <p className="mt-1 text-muted-foreground">
             Cotización aceptada: {fmtMoney(leadHandoff.listPrice, leadHandoff.currency)}. Selecciona o registra el cliente ERP que corresponda; el prospecto no se convertirá automáticamente.
           </p>
+          {leadHandoff.paymentForm ? (
+            <p className="text-muted-foreground">
+              Forma de pago de la cotización: {leadHandoff.paymentForm === "cash" ? "Contado" : "Financiamiento"}{leadHandoff.paymentDetails ? ` · ${leadHandoff.paymentDetails}` : ""}.
+            </p>
+          ) : null}
           <Link href="/customers/new" className="mt-1 inline-block underline underline-offset-2">Registrar cliente</Link>
         </div>
       ) : null}

@@ -13,6 +13,7 @@ import {
 import { loadSaleDocumentOrderData, resolveApplicableTradeInRequirements } from "@/lib/sale-document-compliance";
 import { COMMISSION_STATUS_LABELS, fmtMoney, fmtMoneyDecimal, fmtDate, ORDER_STATUS_LABELS, ORDER_STATUS_VARIANTS } from "@/lib/format";
 import { financingLegLabel } from "@/lib/financing-legs";
+import { buildCrmLeadHref } from "@/lib/lead-quote-handoff";
 import { chargeModeLabel } from "@/lib/closing-charges";
 import { canEditModule, canReadDocuments } from "@/lib/permissions";
 import { canAuthorizeDelivery } from "@/lib/sale-delivery";
@@ -143,6 +144,10 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         .eq("sale_order_id", order.id)
         .in("policy_id", policyIds)
       : { data: [], error: null };
+  // Cotización de origen: se lee con el cliente de servidor porque el rol de la venta puede no ser del CRM.
+  const { data: originQuote } = order.lead_quote_id
+    ? await admin.from("lead_vehicle_quotes").select("id, quote_no, lead_id").eq("dealer_id", dealerId).eq("id", order.lead_quote_id).maybeSingle()
+    : { data: null };
   const loadedOrderData = await loadSaleDocumentOrderData(admin, dealerId, id);
   const canManageExceptions = ["owner", "admin", "manager"].includes(session.profile.role);
   const dbTemplates: PersistedDbTemplateRule[] = (activeTemplates ?? []).map((t) => ({
@@ -599,6 +604,18 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             ) : null}
             <p className="flex justify-between"><span className="text-muted-foreground">Vendedor</span>
               <span>{order.profiles?.full_name ?? (order.leads?.name ? `Lead: ${order.leads.name}` : "-")}</span></p>
+            {originQuote ? (
+              <p className="flex justify-between"><span className="text-muted-foreground">Cotización de origen</span>
+                <a
+                  className="font-mono text-xs underline underline-offset-2"
+                  href={buildCrmLeadHref(process.env.NEXT_PUBLIC_CRM_URL ?? "http://localhost:3001", originQuote.lead_id)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {originQuote.quote_no}
+                </a>
+              </p>
+            ) : null}
           </CardContent>
         </Card>
 
