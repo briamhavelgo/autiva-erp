@@ -4,6 +4,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
 import { CXC_STRICT_MAX_ROWS, FINANCE_LIST_CAP, readCappedRows, readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 import { installmentSettlement } from "@/lib/receivable-installments";
+import { summarizeMovementOrigin, type MovementOriginRow } from "@/lib/movement-origin";
 import { FinanceClient } from "./finance-client";
 import type { PayablePaymentRow } from "./finance-forms";
 import type { AdvancePayableOption, SupplierAdvanceRow } from "./supplier-advances-section";
@@ -17,7 +18,7 @@ export default async function FinancePage() {
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: accounts }, { data: txns, truncated: txnsTruncated }, { data: boxes }, { data: receivables, truncated: receivablesTruncated }, { data: payables, truncated: payablesTruncated }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: accountingAccounts }, { data: payablePayments }, { data: paymentEvents }, { data: concepts }, { data: payableSettlementTotals, error: payableSettlementTotalsError }, { data: openSupplierPayables }, { data: paymentBatches }, { count: pendingPaymentRequestsCount }] = await Promise.all([
+  const [{ data: accounts }, { data: txns, truncated: txnsTruncated }, { data: boxes }, { data: receivables, truncated: receivablesTruncated }, { data: payables, truncated: payablesTruncated }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: accountingAccounts }, { data: payablePayments }, { data: paymentEvents }, { data: concepts }, { data: payableSettlementTotals, error: payableSettlementTotalsError }, { data: openSupplierPayables }, { data: paymentBatches }, { count: pendingPaymentRequestsCount }, { count: activeConceptApprovers }] = await Promise.all([
     supabase.from("bank_accounts").select("*").order("name"),
     readCappedRows((from, to) => supabase.from("transactions").select("*, bank_accounts(name), cash_boxes(name)").order("created_at", { ascending: false }).order("id").range(from, to), FINANCE_LIST_CAP),
     supabase.from("cash_boxes").select("*, branches(name)").order("name"),
@@ -35,7 +36,8 @@ export default async function FinancePage() {
     supabase.rpc("get_payable_settlement_totals"),
     supabase.from("payables").select("id, description, amount, currency, due_date, supplier_id, supplier_tax_document_id, suppliers(name)").eq("status", "open").not("supplier_id", "is", null).order("due_date", { ascending: true, nullsFirst: false }).limit(500),
     supabase.from("supplier_payment_batches").select("id, total_amount").eq("record_status", "active").order("created_at", { ascending: false }).limit(1000),
-    supabase.from("payment_requests").select("id", { count: "exact", head: true }).eq("dealer_id", dealerId).in("status", ["requested", "validated"])
+    supabase.from("payment_requests").select("id", { count: "exact", head: true }).eq("dealer_id", dealerId).in("status", ["requested", "validated"]),
+    supabase.from("transaction_concept_approvers").select("id", { count: "exact", head: true }).eq("dealer_id", dealerId).eq("is_active", true)
   ]);
 
   // Todas las cuotas de las cuentas visibles, en modo estricto: un fallo o truncamiento no debe mostrar saldos parciales.
@@ -192,6 +194,21 @@ export default async function FinancePage() {
     : { data: [] };
   const postedSourceKeys = new Set((postedEntries ?? []).map((entry) => `${entry.source_type}:${entry.source_id}`));
   const conceptAccountById = new Map((concepts ?? []).map((concept) => [concept.id, concept.account_id]));
+  // Documento que creó cada movimiento automático (pago, anticipo, vale…). Si la consulta falla, la lista
+  // sigue mostrando «Automático»: el origen es información, no condición para ver los movimientos.
+  const automaticIds = (txns ?? []).flatMap((transaction) => transaction.origin_type === "automatic" ? [transaction.id] : []);
+  const originRows = (await Promise.all(splitIntoChunks(automaticIds, 150).map(async (idChunk) => {
+    const { data } = await supabase
+      .from("transaction_origins")
+      .select("transaction_id, origin_kind, origin_id, payable_id, receivable_id, sale_order_id, vehicle_id")
+      .eq("dealer_id", dealerId)
+      .in("transaction_id", idChunk);
+    return data ?? [];
+  }))).flat();
+  const originsByTransaction = new Map<string, MovementOriginRow[]>();
+  for (const row of originRows) {
+    originsByTransaction.set(row.transaction_id, [...(originsByTransaction.get(row.transaction_id) ?? []), row]);
+  }
 
   const costCenterOptions = costCenters ?? [];
   const supplierOptions = (suppliers ?? []).map((s) => ({ id: s.id, name: s.name }));
@@ -275,6 +292,13 @@ export default async function FinancePage() {
           direction: concept.direction as "entrada" | "salida"
         }))}
         txns={(txns ?? []).map((t) => ({
+          origin: summarizeMovementOrigin({
+            originType: t.origin_type,
+            transferGroupId: t.transfer_group_id,
+            saleOrderId: t.sale_order_id,
+            category: t.category,
+            origins: originsByTransaction.get(t.id) ?? []
+          }),
           id: t.id,
           date: t.date,
           created_at: t.created_at,
@@ -385,6 +409,7 @@ export default async function FinancePage() {
         truncated={{ transactions: txnsTruncated, receivables: receivablesTruncated, payables: payablesTruncated }}
         listCap={FINANCE_LIST_CAP}
         pendingPaymentRequestsCount={pendingPaymentRequestsCount ?? 0}
+        hasConceptApprover={(activeConceptApprovers ?? 0) > 0}
         today={today}
       />
     </div>
