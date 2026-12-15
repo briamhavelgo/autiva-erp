@@ -66,7 +66,8 @@ describe("event reconciliation", () => {
       pending: ["Pendiente", "bg-amber-100 text-amber-800"],
       amount_mismatch: ["Diferencia", "bg-red-100 text-red-800"],
       failed: ["Fallido", "bg-red-100 text-red-800"],
-      missing: ["Sin asiento", "bg-gray-100 text-gray-800"]
+      missing: ["Sin asiento", "bg-gray-100 text-gray-800"],
+      superseded: ["Reemplazado por factura", "bg-gray-100 text-gray-800"]
     } as const;
 
     for (const status of RECONCILIATION_STATUSES) {
@@ -74,6 +75,16 @@ describe("event reconciliation", () => {
       expect(toEventReconciliationCsv([{ ...row, reconciliation_status: status }]).split("\r\n")[1])
         .toContain(`"${expected[status][0]}"`);
     }
+  });
+
+  it("preserves the superseded outbox state as its own reconciliation status", () => {
+    const superseded = { ...row, outbox_status: "superseded", reconciliation_status: "superseded" };
+
+    expect(filterEventReconciliationRows([superseded], "superseded")).toEqual([superseded]);
+    expect(filterEventReconciliationRows([superseded], "pending")).toEqual([]);
+    expect(filterEventReconciliationRows([superseded], "missing")).toEqual([]);
+    expect(filterEventReconciliationRows([superseded], "failed")).toEqual([]);
+    expect(toEventReconciliationCsv([superseded]).split("\r\n")[1]).toContain('"Reemplazado por factura"');
   });
 
   it("filters rows only for a known status query value", () => {

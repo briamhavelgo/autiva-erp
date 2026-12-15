@@ -48,7 +48,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     monto_financiar: order?.financed_amount,
     entidad_financiera: order?.financing_institution,
     moneda: invoice.currency,
-    exchange_rate: order?.exchange_rate,
+    exchange_rate: invoice.exchange_rate ?? order?.exchange_rate,
     total: invoice.total,
     lineas: (invoice.invoice_lines ?? []).map((line) => ({ qty: line.qty, unit_price: line.unit_price, amount: line.amount, itbis: line.itbis, itbis_rate: line.itbis_rate, is_exempt: line.is_exempt, description: line.description })),
     ecf: transmission ? { security_code: transmission.security_code, signed_at: transmission.sent_at, qr: transmission.qr_url } : null

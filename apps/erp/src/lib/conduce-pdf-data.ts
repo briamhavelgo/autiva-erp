@@ -3,7 +3,7 @@
  * fecha, tipo de operación, cliente, vehículo, observaciones, checklist de accesorios,
  * advertencia, cláusula de riesgos y dos firmas («Entregado por» y «Recibido conforme por»).
  */
-import { fuelLevelLabel, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
+import { fuelLevelLabel, isInternalMoveReason, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
 
 const DEALER_TIME_ZONE = "America/Santo_Domingo";
 
@@ -42,7 +42,7 @@ export type ConduceOperationKey = (typeof CONDUCE_OPERATIONS)[number]["key"];
  * salidas externas se imprimen como «OTROS», igual que el formulario original cuando no es una venta.
  */
 export function conduceMarkedOperation(reason: string | null | undefined, saleType?: string | null): ConduceOperationKey | null {
-  if (reason === "test_drive" || reason === "external") return "other";
+  if (reason === "test_drive" || reason === "external" || isInternalMoveReason(reason)) return "other";
   if (reason === "delivery") {
     if (saleType === "cash") return "cash";
     if (saleType === "financed") return "credit";
@@ -82,11 +82,14 @@ export interface ConduceDeliveryInfo {
 export function conduceObservations(
   reason: string | null | undefined,
   notes: string | null | undefined,
-  delivery?: ConduceDeliveryInfo | null
+  delivery?: ConduceDeliveryInfo | null,
+  conditionOut?: string | null
 ): string {
   const label = vehicleExitReasonLabel(reason);
   const text = (notes ?? "").trim();
   const parts = [text ? `${label.toUpperCase()}. ${text}` : label.toUpperCase()];
+  const condition = (conditionOut ?? "").trim();
+  if (condition) parts.push(`Condición al salir: ${condition}`);
   if (delivery) {
     parts.push(`Kilometraje al entregar: ${conduceKm(delivery.odometer_km)}. Llaves entregadas: ${delivery.keys_count}.`);
     parts.push(`Estado: ${delivery.vehicle_condition.trim()}`);
@@ -113,12 +116,19 @@ export function conduceControlLines(exit: {
   odometer_out: number | null;
   fuel_out: string | null;
   expected_return_at: string | null;
+  from_location?: string | null;
+  to_location?: string | null;
 }): ConduceControlLine[] {
+  const route: ConduceControlLine[] = [
+    { label: "Ubicación de salida", value: exit.from_location?.trim() ?? "" },
+    { label: "Destino", value: exit.to_location?.trim() ?? "" }
+  ].filter((line) => line.value !== "");
   return [
     { label: "Chofer", value: exit.driver_name?.trim() || "-" },
     { label: "Licencia", value: exit.driver_license?.trim() || "-" },
     { label: "Kilometraje de salida", value: conduceKm(exit.odometer_out) },
     { label: "Combustible de salida", value: fuelLevelLabel(exit.fuel_out) },
+    ...route,
     { label: "Regreso esperado", value: conduceDateTime(exit.expected_return_at) }
   ];
 }

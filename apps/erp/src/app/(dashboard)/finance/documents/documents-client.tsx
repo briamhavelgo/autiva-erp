@@ -10,6 +10,7 @@ import { RoleGate } from "@/components/role-gate";
 import { StatusBadge } from "@/components/status-badge";
 import { BANK_DOCUMENT_KIND_LABELS, BANK_DOCUMENT_STATUS_LABELS, type BankDocumentKind, type BankDocumentStatus } from "@/lib/bank-documents";
 import type { BankDocumentRow } from "@/lib/bank-documents-server";
+import type { SupplierOpenPayables } from "@/lib/supplier-open-payables";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { deliverCheckAction } from "../actions";
 import { VoidTransactionButton, type AccountingAccountOption, type BankAccountOption } from "../finance-forms";
@@ -50,6 +51,7 @@ export function DocumentsClient({
   concepts,
   accountingAccounts,
   today,
+  suppliers = [],
   filters,
   exportHref
 }: {
@@ -61,6 +63,8 @@ export function DocumentsClient({
   concepts: TransactionConceptOption[];
   accountingAccounts: AccountingAccountOption[];
   today: string;
+  /** Proveedores con sus cuentas por pagar abiertas (aviso al emitir un pago a un proveedor). */
+  suppliers?: SupplierOpenPayables[];
   filters: DocumentFilters;
   exportHref: string;
 }) {
@@ -143,6 +147,7 @@ export function DocumentsClient({
               concepts={concepts}
               accountingAccounts={accountingAccounts}
               today={today}
+              suppliers={suppliers}
               initial={{
                 accountId: d.bankAccountId,
                 amount: d.amount,
@@ -225,6 +230,7 @@ export function DocumentsClient({
             concepts={concepts}
             accountingAccounts={accountingAccounts}
             today={today}
+            suppliers={suppliers}
           />
           <BankDocumentDialog
             kind="transfer"
@@ -235,6 +241,7 @@ export function DocumentsClient({
             concepts={concepts}
             accountingAccounts={accountingAccounts}
             today={today}
+            suppliers={suppliers}
           />
         </div>
       </RoleGate>

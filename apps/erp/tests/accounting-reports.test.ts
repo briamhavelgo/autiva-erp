@@ -70,6 +70,63 @@ describe("accounting reports", () => {
     expect(parseAccountingStructure(undefined)).toBe("detailed");
   });
 
+  it("mantiene ventas netas 41* separadas de otros ingresos y la clasificación COGS existente", () => {
+    const reportAccounts: AccountingAccountMeta[] = [
+      { id: "sales", code: "4100", name: "Ventas", type: "income" },
+      { id: "other-income", code: "4900", name: "Otros ingresos", type: "income" },
+      { id: "cogs", code: "600", name: "Costo por grupo", type: "expense", group_key: "cost" },
+      { id: "unclassified-51", code: "5101", name: "Costo sin grupo", type: "expense" },
+      { id: "expense-51", code: "5102", name: "Costo grupo gasto", type: "expense", group_key: "expense" },
+      { id: "operating", code: "5200", name: "Gasto operativo", type: "expense", group_key: "expense" }
+    ];
+    const income = buildIncomeStatement(reportAccounts, [
+      { accountId: "sales", debit: "0", credit: "1000" },
+      { accountId: "other-income", debit: "0", credit: "100" },
+      { accountId: "cogs", debit: "600", credit: "0" },
+      { accountId: "unclassified-51", debit: "50", credit: "0" },
+      { accountId: "expense-51", debit: "40", credit: "0" },
+      { accountId: "operating", debit: "200", credit: "0" }
+    ], { structure: "detailed" });
+
+    expect(income.rows.map(({ label, amount }) => [label, amount])).toContainEqual(["Ventas netas", 1000]);
+    expect(income.rows.map(({ label, amount }) => [label, amount])).toContainEqual(["Costo de ventas", 690]);
+    expect(income.rows.map(({ label, amount }) => [label, amount])).toContainEqual(["Gastos operativos", 200]);
+  });
+
+  it("explica si cada cuenta entra a Costo de ventas por grupo explícito o por prefijo 51*", () => {
+    const reportAccounts: AccountingAccountMeta[] = [
+      { id: "explicit-cost", code: "6100", name: "Costo explícito", type: "expense", group_key: "cost" },
+      { id: "fallback-cost", code: "5101", name: "Costo por código", type: "expense", group_key: "expense" },
+      { id: "operating", code: "5200", name: "Gasto operativo", type: "expense", group_key: "expense" }
+    ];
+    const income = buildIncomeStatement(reportAccounts, [
+      { accountId: "explicit-cost", debit: "600", credit: "0" },
+      { accountId: "fallback-cost", debit: "50", credit: "0" },
+      { accountId: "operating", debit: "200", credit: "0" }
+    ]);
+    const classifications = Object.fromEntries(income.expenses.map(({ account, classification }) => [
+      account.id,
+      classification
+    ]));
+
+    expect(classifications).toEqual({
+      "explicit-cost": {
+        label: "Costo de ventas · por grupo contable",
+        explanation: "La cuenta está asignada explícitamente a Costo de ventas (group_key=cost)."
+      },
+      "fallback-cost": {
+        label: "Costo de ventas · por código 51*",
+        explanation: "Entra por la regla de prefijo 51*; no está asignada explícitamente al grupo Costo de ventas."
+      },
+      operating: {
+        label: "Gasto operativo",
+        explanation: "No cumple la regla vigente de Costo de ventas."
+      }
+    });
+    expect(income.rows.find(({ label }) => label === "Costo de ventas")?.amount).toBe(650);
+    expect(income.rows.find(({ label }) => label === "Gastos operativos")?.amount).toBe(200);
+  });
+
   it("exporta el balance de comprobación con cuentas y saldos", () => {
     const csv = toTrialBalanceCsv(
       [{ accountId: "cash", debit: 1200, credit: 0, balance: 1200 }],

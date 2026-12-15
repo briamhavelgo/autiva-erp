@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
+import { Badge, Button, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import Link from "next/link";
 import { Plus, Car } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
@@ -10,7 +10,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { RoleGate } from "@/components/role-gate";
 import { ExportDropdown } from "@/components/templates/export-dropdown";
 import { ImportWizardDialog } from "@/components/templates/import-wizard-dialog";
-import { fmtMoney, VEHICLE_STATUS_LABELS, VEHICLE_STATUS_VARIANTS } from "@/lib/format";
+import { fmtDateTime, fmtMoney, VEHICLE_STATUS_LABELS, VEHICLE_STATUS_VARIANTS } from "@/lib/format";
 import { VEHICLE_TRACKING_LABELS } from "@/lib/vehicle-tracking";
 import { importVehiclesAction } from "./actions";
 
@@ -25,6 +25,15 @@ export interface VehicleRow {
   mileage: number;
   status: string;
   stage?: string | null;
+  /** Conduce abierto: el vehículo está fuera del dealer. */
+  outExit?: {
+    exitId: string;
+    conduceNo: string;
+    destination: string;
+    responsible: string | null;
+    outAt: string;
+    overdue: boolean;
+  } | null;
   engine?: string | null;
   transmission?: string | null;
   source?: string;
@@ -104,7 +113,19 @@ const columns: Column<VehicleRow>[] = [
     header: "Estado",
     sortValue: (v) => v.status,
     cell: (v) => (
-      <StatusBadge value={v.status} labels={VEHICLE_STATUS_LABELS} variants={VEHICLE_STATUS_VARIANTS} />
+      <div className="space-y-1">
+        <StatusBadge value={v.status} labels={VEHICLE_STATUS_LABELS} variants={VEHICLE_STATUS_VARIANTS} />
+        {v.outExit ? (
+          <Link href={`/conduces/${v.outExit.exitId}`} className="block max-w-56 hover:underline" title={`Conduce ${v.outExit.conduceNo}`}>
+            <Badge variant={v.outExit.overdue ? "destructive" : "warning"}>{v.outExit.overdue ? "Fuera · atrasado" : "Fuera"}</Badge>
+            <span className="mt-0.5 block text-[11px] text-muted-foreground">
+              {v.outExit.destination}
+              {v.outExit.responsible ? ` · ${v.outExit.responsible}` : ""}
+              {` · desde ${fmtDateTime(v.outExit.outAt)}`}
+            </span>
+          </Link>
+        ) : null}
+      </div>
     )
   },
   {
@@ -127,8 +148,18 @@ const columns: Column<VehicleRow>[] = [
   }
 ];
 
-export function InventoryTable({ data, role, totalCount, status }: { data: VehicleRow[]; role: string; totalCount?: number; status?: string | null }) {
+export function InventoryTable({ data, role, totalCount, status, onlyOut = false, outCount = 0 }: { data: VehicleRow[]; role: string; totalCount?: number; status?: string | null; onlyOut?: boolean; outCount?: number }) {
   const router = useRouter();
+  // Cada filtro conserva el otro: estado y «Fuera» se combinan.
+  const listUrl = (next: { status?: string | null; onlyOut?: boolean }) => {
+    const params = new URLSearchParams();
+    const nextStatus = next.status === undefined ? status : next.status;
+    const nextOnlyOut = next.onlyOut === undefined ? onlyOut : next.onlyOut;
+    if (nextStatus) params.set("status", nextStatus);
+    if (nextOnlyOut) params.set("fuera", "1");
+    const query = params.toString();
+    return query ? `/inventory?${query}` : "/inventory";
+  };
 
   return (
     <DataTable
@@ -143,7 +174,7 @@ export function InventoryTable({ data, role, totalCount, status }: { data: Vehic
       totalServerCount={totalCount ?? 0}
       toolbar={
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Select value={status ?? "all"} onValueChange={(value) => router.push(value === "all" ? "/inventory" : `/inventory?status=${value}`)}>
+          <Select value={status ?? "all"} onValueChange={(value) => router.push(listUrl({ status: value === "all" ? null : value }))}>
             <SelectTrigger className="h-9 w-40"><SelectValue placeholder="Estado" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Todos los estados</SelectItem>
@@ -155,6 +186,15 @@ export function InventoryTable({ data, role, totalCount, status }: { data: Vehic
               <SelectItem value="sold">Vendidos</SelectItem>
             </SelectContent>
           </Select>
+          <Button
+            type="button"
+            variant={onlyOut ? "default" : "outline"}
+            className="h-9"
+            aria-pressed={onlyOut}
+            onClick={() => router.push(listUrl({ onlyOut: !onlyOut }))}
+          >
+            Fuera{outCount > 0 ? ` (${outCount})` : ""}
+          </Button>
           <ExportDropdown type="inventory" data={data as never} />
           <RoleGate role={role} module="inventory">
             <ImportWizardDialog

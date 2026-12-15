@@ -13,6 +13,7 @@ import {
 import { loadSaleDocumentOrderData, resolveApplicableTradeInRequirements } from "@/lib/sale-document-compliance";
 import { COMMISSION_STATUS_LABELS, fmtMoney, fmtMoneyDecimal, fmtDate, ORDER_STATUS_LABELS, ORDER_STATUS_VARIANTS } from "@/lib/format";
 import { financingLegLabel } from "@/lib/financing-legs";
+import { buildCrmLeadHref } from "@/lib/lead-quote-handoff";
 import { chargeModeLabel } from "@/lib/closing-charges";
 import { canEditModule, canReadDocuments } from "@/lib/permissions";
 import { canAuthorizeDelivery } from "@/lib/sale-delivery";
@@ -20,6 +21,8 @@ import { saleAgreementTypeLabel } from "@/lib/sale-agreements";
 import { buildSaleDocumentVariables, buildStructuredFingerprintData } from "@/lib/sale-document-data";
 import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { OrderActions } from "./order-actions";
+import { ExchangeRateMetaForm } from "./exchange-rate-meta-form";
+import { exchangeRateMetaIncomplete, exchangeRateSourceLabel } from "@/lib/exchange-rate-meta";
 import { SaleDocumentsPanel } from "./documents-panel";
 import { SaleDeliveryPanel, type DeliveryView, type PendingAgreementView } from "./delivery-panel";
 import { SaleDeliveryConduceCard, type DeliveryConduceView } from "./delivery-conduce-card";
@@ -144,6 +147,10 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         .eq("sale_order_id", order.id)
         .in("policy_id", policyIds)
       : { data: [], error: null };
+  // Cotización de origen: se lee con el cliente de servidor porque el rol de la venta puede no ser del CRM.
+  const { data: originQuote } = order.lead_quote_id
+    ? await admin.from("lead_vehicle_quotes").select("id, quote_no, lead_id").eq("dealer_id", dealerId).eq("id", order.lead_quote_id).maybeSingle()
+    : { data: null };
   const loadedOrderData = await loadSaleDocumentOrderData(admin, dealerId, id);
   const canManageExceptions = ["owner", "admin", "manager"].includes(session.profile.role);
   const dbTemplates: PersistedDbTemplateRule[] = (activeTemplates ?? []).map((t) => ({
@@ -484,6 +491,24 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               <span className="font-mono text-xs">{order.vehicles?.vin ?? "-"}</span></p>
             <p className="flex justify-between"><span className="text-muted-foreground">Precio vehículo</span>
               <b>{fmtMoney(order.sale_price, order.sale_currency)}</b></p>
+            {order.sale_currency === "USD" ? (
+              <div className="space-y-1 rounded-lg border p-3">
+                <p className="flex justify-between"><span className="text-muted-foreground">Tasa de cambio (USD→DOP)</span>
+                  <b>{Number(order.exchange_rate) > 0 ? `RD$ ${Number(order.exchange_rate).toFixed(4)}` : "Sin tasa"}</b></p>
+                <p className="flex justify-between"><span className="text-muted-foreground">Fecha de la tasa</span>
+                  <span>{order.exchange_rate_date ? fmtDate(order.exchange_rate_date) : "Sin registrar"}</span></p>
+                <p className="flex justify-between"><span className="text-muted-foreground">Fuente de la tasa</span>
+                  <span>{exchangeRateSourceLabel(order.exchange_rate_source)}</span></p>
+                {order.status === "invoiced" || order.status === "delivered" ? (
+                  <p className="text-xs text-muted-foreground">La tasa quedó fijada al facturar y no se puede modificar.</p>
+                ) : null}
+                {(order.status === "draft" || order.status === "confirmed")
+                  && canEditModule(session.profile.role, "sales")
+                  && exchangeRateMetaIncomplete({ rate: order.exchange_rate, date: order.exchange_rate_date, source: order.exchange_rate_source }) ? (
+                  <ExchangeRateMetaForm orderId={order.id} />
+                ) : null}
+              </div>
+            ) : null}
             {feeGroups.chargeable.map((fee) => (
               <p key={`chargeable-${fee.concept}`} className="flex justify-between"><span className="text-muted-foreground">{FEE_LABELS[fee.concept] ?? fee.concept}</span>
                 <span>{fmtMoney(fee.amount, fee.currency)} · Cobrable</span></p>
@@ -600,6 +625,18 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             ) : null}
             <p className="flex justify-between"><span className="text-muted-foreground">Vendedor</span>
               <span>{order.profiles?.full_name ?? (order.leads?.name ? `Lead: ${order.leads.name}` : "-")}</span></p>
+            {originQuote ? (
+              <p className="flex justify-between"><span className="text-muted-foreground">Cotización de origen</span>
+                <a
+                  className="font-mono text-xs underline underline-offset-2"
+                  href={buildCrmLeadHref(process.env.NEXT_PUBLIC_CRM_URL ?? "http://localhost:3001", originQuote.lead_id)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {originQuote.quote_no}
+                </a>
+              </p>
+            ) : null}
           </CardContent>
         </Card>
 

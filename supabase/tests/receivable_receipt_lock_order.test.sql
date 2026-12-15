@@ -472,6 +472,9 @@ select dblink_disconnect('rl7_b');
 
 -- Remove only this committed concurrency fixture after all remote sessions drain.
 begin;
+select pg_catalog.pg_advisory_xact_lock(
+  pg_catalog.hashtextextended((select dealer_id::text from rl_ids) || ':posting', 0)
+);
 alter table public.dealer_lead_stages disable trigger dealer_lead_stages_enforce_config;
 alter table public.journal_entries disable trigger journal_entries_posted_no_delete;
 alter table public.journal_lines disable trigger journal_lines_immutable;

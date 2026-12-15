@@ -9,6 +9,7 @@ import { validateLeadQuoteHandoff } from "@/lib/lead-quote-handoff";
 import type { SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
 import { santoDomingoDate } from "@/lib/time-alerts";
 import { SELLABLE_VEHICLE_STATUSES, saleVehicleLabel } from "@/lib/vehicle-sale-status";
+import { fetchOpenExits, openExitNotice, openExitOptionSuffix } from "@/lib/vehicle-out";
 import { z } from "zod";
 import { OrderForm } from "./order-form";
 
@@ -79,6 +80,8 @@ export default async function NewOrderPage({
   const reservedFor = new Map(
     (activeReservations ?? []).map((reservation) => [reservation.vehicle_id, reservation.allied_dealers?.name ?? "un dealer aliado"])
   );
+  // Vehículos fuera (conduce abierto): se pueden vender, pero el formulario avisa.
+  const { byVehicle: openExits } = await fetchOpenExits(supabase, session.profile.dealer_id!);
   const saleFeePolicyRules = activeSaleFeePolicy?.rules as {
     schema_version?: unknown;
     origin_rules?: unknown;
@@ -120,6 +123,8 @@ export default async function NewOrderPage({
     vehicleId: string;
     listPrice: number;
     currency: "DOP" | "USD";
+    paymentForm: "cash" | "financing" | null;
+    paymentDetails: string | null;
   } | null = null;
   let leadHandoffError: string | undefined;
   const rawLeadId = params.lead_id;
@@ -133,7 +138,7 @@ export default async function NewOrderPage({
     } else {
       const [{ data: lead, error: leadError }, { data: quote, error: quoteError }] = await Promise.all([
         supabase.from("leads").select("id, dealer_id, name, phone, email, archived_at").eq("id", leadId).maybeSingle(),
-        supabase.from("lead_vehicle_quotes").select("id, dealer_id, lead_id, vehicle_id, price, currency, valid_until, status").eq("id", quoteId).eq("lead_id", leadId).maybeSingle()
+        supabase.from("lead_vehicle_quotes").select("id, dealer_id, lead_id, vehicle_id, price, currency, valid_until, status, payment_form, payment_details").eq("id", quoteId).eq("lead_id", leadId).maybeSingle()
       ]);
       if (leadError || quoteError) {
         leadHandoffError = "No se pudo verificar el prospecto y su cotización.";
@@ -176,7 +181,9 @@ export default async function NewOrderPage({
             leadEmail: lead!.email,
             vehicleId: validation.vehicleId,
             listPrice: validation.listPrice,
-            currency: validation.currency
+            currency: validation.currency,
+            paymentForm: quote?.payment_form === "cash" || quote?.payment_form === "financing" ? quote.payment_form : null,
+            paymentDetails: quote?.payment_details ?? null
           };
         }
       }
@@ -223,7 +230,8 @@ export default async function NewOrderPage({
         customers={customers ?? []}
          vehicles={(vehicles ?? []).map((v) => ({
            id: v.id,
-           label: reservedFor.has(v.id) ? `${saleVehicleLabel(v)} · Reservada para ${reservedFor.get(v.id)}` : saleVehicleLabel(v),
+           label: `${reservedFor.has(v.id) ? `${saleVehicleLabel(v)} · Reservada para ${reservedFor.get(v.id)}` : saleVehicleLabel(v)}${openExits.has(v.id) ? openExitOptionSuffix(openExits.get(v.id)!) : ""}`,
+           out_notice: openExits.has(v.id) ? openExitNotice(openExits.get(v.id)!) : null,
            source: v.source,
            cif_usd: v.cif_usd,
           cif_exchange_rate: v.cif_exchange_rate,

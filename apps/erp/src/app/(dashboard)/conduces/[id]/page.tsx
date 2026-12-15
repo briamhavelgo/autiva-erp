@@ -8,6 +8,7 @@ import { ExitStateBadge, ReturnExitDialog, VoidExitDialog } from "@/components/v
 import { fmtDateTime } from "@/lib/format";
 import { canEditModule, canViewModule } from "@/lib/permissions";
 import { fuelLevelLabel, vehicleExitReasonLabel, vehicleExitState } from "@/lib/vehicle-exits";
+import { ExitEvidencesCard } from "../exit-evidences-card";
 import { SignedConduceDialog } from "../signed-conduce-dialog";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -45,6 +46,13 @@ export default async function ConduceDetailPage({ params }: { params: Promise<{ 
     exit.signed_by ? supabase.from("profiles").select("full_name").eq("id", exit.signed_by).maybeSingle() : Promise.resolve({ data: null }),
     exit.sale_order_id ? supabase.from("sale_orders").select("order_no").eq("id", exit.sale_order_id).eq("dealer_id", dealerId).maybeSingle() : Promise.resolve({ data: null })
   ]);
+
+  const { data: evidences } = await supabase
+    .from("vehicle_exit_evidences")
+    .select("id, phase, file_name, note, created_at")
+    .eq("exit_id", id)
+    .eq("dealer_id", dealerId)
+    .order("created_at");
 
   return (
     <div className="space-y-6">
@@ -90,6 +98,15 @@ export default async function ConduceDetailPage({ params }: { params: Promise<{ 
           </CardContent>
         </Card>
 
+        <ExitEvidencesCard
+          exitId={exit.id}
+          conduceNo={exit.conduce_no}
+          evidences={evidences ?? []}
+          canAdd={canEdit}
+          returned={Boolean(exit.returned_at)}
+          voided={state === "voided"}
+        />
+
         <Card>
           <CardHeader><CardTitle>Vehículo</CardTitle></CardHeader>
           <CardContent>
@@ -127,6 +144,11 @@ export default async function ConduceDetailPage({ params }: { params: Promise<{ 
               <Field label="Regreso esperado">{exit.expected_return_at ? fmtDateTime(exit.expected_return_at) : "-"}</Field>
               <Field label="Kilometraje">{exit.odometer_out != null ? exit.odometer_out.toLocaleString("en-US") : "-"}</Field>
               <Field label="Combustible">{fuelLevelLabel(exit.fuel_out)}</Field>
+              <Field label="Ubicación de salida">{exit.from_location}</Field>
+              <Field label="Destino">{exit.to_location}</Field>
+              <Field label="Entrega">{exit.handed_over_by}</Field>
+              <Field label="Recibe">{exit.received_by}</Field>
+              <div className="sm:col-span-2"><Field label="Condición al salir">{exit.condition_out ? <span className="whitespace-pre-line">{exit.condition_out}</span> : null}</Field></div>
               <Field label="Registrado por">{creator.data?.full_name}</Field>
               <Field label="Notas">{exit.notes}</Field>
             </dl>
@@ -144,6 +166,8 @@ export default async function ConduceDetailPage({ params }: { params: Promise<{ 
                   {exit.odometer_in != null && exit.odometer_out != null ? ` (${(exit.odometer_in - exit.odometer_out).toLocaleString("en-US")} km recorridos)` : ""}
                 </Field>
                 <Field label="Combustible">{fuelLevelLabel(exit.fuel_in)}</Field>
+                <Field label="Recibido por">{exit.return_received_by}</Field>
+                <div className="sm:col-span-2"><Field label="Condición al regresar">{exit.return_condition ? <span className="whitespace-pre-line">{exit.return_condition}</span> : null}</Field></div>
                 <Field label="Notas">{exit.return_notes}</Field>
               </dl>
             ) : (

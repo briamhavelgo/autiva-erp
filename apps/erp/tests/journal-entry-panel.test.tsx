@@ -180,6 +180,24 @@ describe("JournalEntryPanel", () => {
     ]);
   });
 
+  it("muestra superseded como reemplazado por factura sin ofrecer retry", async () => {
+    fetchJournalEntriesMock.mockResolvedValue([{
+      entries: [],
+      reversalOf: null,
+      events: [{ id: "event-replaced", eventType: "vehicle_cost_capitalized", status: "superseded", attempts: 2 }]
+    }]);
+
+    const panel = await JournalEntryPanel({
+      sources: [{ sourceType: "invoice_revenue", sourceId: "component-1" }],
+      journalHref: "/accounting/journal"
+    });
+    const text = treeText(panel);
+
+    expect(text).toContain("Reemplazado por factura");
+    expect(text).not.toContain("Pendiente de contabilizar");
+    expect(treeElements(panel).some((element) => element.props.eventId === "event-replaced")).toBe(false);
+  });
+
   it("muestra estado vacío solo cuando todos los orígenes válidos carecen de asiento y evento", async () => {
     fetchJournalEntriesMock.mockResolvedValue([
       { entries: [], reversalOf: null, events: [] },

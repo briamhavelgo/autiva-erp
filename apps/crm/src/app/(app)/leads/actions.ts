@@ -591,7 +591,10 @@ export async function createLeadVehicleQuoteAction(leadId: string, _prev: QuoteA
   const parsed = quoteFormSchema(santoDomingoDate()).safeParse({
     vehicle_id: readFormText(formData, "vehicle_id"),
     conditions: readFormText(formData, "conditions") ?? "",
-    valid_until: readFormText(formData, "valid_until")
+    valid_until: readFormText(formData, "valid_until"),
+    payment_form: readFormText(formData, "payment_form"),
+    payment_details: readFormText(formData, "payment_details") ?? "",
+    charges: readFormText(formData, "charges") ?? ""
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos de cotización inválidos" };
 
@@ -616,7 +619,10 @@ export async function createLeadVehicleQuoteAction(leadId: string, _prev: QuoteA
     price: vehicle.list_price,
     currency: vehicle.list_currency,
     conditions: toNull(parsed.data.conditions),
-    valid_until: parsed.data.valid_until
+    valid_until: parsed.data.valid_until,
+    charges: parsed.data.charges,
+    payment_form: parsed.data.payment_form,
+    payment_details: toNull(parsed.data.payment_details)
   }).select("id").single();
   if (error) {
     return { error: error.code === "23514" ? "El vehículo o el precio cambió. Actualiza la página y vuelve a intentarlo." : "No se pudo crear la cotización." };
