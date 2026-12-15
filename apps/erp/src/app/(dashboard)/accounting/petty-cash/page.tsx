@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
@@ -117,7 +118,7 @@ export default async function PettyCashPage({
 
       <PettyCashClient
         canEdit={canEdit}
-        currentUserId={session.profile.id}
+        initialDisbursementSubmissionId={randomUUID()}
         boxes={(pettyBoxes ?? []).map((b) => {
           const cb = cashBoxById.get(b.cash_box_id);
           return {

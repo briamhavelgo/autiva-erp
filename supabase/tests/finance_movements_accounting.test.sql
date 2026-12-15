@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(56);
+select plan(60);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -413,6 +413,32 @@ select is(
      and l.account_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000112'),
   3::numeric,
   'cash count shortage debits the configured adjustment account'
+);
+select throws_ok(
+  $$select public.close_cash_box(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000126', 97, 'Faltante en periodo abierto'
+  )$$,
+  '23514', 'La caja no está abierta o está inactiva', 'replaying a confirmed close is rejected by the closed-box state guard'
+);
+select is(
+  (select count(*) from public.cash_box_audits where cash_box_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000126'),
+  1::bigint,
+  'close retry leaves exactly one cash audit'
+);
+select is(
+  (select count(*) from public.transactions t
+   where t.cash_box_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000126' and t.origin_type = 'audit_adjustment'),
+  1::bigint,
+  'close retry leaves exactly one adjustment movement'
+);
+select is(
+  (select count(*) from public.journal_entries e join public.transactions t
+    on e.source_type = 'manual_transaction' and e.source_id = t.id
+   where t.cash_box_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000126'
+     and t.origin_type = 'audit_adjustment' and e.status = 'posted'),
+  1::bigint,
+  'close retry leaves exactly one posted adjustment entry'
 );
 update public.accounting_periods set status = 'closed' where dealer_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101';
 select lives_ok(

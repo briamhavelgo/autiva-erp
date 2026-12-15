@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(30);
+select plan(54);
 
 insert into public.dealers (id, name, slug, status)
 values ('f2000000-0000-4000-8000-000000000001', 'Petty Cash Dealer', 'petty-cash-dealer', 'active');
@@ -186,11 +186,25 @@ select lives_ok(
   )$$,
   'replenishment request is created'
 );
+select throws_ok(
+  $$select public.request_petty_cash_replenishment(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_boxes where cash_box_id = 'f2000000-0000-4000-8000-000000000102')
+  )$$,
+  '22023', 'No hay vales formalizados pendientes de reposición', 'replaying the same request before another voucher is eligible creates no request'
+);
+select is(
+  (select count(*) from public.petty_cash_replenishments
+   where dealer_id = 'f2000000-0000-4000-8000-000000000001'),
+  1::bigint,
+  'request retry before a new eligible voucher leaves one replenishment'
+);
 
 select throws_ok(
   $$select public.decide_petty_cash_replenishment(
     'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
-    (select id from public.petty_cash_replenishments where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    (select replenishment_id from public.petty_cash_disbursements
+     where dealer_id = 'f2000000-0000-4000-8000-000000000001' and description = 'Compra papelería'),
     'approved', null
   )$$,
   '42501', null, 'custodian/requester cannot self-approve replenishment'
@@ -200,7 +214,8 @@ select throws_ok(
 select lives_ok(
   $$select public.decide_petty_cash_replenishment(
     'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012',
-    (select id from public.petty_cash_replenishments where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    (select replenishment_id from public.petty_cash_disbursements
+     where dealer_id = 'f2000000-0000-4000-8000-000000000001' and description = 'Compra papelería'),
     'approved', null
   )$$,
   'supervisor approves replenishment'
@@ -210,14 +225,18 @@ update public.accounting_periods set status = 'closed' where dealer_id = 'f20000
 
 select throws_ok(
   $$select public.pay_petty_cash_replenishment(
-    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012', (select id from public.petty_cash_replenishments where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1), 'f2000000-0000-4000-8000-000000000101', 'TRF-PC-CLOSED'
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012',
+    (select replenishment_id from public.petty_cash_disbursements
+     where dealer_id = 'f2000000-0000-4000-8000-000000000001' and description = 'Compra papelería'),
+    'f2000000-0000-4000-8000-000000000101', 'TRF-PC-CLOSED'
   )$$,
-  '23514', 'No hay un período contable abierto para la fecha del movimiento', 'a closed period rejects an approved replenishment'
+    '23514', 'No hay un período contable abierto para la fecha del movimiento', 'a closed period rejects the first replenishment payment'
 );
 
 select ok(
   (select status = 'approved' and paid_at is null and bank_transaction_id is null and cash_transaction_id is null
-   from public.petty_cash_replenishments where id = (select id from public.petty_cash_replenishments where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1))
+   from public.petty_cash_replenishments where id = (select replenishment_id from public.petty_cash_disbursements
+     where dealer_id = 'f2000000-0000-4000-8000-000000000001' and description = 'Compra papelería'))
   and not exists (select 1 from public.transactions where dealer_id = 'f2000000-0000-4000-8000-000000000001' and reference = 'TRF-PC-CLOSED')
   and not exists (select 1 from public.journal_entries where dealer_id = 'f2000000-0000-4000-8000-000000000001' and source_type = 'petty_cash_replenishment'),
   'closed replenishment leaves no bank movement, cash movement, journal, or status change'
@@ -228,7 +247,8 @@ update public.accounting_periods set status = 'open' where dealer_id = 'f2000000
 select lives_ok(
   $$select public.pay_petty_cash_replenishment(
     'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012',
-    (select id from public.petty_cash_replenishments where dealer_id = 'f2000000-0000-4000-8000-000000000001' limit 1),
+    (select replenishment_id from public.petty_cash_disbursements
+     where dealer_id = 'f2000000-0000-4000-8000-000000000001' and description = 'Compra papelería'),
     'f2000000-0000-4000-8000-000000000101', 'TRF-PC-001'
   )$$,
   'paying replenishment from bank posts journal entry and marks disbursements replenished'
@@ -348,6 +368,179 @@ select throws_ok(
     'supplier_606', null, null, 'f2000000-0000-4000-8000-000000000401'
   )$$,
   '23514', 'La cuenta por pagar 606 no existe o no está abierta', 'an already settled 606 payable cannot be paid again from petty cash'
+);
+
+-- Reenvíos secuenciales: verificar guards por estado y contar efectos persistidos.
+select lives_ok(
+  $$select public.create_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_boxes where cash_box_id = 'f2000000-0000-4000-8000-000000000102'),
+    100, current_date, 'Proveedor de prueba', 'Dos envíos idénticos'
+  )$$,
+  'a repeated create payload is accepted as a separate intent because the RPC has no submission key'
+);
+select lives_ok(
+  $$select public.create_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_boxes where cash_box_id = 'f2000000-0000-4000-8000-000000000102'),
+    100, current_date, 'Proveedor de prueba', 'Dos envíos idénticos'
+  )$$,
+  'same create payload can represent a second independent intent'
+);
+select is(
+  (select count(*) from public.petty_cash_disbursements
+   where dealer_id = 'f2000000-0000-4000-8000-000000000001' and description = 'Dos envíos idénticos'),
+  2::bigint,
+  'two identical create calls persist two distinct vouchers, without assuming an idempotency key'
+);
+select is(
+  (select count(*) from public.transactions
+   where dealer_id = 'f2000000-0000-4000-8000-000000000001' and note = 'Vale caja chica: Dos envíos idénticos'),
+  2::bigint,
+  'each separately accepted voucher has one linked movement'
+);
+
+select throws_ok(
+  $$select public.formalize_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_disbursements where description = 'Compra papelería' and dealer_id = 'f2000000-0000-4000-8000-000000000001'),
+    'minor_expense', null, 'f2000000-0000-4000-8000-000000000053', null
+  )$$,
+  '23514', 'El vale no está pendiente de formalización', 'replaying formalization of the same voucher is rejected by its state guard'
+);
+select is(
+  (select count(*) from public.journal_entries
+   where dealer_id = 'f2000000-0000-4000-8000-000000000001'
+     and source_type = 'petty_cash_disbursement'
+     and source_id = (select id from public.petty_cash_disbursements where description = 'Compra papelería' and dealer_id = 'f2000000-0000-4000-8000-000000000001')),
+  1::bigint,
+  'formalization retry leaves one expense journal entry'
+);
+
+select lives_ok(
+  $$select public.request_petty_cash_replenishment(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_boxes where cash_box_id = 'f2000000-0000-4000-8000-000000000102')
+  )$$,
+  'a later request is valid because the 606 voucher became eligible after the first replenishment'
+);
+select is(
+  (select count(*) from public.petty_cash_replenishments
+   where dealer_id = 'f2000000-0000-4000-8000-000000000001'),
+  2::bigint,
+  'the 606 voucher creates a distinct legitimate second replenishment'
+);
+
+select lives_ok(
+  $$select public.decide_petty_cash_replenishment(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012',
+    (select replenishment_id from public.petty_cash_disbursements
+     where dealer_id = 'f2000000-0000-4000-8000-000000000001' and description = 'Pago de factura con NCF'),
+    'approved', null
+  )$$,
+  'the second replenishment can be approved for its newly eligible 606 voucher'
+);
+select throws_ok(
+  $$select public.decide_petty_cash_replenishment(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012',
+    (select replenishment_id from public.petty_cash_disbursements
+     where dealer_id = 'f2000000-0000-4000-8000-000000000001' and description = 'Pago de factura con NCF'),
+    'approved', null
+  )$$,
+  '23514', 'La solicitud de reposición no está pendiente de aprobación', 'replaying a decision is rejected by the pending-approval state guard'
+);
+select is(
+  (select status from public.petty_cash_replenishments
+   where id = (select replenishment_id from public.petty_cash_disbursements
+               where dealer_id = 'f2000000-0000-4000-8000-000000000001' and description = 'Pago de factura con NCF')),
+  'approved',
+  'decision retry leaves this exact replenishment approved'
+);
+
+select lives_ok(
+  $$select public.pay_petty_cash_replenishment(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012',
+    (select replenishment_id from public.petty_cash_disbursements
+     where dealer_id = 'f2000000-0000-4000-8000-000000000001' and description = 'Pago de factura con NCF'),
+    'f2000000-0000-4000-8000-000000000101', 'TRF-PC-606'
+  )$$,
+  'the distinct second replenishment pays its newly eligible 606 voucher'
+);
+select throws_ok(
+  $$select public.pay_petty_cash_replenishment(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012',
+    (select replenishment_id from public.petty_cash_disbursements
+     where dealer_id = 'f2000000-0000-4000-8000-000000000001' and description = 'Pago de factura con NCF'),
+    'f2000000-0000-4000-8000-000000000101', 'TRF-PC-606'
+  )$$,
+  '23514', 'La reposición debe estar aprobada antes de pagarse', 'replaying a paid replenishment is rejected by its state guard'
+);
+select is(
+  (select count(*) from public.transactions
+   where dealer_id = 'f2000000-0000-4000-8000-000000000001' and reference = 'TRF-PC-606'),
+  2::bigint,
+  'payment retry leaves exactly this request’s bank and cash movements'
+);
+select is(
+  (select count(*) from public.journal_entries
+   where dealer_id = 'f2000000-0000-4000-8000-000000000001'
+     and source_type = 'petty_cash_replenishment'
+     and source_id = (select replenishment_id from public.petty_cash_disbursements
+                      where dealer_id = 'f2000000-0000-4000-8000-000000000001' and description = 'Pago de factura con NCF')),
+  1::bigint,
+  'payment retry leaves one journal entry for this exact replenishment'
+);
+
+select lives_ok(
+  $$select public.create_petty_cash_disbursement(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_boxes where cash_box_id = 'f2000000-0000-4000-8000-000000000102'),
+    100, current_date, 'Custodio', 'Devolución total'
+  )$$,
+  'a voucher for a full surplus return can be created'
+);
+select lives_ok(
+  $$select public.return_petty_cash_surplus(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_disbursements where description = 'Devolución total' and dealer_id = 'f2000000-0000-4000-8000-000000000001'),
+    100
+  )$$,
+  'a full surplus return is accepted'
+);
+select is(
+  (select net_amount from public.petty_cash_disbursements
+   where description = 'Devolución total' and dealer_id = 'f2000000-0000-4000-8000-000000000001'),
+  0.00::numeric,
+  'a full surplus return may leave a pending voucher at net zero'
+);
+select is(
+  (select status from public.petty_cash_disbursements
+   where description = 'Devolución total' and dealer_id = 'f2000000-0000-4000-8000-000000000001'),
+  'voided',
+  'a fully returned voucher transitions out of pending formalization'
+);
+select is(
+  (select count(*) from public.transactions
+   where dealer_id = 'f2000000-0000-4000-8000-000000000001'
+     and (id = (select transaction_id from public.petty_cash_disbursements where description = 'Devolución total' and dealer_id = 'f2000000-0000-4000-8000-000000000001')
+       or id = (select return_transaction_id from public.petty_cash_disbursements where description = 'Devolución total' and dealer_id = 'f2000000-0000-4000-8000-000000000001'))),
+  2::bigint,
+  'full return retains one disbursement and one return movement'
+);
+select throws_ok(
+  $$select public.return_petty_cash_surplus(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000011',
+    (select id from public.petty_cash_disbursements where description = 'Devolución total' and dealer_id = 'f2000000-0000-4000-8000-000000000001'),
+    100
+  )$$,
+  '23514', 'Solo se puede devolver sobrante de vales pendientes de formalizar', 'replaying a full return is rejected after the voucher leaves pending status'
+);
+select is(
+  (select count(*) from public.transactions
+   where dealer_id = 'f2000000-0000-4000-8000-000000000001' and note = 'Devolución sobrante caja chica'
+     and cash_box_id = 'f2000000-0000-4000-8000-000000000102'),
+  2::bigint,
+  'failed return retry creates no second return movement alongside the earlier partial return'
 );
 
 select * from finish();
