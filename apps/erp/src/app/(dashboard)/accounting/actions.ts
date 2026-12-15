@@ -2,7 +2,7 @@
 
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import type { AccountingPeriodClosePreview } from "@/lib/accounting-close-requirements";
+import type { AccountingCloseRequirement, AccountingPeriodClosePreview } from "@/lib/accounting-close-requirements";
 import { createSupabaseServerClient, type Json } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
@@ -504,6 +504,8 @@ export interface YearClosePreview {
   existing_close_entry_id: string | null;
   can_close: boolean;
   blocking_reasons: string[];
+  requirements?: AccountingCloseRequirement[];
+  period_closures?: AccountingPeriodClosePreview[];
   lines?: Array<{
     account_id: string;
     code: string;
@@ -531,11 +533,26 @@ export const previewAccountingYearCloseAction = withPermission("finance", async 
   if (!Number.isInteger(fiscalYear) || fiscalYear < 2000 || fiscalYear > 9999) {
     return { error: "Año fiscal inválido" };
   }
+  const closeOpenPeriods = formData.get("close_open_periods") === "true" || formData.get("close_open_periods") === "on";
+  const expectedResultAccountRaw = String(formData.get("expected_result_account_id") ?? "").trim();
+  const expectedResultAccountId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(expectedResultAccountRaw)
+    ? expectedResultAccountRaw
+    : null;
 
-  const { data, error } = await createSupabaseAdminClient().rpc("preview_accounting_year_close", {
-    p_dealer_id: dealerId,
-    p_fiscal_year: fiscalYear
-  });
+  const { data, error } = await createSupabaseAdminClient().rpc(
+    "preview_accounting_year_close",
+    closeOpenPeriods || expectedResultAccountId
+      ? {
+          p_dealer_id: dealerId,
+          p_fiscal_year: fiscalYear,
+          p_expected_result_account_id: expectedResultAccountId,
+          p_close_open_periods: closeOpenPeriods
+        }
+      : {
+          p_dealer_id: dealerId,
+          p_fiscal_year: fiscalYear
+        }
+  );
   if (error) return { error: error.message };
 
   return { success: "Vista previa del cierre anual calculada", preview: data as unknown as YearClosePreview };
