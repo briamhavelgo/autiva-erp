@@ -8,6 +8,7 @@ import { ExitStateBadge, ReturnExitDialog, VoidExitDialog } from "@/components/v
 import { fmtDateTime } from "@/lib/format";
 import { canEditModule, canViewModule } from "@/lib/permissions";
 import { fuelLevelLabel, vehicleExitReasonLabel, vehicleExitState } from "@/lib/vehicle-exits";
+import { ExitEvidencesCard } from "../exit-evidences-card";
 import { SignedConduceDialog } from "../signed-conduce-dialog";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -45,6 +46,13 @@ export default async function ConduceDetailPage({ params }: { params: Promise<{ 
     exit.signed_by ? supabase.from("profiles").select("full_name").eq("id", exit.signed_by).maybeSingle() : Promise.resolve({ data: null }),
     exit.sale_order_id ? supabase.from("sale_orders").select("order_no").eq("id", exit.sale_order_id).eq("dealer_id", dealerId).maybeSingle() : Promise.resolve({ data: null })
   ]);
+
+  const { data: evidences } = await supabase
+    .from("vehicle_exit_evidences")
+    .select("id, phase, file_name, note, created_at")
+    .eq("exit_id", id)
+    .eq("dealer_id", dealerId)
+    .order("created_at");
 
   return (
     <div className="space-y-6">
@@ -89,6 +97,15 @@ export default async function ConduceDetailPage({ params }: { params: Promise<{ 
             </div>
           </CardContent>
         </Card>
+
+        <ExitEvidencesCard
+          exitId={exit.id}
+          conduceNo={exit.conduce_no}
+          evidences={evidences ?? []}
+          canAdd={canEdit}
+          returned={Boolean(exit.returned_at)}
+          voided={state === "voided"}
+        />
 
         <Card>
           <CardHeader><CardTitle>Vehículo</CardTitle></CardHeader>
