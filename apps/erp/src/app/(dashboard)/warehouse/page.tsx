@@ -5,12 +5,11 @@ import { PageHeader } from "@/components/page-header";
 import { canEditModule } from "@/lib/permissions";
 import { readPaginatedRows } from "@/lib/read-paginated-rows";
 import {
-  MOVEMENTS_PAGE_SIZE, PARTS_MAX_ROWS, PART_VIN_CHANGE_ROLES, WAREHOUSE_MANAGER_ROLES, movementPageRange, parseMovementPage,
-  parsePartFilter
-} from "@/lib/warehouse-parts";
+  MOVEMENT_SELECT, applyMovementFilters, hasActiveMovementFilters, lastMovementPage, movementFiltersHref, movementPageRange,
+  parseMovementFilters
+} from "@/lib/warehouse-movement-filters";
+import { PARTS_MAX_ROWS, PART_VIN_CHANGE_ROLES, WAREHOUSE_MANAGER_ROLES } from "@/lib/warehouse-parts";
 import { WarehouseClient } from "./warehouse-client";
-
-const MOVEMENT_SELECT = "id, part_id, warehouse_id, movement_type, quantity, balance_after, original_vin, destination_vin, destination_vehicle_id, vin_differs, reason, notes, performed_by, performed_at";
 
 export default async function WarehousePage({
   searchParams
@@ -22,19 +21,21 @@ export default async function WarehousePage({
   if (!dealerId) redirect("/setup");
   const supabase = await createSupabaseServerClient();
   const role = session.profile.role;
-  const params = await searchParams;
-  // `part` abre el historial completo de una pieza; sin él, `mov` pagina el historial general (1 = lo más reciente).
-  const partFilter = parsePartFilter(params.part);
-  const movementPage = partFilter ? 1 : parseMovementPage(params.mov);
+  // Los filtros del historial viven en la URL: `part` abre el historial de una pieza y el resto lo acota.
+  const filters = parseMovementFilters(await searchParams);
+  const movementRange = movementPageRange(filters);
 
-  const movementsQuery = () => supabase
-    .from("warehouse_part_movements")
-    .select(MOVEMENT_SELECT)
-    .eq("dealer_id", dealerId)
+  // El conteo exacto sale de la misma consulta filtrada, así que «N registros» cuenta todo lo que coincide y no solo
+  // la página cargada.
+  const movementsQuery = applyMovementFilters(
+    supabase.from("warehouse_part_movements").select(MOVEMENT_SELECT, { count: "exact" }).eq("dealer_id", dealerId),
+    filters
+  )
     .order("performed_at", { ascending: false })
-    .order("id", { ascending: true });
+    .order("id", { ascending: true })
+    .range(movementRange.from, movementRange.to);
 
-  const [{ data: warehouses }, allParts, movementRows, { data: people }] = await Promise.all([
+  const [{ data: warehouses }, allParts, movementsResult, { data: people }] = await Promise.all([
     supabase.from("warehouses").select("id, name, location, is_active").eq("dealer_id", dealerId).order("name"),
     // La API devuelve como máximo 1,000 filas por consulta: las existencias se leen por páginas para no cortarlas.
     readPaginatedRows((from, to) => supabase
@@ -44,26 +45,31 @@ export default async function WarehousePage({
       .order("name")
       .order("id", { ascending: true })
       .range(from, to), 1000, PARTS_MAX_ROWS),
-    partFilter
-      ? readPaginatedRows((from, to) => movementsQuery().eq("part_id", partFilter).range(from, to))
-      : (async () => {
-          const { from, to } = movementPageRange(movementPage);
-          const { data, error } = await movementsQuery().range(from, to);
-          if (error) throw new Error(error.message);
-          return data ?? [];
-        })(),
+    movementsQuery,
     supabase.from("profiles").select("id, full_name").eq("dealer_id", dealerId)
   ]);
 
+  // Una página más allá del final (URL escrita a mano o guardada) vuelve a una página que sí tiene filas. PostgREST
+  // responde PGRST103 cuando el inicio del rango supera el total.
+  if (movementsResult.error) {
+    if (movementsResult.error.code === "PGRST103" && filters.page > 1) redirect(movementFiltersHref(filters, 1));
+    throw new Error(movementsResult.error.message);
+  }
+  const movements = movementsResult.data ?? [];
+  const movementCount = movementsResult.count ?? 0;
+  if (filters.page > 1 && movements.length === 0) {
+    redirect(movementFiltersHref(filters, lastMovementPage(movementCount, filters.size)));
+  }
+
   const partsTruncated = allParts.length > PARTS_MAX_ROWS;
   const parts = partsTruncated ? allParts.slice(0, PARTS_MAX_ROWS) : allParts;
-  const hasOlderMovements = !partFilter && movementRows.length > MOVEMENTS_PAGE_SIZE;
-  const movements = hasOlderMovements ? movementRows.slice(0, MOVEMENTS_PAGE_SIZE) : movementRows;
 
   const warehouseNames = new Map((warehouses ?? []).map((warehouse) => [warehouse.id, warehouse.name]));
-  const partNames = new Map(parts.map((part) => [part.id, part.name]));
   const personNames = new Map((people ?? []).map((person) => [person.id, person.full_name || "Usuario"]));
-  const filteredPartName = partFilter ? partNames.get(partFilter) ?? null : null;
+  const users = [...personNames].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "es"));
+  const filteredPartName = filters.partId
+    ? parts.find((part) => part.id === filters.partId)?.name ?? movements[0]?.warehouse_parts.name ?? "Pieza"
+    : null;
 
   return (
     <div className="space-y-5">
@@ -75,16 +81,21 @@ export default async function WarehousePage({
         warehouses={warehouses ?? []}
         parts={parts.map((part) => ({ ...part, warehouse_name: warehouseNames.get(part.warehouse_id) ?? "Almacén" }))}
         partsTruncated={partsTruncated}
-        movements={movements.map((movement) => ({
+        movements={movements.map(({ warehouse_parts: part, performed_by: performedBy, ...movement }) => ({
           ...movement,
-          part_name: partNames.get(movement.part_id) ?? "Pieza",
+          part_name: part.name,
+          part_number: part.part_number,
           warehouse_name: warehouseNames.get(movement.warehouse_id) ?? "Almacén",
-          performed_by_name: movement.performed_by ? personNames.get(movement.performed_by) ?? "Usuario" : "Usuario eliminado"
+          performed_by_name: performedBy ? personNames.get(performedBy) ?? "Usuario" : "Usuario eliminado"
         }))}
-        movementPage={movementPage}
-        hasOlderMovements={hasOlderMovements}
-        partFilter={partFilter ? { id: partFilter, name: filteredPartName ?? "Pieza" } : null}
-        initialTab={partFilter || movementPage > 1 ? "movements" : "stock"}
+        movementCount={movementCount}
+        movementFilters={{
+          q: filters.q, vin: filters.vin, warehouseId: filters.warehouseId, type: filters.type, userId: filters.userId,
+          from: filters.from, to: filters.to
+        }}
+        movementUsers={users}
+        partFilter={filters.partId ? { id: filters.partId, name: filteredPartName ?? "Pieza" } : null}
+        initialTab={filters.partId || filters.page > 1 || hasActiveMovementFilters(filters) ? "movements" : "stock"}
         canEdit={canEditModule(role, "warehouse")}
         canManageWarehouses={(WAREHOUSE_MANAGER_ROLES as readonly string[]).includes(role)}
         canChangeVin={(PART_VIN_CHANGE_ROLES as readonly string[]).includes(role)}
