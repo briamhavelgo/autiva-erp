@@ -1,9 +1,10 @@
 "use client";
 
-import { Badge, Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
+import { Badge, Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
 import { returnExitAction, voidExitAction } from "@/app/(dashboard)/inventory/actions";
 import { FormDialog } from "@/components/form-dialog";
-import { FUEL_LEVELS, FUEL_LEVEL_LABELS, VEHICLE_EXIT_STATE_LABELS, fuelLevelLabel, type VehicleExitState } from "@/lib/vehicle-exits";
+import { isoToDealerLocal } from "@/lib/sale-delivery";
+import { EXIT_TEXT_LIMITS, FUEL_LEVELS, FUEL_LEVEL_LABELS, VEHICLE_EXIT_STATE_LABELS, fuelLevelLabel, type VehicleExitState } from "@/lib/vehicle-exits";
 
 export interface ExitRow {
   id: string;
@@ -19,7 +20,50 @@ export interface ExitRow {
   fuel_in: string | null;
   void_reason: string | null;
   sale_order_id?: string | null;
+  from_location?: string | null;
+  to_location?: string | null;
+  handed_over_by?: string | null;
+  received_by?: string | null;
+  return_received_by?: string | null;
   state: VehicleExitState;
+}
+
+/**
+ * Campos del movimiento de un vehículo: de dónde sale, a dónde va, quién entrega, quién recibe y en qué condición.
+ * Todo es texto libre; solo el destino es obligatorio cuando el motivo es taller, pintura o traslado interno
+ * (lo valida el servidor). Se usa en el formulario de la lista de conduces y en el de la ficha del vehículo.
+ */
+export function ExitMovementFields({ idPrefix }: { idPrefix: string }) {
+  return (
+    <>
+      <div className="grid gap-2">
+        <Label htmlFor={`${idPrefix}-out-at`}>Fecha y hora de salida</Label>
+        <Input id={`${idPrefix}-out-at`} name="out_at" type="datetime-local" />
+        <p className="text-xs text-muted-foreground">Déjala vacía para usar la hora actual. Indícala para registrar una salida que ya ocurrió.</p>
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor={`${idPrefix}-from`}>Ubicación de salida</Label>
+        <Input id={`${idPrefix}-from`} name="from_location" maxLength={EXIT_TEXT_LIMITS.location} placeholder="Ej. Patio principal" />
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor={`${idPrefix}-to`}>Destino</Label>
+        <Input id={`${idPrefix}-to`} name="to_location" maxLength={EXIT_TEXT_LIMITS.location} placeholder="Ej. Taller, pintura, otra sucursal" />
+        <p className="text-xs text-muted-foreground">Obligatorio en taller, pintura y traslado interno.</p>
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor={`${idPrefix}-handed`}>Entrega</Label>
+        <Input id={`${idPrefix}-handed`} name="handed_over_by" maxLength={EXIT_TEXT_LIMITS.person} placeholder="Quién entrega el vehículo" />
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor={`${idPrefix}-received`}>Recibe</Label>
+        <Input id={`${idPrefix}-received`} name="received_by" maxLength={EXIT_TEXT_LIMITS.person} placeholder="Quién lo recibe en el destino" />
+      </div>
+      <div className="grid gap-2 md:col-span-2">
+        <Label htmlFor={`${idPrefix}-condition`}>Condición al salir</Label>
+        <Textarea id={`${idPrefix}-condition`} name="condition_out" rows={2} maxLength={EXIT_TEXT_LIMITS.condition} placeholder="Golpes, rayones, faltantes u otras observaciones" />
+      </div>
+    </>
+  );
 }
 
 export const STATE_BADGE: Record<VehicleExitState, "warning" | "destructive" | "success" | "outline"> = {
@@ -53,6 +97,11 @@ export function ReturnExitDialog({ exit, vehicleId }: { exit: ExitRow; vehicleId
     >
       <div className="grid gap-4">
         <div className="grid gap-2">
+          <Label htmlFor={`return-at-${exit.id}`}>Fecha y hora de regreso</Label>
+          <Input id={`return-at-${exit.id}`} name="returned_at" type="datetime-local" min={isoToDealerLocal(exit.out_at)} />
+          <p className="text-xs text-muted-foreground">Déjala vacía para usar la hora actual. Indícala para registrar un regreso que ya ocurrió.</p>
+        </div>
+        <div className="grid gap-2">
           <Label htmlFor={`return-km-${exit.id}`}>Kilometraje de regreso{exit.odometer_out != null ? ` (salió con ${exit.odometer_out.toLocaleString("en-US")})` : ""}</Label>
           <Input id={`return-km-${exit.id}`} name="odometer_in" type="number" min={exit.odometer_out ?? 0} max={10000000} step={1} inputMode="numeric" />
         </div>
@@ -66,6 +115,14 @@ export function ReturnExitDialog({ exit, vehicleId }: { exit: ExitRow; vehicleId
               ))}
             </SelectContent>
           </Select>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={`return-received-${exit.id}`}>Quién lo recibió</Label>
+          <Input id={`return-received-${exit.id}`} name="return_received_by" maxLength={EXIT_TEXT_LIMITS.person} placeholder="Persona que recibe el vehículo al regresar" />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={`return-condition-${exit.id}`}>Condición al regresar</Label>
+          <Textarea id={`return-condition-${exit.id}`} name="return_condition" rows={2} maxLength={EXIT_TEXT_LIMITS.condition} placeholder="Estado en que regresa: golpes, rayones, faltantes" />
         </div>
         <div className="grid gap-2">
           <Label htmlFor={`return-notes-${exit.id}`}>Notas</Label>

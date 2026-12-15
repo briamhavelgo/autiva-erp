@@ -8443,6 +8443,13 @@ export type Database = {
           conduce_no: string
           created_by: string | null
           driver_license: string | null
+          from_location: string | null
+          to_location: string | null
+          handed_over_by: string | null
+          received_by: string | null
+          condition_out: string | null
+          return_condition: string | null
+          return_received_by: string | null
           expected_return_at: string | null
           fuel_in: string | null
           fuel_out: string | null
@@ -8473,6 +8480,13 @@ export type Database = {
           conduce_no?: string
           created_by?: string | null
           driver_license?: string | null
+          from_location?: string | null
+          to_location?: string | null
+          handed_over_by?: string | null
+          received_by?: string | null
+          condition_out?: string | null
+          return_condition?: string | null
+          return_received_by?: string | null
           expected_return_at?: string | null
           fuel_in?: string | null
           fuel_out?: string | null
@@ -8503,6 +8517,13 @@ export type Database = {
           conduce_no?: string
           created_by?: string | null
           driver_license?: string | null
+          from_location?: string | null
+          to_location?: string | null
+          handed_over_by?: string | null
+          received_by?: string | null
+          condition_out?: string | null
+          return_condition?: string | null
+          return_received_by?: string | null
           expected_return_at?: string | null
           fuel_in?: string | null
           fuel_out?: string | null
