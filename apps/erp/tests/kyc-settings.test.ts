@@ -77,6 +77,20 @@ describe("ajustes de cumplimiento", () => {
     expect(error(validForm({ beneficial_owner_threshold_pct: "0" }))).toMatch(/beneficiario final/);
   });
 
+  it("el tipo de cambio de referencia es opcional y debe ser positivo", () => {
+    const blank = parseComplianceSettings(validForm(), TODAY);
+    if ("error" in blank) throw new Error(blank.error);
+    expect(blank.value.referenceExchangeRate).toBeNull();
+
+    const filled = parseComplianceSettings(validForm({ reference_exchange_rate: "59,85" }), TODAY);
+    if ("error" in filled) throw new Error(filled.error);
+    expect(filled.value.referenceExchangeRate).toBe(59.85);
+
+    for (const bad of ["0", "-1", "abc", "10001"]) {
+      expect(error(validForm({ reference_exchange_rate: bad })), bad).toMatch(/tipo de cambio/i);
+    }
+  });
+
   it("acepta coma decimal en los umbrales", () => {
     const result = parseComplianceSettings(validForm({ beneficial_owner_threshold_pct: "12,5" }), TODAY);
     if ("error" in result) throw new Error(result.error);

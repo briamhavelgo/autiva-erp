@@ -176,6 +176,8 @@ export interface ComplianceConfig {
   officerPhone: string | null;
   officerUafRegisteredOn: string | null;
   cashReportThresholdUsd: number;
+  /** Pesos por dólar para convertir pagos en efectivo en pesos que no traen su propio tipo de cambio. */
+  referenceExchangeRate: number | null;
   beneficialOwnerThresholdPct: number;
   reviewMonthsHabitual: number;
   reviewMonthsOccasional: number;
@@ -196,6 +198,7 @@ export function defaultComplianceConfig(): ComplianceConfig {
     officerPhone: null,
     officerUafRegisteredOn: null,
     cashReportThresholdUsd: 15000,
+    referenceExchangeRate: null,
     beneficialOwnerThresholdPct: 20,
     reviewMonthsHabitual: 12,
     reviewMonthsOccasional: 24,
@@ -261,6 +264,7 @@ export function configFromRow(row: ComplianceSettingsRow | null | undefined): Co
     officerPhone: row.officer_phone,
     officerUafRegisteredOn: row.officer_uaf_registered_on,
     cashReportThresholdUsd: Number(row.cash_report_threshold_usd),
+    referenceExchangeRate: row.reference_exchange_rate == null ? null : Number(row.reference_exchange_rate),
     beneficialOwnerThresholdPct: Number(row.beneficial_owner_threshold_pct),
     reviewMonthsHabitual: row.review_months_habitual,
     reviewMonthsOccasional: row.review_months_occasional,

@@ -2091,6 +2091,7 @@ export type Database = {
           officer_phone: string | null
           officer_position: string | null
           officer_uaf_registered_on: string | null
+          reference_exchange_rate: number | null
           required_fields_company: string[] | null
           required_fields_individual: string[] | null
           review_months_habitual: number
@@ -2110,6 +2111,7 @@ export type Database = {
           officer_phone?: string | null
           officer_position?: string | null
           officer_uaf_registered_on?: string | null
+          reference_exchange_rate?: number | null
           required_fields_company?: string[] | null
           required_fields_individual?: string[] | null
           review_months_habitual?: number
@@ -2129,6 +2131,7 @@ export type Database = {
           officer_phone?: string | null
           officer_position?: string | null
           officer_uaf_registered_on?: string | null
+          reference_exchange_rate?: number | null
           required_fields_company?: string[] | null
           required_fields_individual?: string[] | null
           review_months_habitual?: number

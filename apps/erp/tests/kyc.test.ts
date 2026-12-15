@@ -208,6 +208,7 @@ describe("configuración por concesionario", () => {
     officer_phone: null,
     officer_uaf_registered_on: null,
     cash_report_threshold_usd: 15000,
+    reference_exchange_rate: null,
     beneficial_owner_threshold_pct: 25,
     review_months_habitual: 6,
     review_months_occasional: 18,
