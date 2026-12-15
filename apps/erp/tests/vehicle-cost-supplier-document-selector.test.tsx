@@ -117,7 +117,7 @@ describe("selector de facturas 606 para costos de vehículo", () => {
     expect(await action({}, form)).toEqual({ success: "Vínculo guardado con evidencia posteada" });
 
     expect(mocks.withPermission).toHaveBeenCalledWith("finance", expect.any(Function));
-    expect(mocks.rpc).toHaveBeenCalledWith("validate_vehicle_cost_component", expect.objectContaining({
+    expect(mocks.rpc).toHaveBeenCalledWith("decide_vehicle_cost_component", expect.objectContaining({
       p_dealer_id: "dealer-authorized",
       p_actor_id: "actor-authorized",
       p_supplier_tax_document_id: eligibleDocument.document_id
@@ -152,11 +152,13 @@ describe("selector de facturas 606 para costos de vehículo", () => {
     alreadyPostedForm.set("vehicle_id", "d9222222-2222-4222-8222-000000000101");
     alreadyPostedForm.set("component_id", "d9222222-2222-4222-8222-000000000102");
     alreadyPostedForm.set("settlement_mode", "already_posted");
+    alreadyPostedForm.set("reason", "Ya contabilizado fuera del sistema");
     mocks.rpc.mockResolvedValue({ data: { component_id: "component-1" }, error: null });
     expect(await action({}, alreadyPostedForm)).toEqual({ success: "Costo validado y contabilizado" });
-    expect(mocks.rpc).toHaveBeenCalledWith("validate_vehicle_cost_component", expect.objectContaining({
+    expect(mocks.rpc).toHaveBeenCalledWith("decide_vehicle_cost_component", expect.objectContaining({
       p_already_posted: true,
-      p_supplier_tax_document_id: null
+      p_supplier_tax_document_id: null,
+      p_reason: "Ya contabilizado fuera del sistema"
     }));
 
     mocks.rpc.mockReset();
@@ -164,11 +166,13 @@ describe("selector de facturas 606 para costos de vehículo", () => {
     excludeForm.set("vehicle_id", "d9222222-2222-4222-8222-000000000101");
     excludeForm.set("component_id", "d9222222-2222-4222-8222-000000000102");
     excludeForm.set("settlement_mode", "exclude_without_supplier_document");
+    excludeForm.set("reason", "Exclusión aprobada");
     mocks.rpc.mockResolvedValue({ data: { component_id: "component-1" }, error: null });
     expect(await action({}, excludeForm)).toEqual({ success: "Exclusión validada" });
-    expect(mocks.rpc).toHaveBeenCalledWith("validate_vehicle_cost_component", expect.objectContaining({
+    expect(mocks.rpc).toHaveBeenCalledWith("decide_vehicle_cost_component", expect.objectContaining({
       p_already_posted: false,
-      p_supplier_tax_document_id: null
+      p_supplier_tax_document_id: null,
+      p_reason: "Exclusión aprobada"
     }));
   });
 
@@ -266,6 +270,7 @@ describe("selector de facturas 606 para costos de vehículo", () => {
         accounting_status: "pending",
         document_ref: null,
         supplier_tax_document_id: null,
+        supplier_tax_document_ncf: null,
         ...overrides
       }]
     }));

@@ -14,6 +14,7 @@ import { VehiclePhotosGallery } from "./vehicle-photos-gallery";
 import { VehicleProfitabilityCard } from "./vehicle-profitability-card";
 import { VehicleTrackingCard } from "./vehicle-tracking-card";
 import { VehicleCostComponentsCard } from "./cost-components-card";
+import { costComponentDocumentProps, loadVehicleCostDocumentNcfs } from "./vehicle-cost-document-access";
 import { canEditModule, canViewModule } from "@/lib/permissions";
 
 export default async function VehicleDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -49,6 +50,15 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
       ? supabase.from("bank_accounts").select("id, name, currency").eq("dealer_id", dealerId).eq("is_active", true).order("name")
       : Promise.resolve({ data: [] }),
   ]);
+
+  const linkedSupplierDocumentIds = [...new Set((costComponents ?? [])
+    .flatMap((component) => component.supplier_tax_document_id ? [component.supplier_tax_document_id] : []))];
+  const supplierDocumentNcfById = await loadVehicleCostDocumentNcfs(
+    supabase,
+    dealerId,
+    canValidateFinance,
+    linkedSupplierDocumentIds
+  );
 
   const costsById = new Map((costs ?? []).map((cost) => [cost.id, cost]));
   const trackingEvents = (tracking ?? []).map((event) => {
@@ -282,7 +292,7 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
               validation_status: component.validation_status,
               accounting_status: component.accounting_status,
               document_ref: component.document_ref,
-              supplier_tax_document_id: component.supplier_tax_document_id
+              ...costComponentDocumentProps(canValidateFinance, component.supplier_tax_document_id, supplierDocumentNcfById)
             }))}
           />
 
