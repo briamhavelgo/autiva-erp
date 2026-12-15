@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(12);
+select plan(15);
 
 insert into public.dealers (id, name, slug, status)
 values ('e1800000-0000-4000-8000-000000000001', 'Bank Charge Dealer', 'bank-charge-dealer', 'active');
@@ -32,7 +32,8 @@ values ('e1800000-0000-4000-8000-000000000001', 1, 'active', 'Bank Charge Dealer
 insert into public.accounting_accounts (id, dealer_id, code, name, type)
 values
   ('e1800000-0000-4000-8000-000000000051', 'e1800000-0000-4000-8000-000000000001', '110201', 'Banco DOP', 'asset'::public.accounting_account_type),
-  ('e1800000-0000-4000-8000-000000000052', 'e1800000-0000-4000-8000-000000000001', '420101', 'Otros ingresos bancarios', 'income'::public.accounting_account_type);
+  ('e1800000-0000-4000-8000-000000000052', 'e1800000-0000-4000-8000-000000000001', '420101', 'Otros ingresos bancarios', 'income'::public.accounting_account_type),
+  ('e1800000-0000-4000-8000-000000000053', 'e1800000-0000-4000-8000-000000000001', '610101', 'Comisión bancaria', 'expense'::public.accounting_account_type);
 
 insert into public.accounting_periods (dealer_id, name, starts_on, ends_on)
 values (
@@ -82,7 +83,7 @@ insert into public.bank_statement_imports (
   'extracto-cargos.csv',
   repeat('c', 64),
   'DOP',
-  2
+  3
 );
 
 insert into public.bank_statement_lines (
@@ -93,7 +94,10 @@ insert into public.bank_statement_lines (
    1, current_date, 'Cargo comisión bancaria', 'REF-CHG-01', 15000, 0, 'DOP', 'bc-1'),
   ('e1800000-0000-4000-8000-000000000402', 'e1800000-0000-4000-8000-000000000001',
    'e1800000-0000-4000-8000-000000000301', 'e1800000-0000-4000-8000-000000000101',
-   2, current_date, 'Crédito intereses', 'REF-CRD-01', 0, 25000, 'DOP', 'bc-2');
+   2, current_date, 'Crédito intereses', 'REF-CRD-01', 0, 25000, 'DOP', 'bc-2'),
+  ('e1800000-0000-4000-8000-000000000403', 'e1800000-0000-4000-8000-000000000001',
+   'e1800000-0000-4000-8000-000000000301', 'e1800000-0000-4000-8000-000000000101',
+   3, current_date, 'Comisión de transferencia', 'REF-CHG-02', 4500, 0, 'DOP', 'bc-3');
 
 -- 1-3: Constraints de document_kind y ncf
 select throws_ok(
@@ -216,6 +220,44 @@ select is(
      and reversal_of is not null),
   1,
   'reversal journal entry is created when voiding bank_credit'
+);
+
+-- Un cargo tipificado conserva origen, referencia, asiento y monto conciliado.
+insert into public.bank_charge_type_accounts (dealer_id, charge_type, accounting_account_id)
+values ('e1800000-0000-4000-8000-000000000001', 'bank_fee', 'e1800000-0000-4000-8000-000000000053');
+insert into public.transactions (id, dealer_id, bank_account_id, type, document_kind, amount, currency, date, origin_type)
+values (
+  'e1800000-0000-4000-8000-000000000501',
+  'e1800000-0000-4000-8000-000000000001',
+  'e1800000-0000-4000-8000-000000000101',
+  'expense', 'transfer', 100, 'DOP', current_date, 'manual'
+);
+
+select is(
+  public.create_bank_charge_credit_from_line(
+    'e1800000-0000-4000-8000-000000000001',
+    'e1800000-0000-4000-8000-000000000011',
+    'e1800000-0000-4000-8000-000000000403',
+    p_bank_charge_type => 'bank_fee',
+    p_linked_transaction_id => 'e1800000-0000-4000-8000-000000000501'
+  )->>'posted', 'true',
+  'typed bank charge posts to the configured account without a concept'
+);
+
+select is(
+  (select t.bank_charge_type || ':' || t.reference || ':' || t.linked_transaction_id::text
+   from public.bank_statement_lines l join public.transactions t on t.id = l.matched_transaction_id
+   where l.id = 'e1800000-0000-4000-8000-000000000403'),
+  'bank_fee:REF-CHG-02:e1800000-0000-4000-8000-000000000501',
+  'charge retains type, statement reference and origin'
+);
+
+select is(
+  (select m.matched_amount_cents::bigint from public.bank_statement_line_matches m
+   join public.bank_statement_lines l on l.id = m.statement_line_id and l.matched_transaction_id = m.transaction_id
+   where l.id = 'e1800000-0000-4000-8000-000000000403'),
+  4500::bigint,
+  'charge match records the reconciled amount'
 );
 
 select * from finish();
