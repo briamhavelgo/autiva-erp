@@ -1,7 +1,7 @@
 ﻿create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(54);
+select plan(55);
 
 insert into public.dealers (id, name, slug, status)
 values ('c3600000-0000-4000-8000-000000000001', 'C36 Dealer', 'c36-dealer', 'active');
@@ -121,17 +121,31 @@ values
   ('c3600000-0000-4000-8000-000000000514', 'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000401', 'other', 1000000, 'DOP', 1000000, 'capitalize', 'pending'),
   ('c3600000-0000-4000-8000-000000000515', 'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000402', 'other', 1000000, 'DOP', 1000000, 'capitalize', 'pending');
 
-insert into public.vehicle_cost_components (
-  id, dealer_id, vehicle_id, concept, amount, currency, base_amount, capitalization,
-  validation_status, accounting_status, supplier_tax_document_id
-) values (
-  'c3600000-0000-4000-8000-000000000513', 'c3600000-0000-4000-8000-000000000001',
-  'c3600000-0000-4000-8000-000000000402', 'other', 0, 'DOP', 0, 'exclude',
-  'pending', 'already_posted', 'c3600000-0000-4000-8000-000000000421'
-);
-
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+
+create function pg_temp.rejects_legacy_other_vin_assignment()
+returns void
+language plpgsql
+as $legacy_conflict$
+begin
+  insert into public.vehicle_cost_components (
+    id, dealer_id, vehicle_id, concept, amount, currency, base_amount, capitalization,
+    validation_status, accounting_status, supplier_tax_document_id
+  ) values (
+    'c3600000-0000-4000-8000-000000000513',
+    'c3600000-0000-4000-8000-000000000001',
+    'c3600000-0000-4000-8000-000000000402', 'other', 0, 'DOP', 0, 'exclude',
+    'pending', 'already_posted', 'c3600000-0000-4000-8000-000000000421'
+  );
+  perform public.decide_vehicle_cost_component(
+    'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
+    'c3600000-0000-4000-8000-000000000514', 'c3600000-0000-4000-8000-000000000401',
+    'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000421', true,
+    'Legacy vehicle-cost decision'
+  );
+end;
+$legacy_conflict$;
 
 select ok(
   exists (
@@ -189,11 +203,11 @@ select throws_ok(
   $throws$
   do $assert$
   begin
-    perform public.validate_vehicle_cost_component(
+    perform public.decide_vehicle_cost_component(
       'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
       'c3600000-0000-4000-8000-000000000515', 'c3600000-0000-4000-8000-000000000402',
       'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000421', true
-    );
+    , 'Legacy vehicle-cost decision');
     raise exception 'unexpected success' using errcode = 'P0001';
   end;
   $assert$;
@@ -227,11 +241,11 @@ select throws_ok(
   $throws$
   do $assert$
   begin
-    perform public.validate_vehicle_cost_component(
+    perform public.decide_vehicle_cost_component(
       'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
       'c3600000-0000-4000-8000-000000000512', 'c3600000-0000-4000-8000-000000000401',
       'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000421', true
-    );
+    , 'Legacy vehicle-cost decision');
     raise exception 'unexpected success' using errcode = 'P0001';
   end;
   $assert$;
@@ -246,22 +260,10 @@ where dealer_id = 'c3600000-0000-4000-8000-000000000001'
   and purchase_order_id = 'c3600000-0000-4000-8000-000000000411';
 
 select throws_ok(
-  $throws$
-  do $assert$
-  begin
-    perform public.validate_vehicle_cost_component(
-      'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
-      'c3600000-0000-4000-8000-000000000514', 'c3600000-0000-4000-8000-000000000401',
-      'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000421', true
-    );
-    raise exception 'unexpected success' using errcode = 'P0001';
-  end;
-  $assert$;
-  $throws$,
-  '23514', null, 'rechaza nueva asignación si ya existe vínculo legacy del documento a otro VIN'
+  $$select pg_temp.rejects_legacy_other_vin_assignment()$$,
+  '23514', 'La factura 606 ya tiene una asignación persistida a otro VIN.',
+  'rechaza nueva asignación si ya existe vínculo legacy del documento a otro VIN'
 );
-delete from public.vehicle_cost_components
-where id = 'c3600000-0000-4000-8000-000000000513';
 
 create function pg_temp.vehicle_cost_supplier_selector_contract()
 returns table (rpc_exists boolean, only_exact_candidate boolean, exact_base_and_balance boolean)
@@ -319,29 +321,29 @@ select ok(
   'la opción publica base histórica y saldo exactos en moneda original'
 );
 
-select public.validate_vehicle_cost_component(
+select public.decide_vehicle_cost_component(
   'c3600000-0000-4000-8000-000000000001',
   'c3600000-0000-4000-8000-000000000011',
   'c3600000-0000-4000-8000-000000000501',
   'c3600000-0000-4000-8000-000000000401',
   'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000421', true
-);
+, 'Legacy vehicle-cost decision');
 
 select throws_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
     'c3600000-0000-4000-8000-000000000505', 'c3600000-0000-4000-8000-000000000401',
     'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000421', true
-  )$$,
+  , 'Legacy vehicle-cost decision')$$,
   '23514', null, 'rechaza exceso acumulado de 0.01 tras agotar la base con la primera asignación'
 );
 
 select throws_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
     'c3600000-0000-4000-8000-000000000506', 'c3600000-0000-4000-8000-000000000401',
     'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000421', true
-  )$$,
+  , 'Legacy vehicle-cost decision')$$,
   '23514', null, 'rechaza una asignación en moneda distinta a la factura'
 );
 
@@ -349,11 +351,11 @@ update public.purchase_orders
 set supplier_id = 'c3600000-0000-4000-8000-000000000303'
 where id = 'c3600000-0000-4000-8000-000000000411';
 select throws_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
     'c3600000-0000-4000-8000-000000000507', 'c3600000-0000-4000-8000-000000000401',
     'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000421', true
-  )$$,
+  , 'Legacy vehicle-cost decision')$$,
   '23514', null, 'rechaza factura cuyo proveedor no concuerda con la orden de compra'
 );
 update public.purchase_orders
@@ -365,11 +367,11 @@ set vehicle_id = 'c3600000-0000-4000-8000-000000000402'
 where dealer_id = 'c3600000-0000-4000-8000-000000000001'
   and purchase_order_id = 'c3600000-0000-4000-8000-000000000411';
 select throws_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
     'c3600000-0000-4000-8000-000000000508', 'c3600000-0000-4000-8000-000000000401',
     'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000421', true
-  )$$,
+  , 'Legacy vehicle-cost decision')$$,
   '23514', null, 'rechaza OC cuya partida económica apunta a otro VIN'
 );
 update public.purchase_order_items
@@ -384,11 +386,11 @@ where dealer_id = 'c3600000-0000-4000-8000-000000000001'
   and source_type = 'supplier_tax_document'
   and source_id = 'c3600000-0000-4000-8000-000000000421';
 select throws_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
     'c3600000-0000-4000-8000-000000000510', 'c3600000-0000-4000-8000-000000000401',
     'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000421', true
-  )$$,
+  , 'Legacy vehicle-cost decision')$$,
   '23514', null, 'rechaza evento procesado sin asiento contable referido'
 );
 update public.accounting_event_outbox
@@ -411,11 +413,11 @@ where dealer_id = 'c3600000-0000-4000-8000-000000000001'
   and source_type = 'supplier_tax_document'
   and source_id = 'c3600000-0000-4000-8000-000000000421';
 select throws_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
     'c3600000-0000-4000-8000-000000000509', 'c3600000-0000-4000-8000-000000000401',
     'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000421', true
-  )$$,
+  , 'Legacy vehicle-cost decision')$$,
   '23514', null, 'rechaza documento cuyo evento histórico no está procesado'
 );
 update public.accounting_event_outbox
@@ -521,11 +523,11 @@ insert into public.vehicle_cost_components (
   ('c3600000-0000-4000-8000-000000000522', 'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000402', 'other', 100, 'USD', 5999.99, 60, 'capitalize', 'pending');
 
 select lives_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
     'c3600000-0000-4000-8000-000000000521', 'c3600000-0000-4000-8000-000000000402',
     'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000423', false
-  )$$,
+  , 'Legacy vehicle-cost decision')$$,
   'acepta base DOP parcial calculada con FX histórico del asiento, no con el FX del componente'
 );
 insert into public.vehicle_cost_components (
@@ -535,11 +537,11 @@ insert into public.vehicle_cost_components (
   'c3600000-0000-4000-8000-000000000402', 'other', 1, 'USD', 60, 60, 'exclude', 'pending'
 );
 select lives_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
     'c3600000-0000-4000-8000-000000000542', 'c3600000-0000-4000-8000-000000000402',
     'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000423', true
-  )$$,
+  , 'Legacy vehicle-cost decision')$$,
   'vincula una factura 606 válida a un componente exclude sin crear asiento propio'
 );
 reset role;
@@ -577,11 +579,11 @@ insert into public.vehicle_cost_components (
   'c3600000-0000-4000-8000-000000000402', 'other', 1, 'USD', 60, 60, 'exclude', 'pending'
 );
 select lives_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
     'c3600000-0000-4000-8000-000000000543', 'c3600000-0000-4000-8000-000000000402',
     'accounts_payable', null, null, null, true
-  )$$,
+  , 'Legacy vehicle-cost decision')$$,
   'valida un componente exclude sin factura vinculada'
 );
 reset role;
@@ -615,11 +617,11 @@ select throws_ok(
   $throws$
   do $assert$
   begin
-    perform public.validate_vehicle_cost_component(
+    perform public.decide_vehicle_cost_component(
       'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
       'c3600000-0000-4000-8000-000000000522', 'c3600000-0000-4000-8000-000000000402',
       'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000423', false
-    );
+    , 'Legacy vehicle-cost decision');
     raise exception 'unexpected success' using errcode = 'P0001';
   end;
   $assert$;
@@ -723,11 +725,11 @@ select throws_ok(
       'c3600000-0000-4000-8000-000000000402', 'other', 0.01, 'USD', 0.01,
       1.666667, 'capitalize', 'pending'
     );
-    perform public.validate_vehicle_cost_component(
+    perform public.decide_vehicle_cost_component(
       'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
       'c3600000-0000-4000-8000-000000000528', 'c3600000-0000-4000-8000-000000000402',
       'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000424', false
-    );
+    , 'Legacy vehicle-cost decision');
   end;
   $legacy_reservation$;
   $throws$,
@@ -745,27 +747,27 @@ select ok(
 );
 
 select lives_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
     'c3600000-0000-4000-8000-000000000524', 'c3600000-0000-4000-8000-000000000402',
     'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000424', false
-  )$$,
+  , 'Legacy vehicle-cost decision')$$,
   'primera asignación de USD 0.01 usa DOP 0.02 del total histórico DOP 0.05'
 );
 select lives_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
     'c3600000-0000-4000-8000-000000000525', 'c3600000-0000-4000-8000-000000000402',
     'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000424', false
-  )$$,
+  , 'Legacy vehicle-cost decision')$$,
   'segunda asignación USD 0.01 reserva solo DOP 0.01 incremental'
 );
 select lives_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
     'c3600000-0000-4000-8000-000000000526', 'c3600000-0000-4000-8000-000000000402',
     'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000424', false
-  )$$,
+  , 'Legacy vehicle-cost decision')$$,
   'tercera asignación USD 0.01 consume el DOP 0.02 residual, sin superar el asiento histórico'
 );
 select is(
@@ -832,11 +834,11 @@ set base_amount = 0.02
 where dealer_id = 'c3600000-0000-4000-8000-000000000001'
   and id = 'c3600000-0000-4000-8000-000000000525';
 select lives_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
     'c3600000-0000-4000-8000-000000000525', 'c3600000-0000-4000-8000-000000000402',
     'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000424', false
-  )$$,
+  , 'Legacy vehicle-cost decision')$$,
   'revincula al mismo documento con la base DOP incremental tras liberar las reservas anteriores'
 );
 reset role;
@@ -882,11 +884,11 @@ insert into public.vehicle_cost_components (
   1.666667, 'capitalize', 'pending'
 );
 select lives_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
     'c3600000-0000-4000-8000-000000000529', 'c3600000-0000-4000-8000-000000000402',
     'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000424', false
-  )$$,
+  , 'Legacy vehicle-cost decision')$$,
   'acepta nueva asignación tras desvincular una reserva moderna legítima intermedia del triplete'
 );
 reset role;
@@ -903,11 +905,11 @@ alter table public.vehicle_cost_components
   enable trigger vehicle_cost_components_validated_immutable;
 set local role service_role;
 select lives_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3600000-0000-4000-8000-000000000001', 'c3600000-0000-4000-8000-000000000011',
     'c3600000-0000-4000-8000-000000000529', 'c3600000-0000-4000-8000-000000000402',
     'accounts_payable', null, null, 'c3600000-0000-4000-8000-000000000423', false
-  )$$,
+  , 'Legacy vehicle-cost decision')$$,
   'permite revincular a otra factura elegible tras revalidar importe y base, sin usar el marcador anterior'
 );
 reset role;
@@ -980,20 +982,20 @@ select ok(
   'no ofrece factura si el componente tiene asiento propio o un outbox COGS procesado'
 );
 
-select public.validate_vehicle_cost_component(
+select public.decide_vehicle_cost_component(
   'c3600000-0000-4000-8000-000000000001',
   'c3600000-0000-4000-8000-000000000011',
   'c3600000-0000-4000-8000-000000000502',
   'c3600000-0000-4000-8000-000000000401',
   'cash', 'c3600000-0000-4000-8000-000000000201', null, null, false
-);
-select public.validate_vehicle_cost_component(
+, 'Legacy vehicle-cost decision');
+select public.decide_vehicle_cost_component(
   'c3600000-0000-4000-8000-000000000001',
   'c3600000-0000-4000-8000-000000000011',
   'c3600000-0000-4000-8000-000000000503',
   'c3600000-0000-4000-8000-000000000401',
   'accounts_payable', null, null, null, false
-);
+, 'Legacy vehicle-cost decision');
 
 select is(
   (select accounting_status from public.vehicle_cost_components where id = 'c3600000-0000-4000-8000-000000000501'),
@@ -1044,13 +1046,13 @@ values ('c3600000-0000-4000-8000-000000000504', 'c3600000-0000-4000-8000-0000000
 
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
-select public.validate_vehicle_cost_component(
+select public.decide_vehicle_cost_component(
   'c3600000-0000-4000-8000-000000000001',
   'c3600000-0000-4000-8000-000000000011',
   'c3600000-0000-4000-8000-000000000504',
   'c3600000-0000-4000-8000-000000000401',
   'accounts_payable', null, null, null, false
-);
+, 'Legacy vehicle-cost decision');
 
 
 select is(
@@ -1146,6 +1148,22 @@ select throws_ok(
 );
 
 reset role;
+
+
+select ok(
+  not has_function_privilege(
+    'service_role',
+    'public.validate_vehicle_cost_component(uuid,uuid,uuid,uuid,text,uuid,uuid,uuid,boolean)',
+    'EXECUTE'
+  )
+  and has_function_privilege(
+    'service_role',
+    'public.decide_vehicle_cost_component(uuid,uuid,uuid,uuid,text,uuid,uuid,uuid,boolean,text)',
+    'EXECUTE'
+  ),
+  'service_role ejecuta decide_vehicle_cost_component, no el validador interno'
+);
+
 
 select * from finish();
 rollback;

@@ -120,12 +120,27 @@ select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 select ok(
   has_function_privilege(
     'service_role',
+    'public.decide_vehicle_cost_component(uuid,uuid,uuid,uuid,text,uuid,uuid,uuid,boolean,text)',
+    'EXECUTE'
+  )
+  and not has_function_privilege(
+    'service_role',
     'public.validate_vehicle_cost_component(uuid,uuid,uuid,uuid,text,uuid,uuid,uuid,boolean)',
     'EXECUTE'
   )
   and not has_function_privilege(
     'service_role',
     'public._validate_vehicle_cost_component_task1(uuid,uuid,uuid,uuid,text,uuid,uuid,uuid,boolean)',
+    'EXECUTE'
+  )
+  and not has_function_privilege(
+    'authenticated',
+    'public.decide_vehicle_cost_component(uuid,uuid,uuid,uuid,text,uuid,uuid,uuid,boolean,text)',
+    'EXECUTE'
+  )
+  and not has_function_privilege(
+    'anon',
+    'public.decide_vehicle_cost_component(uuid,uuid,uuid,uuid,text,uuid,uuid,uuid,boolean,text)',
     'EXECUTE'
   )
   and not has_function_privilege(
@@ -138,14 +153,14 @@ select ok(
     'public.validate_vehicle_cost_component(uuid,uuid,uuid,uuid,text,uuid,uuid,uuid,boolean)',
     'EXECUTE'
   ),
-  'solo service_role ejecuta el wrapper de validación y no el cuerpo interno renombrado'
+  'solo service_role ejecuta la decisión auditada; la validación directa e interna no son ejecutables'
 );
 
 select lives_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3610000-0000-4000-8000-000000000001', 'c3610000-0000-4000-8000-000000000011',
     'c3610000-0000-4000-8000-000000000301', 'c3610000-0000-4000-8000-000000000202',
-    'accounts_payable', null, null, 'c3610000-0000-4000-8000-000000000204', false
+    'accounts_payable', null, null, 'c3610000-0000-4000-8000-000000000204', false, null
   )$$,
   'vincular factura 606 posteada permite corregir componente failed ya validado'
 );
@@ -167,10 +182,10 @@ select ok(
   'el componente queda vinculado sin reportar un asiento propio posteado'
 );
 select lives_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3610000-0000-4000-8000-000000000001', 'c3610000-0000-4000-8000-000000000011',
     'c3610000-0000-4000-8000-000000000302', 'c3610000-0000-4000-8000-000000000202',
-    'accounts_payable', null, null, 'c3610000-0000-4000-8000-000000000204', true
+    'accounts_payable', null, null, 'c3610000-0000-4000-8000-000000000204', true, null
   )$$,
   'vincular costo pending con factura elegible fencea su intento propio aunque p_already_posted sea true'
 );
@@ -262,10 +277,10 @@ alter table public.vehicle_cost_components
 set local role service_role;
 
 select throws_ok(
-  $$select public.validate_vehicle_cost_component(
+  $$select public.decide_vehicle_cost_component(
     'c3610000-0000-4000-8000-000000000001', 'c3610000-0000-4000-8000-000000000011',
     'c3610000-0000-4000-8000-000000000301', 'c3610000-0000-4000-8000-000000000202',
-    'accounts_payable', null, null, null, false
+    'accounts_payable', null, null, null, false, null
   )$$,
   '23514', null,
   'desvincular no permite revalidar sin factura cuando su outbox ya es terminal'
