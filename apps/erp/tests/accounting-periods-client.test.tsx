@@ -172,6 +172,10 @@ function render(overrides: Partial<Props> = {}, options: { flushEffects?: boolea
   const props: Props = {
     periods: [],
     configuredResultAccount: { id: accountA, code: "3000", name: "Resultado acumulado" },
+    resultAccountOptions: [
+      { id: accountA, code: "3000", name: "Resultado acumulado" },
+      { id: accountB, code: "3001", name: "Resultados de ejercicios anteriores" }
+    ],
     costCenters: [],
     fiscalYearStartMonth: 1,
     baseCurrency: "DOP",
@@ -391,7 +395,8 @@ describe("PeriodsClient: interacción de solicitudes de cierre anual", () => {
     expect(html).toContain("Ejecutar cierre anual");
     expect(html).toContain(`name="expected_result_account_id" value="${accountB}"`);
     expect(html).not.toContain(`name="expected_result_account_id" value="${accountA}"`);
-    expect(html).toContain(`Cuenta de la vista previa: ${accountB}`);
+    expect(html).toContain("Cuenta de la vista previa: 3001 · Resultados de ejercicios anteriores");
+    expect(html).not.toContain(`Cuenta de la vista previa: ${accountB}`);
     expect(html).not.toContain("No se pudo cerrar");
   });
 

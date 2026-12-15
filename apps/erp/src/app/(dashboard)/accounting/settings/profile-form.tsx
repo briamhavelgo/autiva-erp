@@ -58,6 +58,7 @@ export function AccountingProfileForm({
   const [saveState, saveAction, saving] = useActionState(saveAccountingProfileAction, {});
   const [activateState, activateAction, activating] = useActionState(activateAccountingProfileAction, {});
   const [resultAccountState, resultAccountAction, savingResultAccount] = useActionState(saveYearCloseResultAccountAction, {});
+  const [selectedResultAccount, setSelectedResultAccount] = useState(resultAccountId ?? "unset");
   const [frameworkCode, setFrameworkCode] = useState(initial?.framework_code ?? "niif_pymes");
   const [frameworkName, setFrameworkName] = useState(initial?.framework_name ?? "NIIF para Pymes");
   const today = new Date().toISOString().slice(0, 10);
@@ -210,7 +211,7 @@ export function AccountingProfileForm({
           <form action={resultAccountAction} className="flex flex-wrap items-end gap-3">
             <div className="min-w-64 space-y-2">
               <Label htmlFor="year-close-result-account">Cuenta de resultado acumulado</Label>
-              <Select name="account_id" defaultValue={resultAccountId ?? "unset"}>
+              <Select name="account_id" value={selectedResultAccount} onValueChange={setSelectedResultAccount}>
                 <SelectTrigger id="year-close-result-account"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="unset">Sin seleccionar</SelectItem>

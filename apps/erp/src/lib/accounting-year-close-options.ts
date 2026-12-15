@@ -26,3 +26,12 @@ export async function loadYearCloseResultAccountOptions(supabase: Supabase, deal
     .filter((account) => account.type === "equity" && account.is_active && account.is_postable && !parentIds.has(account.id))
     .map(({ id, code, name }) => ({ id, code, name }));
 }
+
+export function yearCloseAccountLabel(
+  options: ReadonlyArray<{ id: string; code: string; name: string }>,
+  accountId: string | null | undefined
+): string | null {
+  if (!accountId) return null;
+  const account = options.find((option) => option.id === accountId);
+  return account ? `${account.code} · ${account.name}` : null;
+}

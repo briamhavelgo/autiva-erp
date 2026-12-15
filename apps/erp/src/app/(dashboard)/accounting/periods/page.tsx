@@ -51,6 +51,7 @@ export default async function AccountingPeriodsPage() {
       <PeriodsClient
         periods={periods ?? []}
         configuredResultAccount={configuredResultAccount}
+        resultAccountOptions={resultAccountOptions}
         costCenters={costCenters ?? []}
         fiscalYearStartMonth={activeProfile?.fiscal_year_start_month ?? 1}
         baseCurrency={activeProfile?.base_currency ?? "DOP"}

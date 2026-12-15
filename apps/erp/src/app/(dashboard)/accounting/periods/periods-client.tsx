@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
+import { yearCloseAccountLabel } from "@/lib/accounting-year-close-options";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { useToastAction } from "@/lib/use-toast-action";
 import {
@@ -47,6 +48,7 @@ interface CostCenterItem {
 export function PeriodsClient({
   periods,
   configuredResultAccount,
+  resultAccountOptions,
   costCenters,
   fiscalYearStartMonth,
   baseCurrency,
@@ -54,6 +56,7 @@ export function PeriodsClient({
 }: {
   periods: PeriodRowItem[];
   configuredResultAccount: EquityAccountOption | null;
+  resultAccountOptions: EquityAccountOption[];
   costCenters: CostCenterItem[];
   fiscalYearStartMonth: number;
   baseCurrency: string;
@@ -101,7 +104,7 @@ export function PeriodsClient({
   const previewMatchesSelectedYear = preview !== null && String(preview.fiscal_year) === selectedYear;
   const executionError = previewIsFreshAfterExecution ? null : executeCloseForm.state?.error;
   const resultAccountLabel = preview
-    ? `Cuenta de la vista previa: ${preview.result_account_id ?? "sin cuenta válida"}`
+    ? `Cuenta de la vista previa: ${yearCloseAccountLabel(resultAccountOptions, preview.result_account_id) ?? "sin cuenta válida"}`
     : `Cuenta configurada: ${configuredResultAccount ? `${configuredResultAccount.code} · ${configuredResultAccount.name}` : "sin cuenta válida; configura una en Contabilidad → Configuración"}`;
 
   return (

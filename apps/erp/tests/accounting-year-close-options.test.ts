@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { loadYearCloseResultAccountOptions } from "../src/lib/accounting-year-close-options";
+import { loadYearCloseResultAccountOptions, yearCloseAccountLabel } from "../src/lib/accounting-year-close-options";
 
 describe("opciones para cuenta de cierre anual", () => {
   it("excluye cualquier cuenta con hijos, incluso al superar una página PostgREST", async () => {
@@ -33,5 +33,19 @@ describe("opciones para cuenta de cierre anual", () => {
 
     expect(ranges).toHaveLength(2);
     expect(options.map(({ id }) => id)).toEqual(["zzzz-valid"]);
+  });
+});
+
+describe("etiqueta de la cuenta de cierre anual", () => {
+  const options = [{ id: "uuid-1", code: "3101", name: "Resultados acumulados" }];
+
+  it("muestra código y nombre en lugar del identificador", () => {
+    expect(yearCloseAccountLabel(options, "uuid-1")).toBe("3101 · Resultados acumulados");
+  });
+
+  it("devuelve null si no hay cuenta o no está entre las opciones válidas", () => {
+    expect(yearCloseAccountLabel(options, null)).toBeNull();
+    expect(yearCloseAccountLabel(options, undefined)).toBeNull();
+    expect(yearCloseAccountLabel(options, "uuid-otro")).toBeNull();
   });
 });
