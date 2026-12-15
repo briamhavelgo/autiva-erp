@@ -8,6 +8,7 @@ import { fmtDate, formatCedula, formatCurrencyLabel, formatPhoneList, formatRnc 
 import { CANCELLATION_TYPE_LABELS } from "@/lib/dgii-608-types";
 import { ecfInvoiceTotalInDop } from "@/lib/ecf";
 import { NCF_DESCRIPTORS, resolveCustomer, resolveIssuer } from "@/lib/fiscal-document";
+import { exchangeRateSourceLabel, resolveInvoiceExchangeRate } from "@/lib/exchange-rate-meta";
 import { canEditModule, canViewModule } from "@/lib/permissions";
 import { AdjustmentsPanel } from "./adjustments-panel";
 import { CancelInvoiceDialog } from "./cancel-invoice";
@@ -59,7 +60,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   }
 
   const currency = invoice.currency ?? order?.sale_currency ?? "DOP";
-  const exchangeRate = currency === "USD" ? Number(order?.exchange_rate ?? 0) : null;
+  const exchangeSnapshot = resolveInvoiceExchangeRate(invoice, order, currency);
+  const exchangeRate = exchangeSnapshot.rate;
   // Mismo redondeo por grupo que el XML e-CF: el total impreso debe coincidir con el QR/XML.
   const fiscalLines = (invoice.invoice_lines ?? []).map((line) => ({
     amount: Number(line.amount),
@@ -248,6 +250,12 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
            {currency === "USD" && exchangeRate && exchangeRate > 0 ? (
              <p className="text-center text-xs text-slate-600">
                Tasa fiscal: {exchangeRate.toLocaleString("es-DO", { minimumFractionDigits: 2, maximumFractionDigits: 6 })} DOP/USD · Total equivalente: {fmt(ecfInvoiceTotalInDop(fiscalLines, currency, exchangeRate), "DOP")}
+             </p>
+           ) : null}
+           {currency === "USD" && exchangeRate && exchangeRate > 0 ? (
+             <p className="text-center text-xs text-slate-600">
+               Fecha de la tasa: {exchangeSnapshot.date ? fmtDate(exchangeSnapshot.date) : "no registrada"} · Fuente: {exchangeSnapshot.source ? exchangeRateSourceLabel(exchangeSnapshot.source) : "no registrada"}
+               {exchangeSnapshot.fromInvoice ? "" : " (factura anterior al registro de fecha y fuente; se muestra la tasa de la orden)"}
              </p>
            ) : null}
 

@@ -18,6 +18,8 @@ import { REFERENCE_LINKS } from "@/lib/reference-links";
 import { useQuickCreate } from "@/lib/use-quick-create";
 import { QuickCreateLabel } from "@/components/quick-create-label";
 import { NewFinancingInstitutionDialog } from "./new-financing-institution-dialog";
+import { getBancoCentralRateAction } from "@/lib/banco-central";
+import { EXCHANGE_RATE_SOURCES, EXCHANGE_RATE_SOURCE_LABELS, exchangeRateKindLabel, isExchangeRateSource, type ExchangeRateSource } from "@/lib/exchange-rate-meta";
 
 const initialState: ActionResult = {};
 
@@ -110,6 +112,12 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities:
   const [vehicleId, setVehicleId] = useState(leadHandoff?.vehicleId ?? "");
   const [listPrice, setListPrice] = useState(leadHandoff?.listPrice ?? 0);
   const [tasaCambio, setTasaCambio] = useState<number | undefined>(undefined);
+  // Fecha y fuente de la tasa (solo ventas en USD). La propuesta del Banco Central no cambia la tasa hasta que el usuario la usa.
+  const [tasaFecha, setTasaFecha] = useState("");
+  const [tasaFuente, setTasaFuente] = useState<ExchangeRateSource | "">("");
+  const [bcrdProposal, setBcrdProposal] = useState<{ rate: number; effectiveDate: string | null } | null>(null);
+  const [bcrdMessage, setBcrdMessage] = useState<string | null>(null);
+  const [bcrdPending, fetchBcrdRate] = useTransition();
   const [saleCurrency, setSaleCurrency] = useState<string>(leadHandoff?.currency ?? "DOP");
   const [saleDate, setSaleDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [dueDate, setDueDate] = useState("");
@@ -211,8 +219,46 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities:
       setSaleCurrency(selected.list_currency || "DOP");
       if (selected.cif_exchange_rate) {
         setTasaCambio(selected.cif_exchange_rate);
+        // La tasa del vehículo no guarda su fecha: el usuario indica a qué fecha corresponde.
+        setTasaFuente("vehiculo");
+        setTasaFecha("");
+        setBcrdProposal(null);
+        setBcrdMessage(null);
       }
     }
+  };
+
+  // Escribir la tasa a mano la vuelve manual, aunque antes viniera del vehículo o del Banco Central.
+  const handleTasaChange = (value: string) => {
+    setTasaCambio(value ? Number(value) : undefined);
+    if (value) setTasaFuente("manual");
+  };
+
+  // Propone la tasa del Banco Central para la fecha de venta; no se aplica hasta que el usuario la confirma.
+  const handleFetchBcrdRate = () => {
+    if (!saleDate) {
+      setBcrdMessage("Indica primero la fecha de venta para consultar la tasa.");
+      return;
+    }
+    setBcrdMessage(null);
+    fetchBcrdRate(async () => {
+      const res = await getBancoCentralRateAction(saleDate);
+      if (res.error || !res.rate) {
+        setBcrdProposal(null);
+        setBcrdMessage(res.error ?? "No se encontró cotización en el Banco Central para esta fecha.");
+        return;
+      }
+      setBcrdProposal({ rate: res.rate, effectiveDate: res.effectiveDate ?? null });
+    });
+  };
+
+  const handleUseBcrdRate = () => {
+    if (!bcrdProposal) return;
+    setTasaCambio(bcrdProposal.rate);
+    setTasaFuente("banco_central");
+    setTasaFecha(bcrdProposal.effectiveDate ?? "");
+    setBcrdProposal(null);
+    setBcrdMessage(null);
   };
 
   const handleExistingTradeInChange = (id: string) => {
@@ -664,15 +710,72 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities:
             step="0.0001"
             required={requiresExchangeRate}
             value={tasaCambio ?? ""}
-            onChange={(e) => setTasaCambio(e.target.value ? Number(e.target.value) : undefined)}
+            onChange={(e) => handleTasaChange(e.target.value)}
             placeholder="Ej. 60.2500"
           />
           <p className="text-xs text-muted-foreground">
             {requiresExchangeRate && !tasaCambio
               ? "Requerida: el vehículo tiene CIF o la venta es en USD."
-              : "Heredada del Banco Central en la importación del vehículo."}
+              : "Al elegir el vehículo se usa la tasa de su importación; también puedes traer la del Banco Central o escribir otra."}
           </p>
         </div>
+
+        {saleCurrency === "USD" ? (
+          <div className="grid gap-3 rounded-lg border bg-muted/20 p-4 md:col-span-2">
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="grid gap-2">
+                <HelpLabel htmlFor="tasa_cambio_fecha" help="Fecha a la que corresponde la tasa. Queda guardada en la orden y en la factura.">Fecha de la tasa *</HelpLabel>
+                <Input
+                  id="tasa_cambio_fecha"
+                  name="tasa_cambio_fecha"
+                  type="date"
+                  required
+                  max={new Date().toISOString().slice(0, 10)}
+                  value={tasaFecha}
+                  onChange={(e) => setTasaFecha(e.target.value)}
+                />
+              </div>
+              <div className="grid gap-2">
+                <HelpLabel help="De dónde salió la tasa: Banco Central (propuesta confirmada), la del vehículo o una escrita a mano.">Fuente de la tasa *</HelpLabel>
+                <Select
+                  name="tasa_cambio_fuente"
+                  required
+                  value={tasaFuente}
+                  onValueChange={(value) => { if (isExchangeRateSource(value)) setTasaFuente(value); }}
+                >
+                  <SelectTrigger><SelectValue placeholder="Selecciona la fuente" /></SelectTrigger>
+                  <SelectContent>
+                    {EXCHANGE_RATE_SOURCES.map((source) => (
+                      <SelectItem key={source} value={source}>{EXCHANGE_RATE_SOURCE_LABELS[source]}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={handleFetchBcrdRate} disabled={bcrdPending}>
+                {bcrdPending ? "Consultando..." : "Traer tasa del Banco Central"}
+              </Button>
+              <span className="text-xs text-muted-foreground">Consulta la tasa de venta del día hábil anterior a la fecha de venta. No se aplica hasta que la confirmes.</span>
+            </div>
+            {bcrdProposal ? (
+              <div className="grid gap-2 rounded-md border border-brand/40 bg-background p-3 text-sm" role="status">
+                <p>
+                  El Banco Central propone <b>RD$ {bcrdProposal.rate.toFixed(4)}</b>
+                  {bcrdProposal.effectiveDate ? <> vigente al <b>{bcrdProposal.effectiveDate}</b></> : null}.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" size="sm" variant="brand" onClick={handleUseBcrdRate}>Usar esta tasa</Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setBcrdProposal(null)}>Descartar</Button>
+                </div>
+              </div>
+            ) : null}
+            {bcrdMessage ? <p className="text-xs text-destructive" role="alert">{bcrdMessage}</p> : null}
+            {tasaFuente === "vehiculo" && !tasaFecha ? (
+              <p className="text-xs text-muted-foreground">La tasa del vehículo no guarda su fecha: indica a qué fecha corresponde.</p>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="grid gap-2">
            <HelpLabel htmlFor="sale_date" help="Fecha en que se formaliza la venta y se crea la orden.">Fecha de venta *</HelpLabel>
@@ -1421,7 +1524,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities:
         {cur === "USD" && typeof tasaCambio === "number" && tasaCambio > 0 ? (
           <div className="rounded-md bg-muted/60 border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-1">
             <span className="text-muted-foreground">
-              Equivalente fiscal oficial DGII (Tasa Banco Central: RD$ {tasaCambio.toFixed(4)}):
+              Equivalente fiscal oficial DGII ({exchangeRateKindLabel(tasaFuente)}: RD$ {tasaCambio.toFixed(4)}):
             </span>
             <b className="text-foreground font-semibold">
               RD$ {fmtMoney(totalVenta * tasaCambio, "DOP")}

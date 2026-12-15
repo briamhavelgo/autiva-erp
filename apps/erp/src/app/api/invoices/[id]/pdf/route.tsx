@@ -7,6 +7,7 @@ import { documentFileName } from "@/lib/document-file-name";
 import { fmtDate, formatCedula, formatRnc } from "@/lib/format";
 import { canViewModule } from "@/lib/permissions";
 import { NCF_DESCRIPTORS, resolveCustomer, resolveIssuer } from "@/lib/fiscal-document";
+import { exchangeRateSourceLabel, resolveInvoiceExchangeRate } from "@/lib/exchange-rate-meta";
 
 export const runtime = "nodejs";
 
@@ -62,14 +63,15 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     else if (customer?.rnc_enc) customerDoc = `RNC: ${formatRnc(decryptPii(customer.rnc_enc))}`;
   } catch { customerDoc = null; }
   const currency = invoice.currency ?? order?.sale_currency ?? "DOP";
-  const exchangeRate = currency === "USD" ? Number(order?.exchange_rate ?? 0) : null;
+  const exchangeSnapshot = resolveInvoiceExchangeRate(invoice, order, currency);
+  const exchangeRate = exchangeSnapshot.rate;
   const qrDataUrl = transmission?.qr_url
     ? await QRCode.toDataURL(transmission.qr_url, { margin: 1, width: 128 })
     : null;
   const descriptor = NCF_DESCRIPTORS[invoice.ncf_type] ?? { code: invoice.ncf_type, title: "FACTURA", electronic: false as const };
   const isEcf = /^E\d{2}\d{10}$/.test(invoice.ncf);
   const issuer = resolveIssuer(invoice.issuer_snapshot, dealer);
-  const buffer = await renderToBuffer(<InvoicePdf dealer={{ name: issuer.name, legalName: issuer.legal_name, rnc: issuer.rnc, documentType: issuer.document_type, document: issuer.document, address: issuer.address, phone: issuer.phone, email: issuer.email, logoUrl: dealer.logo_url }} title={isEcf ? `${descriptor.title} ELECTRÓNICA` : descriptor.title} ncfType={isEcf ? invoice.ncf.slice(0, 3) : descriptor.code} invoiceNo={invoice.invoice_no} ncf={invoice.ncf} issueDate={fmtDate(invoice.issue_date)} customerName={customerSnapshot.full_name} customerDoc={customerDoc} customerAddress={customerSnapshot.address} customerPhone={customerSnapshot.phone} currency={currency} exchangeRate={exchangeRate} lines={(invoice.invoice_lines ?? []).map((line) => ({ description: line.description, qty: line.qty, unitPrice: line.unit_price, itbis: line.itbis, itbisRate: line.itbis_rate, isExempt: line.is_exempt, amount: line.amount }))} subtotal={invoice.subtotal} itbis={invoice.itbis} total={invoice.total} order={order ? { downPayment: order.down_payment, financed: order.financed_amount, financingInstitution: order.financing_institution } : null} dueDate={invoice.due_date} paymentCondition={invoice.payment_condition} paymentMethod={invoice.payment_method} bankOriginDestination={invoice.bank_origin_destination ?? order?.bank_origin_destination ?? null} salesperson={invoice.salesperson_name} notes={invoice.notes} tradeIn={tradeInProp} ecf={qrDataUrl && transmission ? { qrDataUrl, securityCode: transmission.security_code, trackId: transmission.track_id, encf: transmission.encf } : null} />);
+  const buffer = await renderToBuffer(<InvoicePdf dealer={{ name: issuer.name, legalName: issuer.legal_name, rnc: issuer.rnc, documentType: issuer.document_type, document: issuer.document, address: issuer.address, phone: issuer.phone, email: issuer.email, logoUrl: dealer.logo_url }} title={isEcf ? `${descriptor.title} ELECTRÓNICA` : descriptor.title} ncfType={isEcf ? invoice.ncf.slice(0, 3) : descriptor.code} invoiceNo={invoice.invoice_no} ncf={invoice.ncf} issueDate={fmtDate(invoice.issue_date)} customerName={customerSnapshot.full_name} customerDoc={customerDoc} customerAddress={customerSnapshot.address} customerPhone={customerSnapshot.phone} currency={currency} exchangeRate={exchangeRate} exchangeRateDate={exchangeSnapshot.date ? fmtDate(exchangeSnapshot.date) : null} exchangeRateSource={exchangeSnapshot.source ? exchangeRateSourceLabel(exchangeSnapshot.source) : null} lines={(invoice.invoice_lines ?? []).map((line) => ({ description: line.description, qty: line.qty, unitPrice: line.unit_price, itbis: line.itbis, itbisRate: line.itbis_rate, isExempt: line.is_exempt, amount: line.amount }))} subtotal={invoice.subtotal} itbis={invoice.itbis} total={invoice.total} order={order ? { downPayment: order.down_payment, financed: order.financed_amount, financingInstitution: order.financing_institution } : null} dueDate={invoice.due_date} paymentCondition={invoice.payment_condition} paymentMethod={invoice.payment_method} bankOriginDestination={invoice.bank_origin_destination ?? order?.bank_origin_destination ?? null} salesperson={invoice.salesperson_name} notes={invoice.notes} tradeIn={tradeInProp} ecf={qrDataUrl && transmission ? { qrDataUrl, securityCode: transmission.security_code, trackId: transmission.track_id, encf: transmission.encf } : null} />);
   const filename = documentFileName(invoice.customer_name, invoice.invoice_no, "FACTURA");
   return new Response(new Uint8Array(buffer), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${filename}"`, "Cache-Control": "private, no-store" } });
 }

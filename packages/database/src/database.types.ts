@@ -3412,6 +3412,9 @@ export type Database = {
           customer_snapshot: Json
           dealer_id: string
           due_date: string | null
+          exchange_rate: number | null
+          exchange_rate_date: string | null
+          exchange_rate_source: string | null
           fee_breakdown: Json
           id: string
           invoice_no: string
@@ -3445,6 +3448,9 @@ export type Database = {
           customer_snapshot?: Json
           dealer_id: string
           due_date?: string | null
+          exchange_rate?: number | null
+          exchange_rate_date?: string | null
+          exchange_rate_source?: string | null
           fee_breakdown?: Json
           id?: string
           invoice_no: string
@@ -3478,6 +3484,9 @@ export type Database = {
           customer_snapshot?: Json
           dealer_id?: string
           due_date?: string | null
+          exchange_rate?: number | null
+          exchange_rate_date?: string | null
+          exchange_rate_source?: string | null
           fee_breakdown?: Json
           id?: string
           invoice_no?: string
@@ -6303,6 +6312,8 @@ export type Database = {
           down_payment: number
           due_date: string | null
           exchange_rate: number | null
+          exchange_rate_date: string | null
+          exchange_rate_source: string | null
           financed_amount: number
           financing_institution: string | null
           financing_institution_id: string | null
@@ -6347,6 +6358,8 @@ export type Database = {
           down_payment?: number
           due_date?: string | null
           exchange_rate?: number | null
+          exchange_rate_date?: string | null
+          exchange_rate_source?: string | null
           financed_amount?: number
           financing_institution?: string | null
           financing_institution_id?: string | null
@@ -6390,6 +6403,8 @@ export type Database = {
           down_payment?: number
           due_date?: string | null
           exchange_rate?: number | null
+          exchange_rate_date?: string | null
+          exchange_rate_source?: string | null
           financed_amount?: number
           financing_institution?: string | null
           financing_institution_id?: string | null
