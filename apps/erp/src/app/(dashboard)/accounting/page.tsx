@@ -90,6 +90,7 @@ export default async function AccountingPage() {
         <Button asChild variant="outline" size="sm"><Link href="/accounting/periods">Períodos y cierre anual</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/catalog">{canEditModule(session.profile.role, "finance") ? "Importar catálogo contable" : "Catálogo contable"}</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/concepts">Conceptos contables</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/vehicle-cost-types">Tipos de costo</Link></Button>
         {canEditModule(session.profile.role, "finance") ? (
           <Button asChild variant="outline" size="sm"><Link href="/accounting/imports">Importar apertura y auxiliares</Link></Button>
         ) : null}

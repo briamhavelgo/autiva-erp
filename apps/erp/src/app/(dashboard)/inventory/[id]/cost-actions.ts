@@ -7,7 +7,6 @@ import type { Database } from "@autiva/database/types";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 
-const COST_CONCEPTS = ["purchase", "freight", "insurance", "customs", "non_recoverable_tax", "transport", "repair", "other"] as const;
 const CAPITALIZATIONS = ["capitalize", "expense", "exclude"] as const;
 const CURRENCIES = ["DOP", "USD"] as const;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -30,7 +29,7 @@ export const addVehicleCostComponentAction = withPermission("inventory", async (
   const notes = String(formData.get("notes") ?? "").trim() || null;
 
   if (!vehicleId) return { error: "Vehículo no encontrado" };
-  if (!COST_CONCEPTS.includes(concept as (typeof COST_CONCEPTS)[number])) return { error: "Concepto de costo inválido" };
+  if (!concept.trim()) return { error: "Concepto de costo inválido" };
   if (!Number.isFinite(amount) || amount <= 0) return { error: "Importe inválido" };
   if (!CURRENCIES.includes(currency as (typeof CURRENCIES)[number])) return { error: "Moneda inválida" };
   if (!CAPITALIZATIONS.includes(capitalization as (typeof CAPITALIZATIONS)[number])) return { error: "Clasificación inválida" };
@@ -44,6 +43,16 @@ export const addVehicleCostComponentAction = withPermission("inventory", async (
     .eq("dealer_id", dealerId)
     .maybeSingle();
   if (!vehicle) return { error: "Vehículo no encontrado" };
+
+  const { data: costType } = await supabase
+    .from("vehicle_cost_types")
+    .select("code, is_active")
+    .eq("dealer_id", dealerId)
+    .eq("code", concept)
+    .maybeSingle();
+  if (!costType || !costType.is_active) {
+    return { error: "Concepto de costo inválido o inactivo" };
+  }
 
   const baseAmount = currency === "USD" ? round2(amount * exchangeRate) : round2(amount);
   const { data, error } = await createSupabaseAdminClient()

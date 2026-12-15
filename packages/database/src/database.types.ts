@@ -8376,6 +8376,53 @@ export type Database = {
           },
         ]
       }
+      vehicle_cost_types: {
+        Row: {
+          code: string
+          created_at: string
+          dealer_id: string
+          default_capitalization: string
+          id: string
+          is_active: boolean
+          is_system: boolean
+          name: string
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          dealer_id: string
+          default_capitalization?: string
+          id?: string
+          is_active?: boolean
+          is_system?: boolean
+          name: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          dealer_id?: string
+          default_capitalization?: string
+          id?: string
+          is_active?: boolean
+          is_system?: boolean
+          name?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vehicle_cost_types_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       vehicle_cost_components: {
         Row: {
           accounting_status: string

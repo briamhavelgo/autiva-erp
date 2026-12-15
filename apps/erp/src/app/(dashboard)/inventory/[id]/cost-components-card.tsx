@@ -12,6 +12,13 @@ import {
   type EligibleVehicleCostSupplierDocument
 } from "./cost-actions";
 
+export type CostTypeOption = {
+  code: string;
+  name: string;
+  default_capitalization: string;
+  is_active: boolean;
+};
+
 const CONCEPT_LABELS: Record<string, string> = {
   purchase: "Compra",
   freight: "Flete",
@@ -156,13 +163,15 @@ function ComponentRow({
   component,
   canValidate,
   cashBoxes,
-  bankAccounts
+  bankAccounts,
+  conceptLabels,
 }: {
   vehicleId: string;
   component: CostComponent;
   canValidate: boolean;
   cashBoxes: CashBoxOption[];
   bankAccounts: BankAccountOption[];
+  conceptLabels: Record<string, string>;
 }) {
   const validate = useToastAction(validateVehicleCostComponentAction);
   const resolveLink = useToastAction(resolveVehicleCostSupplierDocumentLinkAction);
@@ -227,7 +236,7 @@ function ComponentRow({
     <li className="space-y-1.5 rounded-lg border p-2.5 text-xs">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="font-medium">{CONCEPT_LABELS[component.concept] ?? component.concept} · {fmtMoney(component.amount, component.currency)}</p>
+          <p className="font-medium">{conceptLabels[component.concept] ?? component.concept} · {fmtMoney(component.amount, component.currency)}</p>
           <p className="text-muted-foreground">
             Base {fmtMoney(component.base_amount, "DOP")} · {CAPITALIZATION_LABELS[component.capitalization] ?? component.capitalization}
             {component.document_ref ? ` · ${component.document_ref}` : ""}
@@ -355,15 +364,36 @@ export function VehicleCostComponentsCard({
   components,
   canValidate,
   cashBoxes = [],
-  bankAccounts = []
+  bankAccounts = [],
+  costTypes,
 }: {
   vehicleId: string;
   components: CostComponent[];
   canValidate: boolean;
   cashBoxes?: CashBoxOption[];
   bankAccounts?: BankAccountOption[];
+  costTypes?: CostTypeOption[];
 }) {
   const add = useToastAction(addVehicleCostComponentAction);
+  const resolvedCostTypes: CostTypeOption[] =
+    costTypes && costTypes.length > 0
+      ? costTypes
+      : Object.entries(CONCEPT_LABELS).map(([code, name]) => ({
+          code,
+          name,
+          default_capitalization: "capitalize",
+          is_active: true,
+        }));
+  const activeCostTypes = resolvedCostTypes.filter((ct) => ct.is_active);
+  const conceptLabels = Object.fromEntries([
+    ...Object.entries(CONCEPT_LABELS),
+    ...resolvedCostTypes.map((ct) => [ct.code, ct.name]),
+  ]);
+  const defaultConcept = activeCostTypes[0]?.code ?? "purchase";
+  const [selectedConcept, setSelectedConcept] = useState(defaultConcept);
+  const [selectedCapitalization, setSelectedCapitalization] = useState(
+    activeCostTypes[0]?.default_capitalization ?? "capitalize"
+  );
   const validatedTotal = components
     .filter((component) => component.validation_status === "validated" && component.capitalization === "capitalize")
     .reduce((sum, component) => sum + component.base_amount, 0);
@@ -384,16 +414,30 @@ export function VehicleCostComponentsCard({
           <input type="hidden" name="vehicle_id" value={vehicleId} />
           <div className="space-y-1">
             <Label htmlFor={`cost-concept-${vehicleId}`}>Concepto</Label>
-            <Select name="concept" defaultValue="purchase">
+            <Select
+              name="concept"
+              value={selectedConcept}
+              onValueChange={(value) => {
+                setSelectedConcept(value);
+                const found = activeCostTypes.find((ct) => ct.code === value);
+                if (found?.default_capitalization) {
+                  setSelectedCapitalization(found.default_capitalization);
+                }
+              }}
+            >
               <SelectTrigger id={`cost-concept-${vehicleId}`}><SelectValue /></SelectTrigger>
               <SelectContent>
-                {Object.entries(CONCEPT_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+                {activeCostTypes.map((ct) => <SelectItem key={ct.code} value={ct.code}>{ct.name}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
           <div className="space-y-1">
             <Label htmlFor={`cost-capitalization-${vehicleId}`}>Clasificación</Label>
-            <Select name="capitalization" defaultValue="capitalize">
+            <Select
+              name="capitalization"
+              value={selectedCapitalization}
+              onValueChange={setSelectedCapitalization}
+            >
               <SelectTrigger id={`cost-capitalization-${vehicleId}`}><SelectValue /></SelectTrigger>
               <SelectContent>
                 {Object.entries(CAPITALIZATION_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
@@ -437,6 +481,7 @@ export function VehicleCostComponentsCard({
                 canValidate={canValidate}
                 cashBoxes={cashBoxes}
                 bankAccounts={bankAccounts}
+                conceptLabels={conceptLabels}
               />
             ))}
           </ul>
