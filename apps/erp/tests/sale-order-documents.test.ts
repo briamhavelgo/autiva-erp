@@ -63,7 +63,7 @@ function pdfFile(name = "contrato.pdf", type = "application/pdf") {
 function form(overrides: Record<string, string | File> = {}) {
   const formData = new FormData();
   formData.set("order_id", orderId);
-  formData.set("sale_document_code", "conozca_cliente");
+  formData.set("sale_document_code", "solicitud_credito");
   formData.set("file", pdfFile());
   for (const [key, value] of Object.entries(overrides)) formData.set(key, value);
   return formData;
@@ -120,9 +120,15 @@ describe("uploadSaleDocumentAction", () => {
     }));
     expect(mocks.adminRpc).toHaveBeenCalledWith(
       "register_sale_document_upload",
-      expect.objectContaining({ p_sale_document_code: "conozca_cliente" })
+      expect.objectContaining({ p_sale_document_code: "solicitud_credito" })
     );
     expect(mocks.revalidatePath).toHaveBeenCalledWith(`/sales/${orderId}`);
+  });
+
+  it("exige vincular la copia firmada de la ficha Conozca su Cliente a la emisión generada", async () => {
+    const result = await uploadSaleDocumentAction({}, form({ sale_document_code: "conozca_cliente" }));
+    expect(result).toEqual({ error: "Debes seleccionar la emisión generada que corresponde a esta copia firmada." });
+    expect(mocks.upload).not.toHaveBeenCalled();
   });
 
   it("registra evidencia externa con categoría evidencia cuando is_external_evidence es 1", async () => {

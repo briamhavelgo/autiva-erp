@@ -11,7 +11,7 @@ const catalog = JSON.parse(fs.readFileSync(path.join(packPath, "catalogo.json"),
 
 describe("sales template pack drafts", () => {
   it("keeps source-missing intake forms documented as pending content", () => {
-    expect(catalog.missingSourceDocuments).toEqual(["conozca_cliente", "solicitud_credito"]);
+    expect(catalog.missingSourceDocuments).toEqual(["solicitud_credito"]);
     for (const code of catalog.missingSourceDocuments) {
       expect(catalog.templates.find((template) => template.code === code)?.status).toBe("pending_content");
     }

@@ -154,7 +154,7 @@ Atentamente,
 `, { source: 'CARTA APROVACION PRESTAMO.docx', document_type: 'autorizacion', required_phase: 'before_delivery', modality: 'financing', condition: 'issuedByAuthorizedCreditor', provenance: 'Borrador para emisión por el acreedor. La aprobación recibida de un tercero se adjunta como evidencia.' }, false);
 catalog.push(...retainedTemplates);
 await fs.writeFile(path.join(output, 'catalogo.json'), JSON.stringify({ version: 2, templates: catalog,
-  missingSourceDocuments: ['conozca_cliente', 'solicitud_credito'],
+  missingSourceDocuments: ['solicitud_credito'],
   attachmentsOnly: ['placa_provisional', 'autorizacion_pago_dgii', 'comprobante_pago', 'aprobacion_bancaria_recibida'],
   deferred: ['autorizacion_incautar_vehiculo', 'autorizacion_venta_por_entrega_voluntaria'],
   note: 'Selección para ventas. Recuperación requiere flujo separado. Todos los archivos del paquete se crean como borradores; no representan aprobación legal ni registros en la base de datos.'
