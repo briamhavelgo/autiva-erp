@@ -229,6 +229,23 @@ describe("consultas del diario y mayor", () => {
     expect(JSON.stringify(result)).not.toContain("sensitive database detail");
   });
 
+  it("conserva superseded como estado terminal distinto de pending y failed", async () => {
+    const result = await fetchJournalEntriesForSources(fakeSupabase({
+      accounting_event_outbox: [
+        { id: "event-replaced", dealer_id: "dealer-a", event_type: "vehicle_cost_capitalized", source_type: "vehicle_cost_component", source_id: "component-1", status: "superseded", attempts: 2, last_error: null },
+        { id: "event-failed", dealer_id: "dealer-a", event_type: "vehicle_cost_capitalized", source_type: "vehicle_cost_component", source_id: "component-2", status: "failed", attempts: 2, last_error: "No hay reglas contables para el evento." }
+      ]
+    }) as never, "dealer-a", [
+      { sourceType: "vehicle_cost_component", sourceId: "component-1" },
+      { sourceType: "vehicle_cost_component", sourceId: "component-2" }
+    ]);
+
+    expect(result.map(({ events }) => events)).toEqual([
+      [{ id: "event-replaced", eventType: "vehicle_cost_capitalized", status: "superseded", attempts: 2, failureReason: null }],
+      [{ id: "event-failed", eventType: "vehicle_cost_capitalized", status: "failed", attempts: 2, failureReason: "missing_rule" }]
+    ]);
+  });
+
   it("clasifica solo las causas contables permitidas y reserva el fallback para errores desconocidos", async () => {
     const result = await fetchJournalEntriesForSources(fakeSupabase({
       accounting_event_outbox: [

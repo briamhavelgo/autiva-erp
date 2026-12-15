@@ -538,8 +538,8 @@ select throws_ok(
 );
 select throws_ok(
   $$select public.close_accounting_year(
-    'b9444444-4444-4444-8444-000000000001', 2026,
-    'b9444444-4444-4444-8444-000000000113', 'Cierre ajeno'
+    'b9444444-4444-4444-8444-000000000001', 2026, 'b9444444-4444-4444-8444-000000000101',
+    'Cierre ajeno', null, true
   )$$,
   '42501', null,
   'authenticated cannot close another dealer accounting year'

@@ -274,3 +274,28 @@ export function summarizeDgii606Text(text: string): { records: number; totalAmou
   }
   return { records: rows.length, totalAmount: totalCents / 100, itbis: itbisCents / 100 };
 }
+
+export type Dgii606TypeSummary = { type: string; count: number; totalAmount: number; itbis: number };
+
+/**
+ * Cantidad, monto facturado e ITBIS en DOP del TXT 606 por tipo de comprobante (prefijo de 3 caracteres: B01, B11, E31…).
+ * Mismo criterio que `summarizeDgii606Text`: las notas de crédito (B04/E34) restan, así que la suma de los tipos
+ * coincide con el total de la vista previa.
+ */
+export function summarizeDgii606ByType(text: string): Dgii606TypeSummary[] {
+  const rows = text.trimEnd().split(/\r?\n/).slice(1).map((row) => row.split("|"));
+  const byType = new Map<string, { count: number; totalCents: number; itbisCents: number }>();
+  for (const row of rows) {
+    const ncf = row[3] ?? "";
+    const type = ncf.slice(0, 3).toUpperCase();
+    const sign = supplierDocumentKind(ncf) === "credit_note" ? -1 : 1;
+    const entry = byType.get(type) ?? { count: 0, totalCents: 0, itbisCents: 0 };
+    entry.count += 1;
+    entry.totalCents += sign * Math.round(Number(row[9] ?? 0) * 100);
+    entry.itbisCents += sign * Math.round(Number(row[10] ?? 0) * 100);
+    byType.set(type, entry);
+  }
+  return [...byType.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([type, entry]) => ({ type, count: entry.count, totalAmount: entry.totalCents / 100, itbis: entry.itbisCents / 100 }));
+}

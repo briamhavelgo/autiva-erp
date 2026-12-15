@@ -119,3 +119,27 @@ export const activateAccountingProfileAction = withPermission("finance", async (
   revalidatePath("/accounting");
   return { success: "Perfil contable activo. La contabilidad del dealer queda habilitada." };
 });
+
+export const saveYearCloseResultAccountAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const accountValue = String(formData.get("account_id") ?? "unset");
+  const accountId = accountValue === "unset" ? null : z.string().uuid().safeParse(accountValue);
+  if (accountId && !accountId.success) return { error: "Cuenta de resultado inválida." };
+
+  const { data: actor } = await createSupabaseAdminClient()
+    .from("profiles")
+    .select("dealer_id, is_active")
+    .eq("id", userId)
+    .maybeSingle();
+  if (actor?.is_active !== true || actor.dealer_id !== dealerId) {
+    return { error: "Tu usuario no está activo en este concesionario." };
+  }
+
+  const { error } = await createSupabaseAdminClient().rpc("set_dealer_year_close_result_account", {
+    p_dealer_id: dealerId,
+    p_account_id: accountId?.data ?? null
+  });
+  if (error) return { error: error.message };
+  revalidatePath("/accounting/settings");
+  revalidatePath("/accounting/periods");
+  return { success: "Cuenta operativa del cierre anual guardada." };
+});
