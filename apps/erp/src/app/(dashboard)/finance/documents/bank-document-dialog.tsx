@@ -1,7 +1,14 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   Input,
   Label,
   Select,
@@ -16,6 +23,8 @@ import { HelpLabel } from "@/components/help-label";
 import type { BankDocumentKind } from "@/lib/bank-documents";
 import type { SupplierOpenPayables } from "@/lib/supplier-open-payables";
 import { createTransactionAction } from "../actions";
+import { calculateSuggestedBankTax015 } from "@/lib/bank-charges";
+import { useToastAction } from "@/lib/use-toast-action";
 import {
   AccountingAccountSelect,
   TransactionConceptSelect,
@@ -73,6 +82,40 @@ export function BankDocumentDialog({
   const [supplierId, setSupplierId] = useState(startSupplier);
   const [beneficiary, setBeneficiary] = useState(initial?.beneficiary ?? "");
   const [conceptDialogOpen, setConceptDialogOpen] = useState(false);
+  const [chargeProposal, setChargeProposal] = useState<{
+    linkedTransactionId: string;
+    accountId: string;
+    currency: string;
+    suggestedAmount: number;
+    date: string;
+    exchangeRate: string;
+  } | null>(null);
+  const chargeToast = useToastAction(createTransactionAction);
+
+  useEffect(() => {
+    if (chargeToast.state && "success" in chargeToast.state && chargeToast.state.success) {
+      setChargeProposal(null);
+    }
+  }, [chargeToast.state]);
+
+  const handleCreateDocument = async (prevState: unknown, formData: FormData) => {
+    const result = await createTransactionAction(prevState as never, formData);
+    if (result && "success" in result && result.success && "transactionId" in result && result.transactionId) {
+      const amt = Number(formData.get("amount") ?? 0);
+      const suggested = calculateSuggestedBankTax015(amt);
+      if (suggested > 0) {
+        setChargeProposal({
+          linkedTransactionId: String(result.transactionId),
+          accountId,
+          currency: account?.currency ?? "DOP",
+          suggestedAmount: suggested,
+          date: String(formData.get("date") ?? today),
+          exchangeRate: String(formData.get("exchange_rate") ?? ""),
+        });
+      }
+    }
+    return result;
+  };
   const compatible = compatibleTransactionConcepts(concepts, "bank", "expense");
   const conceptValue = compatible.some((concept) => concept.id === conceptId) ? conceptId : "";
   const account = accounts.find((a) => a.id === accountId);
@@ -94,7 +137,7 @@ export function BankDocumentDialog({
         description={kind === "check"
           ? "Registra el cheque como egreso de la cuenta. Un cheque anulado conserva su número y no se puede reutilizar."
           : "Registra la transferencia como egreso de la cuenta, con los datos de la cuenta que recibe."}
-        action={createTransactionAction}
+        action={handleCreateDocument}
         submitLabel={kind === "check" ? "Registrar cheque" : "Registrar transferencia"}
         onOpenChange={reset}
         contentClassName="sm:max-w-xl"
@@ -212,6 +255,54 @@ export function BankDocumentDialog({
           setConceptId(concept.id);
         }}
       />
+      <Dialog open={Boolean(chargeProposal)} onOpenChange={(open) => !open && setChargeProposal(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>¿Registrar cargo bancario del 0.15 %?</DialogTitle>
+            <DialogDescription>
+              Puedes confirmar o ajustar el importe que descontó el banco, o bien omitirlo si este movimiento está exento.
+            </DialogDescription>
+          </DialogHeader>
+          {chargeProposal ? (
+            <form action={chargeToast.submit} className="space-y-3">
+              <input type="hidden" name="source" value={`bank:${chargeProposal.accountId}`} />
+              <input type="hidden" name="type" value="expense" />
+              <input type="hidden" name="document_kind" value="bank_charge" />
+              <input type="hidden" name="bank_charge_type" value="tax_015" />
+              <input type="hidden" name="linked_transaction_id" value={chargeProposal.linkedTransactionId} />
+              <input type="hidden" name="date" value={chargeProposal.date} />
+              <input type="hidden" name="counterparty" value={account?.name ?? "Banco"} />
+              {chargeProposal.currency === "USD" && chargeProposal.exchangeRate ? (
+                <input type="hidden" name="exchange_rate" value={chargeProposal.exchangeRate} />
+              ) : null}
+              <div className="space-y-1">
+                <Label htmlFor="suggested-015-amount">Importe del cargo ({chargeProposal.currency})</Label>
+                <Input
+                  id="suggested-015-amount"
+                  name="amount"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  required
+                  defaultValue={chargeProposal.suggestedAmount.toFixed(2)}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="suggested-015-ncf">NCF (opcional)</Label>
+                <Input id="suggested-015-ncf" name="ncf" maxLength={30} placeholder="Opcional" />
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setChargeProposal(null)}>
+                  Omitir
+                </Button>
+                <Button type="submit" disabled={chargeToast.pending}>
+                  {chargeToast.pending ? "Registrando..." : "Confirmar cargo 0.15 %"}
+                </Button>
+              </DialogFooter>
+            </form>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

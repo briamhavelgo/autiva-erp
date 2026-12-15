@@ -6,6 +6,7 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { createSupabaseServerClient } from "@autiva/database";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
+import { BANK_CHARGE_TYPES, isBankChargeType } from "@/lib/bank-charges";
 import { payableErrorMessage } from "@/lib/payable-edit";
 import { installmentSettlement } from "@/lib/receivable-installments";
 import { receiptDestination, receiptErrorMessage } from "@/lib/receivable-receipt";
@@ -133,6 +134,19 @@ export const createTransactionAction = withPermission("finance", async (formData
   if (ncf && (ncf.length < 8 || ncf.length > 30)) {
     return { error: "El NCF debe tener entre 8 y 30 caracteres" };
   }
+  const rawChargeType = String(formData.get("bank_charge_type") ?? "").trim() || null;
+  if (rawChargeType && documentKind !== "bank_charge") {
+    return { error: "El tipo de cargo solo aplica a cargos bancarios" };
+  }
+  if (rawChargeType && !isBankChargeType(rawChargeType)) {
+    return { error: "Tipo de cargo bancario inválido" };
+  }
+  const bankChargeType = documentKind === "bank_charge" ? rawChargeType : null;
+  const rawLinkedId = String(formData.get("linked_transaction_id") ?? "").trim() || null;
+  if (rawLinkedId && documentKind !== "bank_charge") {
+    return { error: "El enlace a cheque o transferencia solo aplica a cargos bancarios" };
+  }
+  const linkedTransactionId = documentKind === "bank_charge" ? rawLinkedId : null;
   const amount = Number(formData.get("amount") ?? 0);
   if (!Number.isFinite(amount) || amount <= 0) return { error: "Monto inválido" };
   const date = String(formData.get("date") ?? "").trim() || new Date().toISOString().slice(0, 10);
@@ -198,6 +212,21 @@ export const createTransactionAction = withPermission("finance", async (formData
   if (currency === "USD" && exchangeRate === null) {
     return { error: "Indica la tasa DOP por USD: el asiento de un movimiento en dólares se convierte a pesos con ella." };
   }
+  let effectivePostingAccountId = postingAccountId;
+  let effectiveConceptAccountId = conceptAccountId;
+  if (!effectivePostingAccountId && bankChargeType) {
+    const { data: typeAccount } = await supabase
+      .from("bank_charge_type_accounts")
+      .select("accounting_account_id")
+      .eq("dealer_id", dealerId)
+      .eq("charge_type", bankChargeType)
+      .maybeSingle();
+    if (typeAccount?.accounting_account_id) {
+      effectivePostingAccountId = typeAccount.accounting_account_id;
+      effectiveConceptAccountId = typeAccount.accounting_account_id;
+    }
+  }
+
   const { data, error } = await supabase
     .from("transactions")
     .insert({
@@ -215,6 +244,8 @@ export const createTransactionAction = withPermission("finance", async (formData
         beneficiary_bank: String(formData.get("beneficiary_bank") ?? "").trim().slice(0, 120) || null,
         beneficiary_account: String(formData.get("beneficiary_account") ?? "").trim().slice(0, 60) || null
       } : {}),
+      ...(bankChargeType ? { bank_charge_type: bankChargeType } : {}),
+      ...(linkedTransactionId ? { linked_transaction_id: linkedTransactionId } : {}),
       ...(ncf ? { ncf } : {}),
       ...(conceptId ? { concept_id: conceptId } : {}),
       document_number: documentNumber,
@@ -236,12 +267,13 @@ export const createTransactionAction = withPermission("finance", async (formData
   await logAudit({ action: "create", entity: "transaction", entityId: data.id, dealerId });
   revalidatePath("/finance");
   if (isCheckOrTransfer) revalidatePath("/finance/documents");
+  if (documentKind === "bank_charge" || isCheckOrTransfer) revalidatePath("/finance/charges");
   if (source.kind === "cash") revalidatePath(`/finance/cash-boxes/${source.id}`);
-  if (postingAccountId) {
+  if (effectivePostingAccountId) {
     const adminSupabase = createSupabaseAdminClient();
     const { error: postingError } = await adminSupabase.rpc("post_manual_transaction", {
       p_transaction_id: data.id,
-      p_counterparty_account_id: conceptAccountId,
+      p_counterparty_account_id: effectiveConceptAccountId,
       ...(currency === "USD" ? { p_exchange_rate: exchangeRate } : {})
     });
     if (postingError) {
@@ -254,7 +286,7 @@ export const createTransactionAction = withPermission("finance", async (formData
       };
     }
   }
-  if (conceptId && !postingAccountId) {
+  if (conceptId && !effectivePostingAccountId) {
     return {
       success: `Movimiento guardado sin asiento: el concepto «${conceptName}» no tiene cuenta contable. Asígnale una en Contabilidad → Conceptos contables y contabiliza el movimiento desde «Sin asiento». No es necesario volver a registrarlo.`,
       transactionId: data.id,
@@ -264,7 +296,7 @@ export const createTransactionAction = withPermission("finance", async (formData
   }
   return conceptId
     ? { success: "Movimiento registrado", transactionId: data.id, posted: true }
-    : { success: "Movimiento registrado" };
+    : { success: "Movimiento registrado", transactionId: data.id };
 });
 
 export const createCashBoxAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
@@ -1261,3 +1293,43 @@ export const applySupplierCreditNoteAction = withPermission("finance", async (fo
   revalidatePath("/finance/suppliers");
   return { success: "Nota de crédito aplicada a la cuenta por pagar" };
 });
+
+export const saveBankChargeTypeAccountsAction = withPermission(
+  "finance",
+  async (formData: FormData, dealerId: string, userId: string) => {
+    const supabase = await createSupabaseServerClient();
+
+    for (const chargeType of BANK_CHARGE_TYPES) {
+      const accountId = String(formData.get(`account_${chargeType}`) ?? "").trim();
+      if (!accountId) {
+        await supabase
+          .from("bank_charge_type_accounts")
+          .delete()
+          .eq("dealer_id", dealerId)
+          .eq("charge_type", chargeType);
+        continue;
+      }
+
+      const { error } = await supabase.from("bank_charge_type_accounts").upsert(
+        {
+          dealer_id: dealerId,
+          charge_type: chargeType,
+          accounting_account_id: accountId,
+          updated_by: userId,
+        },
+        { onConflict: "dealer_id,charge_type" }
+      );
+      if (error) return { error: error.message };
+    }
+
+    await logAudit({
+      action: "update",
+      entity: "bank_charge_type_accounts",
+      entityId: dealerId,
+      dealerId,
+    });
+
+    revalidatePath("/finance/charges");
+    return { success: "Cuentas contables de cargos bancarios actualizadas." };
+  }
+);
