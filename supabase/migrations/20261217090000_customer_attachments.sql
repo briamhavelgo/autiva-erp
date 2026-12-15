@@ -24,26 +24,20 @@ create index customer_attachments_customer_idx on public.customer_attachments (d
 
 alter table public.customer_attachments enable row level security;
 revoke all on table public.customer_attachments from public, anon, authenticated, service_role;
+-- Los usuarios leen y retiran; la fila solo la registra el servidor (clave de servicio), después de validar la
+-- firma real del archivo ya cargado. Así nadie puede insertar una fila directo por la API con un archivo que no
+-- existe o que no pasó esa validación.
 grant select, delete on table public.customer_attachments to authenticated;
-grant insert (dealer_id, customer_id, kind, file_path, file_name, content_type, size_bytes, description)
-  on public.customer_attachments to authenticated;
 grant all on table public.customer_attachments to service_role;
 
 -- Los documentos de identidad son datos personales: se leen y se adjuntan solo con los roles que editan
 -- clientes (el rol de solo lectura y el de servicio no los ven). Retirar un documento queda para quien
--- administra el concesionario.
+-- administra el concesionario. No hay política de inserción: el rol authenticated no inserta filas.
 create policy customer_attachments_select
   on public.customer_attachments for select to authenticated
   using (
     dealer_id = (select public.current_dealer_id())
     and (select public.has_role(array['owner', 'admin', 'manager', 'sales', 'finance']))
-  );
-create policy customer_attachments_insert
-  on public.customer_attachments for insert to authenticated
-  with check (
-    dealer_id = (select public.current_dealer_id())
-    and (select public.has_role(array['owner', 'admin', 'manager', 'sales', 'finance']))
-    and uploaded_by = (select auth.uid())
   );
 create policy customer_attachments_delete
   on public.customer_attachments for delete to authenticated
