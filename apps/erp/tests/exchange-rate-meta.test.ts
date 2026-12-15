@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   EXCHANGE_RATE_SOURCES,
   describeExchangeRate,
+  exchangeRateKindLabel,
   exchangeRateMetaIncomplete,
   exchangeRateSourceLabel,
   isExchangeRateSource,
@@ -9,6 +10,21 @@ import {
   resolveInvoiceExchangeRate,
   validateOrderExchangeRateMeta
 } from "@/lib/exchange-rate-meta";
+
+describe("exchangeRateKindLabel", () => {
+  it("atribuye la tasa solo a la fuente elegida", () => {
+    expect(exchangeRateKindLabel("banco_central")).toBe("Tasa Banco Central");
+    expect(exchangeRateKindLabel("vehiculo")).toBe("Tasa del vehículo");
+    expect(exchangeRateKindLabel("manual")).toBe("Tasa manual");
+  });
+
+  it("sin fuente válida no dice Banco Central", () => {
+    expect(exchangeRateKindLabel("")).toBe("Tasa de cambio");
+    expect(exchangeRateKindLabel(null)).toBe("Tasa de cambio");
+    expect(exchangeRateKindLabel(undefined)).toBe("Tasa de cambio");
+    expect(exchangeRateKindLabel("otra")).toBe("Tasa de cambio");
+  });
+});
 
 describe("exchangeRateSourceLabel", () => {
   it("nombra cada fuente permitida", () => {

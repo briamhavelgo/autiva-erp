@@ -24,6 +24,23 @@ export function exchangeRateSourceLabel(source: string | null | undefined): stri
   return isExchangeRateSource(source) ? EXCHANGE_RATE_SOURCE_LABELS[source] : "Sin fuente registrada";
 }
 
+/**
+ * Nombre de la tasa según su fuente, para frases como "Tasa Banco Central: RD$ 61.2500".
+ * Sin fuente elegida todavía no se atribuye a nadie: "Tasa de cambio".
+ */
+export function exchangeRateKindLabel(source: string | null | undefined): string {
+  switch (source) {
+    case "banco_central":
+      return "Tasa Banco Central";
+    case "vehiculo":
+      return "Tasa del vehículo";
+    case "manual":
+      return "Tasa manual";
+    default:
+      return "Tasa de cambio";
+  }
+}
+
 /** Fecha "YYYY-MM-DD" real (rechaza 2026-02-30). */
 export function isIsoDate(value: unknown): value is string {
   if (typeof value !== "string") return false;

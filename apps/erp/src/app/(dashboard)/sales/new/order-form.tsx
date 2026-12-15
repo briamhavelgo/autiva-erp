@@ -17,7 +17,7 @@ import { REFERENCE_LINKS } from "@/lib/reference-links";
 import { sameInstitutionName } from "@/lib/financing-institutions";
 import { NewFinancingInstitutionDialog } from "./new-financing-institution-dialog";
 import { getBancoCentralRateAction } from "@/lib/banco-central";
-import { EXCHANGE_RATE_SOURCES, EXCHANGE_RATE_SOURCE_LABELS, isExchangeRateSource, type ExchangeRateSource } from "@/lib/exchange-rate-meta";
+import { EXCHANGE_RATE_SOURCES, EXCHANGE_RATE_SOURCE_LABELS, exchangeRateKindLabel, isExchangeRateSource, type ExchangeRateSource } from "@/lib/exchange-rate-meta";
 
 const initialState: ActionResult = {};
 
@@ -1509,7 +1509,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
         {cur === "USD" && typeof tasaCambio === "number" && tasaCambio > 0 ? (
           <div className="rounded-md bg-muted/60 border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-1">
             <span className="text-muted-foreground">
-              Equivalente fiscal oficial DGII (Tasa Banco Central: RD$ {tasaCambio.toFixed(4)}):
+              Equivalente fiscal oficial DGII ({exchangeRateKindLabel(tasaFuente)}: RD$ {tasaCambio.toFixed(4)}):
             </span>
             <b className="text-foreground font-semibold">
               RD$ {fmtMoney(totalVenta * tasaCambio, "DOP")}
