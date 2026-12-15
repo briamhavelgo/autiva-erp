@@ -1,0 +1,33 @@
+-- Fixture for the actual migration backfill. Run only against a disposable DB
+-- immediately before 20261211203919_dealer_year_close_account.sql.
+insert into public.dealers (id, name, slug, status) values
+  ('f7222222-2222-4222-8222-000000000401', 'Backfill valid leaf', 'close-backfill-valid-leaf', 'active'),
+  ('f7222222-2222-4222-8222-000000000402', 'Backfill parent account', 'close-backfill-parent', 'active'),
+  ('f7222222-2222-4222-8222-000000000403', 'Backfill invalid type', 'close-backfill-invalid-type', 'active');
+
+insert into public.accounting_accounts (id, dealer_id, code, name, type, parent_id) values
+  ('f7222222-2222-4222-8222-000000000101', 'f7222222-2222-4222-8222-000000000401', '3100', 'Equity parent', 'equity', null),
+  ('f7222222-2222-4222-8222-000000000102', 'f7222222-2222-4222-8222-000000000401', '3110', 'Valid equity leaf', 'equity', 'f7222222-2222-4222-8222-000000000101'),
+  ('f7222222-2222-4222-8222-000000000201', 'f7222222-2222-4222-8222-000000000402', '3100', 'Invalid selected parent', 'equity', null),
+  ('f7222222-2222-4222-8222-000000000202', 'f7222222-2222-4222-8222-000000000402', '3110', 'Parent child', 'equity', 'f7222222-2222-4222-8222-000000000201'),
+  ('f7222222-2222-4222-8222-000000000301', 'f7222222-2222-4222-8222-000000000403', '4100', 'Invalid income account', 'income', null);
+
+insert into public.dealer_accounting_profiles
+  (dealer_id, version, status, legal_name, document_number, framework_code, framework_name,
+   effective_from, approved_at, approver_name, approver_function, evidence_reference, default_result_account_id)
+values
+  ('f7222222-2222-4222-8222-000000000401', 1, 'retired', 'Backfill valid leaf historical', '000000401', 'niif_pymes', 'NIIF para Pymes', current_date - 1, now() - interval '1 day', 'QA', 'QA', 'fixture-valid-leaf-historical', null),
+  ('f7222222-2222-4222-8222-000000000401', 2, 'active', 'Backfill valid leaf', '000000401', 'niif_pymes', 'NIIF para Pymes', current_date, now(), 'QA', 'QA', 'fixture-valid-leaf', 'f7222222-2222-4222-8222-000000000102'),
+  ('f7222222-2222-4222-8222-000000000402', 1, 'active', 'Backfill parent', '000000402', 'niif_pymes', 'NIIF para Pymes', current_date, now(), 'QA', 'QA', 'fixture-parent', 'f7222222-2222-4222-8222-000000000201'),
+  ('f7222222-2222-4222-8222-000000000403', 1, 'active', 'Backfill invalid type', '000000403', 'niif_pymes', 'NIIF para Pymes', current_date, now(), 'QA', 'QA', 'fixture-invalid-type', 'f7222222-2222-4222-8222-000000000301');
+
+-- Keep the complete source rows in this psql session to prove the migration
+-- leaves both the active configuration and historical profile unchanged.
+create temporary table dealer_year_close_profiles_before as
+select p.*
+from public.dealer_accounting_profiles p
+where p.dealer_id in (
+  'f7222222-2222-4222-8222-000000000401',
+  'f7222222-2222-4222-8222-000000000402',
+  'f7222222-2222-4222-8222-000000000403'
+);

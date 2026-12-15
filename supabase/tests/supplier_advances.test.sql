@@ -114,7 +114,7 @@ select is(
   'a1d0a0a0-0000-4000-8000-000000000a01'::uuid,
   'repetir la misma llamada es idempotente'
 );
-select is((select count(*)::int from public.supplier_advances), 1, 'la repetición no duplica el anticipo');
+select is((select count(*)::int from public.supplier_advances where dealer_id = 'a1d0a0a0-0000-4000-8000-000000000001' and supplier_id = 'a1d0a0a0-0000-4000-8000-000000000301'), 1, 'la repetición no duplica el anticipo');
 select is((select balance from public.bank_accounts where id = 'a1d0a0a0-0000-4000-8000-000000000201'), 9400.00::numeric, 'ni vuelve a sacar el dinero');
 select throws_ok(
   $$select public.record_supplier_advance('a1d0a0a0-0000-4000-8000-000000000001', 'a1d0a0a0-0000-4000-8000-000000000010',

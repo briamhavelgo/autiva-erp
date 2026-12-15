@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { Button, Input, Label } from "@autiva/ui/components";
 import { FormDialog } from "@/components/form-dialog";
 import { fmtDate, fmtMoney } from "@/lib/format";
+import { DgiiNcfSequences } from "@/components/dgii-ncf-sequences";
+import type { NcfSequenceSummary } from "@/lib/dgii-ncf-sequence";
 import { triggerDownload } from "@/lib/templates/excel-generator";
 import { recordSalesTax607ReportAction } from "./actions";
 
@@ -45,6 +47,8 @@ interface Dgii607Preview {
   records: number;
   excluded_consumo?: number;
   excluded_amount_dop?: number;
+  excluded_ecf?: number;
+  sequences?: NcfSequenceSummary;
   monto_facturado_dop?: number;
   itbis_dop?: number;
   otros_impuestos_dop?: number;
@@ -136,6 +140,12 @@ export function Sales607Client({ reports }: { reports: SalesTax607ReportRow[] })
                   Se excluyen {preview.excluded_consumo} {preview.excluded_consumo === 1 ? "factura de consumo" : "facturas de consumo"} menores a RD$250,000 ({fmtMoney(preview.excluded_amount_dop ?? 0, "DOP")}) según la NG 10-18.
                 </p>
               ) : null}
+              {preview.excluded_ecf ? (
+                <p className="text-xs text-muted-foreground">
+                  Se excluyen {preview.excluded_ecf} {preview.excluded_ecf === 1 ? "venta" : "ventas"} con comprobante electrónico (e-CF): la DGII ya {preview.excluded_ecf === 1 ? "la recibió" : "las recibió"} en línea y no va en el TXT 607.
+                </p>
+              ) : null}
+              <DgiiNcfSequences sequences={preview.sequences} showGaps gapsNote="Un número que falta puede ser un comprobante anulado (va en el 608), de otro mes o no emitido: confírmalo antes de presentar." />
               <p className="break-all text-xs text-muted-foreground">{preview.format_version} · SHA-256 {preview.sha256}</p>
             </>
           ) : (

@@ -101,7 +101,19 @@ export default async function AccountingReportsPage({ searchParams }: { searchPa
           <CardContent className="space-y-3 text-sm">
             {income.rows.map((row) => <p key={row.label} className="flex justify-between"><span>{row.label}</span><b>{fmtMoney(row.amount, baseCurrency)}</b></p>)}
             {income.structure === "detailed" && income.income.map((row) => <p key={row.account.id} className="flex justify-between text-muted-foreground"><span>{row.account.code} · {row.account.name}</span><span>{fmtMoney(row.amount, baseCurrency)}</span></p>)}
-            {income.structure === "detailed" && income.expenses.map((row) => <p key={row.account.id} className="flex justify-between text-muted-foreground"><span>{row.account.code} · {row.account.name}</span><span>{fmtMoney(row.amount, baseCurrency)}</span></p>)}
+            {income.structure === "detailed" && income.expenses.map((row) => (
+              <p key={row.account.id} className="flex justify-between text-muted-foreground">
+                <span>
+                  {row.account.code} · {row.account.name}
+                  {row.classification ? (
+                    <span className="block text-xs">
+                      {row.classification.label} — {row.classification.explanation}
+                    </span>
+                  ) : null}
+                </span>
+                <span>{fmtMoney(row.amount, baseCurrency)}</span>
+              </p>
+            ))}
           </CardContent>
         </Card>
 

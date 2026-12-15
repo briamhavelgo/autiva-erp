@@ -83,9 +83,26 @@ select throws_ok(
     values ('c1111111-1111-4111-8111-111111111112', '2026', '2026-01-01', '2026-12-31', 'open')$$,
   '23514', 'El dealer no tiene un perfil contable activo; no se puede abrir ni cerrar períodos.',
   'periods are blocked without an active profile');
+
+insert into public.accounting_accounts (id, dealer_id, code, name, type)
+values
+  ('c1111111-1111-4111-8111-111111111211', 'c1111111-1111-4111-8111-111111111112', '1000', 'Caja B', 'asset'),
+  ('c1111111-1111-4111-8111-111111111212', 'c1111111-1111-4111-8111-111111111112', '4000', 'Ingresos B', 'income');
+alter table public.accounting_periods disable trigger accounting_periods_require_active_profile;
+insert into public.accounting_periods (dealer_id, name, starts_on, ends_on, status)
+values ('c1111111-1111-4111-8111-111111111112', 'Fixture sin perfil', '2000-01-01', '9999-12-31', 'open');
+alter table public.accounting_periods enable trigger accounting_periods_require_active_profile;
+insert into public.journal_entries (id, dealer_id, entry_date, description, source_type, source_id)
+values ('c1111111-1111-4111-8111-111111111213', 'c1111111-1111-4111-8111-111111111112',
+  current_date, 'Sin perfil', 'test', gen_random_uuid());
+insert into public.journal_lines (dealer_id, entry_id, account_id, debit, credit, base_debit, base_credit)
+values
+  ('c1111111-1111-4111-8111-111111111112', 'c1111111-1111-4111-8111-111111111213',
+   'c1111111-1111-4111-8111-111111111211', 10, 0, 10, 0),
+  ('c1111111-1111-4111-8111-111111111112', 'c1111111-1111-4111-8111-111111111213',
+   'c1111111-1111-4111-8111-111111111212', 0, 10, 0, 10);
 select throws_ok(
-  $$insert into public.journal_entries (dealer_id, entry_date, description, status, source_type, source_id)
-    values ('c1111111-1111-4111-8111-111111111112', current_date, 'Sin perfil', 'posted', 'test', gen_random_uuid())$$,
+  $$select public.post_journal_entry('c1111111-1111-4111-8111-111111111213')$$,
   '23514', 'El dealer no tiene un perfil contable activo; no se puede contabilizar.',
   'posting is blocked without an active profile');
 

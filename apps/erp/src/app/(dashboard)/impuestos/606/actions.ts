@@ -328,7 +328,6 @@ export const voidSupplierTaxDocumentAction = withPermission("ncf", async (formDa
     p_reason: reason
   });
   if (error) return { error: error.message };
-  await logAudit({ action: "status_change", entity: "supplier_tax_document", entityId: id, meta: { record_status: "voided", reason }, dealerId });
   revalidatePath("/impuestos/606");
   return { success: "Registro fiscal anulado; se conserva para auditoría" };
 });
