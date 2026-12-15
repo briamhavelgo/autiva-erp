@@ -203,6 +203,39 @@ export type Database = {
           },
         ]
       }
+      dealer_accounting_settings: {
+        Row: {
+          dealer_id: string
+          default_result_account_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          dealer_id: string
+          default_result_account_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          dealer_id?: string
+          default_result_account_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dealer_accounting_settings_account_fkey"
+            columns: ["dealer_id", "default_result_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounting_accounts"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "dealer_accounting_settings_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: true
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       accounting_accounts: {
         Row: {
           cash_flow_category: string
@@ -9163,6 +9196,19 @@ export type Database = {
         }
         Relationships: []
       },
+      transaction_origins: {
+        Row: {
+          dealer_id: string
+          origin_id: string
+          origin_kind: string
+          payable_id: string | null
+          receivable_id: string | null
+          sale_order_id: string | null
+          transaction_id: string
+          vehicle_id: string | null
+        }
+        Relationships: []
+      },
     },
     Functions: {
       get_vehicle_inventory_gl_reconciliation: {
@@ -9179,6 +9225,77 @@ export type Database = {
           vehicle_status: string
           vin: string
         }[]
+      }
+      get_vehicle_inventory_gl_reconciliation_as_of_date: {
+        Args: { p_cut_date: string; p_dealer_id: string }
+        Returns: {
+          account_code: string
+          account_id: string
+          account_name: string
+          base_credit: string
+          base_debit: string
+          description: string
+          entry_date: string
+          entry_id: string
+          journal_line_id: string
+          make: string | null
+          model: string | null
+          reversal_of: string | null
+          source_id: string | null
+          source_type: string | null
+          stock_no: string | null
+          vehicle_id: string | null
+          vin: string | null
+        }[]
+      }
+      get_vehicle_inventory_gl_reconciliation_payload_as_of_date: {
+        Args: { p_cut_date: string; p_dealer_id: string }
+        Returns: Json
+      }
+      list_eligible_vehicle_cost_supplier_documents: {
+        Args: { p_component_id: string; p_dealer_id: string }
+        Returns: {
+          allocated_amount: number
+          available_amount: number
+          component_id: string
+          currency: Database["public"]["Enums"]["currency"]
+          dealer_id: string
+          document_id: string
+          historical_base: number
+          ncf: string
+          purchase_order_id: string
+          purchase_order_no: string
+          supplier_id: string
+          supplier_name: string
+          vehicle_id: string
+          vehicle_vin: string
+        }[]
+      }
+      decide_vehicle_cost_component: {
+        Args: {
+          p_actor_id: string
+          p_already_posted: boolean
+          p_bank_account_id: string | null
+          p_cash_box_id: string | null
+          p_component_id: string
+          p_dealer_id: string
+          p_payment_channel: string
+          p_reason: string | null
+          p_supplier_tax_document_id: string | null
+          p_vehicle_id: string
+        }
+        Returns: Json
+      }
+      resolve_vehicle_cost_supplier_document_link: {
+        Args: {
+          p_actor_id: string
+          p_component_id: string
+          p_dealer_id: string
+          p_expected_supplier_tax_document_id: string
+          p_reason: string
+          p_vehicle_id: string
+        }
+        Returns: Json
       }
       validate_vehicle_cost_component: {
         Args: {
@@ -9356,6 +9473,7 @@ export type Database = {
       admin_approve_global_template_version: { Args: { p_actor_id: string; p_effective_from: string; p_version_id: string }; Returns: string }
       admin_retire_global_template_version: { Args: { p_actor_id: string; p_version_id: string }; Returns: string }
       close_accounting_period: { Args: { p_period_id: string; p_reason: string }; Returns: undefined }
+      preview_accounting_period_close: { Args: { p_period_id: string }; Returns: Json }
       get_accounting_event_reconciliation: {
         Args: { p_from?: string | null; p_to?: string | null }
         Returns: {
@@ -9401,17 +9519,35 @@ export type Database = {
         }
         Returns: string
       }
+      set_dealer_year_close_result_account: {
+        Args: { p_dealer_id: string; p_account_id: string | null }
+        Returns: undefined
+      }
       close_accounting_year: {
         Args: {
           p_dealer_id: string
           p_year: number
-          p_result_account_id: string
+          p_expected_result_account_id: string
           p_reason: string
           p_actor_id?: string | null
           p_close_open_periods?: boolean
         }
         Returns: string
       }
+      preview_accounting_year_close:
+        | {
+            Args: { p_dealer_id: string; p_fiscal_year: number }
+            Returns: Json
+          }
+        | {
+            Args: {
+              p_dealer_id: string
+              p_fiscal_year: number
+              p_expected_result_account_id: string | null
+              p_close_open_periods: boolean
+            }
+            Returns: Json
+          }
       generate_fiscal_year_periods: {
         Args: {
           p_dealer_id: string
@@ -9420,14 +9556,6 @@ export type Database = {
           p_include_adjustment?: boolean
         }
         Returns: number
-      }
-      preview_accounting_year_close: {
-        Args: {
-          p_dealer_id: string
-          p_fiscal_year: number
-          p_result_account_id: string
-        }
-        Returns: Json
       }
       import_accounting_accounts: { Args: { p_dealer_id: string; p_rows: Json }; Returns: number }
       post_journal_entry: { Args: { p_entry_id: string }; Returns: string }
@@ -9658,6 +9786,18 @@ export type Database = {
       authorize_sale_delivery: {
         Args: { p_order_id: string }
         Returns: undefined
+      }
+      reactivate_financing_entity: {
+        Args: { p_entity_id: string }
+        Returns: {
+          created_at: string
+          dealer_id: string
+          id: string
+          is_active: boolean
+          kind: string
+          name: string
+          rnc: string | null
+        }
       }
       get_service_claim_orders: {
         Args: { p_claim_order_ids?: string[] | null; p_customer_id?: string | null }
@@ -9992,7 +10132,7 @@ export type Database = {
           p_dealer_id: string
           p_notes: string | null
         }
-        Returns: number
+        Returns: Json
       }
       open_cash_box: {
         Args: { p_actor_id: string; p_cash_box_id: string; p_dealer_id: string }
@@ -10021,6 +10161,7 @@ export type Database = {
           p_disbursement_date: string
           p_beneficiary: string
           p_description: string
+          p_submission_id: string
         }
         Returns: string
       }

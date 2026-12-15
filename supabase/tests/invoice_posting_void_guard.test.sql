@@ -714,6 +714,9 @@ select dblink_disconnect('iv_post_first');
 -- Only this fixture's cascade bypasses immutable-row guards; named triggers are
 -- restored in the same transaction.
 begin;
+select pg_catalog.pg_advisory_xact_lock(
+  pg_catalog.hashtextextended((select dealer_id::text from iv_ids) || ':posting', 0)
+);
 alter table public.dealer_lead_stages disable trigger dealer_lead_stages_enforce_config;
 alter table public.journal_entries disable trigger journal_entries_posted_no_delete;
 alter table public.journal_lines disable trigger journal_lines_immutable;
@@ -730,7 +733,9 @@ delete from public.transactions where dealer_id = (select dealer_id from iv_ids)
 delete from public.cash_boxes where dealer_id = (select dealer_id from iv_ids);
 delete from public.bank_accounts where dealer_id = (select dealer_id from iv_ids);
 delete from public.accounting_accounts where dealer_id = (select dealer_id from iv_ids);
+alter table public.audit_logs disable trigger audit_logs_immutable;
 delete from public.dealers where id = (select dealer_id from iv_ids);
+alter table public.audit_logs enable trigger audit_logs_immutable;
 delete from auth.users where id = (select actor_id from iv_ids);
 alter table public.journal_lines enable trigger journal_lines_immutable;
 alter table public.journal_entries enable trigger journal_entries_posted_no_delete;
