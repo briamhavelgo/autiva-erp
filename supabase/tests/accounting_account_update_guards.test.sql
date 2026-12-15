@@ -71,6 +71,9 @@ values
   ('e7333333-3333-4333-8333-000000000116', 'e7333333-3333-4333-8333-000000000001', '1140', 'Cuenta compensada', 'asset'),
   ('e7333333-3333-4333-8333-000000000117', 'e7333333-3333-4333-8333-000000000001', '1150', 'Cuenta con borrador', 'asset');
 
+insert into public.accounting_periods (dealer_id, name, starts_on, ends_on, status)
+values ('e7333333-3333-4333-8333-000000000001', '2026', '2026-01-01', '2026-12-31', 'open');
+
 insert into public.bank_accounts (id, dealer_id, name, currency, accounting_account_id)
 values ('e7333333-3333-4333-8333-000000000301', 'e7333333-3333-4333-8333-000000000001', 'Banco', 'DOP',
         'e7333333-3333-4333-8333-000000000111');

@@ -25,6 +25,23 @@ describe("ConducePdf", () => {
     expect(pages).toHaveLength(1);
   });
 
+  it("genera el conduce de un traslado interno sin datos de cliente ni cláusula de riesgos", async () => {
+    const buffer = await renderToBuffer(
+      <ConducePdf
+        {...base}
+        internalMove
+        customerName=""
+        customerPhone=""
+        observations={conduceObservations("workshop", "Cambio de aceite", null, "Rayón en la puerta")}
+        control={conduceControlLines({ driver_name: null, driver_license: null, odometer_out: 12500, fuel_out: "half", expected_return_at: null, from_location: "Patio", to_location: "Taller El Rápido" })}
+        deliveredBy="Juan Pérez"
+        receivedBy="Luis"
+      />
+    );
+    expect(buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    expect(buffer.length).toBeGreaterThan(1000);
+  });
+
   it("genera también el conduce anulado y sin fecha ni cliente", async () => {
     const buffer = await renderToBuffer(<ConducePdf {...base} voided date={null} customerName="" deliveredBy={null} />);
     expect(buffer.length).toBeGreaterThan(1000);

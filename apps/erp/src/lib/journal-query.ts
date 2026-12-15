@@ -74,7 +74,7 @@ export function accountingFailureMessage(reason: AccountingFailureReason): strin
   }
 }
 
-type JournalEvent = { id: string; eventType: string; status: "pending" | "processed" | "failed"; attempts: number; failureReason: AccountingFailureReason | null };
+type JournalEvent = { id: string; eventType: string; status: "pending" | "processed" | "failed" | "superseded"; attempts: number; failureReason: AccountingFailureReason | null };
 
 /** Asientos y estado de contabilización de una lista de orígenes exactos. */
 export async function fetchJournalEntriesForSources(

@@ -90,7 +90,7 @@ export default async function Ncf606Page({ searchParams }: { searchParams: Promi
         <section className="rounded-lg border border-warning/30 bg-warning/5 p-4">
           <h2 className="text-sm font-semibold">Compras de vehículos sin comprobante 606</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Órdenes de inventario con proveedor y nº de factura que aún no tienen un 606 activo que las cubra. Ábrelas para registrar el comprobante con los datos precargados.
+            Son compras pendientes de comprobante, no ventas: estas órdenes de inventario tienen proveedor y nº de factura pero aún no un 606 activo que las cubra, y nunca forman parte del 607. Ábrelas para registrar el comprobante con los datos precargados.
           </p>
           <ul className="mt-3 space-y-2">
             {pendingVehiclePurchases.map((purchase) => (

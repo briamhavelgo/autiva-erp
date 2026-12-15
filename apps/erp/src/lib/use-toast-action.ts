@@ -6,6 +6,8 @@ import { toast } from "sonner";
 export interface ActionResult {
   error?: string;
   success?: string;
+  /** Aviso que no bloquea: la acción se hizo, pero hay algo que el usuario debe saber. */
+  warning?: string;
 }
 
 /**
@@ -20,6 +22,7 @@ export function useToastAction(action: (prev: ActionResult, fd: FormData) => Pro
     const result = await action(prev, formData);
     if (result?.error) toast.error(result.error);
     if (result?.success) toast.success(result.success);
+    if (result?.warning) toast.warning(result.warning, { duration: 10000 });
     return result;
   }, {});
   return { state, submit, pending };

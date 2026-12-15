@@ -59,28 +59,44 @@ export const configurePettyCashBoxAction = withPermission("finance", async (form
 });
 
 export const createPettyCashDisbursementAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  const submissionId = String(formData.get("submission_id") ?? "").trim();
   const boxId = String(formData.get("petty_cash_box_id") ?? "").trim();
   const amount = Number(formData.get("amount") ?? 0);
   const date = String(formData.get("disbursement_date") ?? "").trim() || new Date().toISOString().slice(0, 10);
   const beneficiary = String(formData.get("beneficiary") ?? "").trim();
   const description = String(formData.get("description") ?? "").trim();
 
+  if (!UUID_RE.test(submissionId)) return { error: "La clave del intento no es válida" };
   if (!UUID_RE.test(boxId)) return { error: "Caja chica inválida" };
   if (!Number.isFinite(amount) || amount <= 0) return { error: "El monto debe ser mayor que cero" };
   if (beneficiary.length < 2) return { error: "Indica el beneficiario del vale" };
   if (description.length < 3) return { error: "Indica el concepto del vale" };
 
   const admin = createSupabaseAdminClient();
-  const { error } = await admin.rpc("create_petty_cash_disbursement", {
+  const { error, status } = await admin.rpc("create_petty_cash_disbursement", {
     p_dealer_id: dealerId,
     p_actor_id: userId,
     p_petty_cash_box_id: boxId,
     p_amount: amount,
     p_disbursement_date: date,
     p_beneficiary: beneficiary,
-    p_description: description
+    p_description: description,
+    p_submission_id: submissionId
   });
-  if (error) return { error: error.message };
+  if (error) {
+    const confirmedPostgresRejection =
+      status >= 400 &&
+      status < 600 &&
+      /^[0-9A-Z]{5}$/.test(error.code) &&
+      !error.code.startsWith("08") &&
+      error.code !== "40003" &&
+      error.code !== "08007";
+    return {
+      error: confirmedPostgresRejection
+        ? error.message
+        : "No se pudo confirmar el vale. Revisa los vales antes de reenviar para evitar duplicados."
+    };
+  }
 
   revalidatePath("/accounting/petty-cash");
   revalidatePath("/finance");

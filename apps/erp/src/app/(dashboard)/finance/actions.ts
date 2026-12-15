@@ -103,7 +103,7 @@ export const createTransactionAction = withPermission("finance", async (formData
   const source = parseTransactionSource(String(formData.get("source") ?? ""));
   if (!source) return { error: "Selecciona la cuenta o caja del movimiento" };
   const type = String(formData.get("type") ?? "");
-  if (type !== "income" && type !== "expense") return { error: "Tipo de movimiento inválido" };
+  if (type !== "income" && type !== "expense") return { error: "Selecciona si el movimiento es un ingreso o un egreso" };
   const documentKind = String(formData.get("document_kind") ?? "standard").trim() || "standard";
   if (!["standard", "bank_charge", "bank_credit", "check", "transfer"].includes(documentKind)) {
     return { error: "Clase de documento financiero inválida" };
@@ -186,7 +186,9 @@ export const createTransactionAction = withPermission("finance", async (formData
     conceptName = concept.name;
   }
 
-  const counterpartyAccountId = conceptId ? null : optionalAccountId(formData, "counterparty_account_id");
+  // Un concepto con cuenta manda sobre la contrapartida; uno sin cuenta usa la que se eligió en el formulario.
+  const counterpartyAccountId = conceptId && conceptAccountId ? null : optionalAccountId(formData, "counterparty_account_id");
+  const postingAccountId = conceptAccountId ?? counterpartyAccountId;
   const rateValue = String(formData.get("exchange_rate") ?? "").trim();
   const exchangeRate = rateValue ? Number(rateValue) : null;
   if (exchangeRate !== null && (!Number.isFinite(exchangeRate) || exchangeRate <= 0)) {
@@ -235,11 +237,11 @@ export const createTransactionAction = withPermission("finance", async (formData
   revalidatePath("/finance");
   if (isCheckOrTransfer) revalidatePath("/finance/documents");
   if (source.kind === "cash") revalidatePath(`/finance/cash-boxes/${source.id}`);
-  if (conceptId ? conceptAccountId : counterpartyAccountId) {
+  if (postingAccountId) {
     const adminSupabase = createSupabaseAdminClient();
     const { error: postingError } = await adminSupabase.rpc("post_manual_transaction", {
       p_transaction_id: data.id,
-      p_counterparty_account_id: conceptId ? conceptAccountId : null,
+      p_counterparty_account_id: conceptAccountId,
       ...(currency === "USD" ? { p_exchange_rate: exchangeRate } : {})
     });
     if (postingError) {
@@ -252,7 +254,7 @@ export const createTransactionAction = withPermission("finance", async (formData
       };
     }
   }
-  if (conceptId && !conceptAccountId) {
+  if (conceptId && !postingAccountId) {
     return {
       success: `Movimiento guardado sin asiento: el concepto «${conceptName}» no tiene cuenta contable. Asígnale una en Contabilidad → Conceptos contables y contabiliza el movimiento desde «Sin asiento». No es necesario volver a registrarlo.`,
       transactionId: data.id,
@@ -345,8 +347,18 @@ export const closeCashBoxAction = withPermission("finance", async (formData: For
   await logAudit({ action: "update", entity: "cash_box", entityId: cashBoxId, meta: { to: "closed", counted, difference: data }, dealerId });
   revalidatePath("/finance");
   revalidatePath(`/finance/cash-boxes/${cashBoxId}`);
-  const difference = Number(data ?? 0);
-  return { success: difference === 0 ? "Caja cerrada sin diferencia" : `Caja cerrada con ${difference > 0 ? "sobrante" : "faltante"} de ${Math.abs(difference).toFixed(2)}` };
+  const result = (typeof data === "object" && data !== null ? data : { difference: Number(data ?? 0), adjustment_posted: false, adjustment_pending_reason: null }) as {
+    difference?: number;
+    adjustment_posted?: boolean;
+    adjustment_pending_reason?: string | null;
+  };
+  const difference = Number(result.difference ?? 0);
+  if (difference === 0) return { success: "Caja cerrada sin diferencia" };
+  const diffLabel = `${difference > 0 ? "sobrante" : "faltante"} de ${Math.abs(difference).toFixed(2)}`;
+  if (result.adjustment_posted) {
+    return { success: `Arqueo guardado y ajuste contabilizado (${diffLabel})` };
+  }
+  return { success: `Arqueo guardado; ajuste pendiente por falta de cuenta de ajuste o período abierto (${diffLabel})` };
 });
 
 export const updateCashBoxAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
@@ -703,7 +715,7 @@ export const registerSupplierPayablePaymentAction = withPermission("finance", as
     p_bank_account_id: payment.bankAccountId,
     p_reference: payment.reference
   });
-  if (error) return { error: supplierPaymentErrorMessage(error) };
+  if (error) return { error: supplierPaymentErrorMessage(error, { checkNumber: payment.method === "check" ? payment.reference : null }) };
 
   await logAudit({
     action: "create",
