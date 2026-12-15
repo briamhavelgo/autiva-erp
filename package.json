@@ -13,8 +13,8 @@
   },
   "devDependencies": {
     "pg": "^8.23.1",
-    "playwright-core": "^1.65.2",
-    "turbo": "^2.11.13"
+    "playwright-core": "^1.66.0",
+    "turbo": "^2.11.14"
   },
   "packageManager": "pnpm@11.17.0",
   "engines": {
