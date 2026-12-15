@@ -10,7 +10,7 @@ const { createSupabaseAdminClientMock, logEventMock, listMock, removeMock } = vi
 vi.mock("@autiva/database/supabase-admin", () => ({ createSupabaseAdminClient: createSupabaseAdminClientMock }));
 vi.mock("@/lib/logger", () => ({ logEvent: logEventMock }));
 
-import { purgeOrphanClaimAttachments } from "@/lib/claim-attachments-cleanup";
+import { purgeOrphanClaimAttachments, purgeOrphanCustomerAttachments } from "@/lib/claim-attachments-cleanup";
 
 const old = "2026-11-18T00:00:00.000Z";
 const young = "2026-11-20T00:00:00.000Z";
@@ -65,5 +65,22 @@ describe("purgeOrphanClaimAttachments", () => {
       dealerId: "dealer-1",
       message: "Storage unavailable"
     }));
+  });
+
+  it("limpia los documentos de clientes en su propio bucket y tabla", async () => {
+    const { query } = setup([{ file_path: "dealer-1/claim-1/attached-old.pdf" }]);
+
+    const count = await purgeOrphanCustomerAttachments("dealer-1");
+    const client = createSupabaseAdminClientMock.mock.results[0]!.value as {
+      from: ReturnType<typeof vi.fn>;
+      storage: { from: ReturnType<typeof vi.fn> };
+    };
+
+    expect(count).toBe(1);
+    expect(client.from).toHaveBeenCalledWith("customer_attachments");
+    expect(query.eq).toHaveBeenCalledWith("dealer_id", "dealer-1");
+    expect(client.storage.from).toHaveBeenCalledWith("customer-documents");
+    expect(removeMock).toHaveBeenCalledWith(["dealer-1/claim-1/orphan-old.pdf"]);
+    expect(logEventMock).toHaveBeenCalledWith("info", "customer_attachment_cleanup_completed", { dealerId: "dealer-1", deleted: 1 });
   });
 });

@@ -30,6 +30,7 @@ import { SaleTradeInPanel, type TradeInRecordView } from "./trade-in-panel";
 import { SaleAgreementsPanel } from "@/components/sale-agreements-panel";
 import { JournalLinkPanel } from "@/components/journal-link-panel";
 import { SaleIssuedDocumentsPanel } from "@/components/sale-issued-documents-panel";
+import { CustomerAttachmentsSection } from "@/components/customer-attachments-section";
 import { buildOrderChecklists, pendingByStage } from "@/lib/sale-document-checklist";
 
 const FLOW = ["draft", "confirmed", "invoiced", "delivered"] as const;
@@ -721,6 +722,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             />
         </CardContent>
       </Card>
+      {order.customer_id ? <CustomerAttachmentsSection customerId={order.customer_id} role={session.profile.role} readOnly /> : null}
       <SaleIssuedDocumentsPanel orderId={order.id} />
       <SaleAgreementsPanel orderId={order.id} />
       <JournalLinkPanel orderId={order.id} />

@@ -1726,6 +1726,56 @@ export type Database = {
           },
         ]
       }
+      customer_attachments: {
+        Row: {
+          content_type: string
+          created_at: string
+          customer_id: string
+          dealer_id: string
+          description: string | null
+          file_name: string
+          file_path: string
+          id: string
+          kind: string
+          size_bytes: number
+          uploaded_by: string | null
+        }
+        Insert: {
+          content_type: string
+          created_at?: string
+          customer_id: string
+          dealer_id: string
+          description?: string | null
+          file_name: string
+          file_path: string
+          id?: string
+          kind: string
+          size_bytes: number
+          uploaded_by?: string | null
+        }
+        Update: {
+          content_type?: string
+          created_at?: string
+          customer_id?: string
+          dealer_id?: string
+          description?: string | null
+          file_name?: string
+          file_path?: string
+          id?: string
+          kind?: string
+          size_bytes?: number
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_attachments_customer_fkey"
+            columns: ["dealer_id", "customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["dealer_id", "id"]
+          }
+        ]
+      }
       customers: {
         Row: {
           address: string | null

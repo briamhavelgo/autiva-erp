@@ -3,12 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const {
   createSupabaseAdminClientMock,
   purgeOrphanClaimAttachmentsMock,
+  purgeOrphanCustomerAttachmentsMock,
   rpcMock,
   sendMailMock,
   logEventMock
 } = vi.hoisted(() => ({
   createSupabaseAdminClientMock: vi.fn(),
   purgeOrphanClaimAttachmentsMock: vi.fn(),
+  purgeOrphanCustomerAttachmentsMock: vi.fn(),
   rpcMock: vi.fn(),
   sendMailMock: vi.fn(),
   logEventMock: vi.fn()
@@ -16,7 +18,10 @@ const {
 
 vi.mock("server-only", () => ({}));
 vi.mock("@autiva/database/supabase-admin", () => ({ createSupabaseAdminClient: createSupabaseAdminClientMock }));
-vi.mock("@/lib/claim-attachments-cleanup", () => ({ purgeOrphanClaimAttachments: purgeOrphanClaimAttachmentsMock }));
+vi.mock("@/lib/claim-attachments-cleanup", () => ({
+  purgeOrphanClaimAttachments: purgeOrphanClaimAttachmentsMock,
+  purgeOrphanCustomerAttachments: purgeOrphanCustomerAttachmentsMock
+}));
 vi.mock("@/lib/logger", () => ({ logEvent: logEventMock }));
 vi.mock("@/lib/mailer", () => ({ sendMail: sendMailMock }));
 vi.mock("@/lib/notification-email", () => ({ renderNotificationDigest: vi.fn(() => ({ subject: "Resumen", html: "<p>Resumen</p>" })) }));
@@ -83,6 +88,7 @@ describe("GET /api/cron/notifications CRM agreements", () => {
   beforeEach(() => {
     vi.stubEnv("CRON_SECRET", "test-secret");
     purgeOrphanClaimAttachmentsMock.mockResolvedValue(0);
+    purgeOrphanCustomerAttachmentsMock.mockResolvedValue(0);
     rpcMock.mockReset();
     rpcMock.mockResolvedValue({ data: 0, error: null });
     createSupabaseAdminClientMock.mockReturnValue({
@@ -130,7 +136,9 @@ describe("GET /api/cron/notifications CRM agreements", () => {
     expect(response.status).toBe(200);
     expect(agreementFilters).toContainEqual(["status", "pending"]);
     expect(upsert).not.toHaveBeenCalled();
-    expect((await response.json()).claimAttachmentsPurged).toBe(0);
+    const body = await response.json();
+    expect(body.claimAttachmentsPurged).toBe(0);
+    expect(body.customerAttachmentsPurged).toBe(0);
   });
 
   it("cierra las reservas de dealers aliados vencidas y reporta cuántas fueron", async () => {
