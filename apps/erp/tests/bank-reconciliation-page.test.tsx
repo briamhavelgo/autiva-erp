@@ -74,7 +74,7 @@ describe("BankReconciliationPage", () => {
       account: { id: "account-1", currency: "DOP", openingBalanceCents: 0 },
       transactions: [],
       statementLines: [],
-      bridgeMatchedTransactionIds: [],
+      bridgeMatches: [],
       reconciliation: null
     });
   });
@@ -142,7 +142,7 @@ describe("BankReconciliationPage", () => {
         { id: "line-1", postedOn: "2026-06-20", lineNo: 1, status: "matched", matchedTransactionId: "after-cutoff" },
         { id: "line-2", postedOn: "2026-06-20", lineNo: 2, status: "matched", matchedTransactionId: "after-cutoff" }
       ],
-      bridgeMatchedTransactionIds: [],
+      bridgeMatches: [],
       reconciliation: null
     });
 

@@ -12,7 +12,7 @@ describe("bank reconciliation CSV", () => {
         { id: "expense", date: "2026-05-02", createdAt: "2026-05-02T12:00:00Z", type: "expense", amount: 3.5, recordStatus: "active", note: "=formula" }
       ],
       statementLines: [],
-      bridgeMatchedTransactionIds: [],
+      bridgeMatches: [],
       reconciliation: null
     }, "2026-05-31");
     const csv = toBankReconciliationCsv(buildBankReconciliationExportData(summary), {

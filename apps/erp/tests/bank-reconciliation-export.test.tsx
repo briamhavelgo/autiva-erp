@@ -51,7 +51,7 @@ describe("bank reconciliation exports", () => {
         }))
       ],
       statementLines: [],
-      bridgeMatchedTransactionIds: [],
+      bridgeMatches: [],
       reconciliation: null
     }, "2026-05-20");
 
@@ -82,7 +82,7 @@ describe("bank reconciliation exports", () => {
         id: "line-1", postedOn: "2026-05-10", lineNo: 1, balanceCents: 3_000,
         status: "matched", matchedTransactionId: "matched"
       }],
-      bridgeMatchedTransactionIds: [],
+      bridgeMatches: [],
       reconciliation: null
     }, "2026-05-31");
 
@@ -115,7 +115,7 @@ describe("bank reconciliation exports", () => {
         note: index === 0 ? longDescription : index === 129 ? "PDF-LAST" : null
       })),
       statementLines: [],
-      bridgeMatchedTransactionIds: [],
+      bridgeMatches: [],
       reconciliation: null
     };
     loadBankReconciliationDataMock.mockResolvedValue(input);
@@ -165,7 +165,7 @@ describe("bank reconciliation exports", () => {
       account: { id: "account-1", currency: "DOP", openingBalanceCents: 0 },
       transactions: [],
       statementLines: [],
-      bridgeMatchedTransactionIds: [],
+      bridgeMatches: [],
       reconciliation: null
     });
 
@@ -192,7 +192,7 @@ describe("bank reconciliation exports", () => {
         type: "income", amount: 12, recordStatus: "active", note: "Detalle XLSX"
       }],
       statementLines: [],
-      bridgeMatchedTransactionIds: [],
+      bridgeMatches: [],
       reconciliation: null
     });
 
