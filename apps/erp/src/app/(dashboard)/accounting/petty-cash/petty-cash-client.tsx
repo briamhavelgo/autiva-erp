@@ -41,6 +41,7 @@ interface DisbursementItem {
   description: string;
   status: string;
   formalizationKind: string | null;
+  supplierTaxPaymentId?: string | null;
 }
 
 interface ReplenishmentItem {
@@ -260,6 +261,11 @@ export function PettyCashClient({
                   {(d.status === "formalized" || d.status === "replenished") && d.formalizationKind !== "supplier_606" ? (
                     <Button asChild size="sm" variant="ghost">
                       <Link href={`/accounting/petty-cash?source_type=petty_cash_disbursement&source_id=${d.id}`}>Ver asiento</Link>
+                    </Button>
+                  ) : null}
+                  {(d.status === "formalized" || d.status === "replenished") && d.formalizationKind === "supplier_606" && d.supplierTaxPaymentId ? (
+                    <Button asChild size="sm" variant="ghost">
+                      <Link href={`/accounting/petty-cash?source_type=supplier_tax_payment&source_id=${d.supplierTaxPaymentId}`}>Ver asiento</Link>
                     </Button>
                   ) : null}
                 </div>

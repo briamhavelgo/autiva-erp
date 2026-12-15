@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(60);
+select plan(67);
 
 insert into public.dealers (id, name, slug, status)
 values
@@ -348,6 +348,78 @@ select lives_ok(
     'aaaaaaaa-aaaa-4aaa-8aaa-000000000125', null, 5, current_date, 'USD con tasa', 60
   )$$,
   'USD transfer with exchange rate succeeds'
+);
+insert into public.cash_boxes (id, dealer_id, name, currency, balance, opening_balance, open_at, accounting_account_id)
+values ('aaaaaaaa-aaaa-4aaa-8aaa-000000000128', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'Caja petty', 'DOP', 100, 100, now(), 'aaaaaaaa-aaaa-4aaa-8aaa-000000000111');
+select public.configure_petty_cash_box(
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000000128', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+  'aaaaaaaa-aaaa-4aaa-8aaa-000000000102', 500, 100, 200, true
+);
+select throws_ok(
+  $$select public.transfer_funds(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000120', null,
+    null, 'aaaaaaaa-aaaa-4aaa-8aaa-000000000128', 5, current_date, 'Banco hacia petty', null
+  )$$,
+  '23514', null, 'manual bank-to-petty transfer is rejected'
+);
+select throws_ok(
+  $$select public.transfer_funds(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    null, 'aaaaaaaa-aaaa-4aaa-8aaa-000000000128',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000120', null, 5, current_date, 'Petty hacia banco', null
+  )$$,
+  '23514', null, 'manual petty-to-bank transfer is rejected'
+);
+select throws_ok(
+  $$insert into public.transactions (
+    id, dealer_id, cash_box_id, type, amount, currency, date, origin_type
+  ) values (
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000139', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000128', 'expense', 5, 'DOP', current_date, 'manual'
+  )$$,
+  '23514', null, 'manual petty movement is rejected before it can persist without an accounting counterpart'
+);
+select throws_ok(
+  $$insert into public.transactions (
+    id, dealer_id, cash_box_id, type, amount, currency, date, origin_type
+  ) values (
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000140', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000101',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000128', 'income', 5, 'DOP', current_date, 'automatic'
+  )$$,
+  '23514', null, 'direct petty movement cannot bypass the boundary by copying an authorized-looking origin type'
+);
+select ok(
+  (
+    select not has_function_privilege('service_role', function_row.oid, 'execute')
+    from pg_catalog.pg_proc function_row
+    join pg_catalog.pg_namespace schema_row on schema_row.oid = function_row.pronamespace
+    where schema_row.nspname = 'private'
+      and function_row.proname = 'authorize_petty_cash_transaction'
+      and function_row.pronargs = 3
+  ),
+  'service_role cannot mint petty transaction authorization outside the SECURITY DEFINER business RPCs'
+);
+update public.cash_boxes
+set adjustment_account_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000112'
+where id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000128';
+select lives_ok(
+  $$select public.close_cash_box(
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000101', 'aaaaaaaa-aaaa-4aaa-8aaa-000000000102',
+    'aaaaaaaa-aaaa-4aaa-8aaa-000000000128', 99, 'Arqueo caja petty'
+  )$$,
+  'the authorized petty cash count flow can insert and post its audit adjustment'
+);
+select is(
+  (select count(*) from public.transactions
+   where id in (
+     select source_id from public.journal_entries
+     where source_type = 'manual_transaction' and status = 'posted'
+   ) and cash_box_id = 'aaaaaaaa-aaaa-4aaa-8aaa-000000000128'
+     and origin_type = 'audit_adjustment'),
+  1::bigint,
+  'authorized petty cash audit adjustment remains linked to its posted journal entry'
 );
 select is(
   (select min(l.exchange_rate) from public.journal_lines l join public.journal_entries e on e.id = l.entry_id

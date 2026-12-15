@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(54);
+select plan(71);
 
 insert into public.dealers (id, name, slug, status)
 values ('f2000000-0000-4000-8000-000000000001', 'Petty Cash Dealer', 'petty-cash-dealer', 'active');
@@ -78,6 +78,20 @@ select lives_ok(
     'f2000000-0000-4000-8000-000000000012', 10000, 2000, 3000, true
   )$$,
   'valid petty cash box is configured'
+);
+select ok(
+  strpos(
+    lower(pg_catalog.pg_get_functiondef(
+      'public.formalize_petty_cash_disbursement(uuid,uuid,uuid,text,uuid,uuid,uuid)'::regprocedure
+    )),
+    'pg_advisory_xact_lock'
+  ) < strpos(
+    lower(pg_catalog.pg_get_functiondef(
+      'public.formalize_petty_cash_disbursement(uuid,uuid,uuid,text,uuid,uuid,uuid)'::regprocedure
+    )),
+    'for update'
+  ),
+  'formalization acquires the dealer posting lock before locking the voucher or payable'
 );
 
 -- 4: Tope por desembolso rechazado
@@ -541,6 +555,230 @@ select is(
      and cash_box_id = 'f2000000-0000-4000-8000-000000000102'),
   2::bigint,
   'failed return retry creates no second return movement alongside the earlier partial return'
+);
+
+-- Reverso manual: bloquear solo el pago 606 con canal operativo; conservar corrección donde no existe.
+select ok(
+  exists (
+    select 1
+    from public.journal_entries j
+    join public.supplier_tax_document_payments fiscal
+      on fiscal.id = j.source_id and fiscal.dealer_id = j.dealer_id
+    join public.payments payment
+      on payment.id = fiscal.payment_id and payment.dealer_id = fiscal.dealer_id
+    join public.transactions transaction_row
+      on transaction_row.id = payment.transaction_id and transaction_row.dealer_id = payment.dealer_id
+    join public.petty_cash_boxes petty
+      on petty.cash_box_id = transaction_row.cash_box_id and petty.dealer_id = transaction_row.dealer_id
+    join public.payables payable
+      on payable.id = payment.payable_id and payable.dealer_id = payment.dealer_id
+     and payable.supplier_tax_document_id = fiscal.document_id
+    join public.petty_cash_disbursements disbursement
+      on disbursement.payable_id = payable.id and disbursement.dealer_id = payable.dealer_id
+     and disbursement.transaction_id = transaction_row.id and disbursement.cash_box_id = petty.cash_box_id
+    where j.dealer_id = 'f2000000-0000-4000-8000-000000000001'
+      and j.source_type = 'supplier_tax_payment'
+      and j.source_id = fiscal.id
+      and j.source_id <> payment.id
+      and j.reversal_of is null
+      and fiscal.document_id = 'f2000000-0000-4000-8000-000000000501'
+  ),
+  'the 606 journal source id is the fiscal-payment row and its persisted path reaches this petty voucher'
+);
+select set_config('request.jwt.claims', '{"sub":"f2000000-0000-4000-8000-000000000011","role":"authenticated"}', true);
+select set_config('request.jwt.claim.sub', 'f2000000-0000-4000-8000-000000000011', true);
+select set_config('request.jwt.claim.role', 'authenticated', true);
+set local role authenticated;
+select is(
+  auth.role() || ':' || auth.uid()::text,
+  'authenticated:f2000000-0000-4000-8000-000000000011',
+  'the SQL JWT role and subject are authenticated finance before entering SECURITY DEFINER'
+);
+select throws_ok(
+  $$select public.reverse_journal_entry(
+    (select j.id from public.journal_entries j
+     where j.dealer_id = 'f2000000-0000-4000-8000-000000000001'
+       and j.source_type = 'supplier_tax_payment'
+       and j.source_id = (select e.id from public.supplier_tax_document_payments e
+                          where e.document_id = 'f2000000-0000-4000-8000-000000000501')
+       and j.reversal_of is null),
+    current_date, 'Reverso manual 606'
+  )$$,
+  '23514', null, 'manual reversal of petty cash 606 payment is blocked because its payment-void channel exists'
+);
+reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select set_config('request.jwt.claim.role', 'service_role', true);
+set local role service_role;
+select lives_ok(
+  $$select public.void_supplier_payable_payment(
+    'f2000000-0000-4000-8000-000000000001', 'f2000000-0000-4000-8000-000000000012',
+    (select payment_id from public.supplier_tax_document_payments
+     where document_id = 'f2000000-0000-4000-8000-000000000501'),
+    'Anular pago 606'
+  )$$,
+  'the existing supplier-payment void channel remains available for a petty cash 606 payment'
+);
+select is(
+  (select record_status from public.supplier_tax_document_payments
+   where document_id = 'f2000000-0000-4000-8000-000000000501'),
+  'voided',
+  'voiding the 606 payment updates its linked fiscal-payment record'
+);
+select diag((
+  select jsonb_build_object(
+    'fiscal_status', fiscal.record_status,
+    'journal_entries', (
+      select jsonb_agg(jsonb_build_object(
+        'id', j.id, 'source_type', j.source_type, 'source_id', j.source_id,
+        'reversal_of', j.reversal_of, 'status', j.status
+      ) order by j.created_at)
+      from public.journal_entries j
+      where j.dealer_id = fiscal.dealer_id and j.source_id = fiscal.id
+    ),
+    'reversal_outbox', (
+      select jsonb_agg(jsonb_build_object('status', o.status, 'last_error', o.last_error))
+      from public.accounting_event_outbox o
+      where o.dealer_id = fiscal.dealer_id and o.event_type = 'source_reversal'
+        and o.source_type = 'supplier_tax_payment' and o.source_id = fiscal.id
+    )
+  )::text
+  from public.supplier_tax_document_payments fiscal
+  where fiscal.document_id = 'f2000000-0000-4000-8000-000000000501'
+), '606 reversal diagnostics: journal source discriminator, posting status, and source-reversal outbox state');
+select is(
+  (select count(*) from public.journal_entries j
+   where j.dealer_id = 'f2000000-0000-4000-8000-000000000001'
+     and j.reversal_of = (
+       select original.id from public.journal_entries original
+       where original.dealer_id = j.dealer_id
+         and original.source_type = 'supplier_tax_payment'
+         and original.source_id = (
+           select e.id from public.supplier_tax_document_payments e
+           where e.document_id = 'f2000000-0000-4000-8000-000000000501'
+         )
+         and original.reversal_of is null
+     )),
+  1::bigint,
+  'operational void creates exactly one reversal of the linked fiscal journal entry'
+);
+select is(
+  (select count(*) from public.journal_entries reversal
+   join public.journal_entries original on original.id = reversal.reversal_of
+   where original.dealer_id = 'f2000000-0000-4000-8000-000000000001'
+     and original.source_type = 'supplier_tax_payment'
+     and original.source_id = (
+       select e.id from public.supplier_tax_document_payments e
+       where e.document_id = 'f2000000-0000-4000-8000-000000000501'
+     )
+     and reversal.source_type = 'supplier_tax_payment:reversal'
+     and reversal.status = 'posted'),
+  1::bigint,
+  'the unique linked fiscal reversal has the expected source discriminator and is posted'
+);
+select ok((
+  with original as (
+    select j.id, j.dealer_id
+    from public.journal_entries j
+    where j.dealer_id = 'f2000000-0000-4000-8000-000000000001'
+      and j.source_type = 'supplier_tax_payment'
+      and j.source_id = (
+        select e.id from public.supplier_tax_document_payments e
+        where e.document_id = 'f2000000-0000-4000-8000-000000000501'
+      )
+      and j.reversal_of is null
+  ),
+  original_lines as (
+    select l.account_id, l.currency, l.debit, l.credit, l.base_debit, l.base_credit
+    from public.journal_lines l join original o on o.id = l.entry_id and o.dealer_id = l.dealer_id
+  ),
+  reversal_lines as (
+    select l.account_id, l.currency, l.debit, l.credit, l.base_debit, l.base_credit
+    from public.journal_entries reversal
+    join original o on o.id = reversal.reversal_of and o.dealer_id = reversal.dealer_id
+    join public.journal_lines l on l.entry_id = reversal.id and l.dealer_id = reversal.dealer_id
+  ),
+  differences as (
+    (select account_id, currency, debit, credit, base_debit, base_credit from original_lines
+     except all
+     select account_id, currency, credit, debit, base_credit, base_debit from reversal_lines)
+    union all
+    (select account_id, currency, credit, debit, base_credit, base_debit from reversal_lines
+     except all
+     select account_id, currency, debit, credit, base_debit, base_credit from original_lines)
+  )
+  select not exists (select 1 from differences)
+), 'all reversal lines exactly invert account, currency, nominal and base debit/credit amounts');
+select throws_ok(
+  $$update public.transactions
+    set amount = amount + 1
+    where id = (select payment.transaction_id from public.payments payment
+                where payment.payable_id = 'f2000000-0000-4000-8000-000000000401')$$,
+  '23514', null, 'direct financial update of the voided petty 606 movement is rejected'
+);
+select throws_ok(
+  $$update public.transactions
+    set type = 'income'
+    where id = (select payment.transaction_id from public.payments payment
+                where payment.payable_id = 'f2000000-0000-4000-8000-000000000401')$$,
+  '23514', null, 'direct type change of a petty transaction is rejected'
+);
+select throws_ok(
+  $$update public.transactions
+    set record_status = 'active'
+    where id = (select payment.transaction_id from public.payments payment
+                where payment.payable_id = 'f2000000-0000-4000-8000-000000000401')$$,
+  '23514', null, 'direct status change of a voided petty transaction is rejected'
+);
+select throws_ok(
+  $$update public.transactions
+    set cash_box_id = 'f2000000-0000-4000-8000-000000000103'
+    where id = (select payment.transaction_id from public.payments payment
+                where payment.payable_id = 'f2000000-0000-4000-8000-000000000401')$$,
+  '23514', null, 'a petty movement cannot be moved to a non-petty cash box'
+);
+select throws_ok(
+  $$update public.transactions
+    set origin_type = 'manual'
+    where id = (select payment.transaction_id from public.payments payment
+                where payment.payable_id = 'f2000000-0000-4000-8000-000000000401')$$,
+  '23514', null, 'a petty movement origin cannot be reclassified directly'
+);
+select lives_ok(
+  $$update public.transactions
+    set note = 'Memo corregido'
+    where id = (select payment.transaction_id from public.payments payment
+                where payment.payable_id = 'f2000000-0000-4000-8000-000000000401')$$,
+  'non-accounting metadata remains editable on a petty cash transaction'
+);
+reset role;
+select set_config('request.jwt.claims', '{"sub":"f2000000-0000-4000-8000-000000000011","role":"authenticated"}', true);
+select set_config('request.jwt.claim.sub', 'f2000000-0000-4000-8000-000000000011', true);
+select set_config('request.jwt.claim.role', 'authenticated', true);
+set local role authenticated;
+select lives_ok(
+  $$select public.reverse_journal_entry(
+    (select j.id from public.journal_entries j
+     where j.dealer_id = 'f2000000-0000-4000-8000-000000000001'
+       and j.source_type = 'petty_cash_disbursement'
+       and j.source_id = (select d.id from public.petty_cash_disbursements d
+                          where d.description = 'Compra papelería' and d.dealer_id = 'f2000000-0000-4000-8000-000000000001')
+       and j.reversal_of is null),
+    current_date, 'Corrección vale formalizado'
+  )$$,
+  'manual reversal remains available for a formalized expense voucher without a dedicated void channel'
+);
+select lives_ok(
+  $$select public.reverse_journal_entry(
+    (select j.id from public.journal_entries j
+     where j.dealer_id = 'f2000000-0000-4000-8000-000000000001'
+       and j.source_type = 'petty_cash_replenishment'
+       and j.source_id = (select d.replenishment_id from public.petty_cash_disbursements d
+                          where d.description = 'Pago de factura con NCF' and d.dealer_id = 'f2000000-0000-4000-8000-000000000001')
+       and j.reversal_of is null),
+    current_date, 'Corrección reposición pagada'
+  )$$,
+  'manual reversal remains available for a paid replenishment without a dedicated void channel'
 );
 
 select * from finish();

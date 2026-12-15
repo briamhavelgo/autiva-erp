@@ -345,8 +345,18 @@ export const closeCashBoxAction = withPermission("finance", async (formData: For
   await logAudit({ action: "update", entity: "cash_box", entityId: cashBoxId, meta: { to: "closed", counted, difference: data }, dealerId });
   revalidatePath("/finance");
   revalidatePath(`/finance/cash-boxes/${cashBoxId}`);
-  const difference = Number(data ?? 0);
-  return { success: difference === 0 ? "Caja cerrada sin diferencia" : `Caja cerrada con ${difference > 0 ? "sobrante" : "faltante"} de ${Math.abs(difference).toFixed(2)}` };
+  const result = (typeof data === "object" && data !== null ? data : { difference: Number(data ?? 0), adjustment_posted: false, adjustment_pending_reason: null }) as {
+    difference?: number;
+    adjustment_posted?: boolean;
+    adjustment_pending_reason?: string | null;
+  };
+  const difference = Number(result.difference ?? 0);
+  if (difference === 0) return { success: "Caja cerrada sin diferencia" };
+  const diffLabel = `${difference > 0 ? "sobrante" : "faltante"} de ${Math.abs(difference).toFixed(2)}`;
+  if (result.adjustment_posted) {
+    return { success: `Arqueo guardado y ajuste contabilizado (${diffLabel})` };
+  }
+  return { success: `Arqueo guardado; ajuste pendiente por falta de cuenta de ajuste o período abierto (${diffLabel})` };
 });
 
 export const updateCashBoxAction = withPermission("finance", async (formData: FormData, dealerId: string) => {

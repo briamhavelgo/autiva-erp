@@ -50,7 +50,7 @@ export default async function PettyCashPage({
       .order("full_name"),
     supabase
       .from("petty_cash_disbursements")
-      .select("id, petty_cash_box_id, disbursement_date, amount, returned_amount, net_amount, currency, beneficiary, description, status, formalization_kind, replenishment_id")
+      .select("id, petty_cash_box_id, disbursement_date, amount, returned_amount, net_amount, currency, beneficiary, description, status, formalization_kind, replenishment_id, payable_id")
       .eq("dealer_id", dealerId)
       .order("disbursement_date", { ascending: false })
       .order("created_at", { ascending: false })
@@ -99,9 +99,41 @@ export default async function PettyCashPage({
   const profileNameById = new Map((profiles ?? []).map((p) => [p.id, p.full_name ?? "Usuario"]));
   const cashBoxById = new Map((cashBoxes ?? []).map((c) => [c.id, c]));
   const selectedSource =
-    params.source_type && params.source_id && ["petty_cash_disbursement", "petty_cash_replenishment"].includes(params.source_type)
+    params.source_type && params.source_id && ["petty_cash_disbursement", "petty_cash_replenishment", "supplier_tax_payment"].includes(params.source_type)
       ? [{ sourceType: params.source_type, sourceId: params.source_id }]
       : [];
+
+  const supplierTaxPaymentIdByDisbursementId = new Map<string, string>();
+  const formalized606 = (disbursements ?? [])
+    .filter((d) => d.formalization_kind === "supplier_606" && (d.status === "formalized" || d.status === "replenished") && d.payable_id);
+  const payableIds = [...new Set(formalized606.map((d) => d.payable_id).filter((id): id is string => Boolean(id)))];
+  if (payableIds.length > 0) {
+    const { data: linkedPayables } = await supabase
+      .from("payables")
+      .select("id, supplier_tax_document_id")
+      .eq("dealer_id", dealerId)
+      .in("id", payableIds)
+      .not("supplier_tax_document_id", "is", null);
+    const docIdByPayableId = new Map((linkedPayables ?? []).map((p) => [p.id, p.supplier_tax_document_id]));
+    const docIds = [...new Set((linkedPayables ?? []).map((p) => p.supplier_tax_document_id).filter((id): id is string => Boolean(id)))];
+    if (docIds.length > 0) {
+      const { data: docPayments } = await supabase
+        .from("supplier_tax_document_payments")
+        .select("id, document_id")
+        .eq("dealer_id", dealerId)
+        .in("document_id", docIds)
+        .order("created_at", { ascending: false });
+      const paymentByDocId = new Map<string, string>();
+      for (const dp of docPayments ?? []) {
+        if (!paymentByDocId.has(dp.document_id)) paymentByDocId.set(dp.document_id, dp.id);
+      }
+      for (const d of formalized606) {
+        const docId = d.payable_id ? docIdByPayableId.get(d.payable_id) : null;
+        const pid = docId ? paymentByDocId.get(docId) : null;
+        if (pid) supplierTaxPaymentIdByDisbursementId.set(d.id, pid);
+      }
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -150,7 +182,8 @@ export default async function PettyCashPage({
           beneficiary: d.beneficiary,
           description: d.description,
           status: d.status,
-          formalizationKind: d.formalization_kind
+          formalizationKind: d.formalization_kind,
+          supplierTaxPaymentId: supplierTaxPaymentIdByDisbursementId.get(d.id) ?? null
         }))}
         replenishments={(replenishments ?? []).map((r) => ({
           id: r.id,
