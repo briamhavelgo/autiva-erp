@@ -84,14 +84,14 @@ describe("movimientos en USD: tasa DOP por USD", () => {
 
   it("preserva la tasa del borrador USD sin asiento", async () => {
     const result = await createTransactionAction({}, form({ ...base, exchange_rate: "60.5" }));
-    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "tx-1" });
     expect(inserted).toMatchObject({ currency: "USD", exchange_rate: 60.5 });
     expect(mocks.adminRpc).not.toHaveBeenCalled();
   });
 
   it("el diálogo USD envía la tasa al RPC que contabiliza atómicamente", async () => {
     const result = await createTransactionAction({}, form({ ...base, exchange_rate: "60.5", counterparty_account_id: "acc-1" }));
-    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "tx-1" });
     expect(inserted).toMatchObject({ currency: "USD", exchange_rate: 60.5 });
     expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", {
       p_transaction_id: "tx-1",
@@ -114,7 +114,7 @@ describe("movimientos en USD: tasa DOP por USD", () => {
       if (table === "bank_accounts") return { data: { currency: "DOP", is_active: true }, error: null };
       return { data: null, error: null };
     }));
-    expect(await createTransactionAction({}, form(base))).toEqual({ success: "Movimiento registrado" });
+    expect(await createTransactionAction({}, form(base))).toEqual({ success: "Movimiento registrado", transactionId: "tx-1" });
     expect(inserted).toMatchObject({ currency: "DOP", exchange_rate: null });
   });
 

@@ -117,7 +117,7 @@ describe("finance movement accounting actions", () => {
       source: "bank:bank-1", type: "expense", amount: "20", date: "2026-12-01", counterparty_account_id: "account-1",
       document_number: "FAC-1", reference: "REF-1"
     }));
-    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1" });
     expect(mocks.serverFrom).toHaveBeenCalledWith("transactions");
     expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", { p_transaction_id: "transaction-1", p_counterparty_account_id: null });
   });
@@ -127,7 +127,7 @@ describe("finance movement accounting actions", () => {
       source: "bank:bank-1", type: "expense", amount: "20", date: "2026-12-01",
       document_number: "FAC-1", reference: "REF-1"
     }));
-    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1" });
     expect(mocks.serverFrom).toHaveBeenCalledWith("transactions");
     expect(mocks.adminRpc).not.toHaveBeenCalled();
   });
@@ -137,7 +137,7 @@ describe("finance movement accounting actions", () => {
       source: "bank:bank-1", type: "expense", amount: "20", date: "2026-12-01",
       counterparty_account_id: "__none"
     }));
-    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1" });
     expect(insertedTransaction?.counterparty_account_id).toBeNull();
     expect(mocks.adminRpc).not.toHaveBeenCalled();
   });
@@ -229,7 +229,7 @@ describe("finance movement accounting actions", () => {
       source: "bank:bank-1", type: "expense", amount: "20"
     }));
 
-    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1" });
     expect(insertedTransaction).not.toHaveProperty("concept_id");
     expect(insertedTransaction).not.toHaveProperty("concept_name");
     expect(mocks.adminRpc).not.toHaveBeenCalled();
@@ -240,7 +240,7 @@ describe("finance movement accounting actions", () => {
       source: "bank:bank-1", type: "expense", amount: "20", conceptId: "__none"
     }));
 
-    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1" });
     expect(insertedTransaction).not.toHaveProperty("concept_id");
     expect(mocks.adminRpc).not.toHaveBeenCalled();
   });
@@ -251,7 +251,7 @@ describe("finance movement accounting actions", () => {
       conceptId: "__none", counterparty_account_id: "account-1"
     }));
 
-    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1" });
     expect(insertedTransaction?.counterparty_account_id).toBe("account-1");
     expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", { p_transaction_id: "transaction-1", p_counterparty_account_id: null });
   });
