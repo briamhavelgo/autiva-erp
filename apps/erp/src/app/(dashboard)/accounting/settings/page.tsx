@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
-import { canViewModule } from "@/lib/permissions";
+import { canEditModule, canViewModule } from "@/lib/permissions";
+import { loadYearCloseResultAccountOptions } from "@/lib/accounting-year-close-options";
 import { AccountingProfileForm, type AccountingProfile } from "./profile-form";
 
 export default async function AccountingSettingsPage() {
@@ -11,13 +12,15 @@ export default async function AccountingSettingsPage() {
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: profiles }, { data: dealer }] = await Promise.all([
+  const [{ data: profiles }, { data: dealer }, { data: setting }, resultAccountOptions] = await Promise.all([
     supabase
       .from("dealer_accounting_profiles")
       .select("id, version, status, legal_name, document_type, document_number, framework_code, framework_name, framework_reference, framework_version, base_currency, presentation_currency, fiscal_year_start_month, effective_from, approver_name, approver_function, evidence_reference, approved_at, created_at")
       .eq("dealer_id", dealerId)
       .order("version", { ascending: false }),
-    supabase.from("dealers").select("name, legal_name, rnc, issuer_document, issuer_document_type").eq("id", dealerId).maybeSingle()
+    supabase.from("dealers").select("name, legal_name, rnc, issuer_document, issuer_document_type").eq("id", dealerId).maybeSingle(),
+    supabase.from("dealer_accounting_settings").select("default_result_account_id").eq("dealer_id", dealerId).maybeSingle(),
+    loadYearCloseResultAccountOptions(supabase, dealerId)
   ]);
 
   const list = (profiles ?? []) as AccountingProfile[];
@@ -56,8 +59,11 @@ export default async function AccountingSettingsPage() {
         initial={draft ?? active ?? fallback}
         active={active}
         history={list}
+        resultAccountOptions={resultAccountOptions}
+        resultAccountId={setting?.default_result_account_id ?? null}
         canEdit={["owner", "admin"].includes(role)}
         canApprove={["owner", "admin"].includes(role)}
+        canEditYearCloseAccount={canEditModule(role, "finance")}
       />
     </div>
   );
