@@ -24,6 +24,7 @@ export const saveComplianceSettingsAction = withPermission("settings", async (fo
       officer_phone: input.officerPhone,
       officer_uaf_registered_on: input.officerUafRegisteredOn,
       cash_report_threshold_usd: input.cashReportThresholdUsd,
+      reference_exchange_rate: input.referenceExchangeRate,
       beneficial_owner_threshold_pct: input.beneficialOwnerThresholdPct,
       review_months_habitual: input.reviewMonthsHabitual,
       review_months_occasional: input.reviewMonthsOccasional,

@@ -18,6 +18,7 @@ export interface ComplianceSettingsInput {
   officerPhone: string | null;
   officerUafRegisteredOn: string | null;
   cashReportThresholdUsd: number;
+  referenceExchangeRate: number | null;
   beneficialOwnerThresholdPct: number;
   reviewMonthsHabitual: number;
   reviewMonthsOccasional: number;
@@ -72,6 +73,9 @@ export function parseComplianceSettings(formData: FormData, today: string): { va
 
   const cash = numberField(formData, "cash_report_threshold_usd");
   if (!Number.isFinite(cash) || cash <= 0 || cash > 10_000_000) return { error: "El umbral de efectivo debe ser mayor que 0 y no pasar de 10,000,000 USD" };
+  const rateText = text(formData, "reference_exchange_rate");
+  const rate = rateText ? numberField(formData, "reference_exchange_rate") : null;
+  if (rate !== null && (!Number.isFinite(rate) || rate <= 0 || rate > 10_000)) return { error: "El tipo de cambio de referencia debe ser mayor que 0 y no pasar de 10,000 pesos por dólar" };
   const owner = numberField(formData, "beneficial_owner_threshold_pct");
   if (!Number.isFinite(owner) || owner <= 0 || owner > 100) return { error: "El porcentaje del beneficiario final debe estar entre 0.01 y 100" };
   const habitual = numberField(formData, "review_months_habitual");
@@ -115,6 +119,7 @@ export function parseComplianceSettings(formData: FormData, today: string): { va
       officerPhone: text(formData, "officer_phone"),
       officerUafRegisteredOn: registeredOn,
       cashReportThresholdUsd: cash,
+      referenceExchangeRate: rate,
       beneficialOwnerThresholdPct: owner,
       reviewMonthsHabitual: habitual,
       reviewMonthsOccasional: occasional,

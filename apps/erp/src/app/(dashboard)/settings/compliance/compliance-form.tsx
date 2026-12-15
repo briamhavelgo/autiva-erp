@@ -65,6 +65,11 @@ export function ComplianceForm({ config }: { config: ComplianceConfig }) {
             <p className="text-xs text-muted-foreground">La Norma fija US$15,000 o su equivalente en pesos (art. 34).</p>
           </div>
           <div className="grid gap-2">
+            <Label htmlFor="reference_exchange_rate">Tipo de cambio de referencia (pesos por US$ 1)</Label>
+            <Input id="reference_exchange_rate" name="reference_exchange_rate" inputMode="decimal" defaultValue={config.referenceExchangeRate == null ? "" : String(config.referenceExchangeRate)} placeholder="Opcional" />
+            <p className="text-xs text-muted-foreground">Convierte a dólares los cobros en efectivo en pesos que no traen su propio tipo de cambio, para vigilar el umbral de efectivo. Usa la tasa oficial del Banco Central.</p>
+          </div>
+          <div className="grid gap-2">
             <Label htmlFor="beneficial_owner_threshold_pct">Participación que define al beneficiario final (%)</Label>
             <Input id="beneficial_owner_threshold_pct" name="beneficial_owner_threshold_pct" inputMode="decimal" defaultValue={String(config.beneficialOwnerThresholdPct)} required />
             <p className="text-xs text-muted-foreground">Referencia para identificar a los dueños de una empresa; 20 % es el valor usual.</p>

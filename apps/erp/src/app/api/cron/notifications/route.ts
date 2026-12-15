@@ -5,6 +5,7 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logEvent } from "@/lib/logger";
 import { sendMail } from "@/lib/mailer";
 import { renderNotificationDigest } from "@/lib/notification-email";
+import { collectComplianceAlerts } from "@/lib/compliance-alerts-data";
 import { buildDailyAlerts, previousPeriod, santoDomingoDate, type DailyAlert } from "@/lib/time-alerts";
 import {
   buildCrmAgreementDueAlerts,
@@ -385,6 +386,15 @@ export async function GET(request: NextRequest) {
       }
 
       const alerts = await collectDailyAlerts(admin, dealer, date, period, overdueAlerts);
+      // Cumplimiento PLA/FT: un fallo aquí no debe impedir las demás alertas del dealer.
+      try {
+        alerts.push(...(await collectComplianceAlerts(admin, dealer.id, date)));
+      } catch (complianceError) {
+        logEvent("error", "compliance_alerts_failed", {
+          dealerId: dealer.id,
+          message: complianceError instanceof Error ? complianceError.message : "unknown"
+        });
+      }
       if (alerts.length > 0) {
         const { error: alertError } = await admin.from("notifications").upsert(
           alerts.map((alert) => ({
