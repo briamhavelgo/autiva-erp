@@ -166,6 +166,8 @@ export async function completeCustomerAttachmentUploadAction(customerId: string,
     meta: { customer_id: customerId, kind: input.kind, file_name: input.fileName }
   });
   revalidatePath(`/customers/${customerId}`);
+  // La ficha «Conozca su Cliente» cuenta estos documentos para saber si está completa.
+  revalidatePath(`/customers/${customerId}/kyc`);
   return { success: "Documento adjuntado" };
 }
 
@@ -203,5 +205,6 @@ export async function removeCustomerAttachmentAction(attachmentId: string): Prom
     meta: { customer_id: attachment.customer_id, kind: attachment.kind, file_name: attachment.file_name }
   });
   revalidatePath(`/customers/${attachment.customer_id}`);
+  revalidatePath(`/customers/${attachment.customer_id}/kyc`);
   return { success: "Documento retirado" };
 }

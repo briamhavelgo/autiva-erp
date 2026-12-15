@@ -28,8 +28,16 @@ describe("customerAttachmentPath", () => {
 });
 
 describe("tipos de documento", () => {
-  it("reconoce solo identidad, autorización y otro", () => {
-    expect([...CUSTOMER_ATTACHMENT_KINDS]).toEqual(["identity", "authorization", "other"]);
+  it("reconoce los tipos de documento del expediente del cliente", () => {
+    expect([...CUSTOMER_ATTACHMENT_KINDS]).toEqual([
+      "identity",
+      "address_proof",
+      "company_registry",
+      "power_of_attorney",
+      "funds_origin",
+      "authorization",
+      "other"
+    ]);
     expect(isCustomerAttachmentKind("identity")).toBe(true);
     expect(isCustomerAttachmentKind("pasaporte")).toBe(false);
     expect(isCustomerAttachmentKind(undefined)).toBe(false);
