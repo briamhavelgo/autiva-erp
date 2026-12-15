@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Files } from "lucide-react";
+import { Files, ShieldCheck } from "lucide-react";
 import { Button } from "@autiva/ui/components";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
@@ -101,12 +101,20 @@ export default async function SettingsPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <PageHeader title="Configuración" description="Datos del concesionario, logo e identidad del emisor." />
-        <Button asChild variant="outline" className="w-full sm:w-auto">
-          <Link href="/settings/documents">
-            <Files className="mr-2 h-4 w-4" />
-            Plantillas documentales
-          </Link>
-        </Button>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button asChild variant="outline" className="w-full sm:w-auto">
+            <Link href="/settings/compliance">
+              <ShieldCheck className="mr-2 h-4 w-4" />
+              Cumplimiento
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="w-full sm:w-auto">
+            <Link href="/settings/documents">
+              <Files className="mr-2 h-4 w-4" />
+              Plantillas documentales
+            </Link>
+          </Button>
+        </div>
       </div>
       <div className="mb-6">
         <h2 className="text-lg font-semibold">Perfil e Identidad Fiscal del Concesionario</h2>
