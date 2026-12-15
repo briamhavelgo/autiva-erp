@@ -92,15 +92,22 @@ values
 
 update public.journal_entries
 set status = case id
-  when 'c1910000-0000-4000-8000-000000000302' then 'reversed'
-  else 'posted'
-end
+insert into public.accounting_periods (dealer_id, name, starts_on, ends_on, status)
+values ('c1910000-0000-4000-8000-000000000001', '2026', '2026-01-01', '2026-12-31', 'open');
+
+update public.journal_entries
+set status = 'posted'
 where dealer_id = 'c1910000-0000-4000-8000-000000000001'
   and id in (
     'c1910000-0000-4000-8000-000000000301',
     'c1910000-0000-4000-8000-000000000302',
     'c1910000-0000-4000-8000-000000000303'
   );
+
+update public.journal_entries
+set status = 'reversed'
+where dealer_id = 'c1910000-0000-4000-8000-000000000001'
+  and id = 'c1910000-0000-4000-8000-000000000302';
 
 set local role authenticated;
 select set_config('request.jwt.claims',

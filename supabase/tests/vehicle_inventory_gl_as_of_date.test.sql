@@ -87,6 +87,8 @@ update public.journal_entries set status = case id
   when 'c1900000-0000-4000-8000-000000000301' then 'reversed'
   else 'posted'
 end
+update public.journal_entries
+set status = 'posted'
 where dealer_id = 'c1900000-0000-4000-8000-000000000001'
   and id in (
     'c1900000-0000-4000-8000-000000000301',
@@ -97,6 +99,11 @@ where dealer_id = 'c1900000-0000-4000-8000-000000000001'
     'c1900000-0000-4000-8000-000000000306',
     'c1900000-0000-4000-8000-000000000308'
   );
+
+update public.journal_entries
+set status = 'reversed'
+where dealer_id = 'c1900000-0000-4000-8000-000000000001'
+  and id = 'c1900000-0000-4000-8000-000000000305';
 
 set local role authenticated;
 select set_config('request.jwt.claims',

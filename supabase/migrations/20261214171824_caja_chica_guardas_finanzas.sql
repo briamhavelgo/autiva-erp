@@ -88,11 +88,6 @@ declare
   v_operation text;
 begin
   if tg_op = 'UPDATE' then
-    if not public.dealer_posting_lock_held(old.dealer_id) then
-      raise exception 'Adquiere el lock :posting antes de modificar un movimiento de caja chica.'
-        using errcode = '55P03';
-    end if;
-
     select exists (
       select 1 from public.petty_cash_boxes p
       where p.dealer_id = old.dealer_id and p.cash_box_id = old.cash_box_id
@@ -101,6 +96,11 @@ begin
       select 1 from public.petty_cash_boxes p
       where p.dealer_id = new.dealer_id and p.cash_box_id = new.cash_box_id
     ) into v_new_petty;
+
+    if (v_old_petty or v_new_petty) and not public.dealer_posting_lock_held(old.dealer_id) then
+      raise exception 'Adquiere el lock :posting antes de modificar un movimiento de caja chica.'
+        using errcode = '55P03';
+    end if;
 
     if not v_old_petty and not v_new_petty then return new; end if;
     if row(

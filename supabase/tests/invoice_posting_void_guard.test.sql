@@ -733,7 +733,9 @@ delete from public.transactions where dealer_id = (select dealer_id from iv_ids)
 delete from public.cash_boxes where dealer_id = (select dealer_id from iv_ids);
 delete from public.bank_accounts where dealer_id = (select dealer_id from iv_ids);
 delete from public.accounting_accounts where dealer_id = (select dealer_id from iv_ids);
+alter table public.audit_logs disable trigger all;
 delete from public.dealers where id = (select dealer_id from iv_ids);
+alter table public.audit_logs enable trigger all;
 delete from auth.users where id = (select actor_id from iv_ids);
 alter table public.journal_lines enable trigger journal_lines_immutable;
 alter table public.journal_entries enable trigger journal_entries_posted_no_delete;
