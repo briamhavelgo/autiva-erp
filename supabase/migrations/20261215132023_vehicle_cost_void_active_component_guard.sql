@@ -26,10 +26,12 @@ begin
     pg_catalog.hashtextextended(p_dealer_id::text || ':posting', 0)
   );
 
-  select * into v_doc
-  from public.supplier_tax_documents d
-  where d.id = p_id and d.dealer_id = p_dealer_id
-  for update;
+  -- Keep the established payable-before-document lock order.
+  select p.id into v_locked_payable_id
+  from public.payables p
+  where p.supplier_tax_document_id = p_id and p.dealer_id = p_dealer_id for update;
+  select * into v_doc from public.supplier_tax_documents
+  where id = p_id and dealer_id = p_dealer_id for update;
   if not found or v_doc.record_status <> 'active' then
     raise exception 'Factura fiscal no encontrada o ya anulada.' using errcode = 'P0002';
   end if;
@@ -74,11 +76,6 @@ begin
       using errcode = '23514';
   end if;
 
-  select p.id into v_locked_payable_id
-  from public.payables p
-  where p.supplier_tax_document_id = p_id and p.dealer_id = p_dealer_id
-  order by p.id
-  for update;
   select p.id into v_current_payable_id
   from public.payables p
   where p.supplier_tax_document_id = p_id and p.dealer_id = p_dealer_id;
