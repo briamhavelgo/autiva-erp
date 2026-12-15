@@ -1,6 +1,6 @@
 import type { createSupabaseServerClient } from "@autiva/database";
 import { fmtDateTime } from "@/lib/format";
-import { vehicleExitReasonLabel } from "@/lib/vehicle-exits";
+import { cleanExitText, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
 
 /**
  * «Fuera»: un vehículo está fuera cuando tiene un conduce abierto (sin regreso y sin anular). Es un dato derivado:
@@ -14,11 +14,13 @@ export interface OpenExitInfo {
   reason: string;
   customer_name: string | null;
   driver_name: string | null;
+  to_location: string | null;
+  received_by: string | null;
   out_at: string;
   expected_return_at: string | null;
 }
 
-export const OPEN_EXIT_COLUMNS = "id, vehicle_id, conduce_no, reason, customer_name, driver_name, out_at, expected_return_at";
+export const OPEN_EXIT_COLUMNS = "id, vehicle_id, conduce_no, reason, customer_name, driver_name, to_location, received_by, out_at, expected_return_at";
 
 type ServerClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 
@@ -50,18 +52,18 @@ export async function fetchOpenExits(
   return { byVehicle, failed: false };
 }
 
-type ExitSummaryInput = Pick<OpenExitInfo, "reason" | "customer_name" | "driver_name">;
+type ExitSummaryInput = Pick<OpenExitInfo, "reason" | "customer_name" | "driver_name" | "to_location" | "received_by">;
 
-/** Adónde va, según los datos que hoy guarda el conduce: el motivo y, si lo hay, el cliente. */
+/** Adónde va: el motivo, el destino indicado en el conduce y, si lo hay, el cliente. */
 export function exitDestinationLabel(exit: ExitSummaryInput): string {
-  const reason = vehicleExitReasonLabel(exit.reason);
-  const customer = exit.customer_name?.trim();
-  return customer ? `${reason} · ${customer}` : reason;
+  return [vehicleExitReasonLabel(exit.reason), cleanExitText(exit.to_location), cleanExitText(exit.customer_name)]
+    .filter(Boolean)
+    .join(" · ");
 }
 
-/** Quién lo lleva: el chofer del conduce, si se indicó. */
+/** Quién lo tiene: quien lo recibe en el destino o, si no se indicó, el chofer del conduce. */
 export function exitResponsibleLabel(exit: ExitSummaryInput): string | null {
-  return exit.driver_name?.trim() || null;
+  return cleanExitText(exit.received_by) ?? cleanExitText(exit.driver_name);
 }
 
 /** ¿Pasó la hora esperada de regreso? */
@@ -71,8 +73,10 @@ export function isOpenExitOverdue(exit: Pick<OpenExitInfo, "expected_return_at">
 
 /** Aviso (no bloqueo) para quien va a reservar o vender un vehículo que está fuera. */
 export function openExitNotice(exit: OpenExitInfo): string {
-  const who = exitResponsibleLabel(exit);
-  return `Este vehículo está fuera desde ${fmtDateTime(exit.out_at)} con el conduce ${exit.conduce_no} (${exitDestinationLabel(exit)}${who ? `; chofer: ${who}` : ""}). Puedes continuar, pero confirma que regrese a tiempo.`;
+  const receiver = cleanExitText(exit.received_by);
+  const driver = cleanExitText(exit.driver_name);
+  const who = receiver ? `; lo tiene ${receiver}` : driver ? `; chofer: ${driver}` : "";
+  return `Este vehículo está fuera desde ${fmtDateTime(exit.out_at)} con el conduce ${exit.conduce_no} (${exitDestinationLabel(exit)}${who}). Puedes continuar, pero confirma que regrese a tiempo.`;
 }
 
 /** Texto corto para las listas desplegables. */

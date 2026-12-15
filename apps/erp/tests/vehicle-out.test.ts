@@ -11,6 +11,8 @@ const exit: OpenExitInfo = {
   reason: "test_drive",
   customer_name: "María Pérez",
   driver_name: "Juan Díaz",
+  to_location: null,
+  received_by: null,
   out_at: "2026-12-11T15:00:00Z",
   expected_return_at: null
 };
@@ -22,9 +24,21 @@ describe("exitDestinationLabel y exitResponsibleLabel", () => {
   });
 
   it("sin cliente ni chofer solo queda el motivo", () => {
-    const bare = { ...exit, customer_name: "  ", driver_name: null };
+    const bare = { ...exit, customer_name: "  ", driver_name: null, to_location: " ", received_by: "" };
     expect(exitDestinationLabel(bare)).toBe("Prueba de manejo");
     expect(exitResponsibleLabel(bare)).toBeNull();
+  });
+
+  it("un traslado interno muestra su destino y quién lo recibe, antes que el chofer", () => {
+    const transfer = {
+      ...exit, reason: "internal_transfer", customer_name: null, to_location: "  Taller El Rápido ", received_by: "Luis Peña"
+    };
+    expect(exitDestinationLabel(transfer)).toBe("Traslado interno · Taller El Rápido");
+    expect(exitResponsibleLabel(transfer)).toBe("Luis Peña");
+  });
+
+  it("si nadie lo recibe, el responsable sigue siendo el chofer", () => {
+    expect(exitResponsibleLabel({ ...exit, to_location: "Pintura", received_by: null })).toBe("Juan Díaz");
   });
 });
 
@@ -44,6 +58,15 @@ describe("avisos", () => {
     expect(notice).toContain("Prueba de manejo · María Pérez");
     expect(notice).toContain("chofer: Juan Díaz");
     expect(notice).toContain("Puedes continuar");
+  });
+
+  it("el aviso de un traslado nombra el destino y a quien lo tiene", () => {
+    const notice = openExitNotice({
+      ...exit, reason: "internal_transfer", customer_name: null, to_location: "Taller El Rápido", received_by: "Luis Peña"
+    });
+    expect(notice).toContain("Traslado interno · Taller El Rápido");
+    expect(notice).toContain("; lo tiene Luis Peña");
+    expect(notice).not.toContain("chofer");
   });
 
   it("el sufijo de las listas es corto", () => {
