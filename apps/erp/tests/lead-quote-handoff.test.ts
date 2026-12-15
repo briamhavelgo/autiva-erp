@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCrmLeadHref, salePriceFromListPrice, validateLeadQuoteHandoff, vehiclePriceBreakdown } from "../src/lib/lead-quote-handoff";
+import { buildCrmLeadHref, salePriceFromListPrice, saleTypeFromQuotePaymentForm, validateLeadQuoteHandoff, vehiclePriceBreakdown } from "../src/lib/lead-quote-handoff";
 import { resolveSaleFeeOrigin } from "../src/lib/sale-fee-policy-draft";
 
 const dealerId = "dealer-a";
@@ -109,5 +109,18 @@ describe("validateLeadQuoteHandoff", () => {
 
   it("calculates invoice subtotal and ITBIS from the server-derived sale price", () => {
     expect(vehiclePriceBreakdown(825000)).toEqual({ subtotal: 699152.54, itbis: 125847.46 });
+  });
+});
+
+describe("saleTypeFromQuotePaymentForm", () => {
+  it("abre en contado cuando la cotización dice contado", () => {
+    expect(saleTypeFromQuotePaymentForm("cash")).toBe("cash");
+  });
+
+  it("abre en financiamiento con financiamiento, sin dato o con un valor desconocido", () => {
+    expect(saleTypeFromQuotePaymentForm("financing")).toBe("financed");
+    expect(saleTypeFromQuotePaymentForm(null)).toBe("financed");
+    expect(saleTypeFromQuotePaymentForm(undefined)).toBe("financed");
+    expect(saleTypeFromQuotePaymentForm("otra")).toBe("financed");
   });
 });

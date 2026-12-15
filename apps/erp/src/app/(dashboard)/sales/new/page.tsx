@@ -120,6 +120,8 @@ export default async function NewOrderPage({
     vehicleId: string;
     listPrice: number;
     currency: "DOP" | "USD";
+    paymentForm: "cash" | "financing" | null;
+    paymentDetails: string | null;
   } | null = null;
   let leadHandoffError: string | undefined;
   const rawLeadId = params.lead_id;
@@ -133,7 +135,7 @@ export default async function NewOrderPage({
     } else {
       const [{ data: lead, error: leadError }, { data: quote, error: quoteError }] = await Promise.all([
         supabase.from("leads").select("id, dealer_id, name, phone, email, archived_at").eq("id", leadId).maybeSingle(),
-        supabase.from("lead_vehicle_quotes").select("id, dealer_id, lead_id, vehicle_id, price, currency, valid_until, status").eq("id", quoteId).eq("lead_id", leadId).maybeSingle()
+        supabase.from("lead_vehicle_quotes").select("id, dealer_id, lead_id, vehicle_id, price, currency, valid_until, status, payment_form, payment_details").eq("id", quoteId).eq("lead_id", leadId).maybeSingle()
       ]);
       if (leadError || quoteError) {
         leadHandoffError = "No se pudo verificar el prospecto y su cotización.";
@@ -176,7 +178,9 @@ export default async function NewOrderPage({
             leadEmail: lead!.email,
             vehicleId: validation.vehicleId,
             listPrice: validation.listPrice,
-            currency: validation.currency
+            currency: validation.currency,
+            paymentForm: quote?.payment_form === "cash" || quote?.payment_form === "financing" ? quote.payment_form : null,
+            paymentDetails: quote?.payment_details ?? null
           };
         }
       }
