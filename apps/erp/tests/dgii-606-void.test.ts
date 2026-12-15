@@ -40,7 +40,7 @@ describe("voidSupplierTaxDocumentAction", () => {
     mocks.revalidatePath.mockReset();
   });
 
-  it("anula vía el RPC atómico y registra la auditoría", async () => {
+  it("anula vía el RPC atómico, conserva actor y revalida sin duplicar auditoría", async () => {
     mocks.rpc.mockResolvedValue({ data: null, error: null });
 
     const result = await voidSupplierTaxDocumentAction({}, form());
@@ -52,7 +52,8 @@ describe("voidSupplierTaxDocumentAction", () => {
       p_reason: "Duplicado"
     });
     expect(result).toEqual({ success: "Registro fiscal anulado; se conserva para auditoría" });
-    expect(mocks.logAudit).toHaveBeenCalledTimes(1);
+    expect(mocks.logAudit).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/impuestos/606");
   });
 
   it("propaga el error de pagos activos y no audita", async () => {
@@ -61,6 +62,17 @@ describe("voidSupplierTaxDocumentAction", () => {
     const result = await voidSupplierTaxDocumentAction({}, form());
 
     expect(result).toEqual({ error: "No se puede anular el documento porque tiene pagos activos." });
+    expect(mocks.logAudit).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("conserva el mensaje del vínculo a costo y no revalida si el RPC rechaza", async () => {
+    const message = "No se puede anular la factura 606: VIN 1HGBH41JXMN109186 tiene vinculado el costo repair (componente component-1). Resuelve el vínculo antes de continuar.";
+    mocks.rpc.mockResolvedValue({ data: null, error: { message } });
+
+    const result = await voidSupplierTaxDocumentAction({}, form());
+
+    expect(result).toEqual({ error: message });
     expect(mocks.logAudit).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });

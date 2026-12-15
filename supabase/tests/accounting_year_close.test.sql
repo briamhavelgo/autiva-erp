@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(5);
+select plan(6);
 
 insert into public.dealers (id, name, slug, status)
 values ('d9444444-4444-4444-8444-000000000001', 'Year close A', 'year-close-a', 'active');
@@ -50,6 +50,10 @@ where id in ('d9444444-4444-4444-8444-000000000201', 'd9444444-4444-4444-8444-00
 
 set local role service_role;
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+select public.set_dealer_year_close_result_account(
+  'd9444444-4444-4444-8444-000000000001',
+  'd9444444-4444-4444-8444-000000000104'
+);
 select public.import_accounting_auxiliaries(
   'd9444444-4444-4444-8444-000000000001',
   null,
@@ -66,8 +70,8 @@ select public.import_accounting_auxiliaries(
 );
 select lives_ok(
   $$select public.close_accounting_year(
-    'd9444444-4444-4444-8444-000000000001', 2026,
-    'd9444444-4444-4444-8444-000000000104', 'Cierre sintético 2026'
+    'd9444444-4444-4444-8444-000000000001', 2026, 'd9444444-4444-4444-8444-000000000104',
+    'Cierre sintético 2026', null, true
   )$$,
   'annual close creates the result entry'
 );
@@ -85,11 +89,19 @@ select is(
 );
 select is(
   public.close_accounting_year(
-    'd9444444-4444-4444-8444-000000000001', 2026,
-    'd9444444-4444-4444-8444-000000000104', 'Cierre sintético 2026'
+    'd9444444-4444-4444-8444-000000000001', 2026, 'd9444444-4444-4444-8444-000000000104',
+    'Cierre sintético 2026', null, true
   ),
   (select id from public.journal_entries where source_type = 'year_close' and dealer_id = 'd9444444-4444-4444-8444-000000000001'),
   'annual close is idempotent for the same year'
+);
+select throws_ok(
+  $$select public.close_accounting_year(
+    'd9444444-4444-4444-8444-000000000001', 2026, 'd9444444-4444-4444-8444-000000000104',
+    '   ', null, true
+  )$$,
+  '22023', 'El motivo del cierre anual es obligatorio.',
+  'annual close validates a blank reason before returning an existing close'
 );
 select is(
   (select count(*) from public.journal_entries where source_type = 'year_close' and dealer_id = 'd9444444-4444-4444-8444-000000000001'),

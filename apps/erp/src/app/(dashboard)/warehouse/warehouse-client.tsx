@@ -8,16 +8,12 @@ import {
 } from "@autiva/ui/components";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
-import { StatusBadge } from "@/components/status-badge";
-import { fmtDateTime } from "@/lib/format";
-import {
-  MOVEMENTS_PAGE_SIZE, MOVEMENT_TYPES, MOVEMENT_TYPE_LABELS, MOVEMENT_TYPE_VARIANTS, PART_KINDS, PART_KIND_LABELS,
-  normalizeVin, summarizeStockByWarehouse, vinDiffers, type PartKind
-} from "@/lib/warehouse-parts";
+import { PART_KINDS, PART_KIND_LABELS, normalizeVin, summarizeStockByWarehouse, vinDiffers, type PartKind } from "@/lib/warehouse-parts";
 import {
   createWarehouseAction, reassignPartVinAction, registerPartAction, registerPartEntryAction, registerPartExitAction,
   updatePartDetailsAction, updateWarehouseAction
 } from "./actions";
+import { VinText, WarehouseMovements, type MovementFilterValues, type MovementRow } from "./warehouse-movements";
 
 export interface WarehouseRow {
   id: string;
@@ -39,36 +35,19 @@ export interface PartRow {
   notes: string | null;
 }
 
-export interface MovementRow {
-  id: string;
-  part_id: string;
-  part_name: string;
-  warehouse_id: string;
-  warehouse_name: string;
-  movement_type: string;
-  quantity: number;
-  balance_after: number;
-  original_vin: string | null;
-  destination_vin: string | null;
-  destination_vehicle_id: string | null;
-  vin_differs: boolean;
-  reason: string | null;
-  notes: string | null;
-  performed_by_name: string;
-  performed_at: string;
-}
-
 interface Props {
   warehouses: WarehouseRow[];
   parts: PartRow[];
   /** Hay más piezas de las que carga la pantalla. */
   partsTruncated: boolean;
-  /** Una página del historial general, o el historial completo de `partFilter`. */
+  /** La página del historial que coincide con los filtros de la URL. */
   movements: MovementRow[];
-  /** Página del historial general; 1 es la más reciente. */
-  movementPage: number;
-  hasOlderMovements: boolean;
-  /** Pieza cuyo historial completo se está viendo. */
+  /** Movimientos que coinciden con los filtros, en todas las páginas. */
+  movementCount: number;
+  movementFilters: MovementFilterValues;
+  /** Usuarios del dealer, para filtrar el historial por quién registró el movimiento. */
+  movementUsers: { id: string; name: string }[];
+  /** Pieza cuyo historial se está viendo. */
   partFilter: { id: string; name: string } | null;
   initialTab: "stock" | "movements";
   canEdit: boolean;
@@ -77,13 +56,6 @@ interface Props {
 }
 
 const VIN_PATTERN = "[A-Za-z0-9\\- ]{5,40}";
-
-function VinText({ vin, vehicleId }: { vin: string | null; vehicleId?: string | null }) {
-  if (!vin) return <span className="text-muted-foreground">Sin chasis</span>;
-  return vehicleId
-    ? <Link href={`/inventory/${vehicleId}`} className="font-mono text-xs underline-offset-2 hover:underline">{vin}</Link>
-    : <span className="font-mono text-xs">{vin}</span>;
-}
 
 function NewPartFields({ warehouses }: { warehouses: WarehouseRow[] }) {
   const [kind, setKind] = useState<PartKind>("individual");
@@ -193,33 +165,19 @@ function ExitFields({ part }: { part: PartRow }) {
 }
 
 export function WarehouseClient({
-  warehouses, parts, partsTruncated, movements, movementPage, hasOlderMovements, partFilter, initialTab, canEdit,
-  canManageWarehouses, canChangeVin
+  warehouses, parts, partsTruncated, movements, movementCount, movementFilters, movementUsers, partFilter, initialTab,
+  canEdit, canManageWarehouses, canChangeVin
 }: Props) {
-  // La pestaña es estado local: los enlaces del historial cambian la URL y la página se vuelve a cargar sin perderla.
+  // La pestaña es estado local: los filtros del historial cambian la URL y la página se vuelve a cargar sin perderla.
   const [tab, setTab] = useState<string>(initialTab);
+  // Filtros de Existencias, en el navegador. Los de Movimientos viven en la URL y se aplican en el servidor.
   const [warehouseFilter, setWarehouseFilter] = useState("all");
   const [stockFilter, setStockFilter] = useState("in_stock");
-  const [movementType, setMovementType] = useState("all");
 
   const stockByWarehouse = new Map(summarizeStockByWarehouse(parts).map((summary) => [summary.warehouseId, summary]));
   const visibleParts = parts.filter((part) =>
     (warehouseFilter === "all" || part.warehouse_id === warehouseFilter) &&
     (stockFilter === "all" || (stockFilter === "in_stock" ? part.quantity_on_hand > 0 : part.quantity_on_hand === 0))
-  );
-  const visibleMovements = movements.filter((movement) =>
-    (warehouseFilter === "all" || movement.warehouse_id === warehouseFilter) &&
-    (movementType === "all" || movement.movement_type === movementType)
-  );
-
-  const warehouseSelect = (
-    <Select value={warehouseFilter} onValueChange={setWarehouseFilter}>
-      <SelectTrigger className="w-[200px]" aria-label="Filtrar por almacén"><SelectValue /></SelectTrigger>
-      <SelectContent>
-        <SelectItem value="all">Todos los almacenes</SelectItem>
-        {warehouses.map((warehouse) => <SelectItem key={warehouse.id} value={warehouse.id}>{warehouse.name}</SelectItem>)}
-      </SelectContent>
-    </Select>
   );
 
   const partColumns: Column<PartRow>[] = [
@@ -371,62 +329,6 @@ export function WarehouseClient({
     });
   }
 
-  const movementColumns: Column<MovementRow>[] = [
-    { key: "performed_at", header: "Fecha", cell: (row) => fmtDateTime(row.performed_at), sortValue: (row) => row.performed_at },
-    {
-      key: "movement_type",
-      header: "Movimiento",
-      cell: (row) => <StatusBadge value={row.movement_type} labels={MOVEMENT_TYPE_LABELS} variants={MOVEMENT_TYPE_VARIANTS} />,
-      sortValue: (row) => row.movement_type
-    },
-    {
-      key: "part_name",
-      header: "Pieza",
-      cell: (row) => (
-        <div className="space-y-0.5 text-sm">
-          <p className="font-medium">{row.part_name}</p>
-          <p className="text-xs text-muted-foreground">{row.warehouse_name}</p>
-        </div>
-      ),
-      sortValue: (row) => row.part_name
-    },
-    {
-      key: "quantity",
-      header: "Cantidad",
-      className: "text-right",
-      cell: (row) => row.movement_type === "reassignment"
-        ? <span className="text-muted-foreground">-</span>
-        : <span className="tabular-nums">{row.movement_type === "exit" ? "−" : "+"}{row.quantity} <span className="text-xs text-muted-foreground">(queda {row.balance_after})</span></span>,
-      sortValue: (row) => row.quantity
-    },
-    { key: "original_vin", header: "VIN original", cell: (row) => <VinText vin={row.original_vin} />, sortValue: (row) => row.original_vin ?? "" },
-    {
-      key: "destination_vin",
-      header: "VIN de destino",
-      cell: (row) => (
-        <div className="flex flex-col items-start gap-1">
-          {row.movement_type === "entry" ? <span className="text-muted-foreground">-</span> : <VinText vin={row.destination_vin} vehicleId={row.destination_vehicle_id} />}
-          {row.vin_differs ? <Badge variant="warning">Difiere del asignado</Badge> : null}
-        </div>
-      ),
-      sortValue: (row) => row.destination_vin ?? ""
-    },
-    {
-      key: "reason",
-      header: "Motivo",
-      cell: (row) => row.reason
-        ? <span className="block max-w-[240px] text-sm [overflow-wrap:anywhere]">{row.reason}</span>
-        : <span className="text-muted-foreground">-</span>
-    },
-    { key: "performed_by_name", header: "Usuario", hideOnMobile: true, cell: (row) => row.performed_by_name, sortValue: (row) => row.performed_by_name },
-    {
-      key: "notes",
-      header: "Notas",
-      hideOnMobile: true,
-      cell: (row) => row.notes ? <span className="line-clamp-2 max-w-[200px]" title={row.notes}>{row.notes}</span> : <span className="text-muted-foreground">-</span>
-    }
-  ];
-
   const warehouseColumns: Column<WarehouseRow>[] = [
     { key: "name", header: "Almacén", cell: (row) => row.name, sortValue: (row) => row.name },
     { key: "location", header: "Ubicación", hideOnMobile: true, cell: (row) => row.location ?? <span className="text-muted-foreground">-</span> },
@@ -504,7 +406,13 @@ export function WarehouseClient({
           searchPlaceholder="Buscar por pieza, código o chasis…"
           toolbar={
             <div className="flex flex-wrap items-center gap-2">
-              {warehouseSelect}
+              <Select value={warehouseFilter} onValueChange={setWarehouseFilter}>
+                <SelectTrigger className="w-[200px]" aria-label="Filtrar por almacén"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos los almacenes</SelectItem>
+                  {warehouses.map((warehouse) => <SelectItem key={warehouse.id} value={warehouse.id}>{warehouse.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
               <Select value={stockFilter} onValueChange={setStockFilter}>
                 <SelectTrigger className="w-[170px]" aria-label="Filtrar por existencia"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -539,58 +447,14 @@ export function WarehouseClient({
       </TabsContent>
 
       <TabsContent value="movements" className="space-y-4">
-        {partFilter ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2 text-sm">
-            <p>
-              Historial completo de <span className="font-medium">{partFilter.name}</span> · {movements.length.toLocaleString("es-DO")}{" "}
-              {movements.length === 1 ? "movimiento" : "movimientos"}
-            </p>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/warehouse" scroll={false}>Ver todos los movimientos</Link>
-            </Button>
-          </div>
-        ) : null}
-        <DataTable
-          data={visibleMovements}
-          columns={movementColumns}
-          searchKeys={["part_name", "original_vin", "destination_vin", "performed_by_name", "reason"]}
-          searchPlaceholder="Buscar por pieza, VIN, usuario o motivo…"
-          toolbar={
-            <div className="flex flex-wrap items-center gap-2">
-              {warehouseSelect}
-              <Select value={movementType} onValueChange={setMovementType}>
-                <SelectTrigger className="w-[190px]" aria-label="Filtrar por tipo de movimiento"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Todos los movimientos</SelectItem>
-                  {MOVEMENT_TYPES.map((type) => <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-          }
-          emptyTitle="Sin movimientos"
-          emptyDescription="Las entradas, salidas y cambios de chasis aparecen aquí con su usuario y fecha."
+        <WarehouseMovements
+          movements={movements}
+          totalCount={movementCount}
+          filters={movementFilters}
+          warehouses={warehouses}
+          users={movementUsers}
+          partFilter={partFilter}
         />
-        {!partFilter && (movementPage > 1 || hasOlderMovements) ? (
-          <nav aria-label="Páginas del historial" className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <p>
-              Movimientos {((movementPage - 1) * MOVEMENTS_PAGE_SIZE + 1).toLocaleString("es-DO")} a{" "}
-              {((movementPage - 1) * MOVEMENTS_PAGE_SIZE + movements.length).toLocaleString("es-DO")}, del más reciente al más antiguo.
-              Para ver todo lo de una pieza usa su botón Historial en Existencias.
-            </p>
-            <div className="flex gap-2">
-              {movementPage > 1 ? (
-                <Button asChild variant="outline" size="sm">
-                  <Link href={movementPage === 2 ? "/warehouse" : `/warehouse?mov=${movementPage - 1}`} scroll={false}>Más recientes</Link>
-                </Button>
-              ) : null}
-              {hasOlderMovements ? (
-                <Button asChild variant="outline" size="sm">
-                  <Link href={`/warehouse?mov=${movementPage + 1}`} scroll={false}>Anteriores</Link>
-                </Button>
-              ) : null}
-            </div>
-          </nav>
-        ) : null}
       </TabsContent>
 
       <TabsContent value="warehouses" className="space-y-4">

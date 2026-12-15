@@ -174,6 +174,8 @@ export function RecordPayablePayment({
   linkedDocumentId: string | null;
 }) {
   const [paymentForm, setPaymentForm] = useState("2");
+  const [transferKind, setTransferKind] = useState("transfer");
+  const isCheck = paymentForm === "2" && transferKind === "check";
   const eligibleBoxes = cashBoxes.filter((box) => box.currency === currency);
   const eligibleBanks = bankAccounts.filter((bank) => bank.currency === currency);
   const needsBank = paymentForm === "2" || paymentForm === "3";
@@ -222,7 +224,7 @@ export function RecordPayablePayment({
         {paymentForm === "2" ? (
           <div className="grid gap-2">
             <Label htmlFor={`supplier-transfer-kind-${payableId}`}>Medio *</Label>
-            <select id={`supplier-transfer-kind-${payableId}`} name="transfer_kind" defaultValue="transfer" className={selectClass}>
+            <select id={`supplier-transfer-kind-${payableId}`} name="transfer_kind" value={transferKind} onChange={(event) => setTransferKind(event.target.value)} className={selectClass}>
               {BANK_TRANSFER_KINDS.map((kind) => <option key={kind.value} value={kind.value}>{kind.label}</option>)}
             </select>
           </div>
@@ -248,8 +250,9 @@ export function RecordPayablePayment({
               {eligibleBanks.length === 0 ? <p className="text-xs text-destructive">No hay cuentas bancarias activas en {currency}.</p> : null}
             </div>
             <div className="grid gap-2">
-              <Label htmlFor={`supplier-reference-${payableId}`}>{paymentForm === "3" ? "Referencia de la tarjeta" : "Nº de cheque o referencia"}</Label>
-              <Input id={`supplier-reference-${payableId}`} name="reference" maxLength={80} autoComplete="off" />
+              <Label htmlFor={`supplier-reference-${payableId}`}>{paymentForm === "3" ? "Referencia de la tarjeta" : isCheck ? "N.º de cheque *" : "Referencia de la transferencia"}</Label>
+              <Input id={`supplier-reference-${payableId}`} name="reference" maxLength={80} autoComplete="off" required={isCheck} />
+              {isCheck ? <p className="text-xs text-muted-foreground">El número no se puede repetir en la misma cuenta; un cheque anulado conserva su número.</p> : null}
             </div>
           </>
         ) : null}

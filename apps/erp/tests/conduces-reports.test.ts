@@ -22,6 +22,13 @@ function row(overrides: Partial<ConducesReportRow> = {}): ConducesReportRow {
     vin: "VIN0001",
     customer: "Cliente Uno",
     driver: "Juan Pérez",
+    from_location: "",
+    to_location: "",
+    handed_over_by: "",
+    received_by: "",
+    condition_out: "",
+    return_condition: "",
+    return_received_by: "",
     expected_return_at: "2026-12-11T17:00:00.000Z",
     returned_at: null,
     odometer_out: 1000,
@@ -39,7 +46,7 @@ function row(overrides: Partial<ConducesReportRow> = {}): ConducesReportRow {
 describe("reporte de conduces: definición", () => {
   it("usa el permiso del módulo de inventario y trae una cabecera por columna", () => {
     expect(OPERATIONAL_REPORTS.conduces.module).toBe("inventory");
-    expect(OPERATIONAL_REPORT_HEADERS.conduces).toHaveLength(16);
+    expect(OPERATIONAL_REPORT_HEADERS.conduces).toHaveLength(23);
   });
 
   it("el filtro de estado acepta los estados de la lista y «sin firma»; ignora lo demás", () => {
@@ -69,6 +76,27 @@ describe("toConducesCsv", () => {
     // Un conduce anulado no se firma: la columna queda vacía.
     expect(second).toContain("Anulado");
     expect(second.endsWith("\"Anulado\",\"\",\"\"")).toBe(true);
+  });
+});
+
+describe("toConducesCsv: traslado interno", () => {
+  it("exporta ubicaciones, personas y condiciones de salida y de regreso", () => {
+    const csv = toConducesCsv([row({
+      reason: "workshop", from_location: "Patio principal", to_location: "Taller El Rápido", handed_over_by: "Juan Pérez", received_by: "Luis",
+      condition_out: "Rayón en la puerta", return_condition: "Sin rayón", return_received_by: "Ana Gómez", state: "returned"
+    })]);
+    const [header, first = ""] = csv.trim().split(/\r?\n/);
+    const columns = header!.split(",").map((name) => name.replace(/"/g, ""));
+    const cells = first.split("\",\"").map((cell) => cell.replace(/^"|"$/g, ""));
+    const at = (name: string) => cells[columns.indexOf(name)];
+    expect(first).toContain("Taller");
+    expect(at("Ubicación de salida")).toBe("Patio principal");
+    expect(at("Destino")).toBe("Taller El Rápido");
+    expect(at("Entrega")).toBe("Juan Pérez");
+    expect(at("Recibe")).toBe("Luis");
+    expect(at("Condición de salida")).toBe("Rayón en la puerta");
+    expect(at("Condición de regreso")).toBe("Sin rayón");
+    expect(at("Recibió al regreso")).toBe("Ana Gómez");
   });
 });
 
@@ -132,6 +160,7 @@ describe("fetchConducesReport", () => {
       conduce_no: "CD-2026-0001", state: "overdue", vehicle: "STK-1 · Toyota Corolla 2021", vin: "VIN0001",
       customer: "Cliente Uno", order_no: "OV-1", signed: false
     });
+    expect(rows[0]).toMatchObject({ from_location: "", to_location: "", received_by: "", return_received_by: "" });
   });
 
   it("«sin firma» filtra los conduces sin archivo firmado y sin anular", async () => {

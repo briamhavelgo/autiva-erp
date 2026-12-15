@@ -1,20 +1,36 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
+import { yearCloseAccountLabel } from "@/lib/accounting-year-close-options";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { useToastAction } from "@/lib/use-toast-action";
+import { AccountingCloseRequirementsPanel } from "./close-requirements-panel";
+import type { AccountingPeriodClosePreview } from "@/lib/accounting-close-requirements";
 import {
   closeAccountingPeriodAction,
   closeAccountingYearAction,
   createAccountingPeriodAction,
   createCostCenterAction,
   generateFiscalYearPeriodsAction,
+  previewAccountingPeriodCloseAction,
   previewAccountingYearCloseAction,
   reopenAccountingPeriodAction,
   toggleCostCenterAction,
   type YearClosePreview
 } from "../actions";
+
+async function previewPeriodAction(previousState: Parameters<typeof previewAccountingPeriodCloseAction>[0], formData: FormData) {
+  const uiRequestId = Number(formData.get("ui_request_id"));
+  const result = await previewAccountingPeriodCloseAction(previousState, formData);
+  return { ...result, uiRequestId };
+}
+
+async function closePeriodAction(previousState: Parameters<typeof closeAccountingPeriodAction>[0], formData: FormData) {
+  const uiRequestId = Number(formData.get("ui_request_id"));
+  const result = await closeAccountingPeriodAction(previousState, formData);
+  return { ...result, uiRequestId };
+}
 
 interface PeriodRowItem {
   id: string;
@@ -46,37 +62,105 @@ interface CostCenterItem {
 
 export function PeriodsClient({
   periods,
-  equityAccounts,
+  configuredResultAccount,
+  resultAccountOptions,
   costCenters,
   fiscalYearStartMonth,
   baseCurrency,
-  defaultResultAccountId,
   canEdit
 }: {
   periods: PeriodRowItem[];
-  equityAccounts: EquityAccountOption[];
+  configuredResultAccount: EquityAccountOption | null;
+  resultAccountOptions: EquityAccountOption[];
   costCenters: CostCenterItem[];
   fiscalYearStartMonth: number;
   baseCurrency: string;
-  defaultResultAccountId: string | null;
   canEdit: boolean;
 }) {
   const currentYear = new Date().getFullYear();
   const [selectedYear, setSelectedYear] = useState(String(currentYear));
-  const [resultAccountId, setResultAccountId] = useState(defaultResultAccountId ?? equityAccounts[0]?.id ?? "");
+  const [selectedPeriodId, setSelectedPeriodId] = useState(periods.find((period) => period.status === "open")?.id ?? "");
 
   const generateForm = useToastAction(generateFiscalYearPeriodsAction);
   const createPeriodForm = useToastAction(createAccountingPeriodAction);
-  const closePeriodForm = useToastAction(closeAccountingPeriodAction);
+  const closePeriodForm = useToastAction(closePeriodAction);
+  const previewPeriodForm = useToastAction(previewPeriodAction);
   const reopenPeriodForm = useToastAction(reopenAccountingPeriodAction);
-  const previewCloseForm = useToastAction(previewAccountingYearCloseAction);
+  async function previewCloseAction(previousState: Parameters<typeof previewAccountingYearCloseAction>[0], formData: FormData) {
+    const result = await previewAccountingYearCloseAction(previousState, formData);
+    return { ...result, uiRequestId: Number(formData.get("ui_request_id")) };
+  }
+  const previewCloseForm = useToastAction(previewCloseAction);
   const executeCloseForm = useToastAction(closeAccountingYearAction);
   const createCostCenterForm = useToastAction(createCostCenterAction);
   const toggleCostCenterForm = useToastAction(toggleCostCenterAction);
 
-  const preview = !executeCloseForm.state?.success
-    ? ((previewCloseForm.state as { preview?: YearClosePreview }).preview ?? null)
+  const previewRequestId = useRef(0);
+  const executionPreviewRequestId = useRef(0);
+  const monthlyPreviewRequestId = useRef(0);
+
+  useEffect(() => {
+    if (periods.some((period) => period.id === selectedPeriodId && period.status === "open")) return;
+    const nextPeriodId = periods.find((period) => period.status === "open")?.id ?? "";
+    if (nextPeriodId !== selectedPeriodId) {
+      monthlyPreviewRequestId.current += 1;
+      setSelectedPeriodId(nextPeriodId);
+    }
+  }, [periods, selectedPeriodId]);
+
+  const submitPreview = (formData: FormData) => {
+    previewRequestId.current += 1;
+    formData.set("ui_request_id", String(previewRequestId.current));
+    previewCloseForm.submit(formData);
+  };
+  const submitClose = (formData: FormData) => {
+    executionPreviewRequestId.current = previewRequestId.current;
+    executeCloseForm.submit(formData);
+  };
+  const submitMonthlyPreview = (formData: FormData) => {
+    if (closePeriodForm.pending) return;
+    monthlyPreviewRequestId.current += 1;
+    formData.set("ui_request_id", String(monthlyPreviewRequestId.current));
+    previewPeriodForm.submit(formData);
+  };
+  const submitMonthlyClose = (formData: FormData) => {
+    if (closePeriodForm.pending) return;
+    monthlyPreviewRequestId.current += 1;
+    formData.set("ui_request_id", String(monthlyPreviewRequestId.current));
+    closePeriodForm.submit(formData);
+  };
+
+  const previewResponse = previewCloseForm.state as { preview?: YearClosePreview; uiRequestId?: number };
+  const previewIsFreshAfterExecution = previewResponse.uiRequestId !== undefined
+    && previewResponse.uiRequestId > executionPreviewRequestId.current
+    && previewResponse.uiRequestId === previewRequestId.current
+    && Boolean(previewCloseForm.state?.success && previewResponse.preview);
+  const previewCanFollowExecution = (!executeCloseForm.state?.success && !executeCloseForm.state?.error)
+    || previewIsFreshAfterExecution;
+  const preview = previewCanFollowExecution && previewCloseForm.state?.success
+    ? (previewResponse.preview ?? null)
     : null;
+  const previewMatchesSelectedYear = preview !== null && String(preview.fiscal_year) === selectedYear;
+  const executionError = previewIsFreshAfterExecution ? null : executeCloseForm.state?.error;
+  const resultAccountLabel = preview
+    ? `Cuenta de la vista previa: ${yearCloseAccountLabel(resultAccountOptions, preview.result_account_id) ?? "sin cuenta válida"}`
+    : `Cuenta configurada: ${configuredResultAccount ? `${configuredResultAccount.code} · ${configuredResultAccount.name}` : "sin cuenta válida; configura una en Contabilidad → Configuración"}`;
+  const selectedPeriod = periods.find((period) => period.id === selectedPeriodId && period.status === "open");
+  const monthlyPreviewResult = previewPeriodForm.state as {
+    preview?: AccountingPeriodClosePreview;
+    error?: string;
+    success?: string;
+    uiRequestId?: number;
+  };
+  const monthlyCloseResult = closePeriodForm.state as { error?: string; uiRequestId?: number };
+  const monthlyPreview = monthlyPreviewResult.uiRequestId === monthlyPreviewRequestId.current
+    && monthlyPreviewResult.success
+    && selectedPeriod
+    && monthlyPreviewResult.preview?.period_id === selectedPeriodId
+    ? monthlyPreviewResult.preview
+    : null;
+  const monthlyCanClose = Boolean(monthlyPreview?.can_close)
+    && !monthlyPreview?.requirements.some((requirement) => requirement.status === "blocking");
 
   return (
     <div className="space-y-6">
@@ -149,11 +233,7 @@ export function PeriodsClient({
                     </div>
                     {canEdit ? (
                       period.status === "open" ? (
-                        <form action={closePeriodForm.submit} className="flex items-center gap-2">
-                          <input type="hidden" name="period_id" value={period.id} />
-                          <Input name="reason" placeholder="Motivo de cierre" required className="h-8 w-44" />
-                          <Button type="submit" size="sm" variant="outline" disabled={closePeriodForm.pending}>Cerrar</Button>
-                        </form>
+                        null
                       ) : (
                         <form action={reopenPeriodForm.submit} className="flex items-center gap-2">
                           <input type="hidden" name="period_id" value={period.id} />
@@ -179,28 +259,81 @@ export function PeriodsClient({
 
       <Card>
         <CardHeader>
+          <CardTitle id="monthly-close">Cierre mensual</CardTitle>
+          <p className="text-xs text-muted-foreground">Consulta los requisitos del período antes de solicitar el cierre.</p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {canEdit ? (
+            <>
+              <form action={submitMonthlyPreview} className="flex flex-wrap items-end gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="monthly-close-period">Período abierto</Label>
+                  <select
+                    id="monthly-close-period"
+                    name="period_id"
+                    value={selectedPeriodId}
+                    onChange={(event) => {
+                      if (closePeriodForm.pending) return;
+                      monthlyPreviewRequestId.current += 1;
+                      setSelectedPeriodId(event.target.value);
+                    }}
+                    disabled={closePeriodForm.pending}
+                    required
+                    className="h-9 rounded-md border bg-background px-3 text-sm"
+                  >
+                    {periods.filter((period) => period.status === "open").map((period) => (
+                      <option key={period.id} value={period.id}>{period.name} · {period.starts_on} – {period.ends_on}</option>
+                    ))}
+                  </select>
+                </div>
+                <Button type="submit" size="sm" variant="outline" disabled={previewPeriodForm.pending || closePeriodForm.pending || !selectedPeriodId}>Vista previa mensual</Button>
+              </form>
+              {monthlyPreview ? (
+                <div className="space-y-3 rounded-lg border p-4 text-sm">
+                  <p>{monthlyPreview.period_name} ({fmtDate(monthlyPreview.starts_on)} – {fmtDate(monthlyPreview.ends_on)})</p>
+                  <Badge variant={monthlyCanClose ? "default" : "destructive"}>{monthlyCanClose ? "Listo para cerrar" : "Con bloqueos"}</Badge>
+                  <AccountingCloseRequirementsPanel requirements={monthlyPreview.requirements} />
+                  {monthlyCanClose && selectedPeriod ? (
+                    <form action={submitMonthlyClose} className="flex items-center gap-2 border-t pt-3">
+                      <input type="hidden" name="period_id" value={selectedPeriod.id} />
+                      <Label htmlFor="monthly-close-reason">Motivo de cierre</Label>
+                      <Input id="monthly-close-reason" name="reason" placeholder="Cierre mensual" required className="h-8 w-44" />
+                      <Button type="submit" size="sm" variant="outline" disabled={closePeriodForm.pending}>Cerrar período</Button>
+                    </form>
+                  ) : null}
+                </div>
+              ) : null}
+              {monthlyPreviewResult.uiRequestId === monthlyPreviewRequestId.current && monthlyPreviewResult.error
+                ? <p role="alert" className="text-sm text-destructive">{monthlyPreviewResult.error}</p>
+                : null}
+              {monthlyCloseResult.uiRequestId === monthlyPreviewRequestId.current && monthlyCloseResult.error
+                ? <p role="alert" className="text-sm text-destructive">
+                    {monthlyCloseResult.error} Genera una nueva vista previa para volver a intentar.
+                  </p>
+                : null}
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">Tu rol solo permite consultar los períodos; el cierre mensual lo ejecuta finanzas.</p>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <CardTitle>Cierre anual en moneda base ({baseCurrency})</CardTitle>
           <p className="text-xs text-muted-foreground">Previsualiza el asiento de cierre de ingresos, costos y gastos hacia patrimonio antes de contabilizarlo.</p>
         </CardHeader>
         <CardContent className="space-y-4">
           {canEdit ? (
-            <form action={previewCloseForm.submit} className="flex flex-wrap items-end gap-3">
+            <form action={submitPreview} className="flex flex-wrap items-end gap-3">
               <div className="space-y-1">
                 <Label htmlFor="close-year">Año fiscal</Label>
                 <Input id="close-year" name="fiscal_year" type="number" min={2000} max={2099} value={selectedYear} onChange={(e) => setSelectedYear(e.target.value)} required />
               </div>
-              <div className="min-w-64 space-y-1">
-                <Label htmlFor="close-result-account">Cuenta de resultado acumulado (Patrimonio)</Label>
-                <Select name="result_account_id" value={resultAccountId} onValueChange={setResultAccountId}>
-                  <SelectTrigger id="close-result-account"><SelectValue placeholder="Selecciona cuenta" /></SelectTrigger>
-                  <SelectContent>
-                    {equityAccounts.map((acc) => (
-                      <SelectItem key={acc.id} value={acc.id}>{acc.code} · {acc.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <Button type="submit" size="sm" variant="outline" disabled={previewCloseForm.pending || !resultAccountId}>Vista previa</Button>
+              <p className="text-sm text-muted-foreground">
+                {resultAccountLabel}
+              </p>
+              <Button type="submit" size="sm" variant="outline" disabled={previewCloseForm.pending}>Vista previa</Button>
             </form>
           ) : (
             <p className="text-sm text-muted-foreground">Tu rol solo permite consultar los períodos; el cierre anual lo ejecuta finanzas.</p>
@@ -229,7 +362,7 @@ export function PeriodsClient({
                   </tr>
                 </thead>
                 <tbody>
-                  {preview.lines.map((line, index) => (
+                  {(preview.lines ?? []).map((line, index) => (
                     <tr key={`${line.account_id}-${index}`} className="border-b">
                       <td className="p-1.5">{line.code} · {line.name}</td>
                       <td className="p-1.5">{line.memo}</td>
@@ -239,10 +372,13 @@ export function PeriodsClient({
                   ))}
                 </tbody>
               </table>
-              {canEdit && preview.can_close ? (
-                <form action={executeCloseForm.submit} className="flex flex-wrap items-end gap-3 border-t pt-3">
+              {preview.can_close && !previewMatchesSelectedYear ? (
+                <p className="border-t pt-3 text-xs text-destructive">Genera una nueva vista previa antes de continuar: el año o la cuenta configurada cambiaron.</p>
+              ) : null}
+              {canEdit && preview.can_close && previewMatchesSelectedYear && preview.result_account_id ? (
+                <form action={submitClose} className="flex flex-wrap items-end gap-3 border-t pt-3">
                   <input type="hidden" name="fiscal_year" value={preview.fiscal_year} />
-                  <input type="hidden" name="result_account_id" value={resultAccountId} />
+                  <input type="hidden" name="expected_result_account_id" value={preview.result_account_id} />
                   <div className="min-w-64 space-y-1">
                     <Label htmlFor="year-close-reason">Motivo del cierre anual</Label>
                     <Input id="year-close-reason" name="reason" placeholder="Cierre definitivo del ejercicio" required />
@@ -255,6 +391,11 @@ export function PeriodsClient({
                 </form>
               ) : null}
             </div>
+          ) : null}
+          {executionError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {executionError} Genera una nueva vista previa para volver a intentarlo.
+            </p>
           ) : null}
         </CardContent>
       </Card>

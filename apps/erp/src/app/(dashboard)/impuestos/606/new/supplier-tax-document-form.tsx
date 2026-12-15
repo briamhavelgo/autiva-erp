@@ -370,8 +370,8 @@ export function SupplierTaxDocumentForm({
                         </Select>
                       </div>
                       <div className="grid gap-2 md:col-span-2">
-                        <HelpLabel htmlFor="pay-reference" help="Número del cheque o de la transferencia.">Nº de cheque o referencia</HelpLabel>
-                        <Input id="pay-reference" name="pay_reference" maxLength={80} autoComplete="off" />
+                        <HelpLabel htmlFor="pay-reference" help={payMethod === "check" ? "Número del cheque: obligatorio y único por cuenta bancaria." : "Número de la operación (opcional)."}>{payMethod === "check" ? "N.º de cheque *" : "Referencia"}</HelpLabel>
+                        <Input id="pay-reference" name="pay_reference" maxLength={80} autoComplete="off" required={payMethod === "check"} />
                       </div>
                     </>
                   )}
