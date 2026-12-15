@@ -6,11 +6,23 @@ export { MAX_CLAIM_ATTACHMENT_BYTES as MAX_CUSTOMER_ATTACHMENT_BYTES } from "@/l
 
 export const CUSTOMER_ATTACHMENT_BUCKET = "customer-documents";
 
-export const CUSTOMER_ATTACHMENT_KINDS = ["identity", "authorization", "other"] as const;
+export const CUSTOMER_ATTACHMENT_KINDS = [
+  "identity",
+  "address_proof",
+  "company_registry",
+  "power_of_attorney",
+  "funds_origin",
+  "authorization",
+  "other"
+] as const;
 export type CustomerAttachmentKind = (typeof CUSTOMER_ATTACHMENT_KINDS)[number];
 
 export const CUSTOMER_ATTACHMENT_KIND_LABELS: Record<CustomerAttachmentKind, string> = {
   identity: "Documento de identidad",
+  address_proof: "Comprobante de domicilio (recibo de servicio)",
+  company_registry: "Registro Mercantil o documento de constitución",
+  power_of_attorney: "Poder de representación",
+  funds_origin: "Soporte del origen de los fondos",
   authorization: "Autorización",
   other: "Otro documento"
 };

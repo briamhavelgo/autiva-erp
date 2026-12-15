@@ -9,6 +9,7 @@ import { canEditModule, canViewModule } from "@/lib/permissions";
 import { CLAIM_CATEGORY_LABELS, CLAIM_STATUS_LABELS, CLAIM_STATUS_VARIANTS } from "@/lib/claims";
 import { StatusBadge } from "@/components/status-badge";
 import { CustomerAttachmentsSection } from "@/components/customer-attachments-section";
+import { KycSummaryCard } from "@/components/kyc-summary-card";
 import { VerifyDocumentsForm } from "./verify-documents-form";
 import { CustomerActions } from "./customer-actions";
 import { PostSaleForm } from "./post-sale-form";
@@ -215,6 +216,10 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
             </div>
           </CardContent>
         </Card>
+      ) : null}
+
+      {session.profile.dealer_id ? (
+        <KycSummaryCard customerId={customer.id} dealerId={session.profile.dealer_id} role={session.profile.role} />
       ) : null}
 
       <CustomerAttachmentsSection customerId={customer.id} role={session.profile.role} />
