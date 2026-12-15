@@ -66,6 +66,7 @@ import {
   cloneJournalEntryAction,
   deleteJournalEntryAction,
   postJournalEntryAction,
+  previewAccountingPeriodCloseAction,
   previewAccountingYearCloseAction,
   closeAccountingYearAction,
   recoverFailedAccountingEventsAction,
@@ -607,6 +608,52 @@ describe("accounting actions", () => {
     const result = await closeAccountingPeriodAction({}, form({ period_id: "period-1", reason: "Cierre mensual" }));
     expect(result).toEqual({ success: "Período cerrado" });
     expect(mocks.rpc).toHaveBeenCalledWith("close_accounting_period", { p_period_id: "period-1", p_reason: "Cierre mensual" });
+  });
+
+  it("previsualiza requisitos mensuales solo para actor finance activo y período seleccionado", async () => {
+    const periodId = "e6111111-1111-4111-8111-000000000201";
+    mocks.adminFrom.mockImplementation((table: string) =>
+      table === "profiles"
+        ? tableMock(() => ({ data: { dealer_id: "e6111111-1111-4111-8111-000000000001", is_active: true }, error: null }))
+        : tableMock(() => ({ data: null, error: null }))
+    );
+    const preview = { period_id: periodId, can_close: false, requirements: [] };
+    mocks.rpc.mockResolvedValue({ data: preview, error: null });
+
+    const result = await previewAccountingPeriodCloseAction({}, form({ period_id: periodId }));
+
+    expect(result).toEqual({ success: "Vista previa del cierre mensual calculada", preview });
+    expect(mocks.adminFrom).toHaveBeenCalledWith("profiles");
+    expect(mocks.rpc).toHaveBeenCalledWith("preview_accounting_period_close", { p_period_id: periodId });
+  });
+
+  it("no consulta requisitos mensuales sin permiso o sin período seleccionado", async () => {
+    mocks.permissionAllowed = false;
+    await expect(previewAccountingPeriodCloseAction({}, form({ period_id: "period-1" })))
+      .resolves.toEqual({ error: "Acceso denegado. No tienes permisos para este módulo." });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+
+    mocks.permissionAllowed = true;
+    mocks.adminFrom.mockImplementation((table: string) =>
+      table === "profiles"
+        ? tableMock(() => ({ data: { dealer_id: "e6111111-1111-4111-8111-000000000001", is_active: true }, error: null }))
+        : tableMock(() => ({ data: null, error: null }))
+    );
+    await expect(previewAccountingPeriodCloseAction({}, form()))
+      .resolves.toEqual({ error: "Período no encontrado" });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("rechaza previsualizar si el actor no está activo en el dealer de la sesión", async () => {
+    mocks.adminFrom.mockImplementation(() => tableMock(() => ({
+      data: { dealer_id: "e6111111-1111-4111-8111-000000000002", is_active: true },
+      error: null
+    })));
+
+    const result = await previewAccountingPeriodCloseAction({}, form({ period_id: "e6111111-1111-4111-8111-000000000201" }));
+
+    expect(result).toEqual({ error: "Tu usuario no está activo en este concesionario." });
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
   it("reabre un período con motivo", async () => {

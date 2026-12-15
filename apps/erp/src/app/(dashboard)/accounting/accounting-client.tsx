@@ -14,7 +14,6 @@ import { isFinanceMovementSource } from "@/lib/journal-source";
 import { EVENT_SOURCE_LABELS, EVENT_TYPE_LABELS, eventSourceLabel, retryFailedEventsLabel } from "@/lib/accounting-recovery";
 import { rolesForEventType } from "@/lib/accounting-posting";
 import {
-  closeAccountingPeriodAction,
   cloneAccountingAccountAction,
   createAccountingAccountAction,
   createAccountingPeriodAction,
@@ -374,7 +373,6 @@ function EntryRow({ entry, today, accounts, reasons, canEdit }: { entry: Journal
 }
 
 function PeriodRow({ period, canEdit }: { period: { id: string; name: string; starts_on: string; ends_on: string; status: string }; canEdit: boolean }) {
-  const close = useToastAction(closeAccountingPeriodAction);
   const reopen = useToastAction(reopenAccountingPeriodAction);
   const isOpen = period.status === "open";
 
@@ -385,13 +383,17 @@ function PeriodRow({ period, canEdit }: { period: { id: string; name: string; st
         <Badge variant={isOpen ? "default" : "outline"}>{isOpen ? "Abierto" : "Cerrado"}</Badge>
       </div>
       {canEdit ? (
-        <form action={isOpen ? close.submit : reopen.submit} className="flex flex-wrap items-end gap-2">
-          <input type="hidden" name="period_id" value={period.id} />
-          <Input name="reason" className="h-8 max-w-sm" placeholder={isOpen ? "Motivo de cierre" : "Motivo de reapertura"} required />
-          <Button type="submit" size="sm" variant="outline" disabled={close.pending || reopen.pending}>
-            {isOpen ? "Cerrar período" : "Reabrir período"}
-          </Button>
-        </form>
+        isOpen ? (
+          <Link href="/accounting/periods#monthly-close" className="text-sm underline underline-offset-4">
+            Revisar requisitos de cierre
+          </Link>
+        ) : (
+          <form action={reopen.submit} className="flex flex-wrap items-end gap-2">
+            <input type="hidden" name="period_id" value={period.id} />
+            <Input name="reason" className="h-8 max-w-sm" placeholder="Motivo de reapertura" required />
+            <Button type="submit" size="sm" variant="outline" disabled={reopen.pending}>Reabrir período</Button>
+          </form>
+        )
       ) : null}
     </li>
   );
