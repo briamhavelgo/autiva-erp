@@ -8013,8 +8013,34 @@ export type Database = {
           },
         ]
       }
+      bank_charge_type_accounts: {
+        Row: {
+          accounting_account_id: string
+          charge_type: string
+          dealer_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          accounting_account_id: string
+          charge_type: string
+          dealer_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          accounting_account_id?: string
+          charge_type?: string
+          dealer_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       transactions: {
         Row: {
+          bank_charge_type: string | null
+          linked_transaction_id: string | null
           concept_id: string | null
           concept_name: string | null
           counterparty_account_id: string | null
@@ -8050,6 +8076,8 @@ export type Database = {
           voided_by: string | null
         }
         Insert: {
+          bank_charge_type?: string | null
+          linked_transaction_id?: string | null
           concept_id?: string | null
           concept_name?: string | null
           counterparty_account_id?: string | null

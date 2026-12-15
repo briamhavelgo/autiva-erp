@@ -862,6 +862,19 @@ export function FinanceClient({
                           <HelpLabel htmlFor="tx-ncf" help="NCF opcional del comprobante emitido o recibido del banco.">NCF (opcional)</HelpLabel>
                           <Input id="tx-ncf" name="ncf" placeholder="Ej. B0100000001" maxLength={30} />
                         </div>
+                        {movementDocumentKind === "bank_charge" ? (
+                          <div className="col-span-2 grid gap-2">
+                            <HelpLabel htmlFor="tx-charge-type" help="Clasifica el cargo bancario para asignarle su cuenta contable y verlo separado en el listado.">Tipo de cargo bancario</HelpLabel>
+                            <Select name="bank_charge_type" defaultValue="tax_015">
+                              <SelectTrigger id="tx-charge-type"><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="tax_015">Impuesto 0.15 %</SelectItem>
+                                <SelectItem value="bank_fee">Comisión bancaria</SelectItem>
+                                <SelectItem value="other_charge">Otro cargo</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        ) : null}
                       </div>
                     ) : <input type="hidden" name="document_kind" value="standard" />}
                     <div className="grid grid-cols-2 gap-3">
@@ -975,6 +988,9 @@ export function FinanceClient({
                 </Button>
                 <Button asChild variant="outline" size="sm">
                   <Link href="/finance/documents">Cheques y transferencias</Link>
+                </Button>
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/finance/charges">Cargos bancarios</Link>
                 </Button>
               </div>
             </RoleGate>

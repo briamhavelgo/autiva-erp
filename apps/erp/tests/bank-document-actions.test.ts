@@ -60,7 +60,7 @@ describe("cheques y transferencias", () => {
       source: "bank:bank-1", type: "expense", document_kind: "check", amount: "1500",
       document_number: " 1001 ", counterparty: "Proveedor", date: "2026-12-08"
     }));
-    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(result).toMatchObject({ success: "Movimiento registrado" });
     expect(inserted).toMatchObject({
       bank_account_id: "bank-1", cash_box_id: null, type: "expense", document_kind: "check",
       document_number: "1001", counterparty: "Proveedor", origin_type: "manual"
@@ -84,7 +84,7 @@ describe("cheques y transferencias", () => {
       error: "Indica la tasa DOP por USD: el asiento de un movimiento en dólares se convierte a pesos con ella."
     });
     expect(inserted).toBeNull();
-    expect(await createTransactionAction({}, form({ ...base, exchange_rate: "60.5" }))).toEqual({ success: "Movimiento registrado" });
+    expect(await createTransactionAction({}, form({ ...base, exchange_rate: "60.5" }))).toMatchObject({ success: "Movimiento registrado" });
     expect(inserted).toMatchObject({ currency: "USD", exchange_rate: 60.5, document_kind: "check", document_number: "2001" });
   });
 
