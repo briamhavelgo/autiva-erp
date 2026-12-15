@@ -8037,6 +8037,45 @@ export type Database = {
         }
         Relationships: []
       }
+      transaction_attachments: {
+        Row: {
+          content_type: string
+          created_at: string
+          dealer_id: string
+          description: string | null
+          file_name: string
+          file_path: string
+          id: string
+          size_bytes: number
+          transaction_id: string
+          uploaded_by: string | null
+        }
+        Insert: {
+          content_type: string
+          created_at?: string
+          dealer_id: string
+          description?: string | null
+          file_name: string
+          file_path: string
+          id?: string
+          size_bytes: number
+          transaction_id: string
+          uploaded_by?: string | null
+        }
+        Update: {
+          content_type?: string
+          created_at?: string
+          dealer_id?: string
+          description?: string | null
+          file_name?: string
+          file_path?: string
+          id?: string
+          size_bytes?: number
+          transaction_id?: string
+          uploaded_by?: string | null
+        }
+        Relationships: []
+      }
       transactions: {
         Row: {
           bank_charge_type: string | null

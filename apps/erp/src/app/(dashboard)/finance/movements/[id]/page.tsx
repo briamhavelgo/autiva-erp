@@ -13,7 +13,8 @@ import {
   summarizeMovementOrigin,
   type MovementOriginRow
 } from "@/lib/movement-origin";
-import { canViewModule } from "@/lib/permissions";
+import { canEditModule, canViewModule } from "@/lib/permissions";
+import { TransactionAttachmentsPanel } from "@/components/transaction-attachments-panel";
 
 const KIND_LABELS: Record<string, string> = {
   bank_charge: "Cargo bancario",
@@ -146,6 +147,13 @@ export default async function FinanceMovementDetailPage({
     }),
     ...(fiscalPaymentRows ?? []).map((row) => ({ sourceType: "supplier_tax_payment", sourceId: row.id }))
   ];
+
+  const { data: attachments } = await supabase
+    .from("transaction_attachments")
+    .select("id, file_name, content_type, size_bytes, description, created_at")
+    .eq("dealer_id", dealerId)
+    .eq("transaction_id", movement.id)
+    .order("created_at", { ascending: false });
 
   return (
     <div className="space-y-6">
@@ -303,6 +311,12 @@ export default async function FinanceMovementDetailPage({
           </CardContent>
         </Card>
       )}
+
+      <TransactionAttachmentsPanel
+        transactionId={movement.id}
+        attachments={attachments ?? []}
+        canEdit={canEditModule(session.profile.role, "finance")}
+      />
     </div>
   );
 }
