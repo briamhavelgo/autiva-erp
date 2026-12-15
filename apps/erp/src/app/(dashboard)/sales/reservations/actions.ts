@@ -12,6 +12,7 @@ import { claimAttachmentPath, safeClaimFileName, validateClaimAttachment, valida
 import {
   alliedDealerSchema, cancelReservationSchema, expiryDateError, extendReservationSchema, reservationErrorMessage, reservationSchema
 } from "@/lib/vehicle-reservations";
+import { fetchOpenExits, openExitNotice } from "@/lib/vehicle-out";
 import type { ActionResult } from "@/lib/use-toast-action";
 
 const DEPOSIT_BUCKET = "reservation-deposits";
@@ -132,7 +133,10 @@ export const createReservationAction = withPermission("sales", async (formData, 
     dealerId
   });
   revalidateReservations();
-  return { success: "Reserva registrada" };
+  // Aviso, no bloqueo: un vehículo con conduce abierto (taller, prueba de manejo...) se puede reservar.
+  const { byVehicle } = await fetchOpenExits(supabase, dealerId, [parsed.data.vehicle_id]);
+  const openExit = byVehicle.get(parsed.data.vehicle_id);
+  return openExit ? { success: "Reserva registrada", warning: openExitNotice(openExit) } : { success: "Reserva registrada" };
 });
 
 export const extendReservationAction = withPermission("sales", async (formData, dealerId): Promise<ActionResult> => {

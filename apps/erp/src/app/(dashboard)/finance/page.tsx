@@ -4,20 +4,24 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
 import { CXC_STRICT_MAX_ROWS, FINANCE_LIST_CAP, readCappedRows, readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 import { installmentSettlement } from "@/lib/receivable-installments";
+import { summarizeMovementOrigin, type MovementOriginRow } from "@/lib/movement-origin";
 import { FinanceClient } from "./finance-client";
 import type { PayablePaymentRow } from "./finance-forms";
 import type { AdvancePayableOption, SupplierAdvanceRow } from "./supplier-advances-section";
 import type { SupplierCreditNoteRow } from "./supplier-credit-notes-section";
 import { advanceAvailable, advanceStatus, fetchAllPages } from "@/lib/supplier-advance";
 import { creditNoteStatus } from "@/lib/supplier-credit-note";
+import { documentsForPayable } from "@/lib/supplier-payment";
+import { financeTabFromParam, summarizeOpenPayablesBySupplier } from "@/lib/supplier-open-payables";
 import type { PayableBatchOption } from "./finance-forms";
 
-export default async function FinancePage() {
+export default async function FinancePage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
+  const params = (await searchParams) ?? {};
   const session = await requireActiveDealer();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: accounts }, { data: txns, truncated: txnsTruncated }, { data: boxes }, { data: receivables, truncated: receivablesTruncated }, { data: payables, truncated: payablesTruncated }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: accountingAccounts }, { data: payablePayments }, { data: paymentEvents }, { data: concepts }, { data: payableSettlementTotals, error: payableSettlementTotalsError }, { data: openSupplierPayables }, { data: paymentBatches }, { count: pendingPaymentRequestsCount }] = await Promise.all([
+  const [{ data: accounts }, { data: txns, truncated: txnsTruncated }, { data: boxes }, { data: receivables, truncated: receivablesTruncated }, { data: payables, truncated: payablesTruncated }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: accountingAccounts }, { data: payablePayments }, { data: paymentEvents }, { data: concepts }, { data: payableSettlementTotals, error: payableSettlementTotalsError }, { data: openSupplierPayables }, { data: paymentBatches }, { count: pendingPaymentRequestsCount }, { count: activeConceptApprovers }] = await Promise.all([
     supabase.from("bank_accounts").select("*").order("name"),
     readCappedRows((from, to) => supabase.from("transactions").select("*, bank_accounts(name), cash_boxes(name)").order("created_at", { ascending: false }).order("id").range(from, to), FINANCE_LIST_CAP),
     supabase.from("cash_boxes").select("*, branches(name)").order("name"),
@@ -35,7 +39,8 @@ export default async function FinancePage() {
     supabase.rpc("get_payable_settlement_totals"),
     supabase.from("payables").select("id, description, amount, currency, due_date, supplier_id, supplier_tax_document_id, suppliers(name)").eq("status", "open").not("supplier_id", "is", null).order("due_date", { ascending: true, nullsFirst: false }).limit(500),
     supabase.from("supplier_payment_batches").select("id, total_amount").eq("record_status", "active").order("created_at", { ascending: false }).limit(1000),
-    supabase.from("payment_requests").select("id", { count: "exact", head: true }).eq("dealer_id", dealerId).in("status", ["requested", "validated"])
+    supabase.from("payment_requests").select("id", { count: "exact", head: true }).eq("dealer_id", dealerId).in("status", ["requested", "validated"]),
+    supabase.from("transaction_concept_approvers").select("id", { count: "exact", head: true }).eq("dealer_id", dealerId).eq("is_active", true)
   ]);
 
   // Todas las cuotas de las cuentas visibles, en modo estricto: un fallo o truncamiento no debe mostrar saldos parciales.
@@ -192,6 +197,21 @@ export default async function FinancePage() {
     : { data: [] };
   const postedSourceKeys = new Set((postedEntries ?? []).map((entry) => `${entry.source_type}:${entry.source_id}`));
   const conceptAccountById = new Map((concepts ?? []).map((concept) => [concept.id, concept.account_id]));
+  // Documento que creó cada movimiento automático (pago, anticipo, vale…). Si la consulta falla, la lista
+  // sigue mostrando «Automático»: el origen es información, no condición para ver los movimientos.
+  const automaticIds = (txns ?? []).flatMap((transaction) => transaction.origin_type === "automatic" ? [transaction.id] : []);
+  const originRows = (await Promise.all(splitIntoChunks(automaticIds, 150).map(async (idChunk) => {
+    const { data } = await supabase
+      .from("transaction_origins")
+      .select("transaction_id, origin_kind, origin_id, payable_id, receivable_id, sale_order_id, vehicle_id")
+      .eq("dealer_id", dealerId)
+      .in("transaction_id", idChunk);
+    return data ?? [];
+  }))).flat();
+  const originsByTransaction = new Map<string, MovementOriginRow[]>();
+  for (const row of originRows) {
+    originsByTransaction.set(row.transaction_id, [...(originsByTransaction.get(row.transaction_id) ?? []), row]);
+  }
 
   const costCenterOptions = costCenters ?? [];
   const supplierOptions = (suppliers ?? []).map((s) => ({ id: s.id, name: s.name }));
@@ -227,6 +247,11 @@ export default async function FinancePage() {
     status: payable.status,
     remaining: Math.max(Number(payable.amount) - (paidByPayable.get(payable.id) ?? 0), 0)
   }));
+  // Una factura 606 con cuenta por pagar propia solo se paga desde ella: no se ofrece en las demás cuentas (la base lo exige).
+  const documentIdsWithOwnPayable = new Set<string>();
+  for (const payable of [...(payables ?? []), ...(openSupplierPayables ?? [])]) {
+    if (payable.supplier_tax_document_id) documentIdsWithOwnPayable.add(payable.supplier_tax_document_id);
+  }
   const today = new Date().toISOString().slice(0, 10);
   const batchPayables: PayableBatchOption[] = (openSupplierPayables ?? []).flatMap((p) => {
     const remaining = Math.round((Number(p.amount) - (paidByPayable.get(p.id) ?? 0)) * 100) / 100;
@@ -240,7 +265,7 @@ export default async function FinancePage() {
       remaining,
       due_date: p.due_date,
       linked_document_id: p.supplier_tax_document_id,
-      taxDocuments: (taxDocuments ?? []).filter((document) => document.supplier_id === p.supplier_id && document.currency === p.currency).map((document) => ({ id: document.id, ncf: document.ncf, currency: document.currency, exchange_rate: Number(document.exchange_rate) }))
+      taxDocuments: documentsForPayable(taxDocuments ?? [], p, documentIdsWithOwnPayable).map((document) => ({ id: document.id, ncf: document.ncf, currency: document.currency, exchange_rate: Number(document.exchange_rate) }))
     }];
   });
   const openBoxes = (boxes ?? []).filter((b) => b.is_active && b.open_at && !b.closed_at);
@@ -275,6 +300,13 @@ export default async function FinancePage() {
           direction: concept.direction as "entrada" | "salida"
         }))}
         txns={(txns ?? []).map((t) => ({
+          origin: summarizeMovementOrigin({
+            originType: t.origin_type,
+            transferGroupId: t.transfer_group_id,
+            saleOrderId: t.sale_order_id,
+            category: t.category,
+            origins: originsByTransaction.get(t.id) ?? []
+          }),
           id: t.id,
           date: t.date,
           created_at: t.created_at,
@@ -364,7 +396,7 @@ export default async function FinancePage() {
             status: p.status,
             payment_id: randomUUID(),
             supplier_tax_document_id: p.supplier_tax_document_id,
-            taxDocuments: (taxDocuments ?? []).filter((document) => p.supplier_id !== null && document.supplier_id === p.supplier_id && document.currency === p.currency).map((document) => ({ id: document.id, ncf: document.ncf, currency: document.currency, exchange_rate: Number(document.exchange_rate) })),
+            taxDocuments: documentsForPayable(taxDocuments ?? [], p, documentIdsWithOwnPayable).map((document) => ({ id: document.id, ncf: document.ncf, currency: document.currency, exchange_rate: Number(document.exchange_rate) })),
             today
           };
         })}
@@ -378,6 +410,8 @@ export default async function FinancePage() {
         batchActorId={session.user.id}
         costCenters={costCenterOptions}
         supplierOptions={supplierOptions}
+        supplierPayables={summarizeOpenPayablesBySupplier(supplierOptions, openSupplierPayables ?? [], paidByPayable)}
+        initialTab={financeTabFromParam(params.tab)}
         branches={(branches ?? []).map((b) => ({ id: b.id, name: b.name, is_main: b.is_main }))}
         cashBoxOptions={cashBoxOptions}
         bankAccountOptions={bankAccountOptions}
@@ -385,6 +419,7 @@ export default async function FinancePage() {
         truncated={{ transactions: txnsTruncated, receivables: receivablesTruncated, payables: payablesTruncated }}
         listCap={FINANCE_LIST_CAP}
         pendingPaymentRequestsCount={pendingPaymentRequestsCount ?? 0}
+        hasConceptApprover={(activeConceptApprovers ?? 0) > 0}
         today={today}
       />
     </div>

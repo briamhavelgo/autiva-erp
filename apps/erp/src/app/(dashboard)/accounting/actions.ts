@@ -2,6 +2,7 @@
 
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import type { AccountingCloseRequirement, AccountingPeriodClosePreview } from "@/lib/accounting-close-requirements";
 import { createSupabaseServerClient, type Json } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
@@ -435,6 +436,23 @@ export const closeAccountingPeriodAction = withPermission("finance", async (form
   return { success: "Período cerrado" };
 });
 
+export const previewAccountingPeriodCloseAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  if (!(await isActiveDealerActor(userId, dealerId))) {
+    return { error: "Tu usuario no está activo en este concesionario." };
+  }
+  const periodId = String(formData.get("period_id") ?? "");
+  if (!periodId) return { error: "Período no encontrado" };
+
+  const { data, error } = await (await createSupabaseServerClient())
+    .rpc("preview_accounting_period_close", { p_period_id: periodId });
+  if (error) return { error: error.message };
+
+  return {
+    success: "Vista previa del cierre mensual calculada",
+    preview: data as unknown as AccountingPeriodClosePreview
+  };
+});
+
 export const reopenAccountingPeriodAction = withPermission("finance", async (formData: FormData, _dealerId: string) => {
   const periodId = String(formData.get("period_id") ?? "");
   const reason = String(formData.get("reason") ?? "").trim();
@@ -471,6 +489,7 @@ export const generateFiscalYearPeriodsAction = withPermission("finance", async (
 });
 
 export interface YearClosePreview {
+  result_account_id?: string | null;
   fiscal_year: number;
   starts_on: string;
   ends_on: string;
@@ -485,49 +504,80 @@ export interface YearClosePreview {
   existing_close_entry_id: string | null;
   can_close: boolean;
   blocking_reasons: string[];
-  lines: Array<{
+  requirements?: AccountingCloseRequirement[];
+  period_closures?: AccountingPeriodClosePreview[];
+  lines?: Array<{
     account_id: string;
     code: string;
     name: string;
     debit: number;
     credit: number;
     memo: string;
-  }>;
+  }> | null;
 }
 
-export const previewAccountingYearCloseAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+async function isActiveDealerActor(userId: string, dealerId: string): Promise<boolean> {
+  const { data } = await createSupabaseAdminClient()
+    .from("profiles")
+    .select("dealer_id, is_active")
+    .eq("id", userId)
+    .maybeSingle();
+  return data?.is_active === true && data.dealer_id === dealerId;
+}
+
+export const previewAccountingYearCloseAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  if (!(await isActiveDealerActor(userId, dealerId))) {
+    return { error: "Tu usuario no está activo en este concesionario." };
+  }
   const fiscalYear = Number.parseInt(String(formData.get("fiscal_year") ?? ""), 10);
-  const resultAccountId = String(formData.get("result_account_id") ?? "").trim();
   if (!Number.isInteger(fiscalYear) || fiscalYear < 2000 || fiscalYear > 9999) {
     return { error: "Año fiscal inválido" };
   }
-  if (!resultAccountId) return { error: "Selecciona una cuenta de resultado acumulado" };
+  const closeOpenPeriods = formData.get("close_open_periods") === "true" || formData.get("close_open_periods") === "on";
+  const expectedResultAccountRaw = String(formData.get("expected_result_account_id") ?? "").trim();
+  const expectedResultAccountId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(expectedResultAccountRaw)
+    ? expectedResultAccountRaw
+    : null;
 
-  const { data, error } = await createSupabaseAdminClient().rpc("preview_accounting_year_close", {
-    p_dealer_id: dealerId,
-    p_fiscal_year: fiscalYear,
-    p_result_account_id: resultAccountId
-  });
+  const { data, error } = await createSupabaseAdminClient().rpc(
+    "preview_accounting_year_close",
+    closeOpenPeriods || expectedResultAccountId
+      ? {
+          p_dealer_id: dealerId,
+          p_fiscal_year: fiscalYear,
+          p_expected_result_account_id: expectedResultAccountId,
+          p_close_open_periods: closeOpenPeriods
+        }
+      : {
+          p_dealer_id: dealerId,
+          p_fiscal_year: fiscalYear
+        }
+  );
   if (error) return { error: error.message };
 
   return { success: "Vista previa del cierre anual calculada", preview: data as unknown as YearClosePreview };
 });
 
 export const closeAccountingYearAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+  if (!(await isActiveDealerActor(userId, dealerId))) {
+    return { error: "Tu usuario no está activo en este concesionario." };
+  }
   const fiscalYear = Number.parseInt(String(formData.get("fiscal_year") ?? ""), 10);
-  const resultAccountId = String(formData.get("result_account_id") ?? "").trim();
   const reason = String(formData.get("reason") ?? "").trim();
+  const expectedResultAccountId = String(formData.get("expected_result_account_id") ?? "");
   const closeOpenPeriods = formData.get("close_open_periods") === "true" || formData.get("close_open_periods") === "on";
   if (!Number.isInteger(fiscalYear) || fiscalYear < 2000 || fiscalYear > 9999) {
     return { error: "Año fiscal inválido" };
   }
-  if (!resultAccountId) return { error: "Selecciona una cuenta de resultado acumulado" };
   if (!reason) return { error: "El motivo del cierre anual es obligatorio" };
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(expectedResultAccountId)) {
+    return { error: "Genera una nueva vista previa antes de ejecutar el cierre anual." };
+  }
 
   const { data, error } = await createSupabaseAdminClient().rpc("close_accounting_year", {
     p_dealer_id: dealerId,
     p_year: fiscalYear,
-    p_result_account_id: resultAccountId,
+    p_expected_result_account_id: expectedResultAccountId,
     p_reason: reason,
     p_actor_id: userId,
     p_close_open_periods: closeOpenPeriods
@@ -538,7 +588,7 @@ export const closeAccountingYearAction = withPermission("finance", async (formDa
     action: "create",
     entity: "accounting_year_close",
     entityId: data,
-    meta: { fiscal_year: fiscalYear, result_account_id: resultAccountId, close_open_periods: closeOpenPeriods },
+    meta: { fiscal_year: fiscalYear, close_open_periods: closeOpenPeriods },
     dealerId,
     actorId: userId
   });

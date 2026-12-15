@@ -28,6 +28,7 @@ import { isSellableVehicleStatus } from "@/lib/vehicle-sale-status";
 import { resolveSaleFeeOrigin, type SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
 import { syncOrderDocumentStaleness } from "@/lib/sale-document-compliance";
 import { activeDocumentStage } from "@/lib/sale-document-stage-view";
+import { EXCHANGE_RATE_META_MISSING_MESSAGE, exchangeRateMetaIncomplete, isExchangeRateSource, isIsoDate, validateOrderExchangeRateMeta } from "@/lib/exchange-rate-meta";
 
 export interface ActionResult {
   error?: string;
@@ -109,6 +110,8 @@ const orderSchema = z.object({
   term_months: z.coerce.number().int().min(0).default(0),
   interest_rate: z.coerce.number().min(0).default(0),
   tasa_cambio: z.coerce.number().min(0).optional(),
+  tasa_cambio_fecha: z.string().trim().optional(),
+  tasa_cambio_fuente: z.string().trim().optional(),
   financing_institution: z.string().trim().max(80).optional(),
   financing_institution_id: z.string().optional(),
   extra_financing_legs: z.string().optional(),
@@ -348,6 +351,14 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   if ((d.sale_currency === "USD" || hasCif || storedCurrencyMismatch) && tasaCambio <= 0) {
     return { error: "Tasa de cambio requerida para esta venta" };
   }
+  const exchangeRateMeta = validateOrderExchangeRateMeta({
+    saleCurrency: d.sale_currency,
+    rate: tasaCambio,
+    date: d.tasa_cambio_fecha,
+    source: d.tasa_cambio_fuente,
+    today: santoDomingoDate()
+  });
+  if (!exchangeRateMeta.ok) return { error: exchangeRateMeta.error };
 
   const policyFeeMode = policyOrigin === "dealer_purchase" ? "included" : "informational";
   const factura = calcularFacturaDgii({
@@ -527,6 +538,8 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
       : hasCrossCurrencyTradeIn
         ? tradeIn?.exchange_rate ?? null
         : null,
+    exchange_rate_date: exchangeRateMeta.date,
+    exchange_rate_source: exchangeRateMeta.source,
     financing_institution: legacyInstitutionName,
     financing_institution_id: d.sale_type === "cash" ? null : legacyInstitutionId,
     origin_bank_id: originBankId,
@@ -613,6 +626,40 @@ export const confirmSaleOrderAction = withPermission("sales", async (formData: F
   revalidatePath(`/sales/${orderId}`);
   revalidatePath("/sales");
   return { success: "Orden confirmada" };
+});
+
+// Completa la fecha y la fuente de la tasa de una orden en USD anterior a estos campos. No cambia la tasa:
+// los cargos y la permuta de la orden se calcularon con ella. Tras facturar, la base de datos lo rechaza.
+export const registerOrderExchangeRateMetaAction = withPermission("sales", async (formData: FormData, dealerId: string): Promise<ActionResult> => {
+  const orderId = String(formData.get("order_id") ?? "");
+  if (!z.uuid().safeParse(orderId).success) return { error: "Orden no encontrada" };
+  const date = String(formData.get("tasa_cambio_fecha") ?? "").trim();
+  const source = String(formData.get("tasa_cambio_fuente") ?? "").trim();
+  if (!isExchangeRateSource(source)) return { error: "Indica la fuente de la tasa de cambio: Banco Central, tasa del vehículo o manual." };
+  if (!isIsoDate(date)) return { error: "Indica la fecha a la que corresponde la tasa de cambio." };
+  if (date > santoDomingoDate()) return { error: "La fecha de la tasa de cambio no puede ser futura." };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: order, error: orderError } = await supabase
+    .from("sale_orders")
+    .select("id, status, sale_currency, exchange_rate")
+    .eq("id", orderId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  if (orderError) return { error: orderError.message };
+  if (!order) return { error: "Orden no encontrada" };
+  if (order.status !== "draft" && order.status !== "confirmed") return { error: "La tasa de una orden facturada no se puede modificar." };
+  if (order.sale_currency !== "USD" || !(Number(order.exchange_rate) > 0)) return { error: "Solo las ventas en USD con tasa registran fecha y fuente de la tasa." };
+
+  const { error } = await supabase
+    .from("sale_orders")
+    .update({ exchange_rate_date: date, exchange_rate_source: source })
+    .eq("id", orderId)
+    .eq("dealer_id", dealerId);
+  if (error) return { error: error.message };
+  await logAudit({ action: "update", entity: "sale_order", entityId: orderId, meta: { exchange_rate_date: date, exchange_rate_source: source }, dealerId });
+  revalidatePath(`/sales/${orderId}`);
+  return { success: "Fecha y fuente de la tasa registradas" };
 });
 
 export const grantSaleDocumentExceptionAction = withPermission("sales", async (
@@ -704,6 +751,10 @@ export const emitInvoiceAction = withPermission("sales", async (formData: FormDa
   if (!order) return { error: "Orden no encontrada" };
   if (order.status !== "confirmed" && order.status !== "draft") return { error: "La orden debe estar confirmada para facturar" };
   if (!order.vehicle_id) return { error: "La orden no tiene un vehículo asociado" };
+  // La factura copia la tasa, su fecha y su fuente de la orden; las órdenes anteriores a esta regla las completan antes.
+  if (order.sale_currency === "USD" && exchangeRateMetaIncomplete({ rate: order.exchange_rate, date: order.exchange_rate_date, source: order.exchange_rate_source })) {
+    return { error: EXCHANGE_RATE_META_MISSING_MESSAGE };
+  }
 
   const { data: vehicle } = await createSupabaseAdminClient()
     .from("vehicles")
