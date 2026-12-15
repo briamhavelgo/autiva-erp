@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(27);
+select plan(28);
 
 insert into public.dealers (id, name, slug, status, plan) values
   ('fb111111-1111-4111-8111-111111111111', 'Adjuntos Cliente A', 'adjuntos-cliente-a', 'active', 'pro'),
@@ -38,27 +38,21 @@ insert into public.customers (id, dealer_id, full_name, cedula_enc, cedula_hash)
 select has_table('public', 'customer_attachments', 'existe la tabla de adjuntos por cliente');
 select is((select public from storage.buckets where id = 'customer-documents'), false, 'el bucket de documentos de clientes es privado');
 
-set local role authenticated;
-
--- Ventas adjunta; el archivo queda asociado a su cliente y a quien lo subió.
-select set_config('request.jwt.claim.sub', 'fb111111-1111-4111-8111-111111111130', true);
+-- El servidor (clave de servicio, aquí el dueño de la tabla) registra el documento después de validar el archivo.
+-- Las validaciones de la fila corren en la base de datos.
 select lives_ok(
-  $$insert into public.customer_attachments (dealer_id, customer_id, kind, file_path, file_name, content_type, size_bytes, description)
-    values ('fb111111-1111-4111-8111-111111111111', 'fb111111-1111-4111-8111-111111111201', 'identity',
-            'fb111111-1111-4111-8111-111111111111/fb111111-1111-4111-8111-111111111201/cedula.pdf', 'cedula.pdf', 'application/pdf', 2048, 'Cédula, ambos lados')$$,
-  'ventas adjunta un documento de identidad al cliente'
+  $$insert into public.customer_attachments (dealer_id, customer_id, kind, file_path, file_name, content_type, size_bytes, description, uploaded_by)
+    values ('fb111111-1111-4111-8111-111111111111', 'fb111111-1111-4111-8111-111111111201', 'identity', 'fb111111-1111-4111-8111-111111111111/fb111111-1111-4111-8111-111111111201/cedula.pdf', 'cedula.pdf', 'application/pdf', 2048, 'Cédula, ambos lados', 'fb111111-1111-4111-8111-111111111130')$$,
+  'el servidor registra un documento de identidad del cliente'
 );
 select is(
   (select uploaded_by from public.customer_attachments where file_name = 'cedula.pdf'),
   'fb111111-1111-4111-8111-111111111130'::uuid,
   'el adjunto queda atribuido a quien lo subió'
 );
-
--- Validaciones.
 select throws_ok(
   $$insert into public.customer_attachments (dealer_id, customer_id, kind, file_path, file_name, content_type, size_bytes)
-    values ('fb111111-1111-4111-8111-111111111111', 'fb111111-1111-4111-8111-111111111201', 'pasaporte',
-            'fb111111-1111-4111-8111-111111111111/fb111111-1111-4111-8111-111111111201/p.pdf', 'p.pdf', 'application/pdf', 100)$$,
+    values ('fb111111-1111-4111-8111-111111111111', 'fb111111-1111-4111-8111-111111111201', 'pasaporte', 'fb111111-1111-4111-8111-111111111111/fb111111-1111-4111-8111-111111111201/p.pdf', 'p.pdf', 'application/pdf', 100)$$,
   '23514', null, 'el tipo del documento debe ser identidad, autorización u otro'
 );
 select throws_ok(
@@ -69,60 +63,60 @@ select throws_ok(
 );
 select throws_ok(
   $$insert into public.customer_attachments (dealer_id, customer_id, kind, file_path, file_name, content_type, size_bytes)
-    values ('fb111111-1111-4111-8111-111111111111', 'fb111111-1111-4111-8111-111111111201', 'other',
-            'fb111111-1111-4111-8111-111111111111/fb111111-1111-4111-8111-111111111201/grande.pdf', 'grande.pdf', 'application/pdf', 10485761)$$,
+    values ('fb111111-1111-4111-8111-111111111111', 'fb111111-1111-4111-8111-111111111201', 'other', 'fb111111-1111-4111-8111-111111111111/fb111111-1111-4111-8111-111111111201/grande.pdf', 'grande.pdf', 'application/pdf', 10485761)$$,
   '23514', null, 'un adjunto no puede superar 10 MB'
 );
 select throws_ok(
   $$insert into public.customer_attachments (dealer_id, customer_id, kind, file_path, file_name, content_type, size_bytes)
-    values ('fb111111-1111-4111-8111-111111111111', 'fb222222-2222-4222-8222-222222222301', 'other',
-            'fb111111-1111-4111-8111-111111111111/fb222222-2222-4222-8222-222222222301/x.pdf', 'x.pdf', 'application/pdf', 100)$$,
+    values ('fb111111-1111-4111-8111-111111111111', 'fb222222-2222-4222-8222-222222222301', 'other', 'fb111111-1111-4111-8111-111111111111/fb222222-2222-4222-8222-222222222301/x.pdf', 'x.pdf', 'application/pdf', 100)$$,
   '23503', 'El cliente no existe para este concesionario', 'no se adjunta a un cliente de otro dealer'
 );
+select lives_ok(
+  $$insert into public.customer_attachments (dealer_id, customer_id, kind, file_path, file_name, content_type, size_bytes, uploaded_by)
+    values ('fb111111-1111-4111-8111-111111111111', 'fb111111-1111-4111-8111-111111111201', 'authorization', 'fb111111-1111-4111-8111-111111111111/fb111111-1111-4111-8111-111111111201/autorizacion.pdf', 'autorizacion.pdf', 'application/pdf', 4096, 'fb111111-1111-4111-8111-111111111160')$$,
+  'el servidor registra una autorización subida por finanzas'
+);
+
+set local role authenticated;
+
+-- Finanzas ve lo de ventas; nadie inserta filas directo por la API (la tabla no tiene permiso de inserción).
+select set_config('request.jwt.claim.sub', 'fb111111-1111-4111-8111-111111111160', true);
+select is((select count(*) from public.customer_attachments), 2::bigint, 'finanzas ve los adjuntos del cliente');
 select throws_ok(
   $$insert into public.customer_attachments (dealer_id, customer_id, kind, file_path, file_name, content_type, size_bytes, uploaded_by)
-    values ('fb111111-1111-4111-8111-111111111111', 'fb111111-1111-4111-8111-111111111201', 'other',
-            'fb111111-1111-4111-8111-111111111111/fb111111-1111-4111-8111-111111111201/y.pdf', 'y.pdf', 'application/pdf', 100,
-            'fb111111-1111-4111-8111-111111111120')$$,
-  '42501', null, 'no se puede atribuir el adjunto a otro usuario'
+    values ('fb111111-1111-4111-8111-111111111111', 'fb111111-1111-4111-8111-111111111201', 'other', 'fb111111-1111-4111-8111-111111111111/fb111111-1111-4111-8111-111111111201/directo.pdf', 'directo.pdf', 'application/pdf', 100, 'fb111111-1111-4111-8111-111111111160')$$,
+  '42501', null, 'finanzas no inserta una fila directo por la API'
+);
+select set_config('request.jwt.claim.sub', 'fb111111-1111-4111-8111-111111111130', true);
+select throws_ok(
+  $$insert into public.customer_attachments (dealer_id, customer_id, kind, file_path, file_name, content_type, size_bytes, uploaded_by)
+    values ('fb111111-1111-4111-8111-111111111111', 'fb111111-1111-4111-8111-111111111201', 'other', 'fb111111-1111-4111-8111-111111111111/fb111111-1111-4111-8111-111111111201/directo.pdf', 'directo.pdf', 'application/pdf', 100, 'fb111111-1111-4111-8111-111111111130')$$,
+  '42501', null, 'ventas no inserta una fila directo por la API'
 );
 
--- Finanzas también adjunta y ve lo de ventas.
-select set_config('request.jwt.claim.sub', 'fb111111-1111-4111-8111-111111111160', true);
-select lives_ok(
-  $$insert into public.customer_attachments (dealer_id, customer_id, kind, file_path, file_name, content_type, size_bytes)
-    values ('fb111111-1111-4111-8111-111111111111', 'fb111111-1111-4111-8111-111111111201', 'authorization',
-            'fb111111-1111-4111-8111-111111111111/fb111111-1111-4111-8111-111111111201/autorizacion.pdf', 'autorizacion.pdf', 'application/pdf', 4096)$$,
-  'finanzas adjunta una autorización'
-);
-select is((select count(*) from public.customer_attachments), 2::bigint, 'finanzas ve los adjuntos del cliente');
-
--- Servicio y solo lectura no ven ni adjuntan documentos de identidad.
+-- Servicio y solo lectura no ven documentos de identidad.
 select set_config('request.jwt.claim.sub', 'fb111111-1111-4111-8111-111111111110', true);
 select is((select count(*) from public.customer_attachments), 0::bigint, 'servicio no ve los adjuntos');
 select throws_ok(
   $$insert into public.customer_attachments (dealer_id, customer_id, kind, file_path, file_name, content_type, size_bytes)
-    values ('fb111111-1111-4111-8111-111111111111', 'fb111111-1111-4111-8111-111111111201', 'other',
-            'fb111111-1111-4111-8111-111111111111/fb111111-1111-4111-8111-111111111201/s.pdf', 's.pdf', 'application/pdf', 100)$$,
-  '42501', null, 'servicio no adjunta documentos al cliente'
+    values ('fb111111-1111-4111-8111-111111111111', 'fb111111-1111-4111-8111-111111111201', 'other', 'fb111111-1111-4111-8111-111111111111/fb111111-1111-4111-8111-111111111201/s.pdf', 's.pdf', 'application/pdf', 100)$$,
+  '42501', null, 'servicio no inserta una fila directo por la API'
 );
 select set_config('request.jwt.claim.sub', 'fb111111-1111-4111-8111-111111111170', true);
 select is((select count(*) from public.customer_attachments), 0::bigint, 'el rol de solo lectura no ve los adjuntos');
 select throws_ok(
   $$insert into public.customer_attachments (dealer_id, customer_id, kind, file_path, file_name, content_type, size_bytes)
-    values ('fb111111-1111-4111-8111-111111111111', 'fb111111-1111-4111-8111-111111111201', 'other',
-            'fb111111-1111-4111-8111-111111111111/fb111111-1111-4111-8111-111111111201/v.pdf', 'v.pdf', 'application/pdf', 100)$$,
-  '42501', null, 'el rol de solo lectura no adjunta documentos'
+    values ('fb111111-1111-4111-8111-111111111111', 'fb111111-1111-4111-8111-111111111201', 'other', 'fb111111-1111-4111-8111-111111111111/fb111111-1111-4111-8111-111111111201/v.pdf', 'v.pdf', 'application/pdf', 100)$$,
+  '42501', null, 'el rol de solo lectura no inserta una fila directo por la API'
 );
 
--- Otro dealer no ve nada ni adjunta al cliente ajeno.
+-- Otro dealer no ve nada ni inserta sobre el cliente ajeno.
 select set_config('request.jwt.claim.sub', 'fb222222-2222-4222-8222-222222222250', true);
 select is((select count(*) from public.customer_attachments), 0::bigint, 'otro dealer no ve los adjuntos');
 select throws_ok(
   $$insert into public.customer_attachments (dealer_id, customer_id, kind, file_path, file_name, content_type, size_bytes)
-    values ('fb111111-1111-4111-8111-111111111111', 'fb111111-1111-4111-8111-111111111201', 'other',
-            'fb111111-1111-4111-8111-111111111111/fb111111-1111-4111-8111-111111111201/b.pdf', 'b.pdf', 'application/pdf', 100)$$,
-  '42501', null, 'otro dealer no adjunta a un cliente ajeno'
+    values ('fb111111-1111-4111-8111-111111111111', 'fb111111-1111-4111-8111-111111111201', 'other', 'fb111111-1111-4111-8111-111111111111/fb111111-1111-4111-8111-111111111201/b.pdf', 'b.pdf', 'application/pdf', 100)$$,
+  '42501', null, 'otro dealer no inserta sobre un cliente ajeno'
 );
 
 -- Retirar un documento: ventas no; gerencia sí. Los adjuntos no se editan.
@@ -136,6 +130,7 @@ select throws_ok(
 select set_config('request.jwt.claim.sub', 'fb111111-1111-4111-8111-111111111120', true);
 delete from public.customer_attachments where file_name = 'autorizacion.pdf';
 select is((select count(*) from public.customer_attachments), 1::bigint, 'gerencia retira un documento');
+
 
 -- Almacenamiento: carpeta del dealer y roles que editan clientes.
 select set_config('request.jwt.claim.sub', 'fb111111-1111-4111-8111-111111111130', true);

@@ -39,7 +39,7 @@ function parseInput(value: unknown): CustomerAttachmentInput | null {
   return { kind: input.kind, fileName: input.fileName, contentType: input.contentType, size: input.size, description: input.description };
 }
 
-async function writerContext(): Promise<{ error: string } | { dealerId: string; role: string }> {
+async function writerContext(): Promise<{ error: string } | { dealerId: string; role: string; userId: string }> {
   const dealerId = await currentDealerId();
   if (!dealerId) return { error: "Sin concesionario" };
   const supabase = await createSupabaseServerClient();
@@ -61,7 +61,7 @@ async function writerContext(): Promise<{ error: string } | { dealerId: string; 
     };
   }
   if (!canEditModule(profile.role, "customers")) return { error: "Acceso denegado. No tienes permisos para este módulo." };
-  return { dealerId, role: profile.role };
+  return { dealerId, role: profile.role, userId: user.user.id };
 }
 
 async function removeUploadedObject(path: string): Promise<void> {
@@ -138,11 +138,13 @@ export async function completeCustomerAttachmentUploadAction(customerId: string,
     return { error: fileError };
   }
 
-  const { data: attachment, error } = await supabase
+  // La fila solo la registra el servidor: el rol authenticated no tiene permiso de inserción en la tabla.
+  const { data: attachment, error } = await createSupabaseAdminClient()
     .from("customer_attachments")
     .insert({
       dealer_id: context.dealerId,
       customer_id: customerId,
+      uploaded_by: context.userId,
       kind: input.kind,
       file_path: path,
       file_name: input.fileName.slice(0, 255),
