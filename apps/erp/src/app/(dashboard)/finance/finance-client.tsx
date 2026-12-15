@@ -21,6 +21,7 @@ import { CancelPayableDialog, EditPayableDialog } from "./payable-edit-dialogs";
 import { NewSupplierDialog } from "@/components/new-supplier-dialog";
 import { fmtMoney, fmtMoneyDecimal, fmtDate } from "@/lib/format";
 import type { ActionResult } from "@/lib/use-toast-action";
+import type { SupplierOpenPayables } from "@/lib/supplier-open-payables";
 import type { MovementOriginSummary } from "@/lib/movement-origin";
 import {
   CashBoxQuickActions,
@@ -49,6 +50,7 @@ import { createBankAccountAction, createCashBoxAction, createPayableAction, crea
 import { NewTransactionConceptDialog } from "./new-transaction-concept-dialog";
 import { SupplierAdvancesSection, type AdvancePayableOption, type SupplierAdvanceRow } from "./supplier-advances-section";
 import { SupplierCreditNotesSection, type SupplierCreditNoteRow } from "./supplier-credit-notes-section";
+import { SupplierPayableField } from "./supplier-payable-field";
 import { compatibleTransactionConcepts, conceptFieldsForMovement, shouldPreselectConcept, type TransactionConceptOption } from "./transaction-concepts";
 
 export interface AccountRow {
@@ -606,6 +608,8 @@ export function FinanceClient({
   concepts: initialConcepts,
   costCenters,
   supplierOptions,
+  supplierPayables = [],
+  initialTab = "accounts",
   branches,
   cashBoxOptions,
   bankAccountOptions,
@@ -637,6 +641,10 @@ export function FinanceClient({
   concepts: TransactionConceptOption[];
   costCenters: { id: string; name: string }[];
   supplierOptions: { id: string; name: string }[];
+  /** Proveedores con sus cuentas por pagar abiertas: avisan al registrar un egreso a un proveedor. */
+  supplierPayables?: SupplierOpenPayables[];
+  /** Pestaña con la que abre Finanzas (por ejemplo `?tab=payables`). */
+  initialTab?: string;
   branches: BranchOption[];
   cashBoxOptions: CashBoxOption[];
   bankAccountOptions: BankAccountOption[];
@@ -661,6 +669,8 @@ export function FinanceClient({
   const [selectedConceptId, setSelectedConceptId] = useState("");
   const [conceptDialogOpen, setConceptDialogOpen] = useState(false);
   const [movementNotice, setMovementNotice] = useState("");
+  const [movementSupplierId, setMovementSupplierId] = useState("");
+  const [movementCounterparty, setMovementCounterparty] = useState("");
   // Se guardó sin asiento porque el concepto no tiene cuenta: el aviso ofrece los dos caminos para resolverlo.
   const [conceptWithoutAccount, setConceptWithoutAccount] = useState(false);
   // Movimiento que originó el aviso y si quedó contabilizado: el aviso de «sin asiento» se retira cuando se resuelve.
@@ -705,7 +715,7 @@ export function FinanceClient({
 
   return (
     <>
-    <Tabs defaultValue="accounts">
+    <Tabs defaultValue={initialTab}>
       <TabsList className="h-auto w-full flex-wrap justify-start gap-1">
         <TabsTrigger value="accounts">Bancos</TabsTrigger>
         <TabsTrigger value="transactions">Movimientos</TabsTrigger>
@@ -803,6 +813,8 @@ export function FinanceClient({
                     setMovementSource("");
                     setMovementDocumentKind("standard");
                     setMovementType("");
+                    setMovementSupplierId("");
+                    setMovementCounterparty("");
                     setSelectedConceptId("");
                   }}
                   trigger={<Button><Plus /> Nuevo movimiento</Button>}
@@ -873,6 +885,17 @@ export function FinanceClient({
                         <Input id="tx-amount" name="amount" type="number" min={0.01} step="0.01" required />
                       </div>
                     </div>
+                    {movementType === "expense" && movementDocumentKind === "standard" ? (
+                      <SupplierPayableField
+                        id="tx-supplier"
+                        suppliers={supplierPayables}
+                        value={movementSupplierId}
+                        onChange={(supplier) => {
+                          setMovementSupplierId(supplier?.id ?? "");
+                          if (supplier) setMovementCounterparty(supplier.name.slice(0, 120));
+                        }}
+                      />
+                    ) : null}
                     <div className="grid grid-cols-2 gap-3">
                       <div className="grid gap-2">
                         <HelpLabel htmlFor="tx-date" help="Fecha en que ocurrió el movimiento.">Fecha *</HelpLabel>
@@ -880,7 +903,7 @@ export function FinanceClient({
                       </div>
                       <div className="grid gap-2">
                         <HelpLabel htmlFor="tx-counterparty" help="Persona, proveedor o cliente relacionado con el movimiento.">Beneficiario</HelpLabel>
-                        <Input id="tx-counterparty" name="counterparty" maxLength={120} />
+                        <Input id="tx-counterparty" name="counterparty" value={movementCounterparty} onChange={(event) => setMovementCounterparty(event.target.value)} maxLength={120} />
                       </div>
                     </div>
                     {movementCurrency === "USD" ? (

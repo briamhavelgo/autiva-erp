@@ -11,7 +11,7 @@ import { isValidDgiiNcf } from "@/lib/dgii-606";
 import { manualSupplierDocumentNcfError } from "@/lib/manual-supplier-document";
 import { resolvePaymentTerms } from "@/lib/expense-invoices";
 import { supplierDocumentKind, supplierNoteFormError } from "@/lib/supplier-credit-note";
-import { QUICK_PAYMENT_METHODS, resolvePaymentSource, supplierPaymentErrorMessage } from "@/lib/supplier-payment";
+import { CHECK_NUMBER_REQUIRED_MESSAGE, QUICK_PAYMENT_METHODS, resolvePaymentSource, supplierPaymentErrorMessage } from "@/lib/supplier-payment";
 import type { ActionResult } from "@/lib/use-toast-action";
 import { z } from "zod";
 
@@ -213,7 +213,9 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
         cashBoxId: nullableUuid(formText(formData, "pay_cash_box_id"))
       });
       if (!source.ok) return { error: source.error };
-      quickPayment = { form: kind.form, method: source.method, bankAccountId: source.bankAccountId, cashBoxId: source.cashBoxId, reference: formText(formData, "pay_reference") || null };
+      const payReference = formText(formData, "pay_reference") || null;
+      if (source.method === "check" && !payReference) return { error: CHECK_NUMBER_REQUIRED_MESSAGE };
+      quickPayment = { form: kind.form, method: source.method, bankAccountId: source.bankAccountId, cashBoxId: source.cashBoxId, reference: payReference };
     }
   }
 
@@ -304,7 +306,7 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
       p_reference: quickPayment.reference
     });
     if (paymentError) {
-      return { success: `Factura de gasto registrada, pero el pago falló: ${supplierPaymentErrorMessage(paymentError)}. Págala desde Por pagar.` };
+      return { success: `Factura de gasto registrada, pero el pago falló: ${supplierPaymentErrorMessage(paymentError, { checkNumber: quickPayment.method === "check" ? quickPayment.reference : null })}. Págala desde Por pagar.` };
     }
     await logAudit({ action: "create", entity: "supplier_payable_payment", entityId: paymentId, meta: { payable_id: payable.id, document_id: id, amount: Number(payable.amount), method: quickPayment.method, from: "expense_cash" }, dealerId });
     return { success: "Factura de gasto registrada y pagada" };
