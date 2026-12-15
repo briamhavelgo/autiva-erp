@@ -1409,7 +1409,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities,
               Equivalente fiscal oficial DGII (Tasa Banco Central: RD$ {tasaCambio.toFixed(4)}):
             </span>
             <b className="text-foreground font-semibold">
-              RD$ {fmtMoney(totalVenta * tasaCambio, "DOP")}
+              {fmtMoney(totalVenta * tasaCambio, "DOP")}
             </b>
           </div>
         ) : null}
