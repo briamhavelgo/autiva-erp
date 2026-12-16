@@ -9,7 +9,8 @@ import {
   conduceDateParts,
   conduceMarkedOperation,
   conduceObservations,
-  conducePdfFileName
+  conducePdfFileName,
+  conduceReturnLines
 } from "@/lib/conduce-pdf-data";
 import { isInternalMoveReason } from "@/lib/vehicle-exits";
 import { formatPhoneList, formatRnc } from "@/lib/format";
@@ -117,6 +118,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
         }}
         observations={conduceObservations(exit.reason, exit.notes, delivery, exit.condition_out)}
         control={conduceControlLines(exit)}
+        returnLines={conduceReturnLines(exit)}
         deliveredBy={exit.handed_over_by ?? creator.data?.full_name ?? null}
         voided={exit.voided_at !== null}
       />

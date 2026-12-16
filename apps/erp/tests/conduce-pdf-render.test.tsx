@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { ConducePdf, type ConducePdfProps } from "@/lib/conduce-pdf";
-import { conduceControlLines, conduceDateParts, conduceObservations } from "@/lib/conduce-pdf-data";
+import { conduceControlLines, conduceDateParts, conduceObservations, conduceReturnLines } from "@/lib/conduce-pdf-data";
+import { PDFParse } from "pdf-parse";
 
 const base: ConducePdfProps = {
   dealer: { name: "El Tanque Motors", legalName: "El Tanque Motors SRL", rnc: "1-19-01759-2", address: "Bávaro, Higüey", phone: "809-466-1109", logoUrl: null },
@@ -45,5 +46,41 @@ describe("ConducePdf", () => {
   it("genera también el conduce anulado y sin fecha ni cliente", async () => {
     const buffer = await renderToBuffer(<ConducePdf {...base} voided date={null} customerName="" deliveredBy={null} />);
     expect(buffer.length).toBeGreaterThan(1000);
+  });
+
+  it("imprime la sección de regreso cuando el conduce fue devuelto", async () => {
+    const buffer = await renderToBuffer(
+      <ConducePdf
+        {...base}
+        internalMove
+        customerName=""
+        customerPhone=""
+        control={conduceControlLines({ driver_name: null, driver_license: null, odometer_out: 34500, fuel_out: "three_quarters", expected_return_at: null, from_location: "Sede Principal", to_location: "Taller Oriental" })}
+        returnLines={conduceReturnLines({
+          returned_at: "2026-12-16T15:45:00.000Z",
+          odometer_out: 34500,
+          odometer_in: 34560,
+          fuel_in: "half",
+          return_received_by: "Olga Owner",
+          return_condition: "Sin novedades; regresa limpio y sin golpes",
+          return_notes: "Regresó a Sede Principal"
+        })}
+        deliveredBy="Olga Owner"
+        receivedBy="Encargado Taller Oriental"
+      />
+    );
+    const parser = new PDFParse({ data: buffer });
+    try {
+      const extracted = await parser.getText();
+      const text = extracted.text.replace(/(?<=[A-Za-z])-\s+(?=[A-Za-z])/g, "").replace(/\s+/g, " ");
+      expect(extracted.pages.length).toBe(1);
+      expect(text).toContain("REGRESO");
+      expect(text).toContain("RECIBIDO POR");
+      expect(text).toContain("Olga Owner");
+      expect(text).toContain("Sin novedades");
+      expect(text).toContain("60 km recorridos");
+    } finally {
+      await parser.destroy();
+    }
   });
 });
