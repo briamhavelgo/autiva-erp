@@ -12,6 +12,7 @@ import {
   type CashPanelRow,
   type KycPanelRow
 } from "@/lib/compliance-panel";
+import { ENHANCED_DILIGENCE_CASH_USD } from "@/lib/enhanced-diligence";
 import { REVIEW_STATUS_LABELS, todayInSantoDomingo } from "@/lib/kyc";
 import { canReviewSuspicions, canViewModule } from "@/lib/permissions";
 import { deadlineStatus } from "@/lib/suspicious-cases";
@@ -59,7 +60,7 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
   // El rol ya se validó en el layout; el panel junta datos de ventas, cobros y fichas que no todos los roles leen por separado.
   const admin = createSupabaseAdminClient();
   const panel = await loadCompliancePanel(admin, dealerId, today, rangeDays);
-  const { config, cash, kyc, counters } = panel;
+  const { config, cash, enhanced, kyc, counters } = panel;
   // Los casos de operaciones sospechosas son confidenciales (art. 39): solo se cuentan para quien los puede leer.
   const canReviewRos = canReviewSuspicions(role);
   const [openRos, holidayRows] = canReviewRos ? await Promise.all([loadOpenSuspicionDates(admin, dealerId), loadHolidayRows(admin, dealerId)]) : [[], []];
@@ -97,8 +98,9 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
         </Link>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <Counter label="Reportes de efectivo pendientes" value={counters.cashPending} hint={`Operaciones desde ${threshold}`} tone="danger" />
+        <Counter label="No residentes por atender" value={counters.enhancedPending} hint="Efectivo diario mayor a US$15,000 (art. 26 e)" tone="danger" />
         <Counter label="Fichas con revisión vencida" value={counters.kycOverdue} hint="Revisión anual u ocasional (art. 27)" tone="danger" />
         <Counter label="Fichas por vencer" value={counters.kycSoon} hint="En los próximos 30 días" tone="warning" />
         <Counter label="PEP sin aprobación" value={counters.pepPending} hint="Falta la alta gerencia (art. 26 y 28)" tone="warning" />
@@ -200,6 +202,63 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
               </p>
             </div>
           ) : null}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Debida diligencia ampliada: efectivo de no residentes</CardTitle>
+          <CardDescription>
+            A los clientes no residentes que paguen en efectivo más de {fmtMoneyDecimal(ENHANCED_DILIGENCE_CASH_USD, "USD")} en un día, en una misma operación, se les aplica la debida diligencia ampliada (art. 26 e):
+            información bancaria, evidencia de verificación de sus datos y referencias comerciales (art. 26, párrafo II). Si la ficha no dice dónde reside, no se puede saber si aplica. Mismo período de búsqueda de arriba.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {enhanced.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Ningún cliente no residente (ni de residencia desconocida) pagó más de {fmtMoneyDecimal(ENHANCED_DILIGENCE_CASH_USD, "USD")} en efectivo en un día de este período.</p>
+          ) : (
+            <Table scrollRegionLabel="Efectivo diario de clientes no residentes">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Operación</TableHead>
+                  <TableHead>Cliente</TableHead>
+                  <TableHead>Día</TableHead>
+                  <TableHead className="text-right">Efectivo del día (US$)</TableHead>
+                  <TableHead>Situación</TableHead>
+                  <TableHead className="text-right">Ficha</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {enhanced.map((item) => (
+                  <TableRow key={`${item.act.actKey}-${item.act.date}`}>
+                    <TableCell className="font-medium">
+                      {canOpenSales ? <Link href={`/sales/${item.act.actKey}`} className="underline-offset-2 hover:underline">{item.act.orderNo}</Link> : item.act.orderNo}
+                    </TableCell>
+                    <TableCell>{item.act.customerName}</TableCell>
+                    <TableCell className="whitespace-nowrap">{fmtDate(item.act.date)}</TableCell>
+                    <TableCell className="text-right whitespace-nowrap">{fmtMoneyDecimal(item.act.usd, "USD")}</TableCell>
+                    <TableCell>
+                      {item.residency === "unknown" ? (
+                        <Badge variant="warning">{item.hasKyc ? "Falta el país de residencia" : "Sin ficha: no se sabe si reside"}</Badge>
+                      ) : item.pending ? (
+                        <Badge variant="destructive">No residente · diligencia incompleta</Badge>
+                      ) : (
+                        <Badge variant="success">No residente · diligencia completa</Badge>
+                      )}
+                      {item.gaps.length > 0 ? <span className="mt-1 block max-w-64 text-xs text-muted-foreground">Falta: {item.gaps.map((gap) => gap.label.toLowerCase()).join(", ")}</span> : null}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {item.act.customerId ? (
+                        <Link href={`/customers/${item.act.customerId}/kyc`} className="text-sm underline-offset-2 hover:underline">{item.hasKyc ? "Abrir la ficha" : "Llenar la ficha"}</Link>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Sin cliente</span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
 

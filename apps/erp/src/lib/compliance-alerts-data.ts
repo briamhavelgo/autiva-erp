@@ -1,7 +1,7 @@
 import type { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { buildCashReportAlerts, buildKycAlerts, buildRosAlerts, type CashPayment, type KycAlertProfile } from "@/lib/compliance-alerts";
 import { chunks } from "@/lib/chunks";
-import { buildEnhancedCashCases, buildEnhancedDiligenceAlerts, type DiligenceProfile } from "@/lib/enhanced-diligence";
+import { buildEnhancedCashCases, buildEnhancedDiligenceAlerts, type DiligenceProfile, type EnhancedCashCase } from "@/lib/enhanced-diligence";
 import { configFromRow, REVIEW_SOON_DAYS } from "@/lib/kyc";
 import type { CashReportRecord } from "@/lib/compliance-panel";
 import { loadOpenSuspicionDates } from "@/lib/suspicious-cases-data";
@@ -185,6 +185,15 @@ export async function loadDiligenceProfiles(admin: AdminClient, dealerId: string
     }
   }
   return profiles;
+}
+
+/** Casos del art. 26 e de un cliente, para mostrarlos en su ficha. Mira todas sus operaciones, sin límite de días. */
+export async function loadCustomerEnhancedCases(admin: AdminClient, dealerId: string, customerId: string, date: string, referenceRate: number | null): Promise<EnhancedCashCase[]> {
+  const { data, error } = await admin.from("sale_orders").select("id").eq("dealer_id", dealerId).eq("customer_id", customerId);
+  if (error) throw new Error(error.message);
+  const payments = await loadCashPaymentsForOrders(admin, dealerId, (data ?? []).map((row) => row.id), date);
+  const profiles = await loadDiligenceProfiles(admin, dealerId, [customerId]);
+  return buildEnhancedCashCases(payments, referenceRate, profiles);
 }
 
 /** Operaciones cuyo reporte de efectivo ya se registró (enviado o revisado como no aplicable), por id de orden. */
