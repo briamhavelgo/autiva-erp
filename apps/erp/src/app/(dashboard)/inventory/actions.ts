@@ -10,6 +10,7 @@ import { withPermission } from "@/lib/server-action";
 import { calcularImpuestosVehiculo, calcularPrecioCompraDealer } from "@/lib/dgii-tax";
 import { syncVehicleBaseCosts } from "@/lib/vehicle-costs-sync";
 import { statusForStage, stagesForSource, VEHICLE_TRACKING_LABELS } from "@/lib/vehicle-tracking";
+import { exitWorkshopError } from "@/lib/workshops";
 import { EXIT_TEXT_LIMITS, cleanExitText, exitDateTimeError, exitDestinationError, exitTextLengthError, isFuelLevel, isVehicleExitReason, odometerReturnError, vehicleExitBlockReason } from "@/lib/vehicle-exits";
 import { dealerLocalToIso } from "@/lib/sale-delivery";
 
@@ -777,6 +778,7 @@ const optionalKm = (label: string) => z.preprocess(
 const exitSchema = z.object({
   vehicle_id: z.string().min(1, "Elige un vehículo"),
   reason: z.string().default("test_drive"),
+  workshop_id: z.string().optional(),
   customer_name: z.string().optional(),
   customer_phone: z.string().optional(),
   driver_name: z.string().optional(),
@@ -799,9 +801,18 @@ export const createExitAction = withPermission("inventory", async (formData: For
 
   const reason = parsed.data.reason;
   if (!isVehicleExitReason(reason)) return { error: "Motivo de salida no válido" };
+  // Taller elegido (solo con taller o pintura): debe ser del dealer y estar activo. Su nombre es el destino si no se escribió otro.
+  const supabase = await createSupabaseServerClient();
+  const workshopRaw = toNullable(parsed.data.workshop_id?.trim());
+  const workshopId = workshopRaw && workshopRaw !== "none" ? workshopRaw : null;
+  const { data: workshop } = workshopId
+    ? await supabase.from("workshops").select("id, name, is_active").eq("id", workshopId).eq("dealer_id", dealerId).maybeSingle()
+    : { data: null };
+  const workshopError = exitWorkshopError(reason, workshop, workshopId);
+  if (workshopError) return { error: workshopError };
   // Ubicaciones, personas y condición son texto libre; solo el destino es obligatorio en taller, pintura y traslado interno.
   const fromLocation = cleanExitText(parsed.data.from_location);
-  const toLocation = cleanExitText(parsed.data.to_location);
+  const toLocation = cleanExitText(parsed.data.to_location) ?? (workshop ? cleanExitText(workshop.name) : null);
   const handedOverBy = cleanExitText(parsed.data.handed_over_by);
   const receivedBy = cleanExitText(parsed.data.received_by);
   const conditionOut = cleanExitText(parsed.data.condition_out);
@@ -828,7 +839,6 @@ export const createExitAction = withPermission("inventory", async (formData: For
     return { error: "La hora esperada de regreso debe ser posterior a la salida" };
   }
 
-  const supabase = await createSupabaseServerClient();
   const { data: vehicle } = await supabase
     .from("vehicles")
     .select("id, status")
@@ -862,6 +872,7 @@ export const createExitAction = withPermission("inventory", async (formData: For
     dealer_id: dealerId,
     vehicle_id: vehicle.id,
     reason,
+    workshop_id: workshop?.id ?? null,
     ...(outAt ? { out_at: outAt } : {}),
     customer_name: toNullable(parsed.data.customer_name),
     customer_phone: toNullable(parsed.data.customer_phone),
@@ -878,7 +889,7 @@ export const createExitAction = withPermission("inventory", async (formData: For
     condition_out: conditionOut
   }).select("id, conduce_no").single();
   if (error) return { error: error.message };
-  await logAudit({ action: "create", entity: "vehicle_exit", entityId: created.id, meta: { vehicle_id: vehicle.id, reason, conduce_no: created.conduce_no, from_location: fromLocation, to_location: toLocation }, dealerId });
+  await logAudit({ action: "create", entity: "vehicle_exit", entityId: created.id, meta: { vehicle_id: vehicle.id, reason, conduce_no: created.conduce_no, from_location: fromLocation, to_location: toLocation, workshop_id: workshop?.id ?? null }, dealerId });
   revalidatePath(`/inventory/${vehicle.id}`);
   revalidatePath("/conduces");
   return { success: `Conduce ${created.conduce_no} registrado` };

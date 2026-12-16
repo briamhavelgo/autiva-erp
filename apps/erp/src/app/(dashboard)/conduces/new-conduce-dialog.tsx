@@ -4,11 +4,11 @@ import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger,
 import { Plus } from "lucide-react";
 import { createExitAction } from "@/app/(dashboard)/inventory/actions";
 import { FormDialog } from "@/components/form-dialog";
-import { ExitMovementFields } from "@/components/vehicle-exit-dialogs";
+import { ExitMovementFields, ExitReasonFields, type WorkshopOption } from "@/components/vehicle-exit-dialogs";
 import { VehiclePicker } from "./vehicle-picker";
-import { FUEL_LEVELS, FUEL_LEVEL_LABELS, VEHICLE_EXIT_REASONS, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
+import { FUEL_LEVELS, FUEL_LEVEL_LABELS } from "@/lib/vehicle-exits";
 
-export function NewConduceDialog() {
+export function NewConduceDialog({ workshops }: { workshops: WorkshopOption[] }) {
   return (
     <FormDialog
       title="Nuevo conduce de salida"
@@ -20,17 +20,7 @@ export function NewConduceDialog() {
     >
       <div className="grid gap-4 md:grid-cols-2">
         <VehiclePicker idPrefix="nc" />
-        <div className="grid gap-2">
-          <Label>Motivo</Label>
-          <Select name="reason" defaultValue="test_drive">
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {VEHICLE_EXIT_REASONS.map((reason) => (
-                <SelectItem key={reason} value={reason}>{vehicleExitReasonLabel(reason)}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <ExitReasonFields idPrefix="nc" workshops={workshops} />
         <div className="grid gap-2">
           <Label htmlFor="nc-customer">Cliente</Label>
           <Input id="nc-customer" name="customer_name" />

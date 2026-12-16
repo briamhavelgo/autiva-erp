@@ -5,6 +5,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
+import { parseWorkshopForm, WORKSHOP_CATALOG_ROLES } from "@/lib/workshops";
 import { syncRepairOrderCost } from "@/lib/vehicle-costs-sync";
 
 export const createRepairOrderAction = withPermission("workshop", async (formData: FormData, dealerId: string) => {
@@ -113,3 +114,94 @@ export const setRepairStatusAction = withPermission("workshop", async (formData:
   revalidatePath("/inventory");
   return { success: "Estado actualizado" };
 });
+
+// ----------------------------- catálogo de talleres -----------------------------
+// Solo quien administra el taller (owner, admin, manager y service) edita el catálogo; coincide con la política RLS de `workshops`.
+const CATALOG_OPTIONS = { roles: [...WORKSHOP_CATALOG_ROLES] };
+
+function workshopDbError(error: { code?: string; message: string }): string {
+  if (error.code === "23505") return "Ya existe un taller con ese nombre.";
+  if (error.code === "23503") return "La sucursal indicada no existe.";
+  return error.message;
+}
+
+export const createWorkshopAction = withPermission("workshop", async (formData: FormData, dealerId: string, userId: string) => {
+  const parsed = parseWorkshopForm(Object.fromEntries(formData));
+  if (!parsed.ok) return { error: parsed.error };
+  const w = parsed.value;
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("workshops")
+    .insert({
+      dealer_id: dealerId,
+      name: w.name,
+      kind: w.kind,
+      contact_name: w.contactName,
+      phone: w.phone,
+      email: w.email,
+      address: w.address,
+      specialty: w.specialty,
+      notes: w.notes,
+      branch_id: w.branchId,
+      created_by: userId
+    })
+    .select("id")
+    .single();
+  if (error) return { error: workshopDbError(error) };
+  await logAudit({ action: "create", entity: "workshop", entityId: data.id, meta: { name: w.name, kind: w.kind }, dealerId });
+  revalidatePath("/workshop");
+  return { success: "Taller creado" };
+}, CATALOG_OPTIONS);
+
+export const updateWorkshopAction = withPermission("workshop", async (formData: FormData, dealerId: string) => {
+  const workshopId = String(formData.get("workshop_id") ?? "");
+  if (!workshopId) return { error: "Taller requerido" };
+  const parsed = parseWorkshopForm(Object.fromEntries(formData));
+  if (!parsed.ok) return { error: parsed.error };
+  const w = parsed.value;
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("workshops")
+    .update({
+      name: w.name,
+      kind: w.kind,
+      contact_name: w.contactName,
+      phone: w.phone,
+      email: w.email,
+      address: w.address,
+      specialty: w.specialty,
+      notes: w.notes,
+      branch_id: w.branchId
+    })
+    .eq("id", workshopId)
+    .eq("dealer_id", dealerId)
+    .select("id")
+    .maybeSingle();
+  if (error) return { error: workshopDbError(error) };
+  if (!data) return { error: "Taller no encontrado" };
+  await logAudit({ action: "update", entity: "workshop", entityId: workshopId, meta: { name: w.name, kind: w.kind }, dealerId });
+  revalidatePath("/workshop");
+  return { success: "Taller actualizado" };
+}, CATALOG_OPTIONS);
+
+export const setWorkshopActiveAction = withPermission("workshop", async (formData: FormData, dealerId: string) => {
+  const workshopId = String(formData.get("workshop_id") ?? "");
+  const active = String(formData.get("active") ?? "") === "true";
+  if (!workshopId) return { error: "Taller requerido" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("workshops")
+    .update({ is_active: active })
+    .eq("id", workshopId)
+    .eq("dealer_id", dealerId)
+    .select("id")
+    .maybeSingle();
+  if (error) return { error: workshopDbError(error) };
+  if (!data) return { error: "Taller no encontrado" };
+  await logAudit({ action: "status_change", entity: "workshop", entityId: workshopId, meta: { is_active: active }, dealerId });
+  revalidatePath("/workshop");
+  return { success: active ? "Taller activado" : "Taller desactivado" };
+}, CATALOG_OPTIONS);

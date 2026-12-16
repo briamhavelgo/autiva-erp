@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { DataTable, type Column } from "@/components/data-table";
-import { ExitStateBadge, ReturnExitDialog, VoidExitDialog, formatFuel, formatKm } from "@/components/vehicle-exit-dialogs";
+import { ExitStateBadge, ReturnExitDialog, VoidExitDialog, formatFuel, formatKm, type WorkshopOption } from "@/components/vehicle-exit-dialogs";
 import { fmtDateTime } from "@/lib/format";
 import { EXIT_STATE_FILTERS, EXIT_STATE_FILTER_LABELS, type ExitStateFilter } from "@/lib/vehicle-exit-filters";
 import { VEHICLE_EXIT_REASONS, exitHandoffLabel, exitRouteLabel, vehicleExitReasonLabel, type VehicleExitReason, type VehicleExitState } from "@/lib/vehicle-exits";
@@ -42,9 +42,10 @@ interface Props {
   filters: { state: ExitStateFilter; reason: VehicleExitReason | null; from: string | null; to: string | null };
   canEdit: boolean;
   canVoid: boolean;
+  workshops: WorkshopOption[];
 }
 
-export function ConducesTable({ data, totalCount, filters, canEdit, canVoid }: Props) {
+export function ConducesTable({ data, totalCount, filters, canEdit, canVoid, workshops }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -138,7 +139,7 @@ export function ConducesTable({ data, totalCount, filters, canEdit, canVoid }: P
           {filters.state !== "all" || filters.reason || filters.from || filters.to ? (
             <Button type="button" variant="ghost" size="sm" onClick={() => router.push("/conduces")}>Limpiar filtros</Button>
           ) : null}
-          {canEdit ? <NewConduceDialog /> : null}
+          {canEdit ? <NewConduceDialog workshops={workshops} /> : null}
         </div>
       }
     />
