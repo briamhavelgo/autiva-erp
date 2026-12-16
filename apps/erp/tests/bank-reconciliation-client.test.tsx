@@ -46,10 +46,13 @@ const props = {
   exportFrom: "2026-06-01",
   exportTo: "2026-06-30",
   summary: {
+    openingBalanceCents: 0,
     closingBookBalance: 0,
     currentBookBalance: 0,
     statementBalance: null,
     inTransit: 0,
+    inTransitCents: 0,
+    priorInTransitCents: 0,
     reconciledCount: 0,
     conflictCount: 1,
     currency: "DOP"
@@ -110,6 +113,26 @@ describe("BankReconciliationClient importes (H-4)", () => {
     expect(html).toMatch(/99[.,]750[.,]32/);
     expect(html).toMatch(/1[.,]250[.,]75/);
     expect(html).not.toContain("RD$56<");
+  });
+
+  it("muestra el saldo inicial y el monto en tránsito, no solo el conteo (#277)", () => {
+    const html = renderToStaticMarkup(createElement(BankReconciliationClient, {
+      ...props,
+      canEdit: true,
+      conflictGroups: [],
+      summary: {
+        ...props.summary,
+        openingBalanceCents: 2_330_000_00,
+        inTransit: 2,
+        inTransitCents: 325_000_00,
+        priorInTransitCents: -1_500_25
+      }
+    }));
+    expect(html).toContain("Saldo inicial");
+    expect(html).toMatch(/RD\$2[.,]330[.,]000[.,]00/);
+    expect(html).toMatch(/RD\$325[.,]000[.,]00/);
+    expect(html).toContain("2 sin vínculo en el mes");
+    expect(html).toContain("-RD$1,500.25");
   });
 });
 

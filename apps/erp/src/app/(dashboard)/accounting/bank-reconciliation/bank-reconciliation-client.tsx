@@ -100,10 +100,13 @@ export function BankReconciliationClient({
   cutoffDate?: string;
   priorInTransit?: Array<{ id: string; date: string; type: string; amount: number; note?: string | null; counterparty?: string | null }>;
   summary: {
+    openingBalanceCents: number;
     closingBookBalance: number;
     currentBookBalance: number;
     statementBalance: number | null;
     inTransit: number;
+    inTransitCents: number;
+    priorInTransitCents: number;
     reconciledCount: number;
     conflictCount: number;
     currency: string;
@@ -265,12 +268,13 @@ export function BankReconciliationClient({
         </CardContent>
       </Card>
 
-      <section aria-label="Resumen del mes" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+      <section aria-label="Resumen del mes" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">
+        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Saldo inicial</p><p className="font-semibold">{fmtMoneyDecimal(summary.openingBalanceCents / 100, summary.currency)}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Saldo al {cutoffDate}</p><p className="font-semibold">{fmtMoneyDecimal(summary.closingBookBalance, summary.currency)}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Saldo actual</p><p className="font-semibold">{fmtMoneyDecimal(summary.currentBookBalance, summary.currency)}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Según extracto</p><p className="font-semibold">{summary.statementBalance == null ? "N/D" : fmtMoneyDecimal(summary.statementBalance, summary.currency)}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Diferencia (extracto − libros)</p><p className="font-semibold">{differenceCents == null ? "N/D" : `${differenceCents > 0 ? "+" : ""}${fmtMoneyDecimal(differenceCents / 100, summary.currency)}`}</p></CardContent></Card>
-        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">En tránsito</p><p className="font-semibold">{summary.inTransit}</p></CardContent></Card>
+        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">En tránsito</p><p className="font-semibold">{fmtMoneyDecimal(summary.inTransitCents / 100, summary.currency)}</p><p className="text-xs text-muted-foreground">{summary.inTransit} sin vínculo en el mes{summary.priorInTransitCents !== 0 ? ` · meses anteriores ${fmtMoneyDecimal(summary.priorInTransitCents / 100, summary.currency)}` : ""}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Transacciones conciliadas</p><p className="font-semibold">{summary.reconciledCount}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">En conflicto</p><p className="font-semibold">{summary.conflictCount}</p></CardContent></Card>
       </section>
