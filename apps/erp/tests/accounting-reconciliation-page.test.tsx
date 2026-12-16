@@ -200,10 +200,10 @@ describe("accounting reconciliation page", () => {
     expect(html).toContain("Inventario esperado");
     expect(html).toContain("Diferencia actual");
     expect(html).toContain("Saldo del mayor al corte");
-    expect(html).toContain("140.45 DOP");
+    expect(html).toContain("RD$140.45");
     expect(html).toContain("vehicle-no-vin-1");
     expect(html).toContain("vehicle-no-vin-2");
-    expect(html).toContain("Sin vehículo · 5.10 DOP");
+    expect(html).toContain("Sin vehículo · RD$5.10");
     expect(html.match(/Vehículo sin VIN/g)).toHaveLength(2);
     expect(html).toContain("purchase-no-vin-1");
     expect(mocks.rpc).toHaveBeenCalledWith(
@@ -212,14 +212,17 @@ describe("accounting reconciliation page", () => {
     );
   });
 
-  it("defaults the historical date to the selected period end and preserves the other filter in each form", async () => {
+  it("defaults the historical date to the selected period end and the period form drops a stale cut", async () => {
     const html = await renderPage(undefined, "period-1");
 
     expect(mocks.rpc).toHaveBeenCalledWith(
       "get_vehicle_inventory_gl_reconciliation_payload_as_of_date",
       { p_dealer_id: "dealer-1", p_cut_date: "2026-12-31" }
     );
-    expect(html).toContain('<input type="hidden" name="cut_date" value="2026-12-31"/>');
+    // El formulario del período ya no arrastra el corte viejo: cambiar de período
+    // sincroniza ambas secciones con el fin del período elegido (hallazgo #285 del QA).
+    expect(html).not.toContain('name="cut_date" value="2026-12-31" type="hidden"');
+    expect(html).not.toContain('<input type="hidden" name="cut_date"');
     expect(html).toContain('<input type="hidden" name="period_id" value="period-1"/>');
   });
 
@@ -241,7 +244,7 @@ describe("accounting reconciliation page", () => {
     const html = await renderPage("2026-03-31");
 
     expect(html).toContain("Moneda base: USD");
-    expect(html).toContain("140.45 USD");
+    expect(html).toContain("US$140.45");
     expect(html).toContain("RD$90");
   });
 
@@ -263,7 +266,7 @@ describe("accounting reconciliation page", () => {
 
     expect(html).toContain("RPC operativa falló");
     expect(html).toContain("Saldo del mayor al corte");
-    expect(html).toContain("140.45 DOP");
+    expect(html).toContain("RD$140.45");
   });
 
   it("hides the historical total when base currency cannot be loaded without changing the operational DOP report", async () => {

@@ -5,7 +5,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import type { Database } from "@autiva/database";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
-import { fmtMoney } from "@/lib/format";
+import { fmtMoney, fmtMoneyDecimal } from "@/lib/format";
 import { ACCOUNTING_CONTROL_ROLES, reconcileAuxiliaryControls } from "@/lib/accounting-reconciliation";
 import {
   buildInventoryGlReconciliation,
@@ -151,13 +151,14 @@ export default async function AccountingReconciliationPage({
     }
   }
 
-  const inventoryMoney = (amount: string) => currency ? `${amount} ${currency}` : "—";
+  const inventoryMoney = (amountCents: string) =>
+    currency ? fmtMoneyDecimal(Number(BigInt(amountCents)) / 100, currency) : "—";
   const inventoryLineLabel = (line: InventoryGlDetail) => (
     <div key={line.journal_line_id} className="grid gap-1 border-b py-2 text-xs sm:grid-cols-[8rem_1fr_1fr_auto]">
       <span>{line.entry_date}</span>
       <span>{line.account_code} · {line.account_name}</span>
       <span>{line.source_type ?? "Asiento"} · {line.source_id ?? line.entry_id} · {line.description}</span>
-      <span className="text-right">{inventoryMoney(line.amount)}</span>
+      <span className="text-right">{inventoryMoney(line.amountCents)}</span>
     </div>
   );
 
@@ -179,7 +180,6 @@ export default async function AccountingReconciliationPage({
                     {periodList.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.ends_on}</option>)}
                   </select>
                 </div>
-                {cutDate ? <input type="hidden" name="cut_date" value={cutDate} /> : null}
                 <Button type="submit" size="sm" variant="outline">Ver corte</Button>
                 <Badge variant={period.status === "open" ? "secondary" : "default"}>{period.status === "open" ? "Abierto" : "Cerrado"}</Badge>
               </form>
@@ -319,24 +319,24 @@ export default async function AccountingReconciliationPage({
                 <h3 className="font-medium">Cuentas incluidas</h3>
                 {inventoryGl.accounts.map((account) => (
                   <div key={account.accountId} className="flex justify-between gap-4 border-b py-1 text-sm">
-                    <span>{account.code} · {account.name}</span><span>{inventoryMoney(account.balance)}</span>
+                    <span>{account.code} · {account.name}</span><span>{inventoryMoney(account.balanceCents)}</span>
                   </div>
                 ))}
                 <div className="flex justify-between gap-4 font-semibold">
-                  <span>Total de control</span><span>{inventoryMoney(inventoryGl.total)}</span>
+                  <span>Total de control</span><span>{inventoryMoney(inventoryGl.totalCents)}</span>
                 </div>
               </div>
               {inventoryGl.vehicles.map((vehicle) => (
                 <section key={vehicle.vehicleId} className="space-y-1">
                   <h3 className="font-medium">
                     {vehicle.vin || "Vehículo sin VIN"}{!vehicle.vin ? ` · ID ${vehicle.vehicleId}` : ` · ${vehicle.stockNo ?? vehicle.vehicleId}`}
-                    {" · "}{inventoryMoney(vehicle.balance)}
+                    {" · "}{inventoryMoney(vehicle.balanceCents)}
                   </h3>
                   {vehicle.lines.map(inventoryLineLabel)}
                 </section>
               ))}
               <section className="space-y-1">
-                <h3 className="font-medium">Sin vehículo · {inventoryMoney(inventoryGl.unassigned.balance)}</h3>
+                <h3 className="font-medium">Sin vehículo · {inventoryMoney(inventoryGl.unassigned.balanceCents)}</h3>
                 {inventoryGl.unassigned.lines.map(inventoryLineLabel)}
                 {inventoryGl.unassigned.lines.length === 0 ? <p className="text-xs text-muted-foreground">Sin partidas.</p> : null}
               </section>
