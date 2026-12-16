@@ -62,6 +62,14 @@ describe("canAccessPath", () => {
     expect(canAccessPath("service", "/invoices-demo")).toBe(true);
   });
 
+  it("el panel de Cumplimiento es para dueño, administrador, gerente y finanzas", () => {
+    for (const path of ["/compliance", "/compliance/registro"]) {
+      for (const role of ["owner", "admin", "manager", "finance"]) expect(canAccessPath(role, path)).toBe(true);
+      for (const role of ["sales", "service", "mechanic", "viewer"]) expect(canAccessPath(role, path)).toBe(false);
+    }
+    expect(canAccessPath("sales", "/compliance-demo")).toBe(true);
+  });
+
   it("cubre subrutas y no confunde prefijos parecidos", () => {
     expect(canAccessPath("finance", "/users/invitations")).toBe(false);
     expect(canAccessPath("sales", "/settings-backup")).toBe(true);

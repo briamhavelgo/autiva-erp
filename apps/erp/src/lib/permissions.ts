@@ -25,6 +25,7 @@ export type Module =
   | "claims"
   | "finance"
   | "ncf"
+  | "compliance"
   | "branches"
   | "users"
   | "audit"
@@ -41,6 +42,8 @@ const MODULE_WRITE_ROLES: Record<Module, Role[]> = {
   claims: ["owner", "admin", "manager", "service"],
   finance: ["owner", "admin", "manager", "finance"],
   ncf: ["owner", "admin", "manager", "finance"],
+  // Panel de cumplimiento PLA/FT: lo atiende quien hace de oficial de cumplimiento. Replica la política RLS de cash_transaction_reports.
+  compliance: ["owner", "admin", "manager", "finance"],
   branches: ["owner", "admin", "manager"],
   users: ["owner", "admin"],
   audit: ["owner", "admin"],
@@ -63,6 +66,7 @@ export const MODULE_READ_ROLES: Record<Module, Role[]> = {
   claims: ["owner", "admin", "manager", "viewer", "service", "sales"],
   finance: ["owner", "admin", "manager", "viewer", "finance"],
   ncf: ["owner", "admin", "manager", "viewer", "finance"],
+  compliance: ["owner", "admin", "manager", "finance"],
   branches: ["owner", "admin", "manager", "viewer"],
   users: ["owner", "admin", "manager", "viewer"],
   audit: ["owner", "admin", "manager", "viewer"],
