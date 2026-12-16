@@ -10,7 +10,7 @@ import { fmtDate, fmtMoney } from "@/lib/format";
 import { mergeCreatedNames } from "@/lib/quick-create";
 import { useToastAction } from "@/lib/use-toast-action";
 import { canEditModule } from "@/lib/permissions";
-import { isFinanceMovementSource } from "@/lib/journal-source";
+import { isFinanceMovementSource, isPettyCashSource } from "@/lib/journal-source";
 import { EVENT_SOURCE_LABELS, EVENT_TYPE_LABELS, eventSourceLabel, retryFailedEventsLabel } from "@/lib/accounting-recovery";
 import { rolesForEventType } from "@/lib/accounting-posting";
 import {
@@ -351,10 +351,14 @@ function EntryRow({ entry, today, accounts, reasons, canEdit }: { entry: Journal
         </form>
       ) : null}
       {canEdit && editing && entry.status === "draft" ? <JournalEntryForm accounts={accounts} reasons={reasons} entry={entry} today={today} onCancel={() => setEditing(false)} /> : null}
-      {canEdit && entry.status === "posted" && isFinanceMovementSource(entry.source_type) ? (
-        <p className="text-xs text-muted-foreground">Nace de un movimiento de Finanzas: para reversarlo, anula el movimiento (o la transferencia) en Finanzas.</p>
+      {canEdit && entry.status === "posted" && (isFinanceMovementSource(entry.source_type) || isPettyCashSource(entry.source_type)) ? (
+        <p className="text-xs text-muted-foreground">
+          {isFinanceMovementSource(entry.source_type)
+            ? "Nace de un movimiento de Finanzas: para reversarlo, anula el movimiento (o la transferencia) en Finanzas."
+            : "Nace de un vale de caja chica: para corregirlo, anula el vale en Caja chica."}
+        </p>
       ) : null}
-      {canEdit && entry.status === "posted" && !isFinanceMovementSource(entry.source_type) ? (
+      {canEdit && entry.status === "posted" && !isFinanceMovementSource(entry.source_type) && !isPettyCashSource(entry.source_type) ? (
         <form action={reverse.submit} className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="entry_id" value={entry.id} />
           <div className="space-y-1">
