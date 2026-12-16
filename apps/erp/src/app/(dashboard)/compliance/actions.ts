@@ -6,7 +6,7 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { loadOrderCashUsd } from "@/lib/compliance-panel-data";
-import { parseCashReportDecision } from "@/lib/compliance-panel";
+import { parseCashReportDecision, parseReopenReason } from "@/lib/compliance-panel";
 import { configFromRow, todayInSantoDomingo } from "@/lib/kyc";
 
 // Registro del Reporte de Transacciones en Efectivo (Norma 02-2018, art. 34). El sistema no envía nada a la UAF: el
@@ -74,26 +74,36 @@ export const saveCashReportAction = withPermission("compliance", async (formData
   return { success: decision.status === "sent" ? "Reporte registrado como enviado" : "Operación marcada como no reportable" };
 });
 
-/** Devuelve a «pendiente» una operación marcada como no reportable. Un reporte enviado no se borra: se corrige. */
-export const reopenCashReportAction = withPermission("compliance", async (formData: FormData, dealerId: string) => {
+/**
+ * Devuelve a «pendiente» una operación marcada como no reportable. Pide el motivo y deja en el historial lo que decía
+ * el análisis y por qué se reabrió (Norma 02-2018, art. 33). Un reporte enviado no se reabre: se corrige.
+ */
+export const reopenCashReportAction = withPermission("compliance", async (formData: FormData, dealerId: string, userId: string) => {
   const orderId = z.uuid().safeParse(field(formData, "sale_order_id"));
   if (!orderId.success) return { error: "Operación inválida" };
+  const parsedReason = parseReopenReason(field(formData, "reason"));
+  if ("error" in parsedReason) return { error: parsedReason.error };
 
   const admin = createSupabaseAdminClient();
-  const { data: record, error: readError } = await admin
-    .from("cash_transaction_reports")
-    .select("id, status")
-    .eq("dealer_id", dealerId)
-    .eq("sale_order_id", orderId.data)
-    .maybeSingle();
-  if (readError) return { error: "No se pudo leer el registro" };
-  if (!record) return { error: "La operación no tiene un registro" };
-  if (record.status !== "not_required") return { error: "Un reporte enviado no se elimina: corrige sus datos" };
+  const { error } = await admin.rpc("reopen_cash_report", {
+    p_dealer_id: dealerId,
+    p_sale_order_id: orderId.data,
+    p_user_id: userId,
+    p_reason: parsedReason.reason
+  });
+  if (error) {
+    if (error.code === "P0002") return { error: "La operación no tiene un registro" };
+    if (error.code === "23514") return { error: "Un reporte enviado no se reabre: corrige sus datos" };
+    return { error: "No se pudo reabrir la operación" };
+  }
 
-  const { error } = await admin.from("cash_transaction_reports").delete().eq("id", record.id).eq("dealer_id", dealerId);
-  if (error) return { error: "No se pudo reabrir la operación" };
-
-  await logAudit({ action: "delete", entity: "cash_transaction_report", entityId: orderId.data, dealerId, meta: { status: record.status } });
+  await logAudit({
+    action: "custom",
+    entity: "cash_transaction_report",
+    entityId: orderId.data,
+    dealerId,
+    meta: { event: "reopened", reason: parsedReason.reason }
+  });
   revalidatePath("/compliance");
-  return { success: "La operación volvió a quedar pendiente" };
+  return { success: "La operación volvió a quedar pendiente; el análisis anterior queda en el historial" };
 });

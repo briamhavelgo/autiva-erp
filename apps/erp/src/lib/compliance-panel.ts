@@ -23,6 +23,58 @@ export interface CashReportRecord {
   updatedAt: string;
 }
 
+/** Cada vez que se guardó, corrigió o reabrió el registro de una operación (Norma 02-2018, art. 33). */
+export type CashReportEventKind = "recorded" | "updated" | "reopened";
+
+export const CASH_REPORT_EVENT_LABELS: Record<CashReportEventKind, string> = {
+  recorded: "Registrado",
+  updated: "Corregido",
+  reopened: "Reabierto"
+};
+
+export interface CashReportEvent {
+  event: CashReportEventKind;
+  status: CashReportStatus;
+  reportedOn: string | null;
+  reference: string | null;
+  amountUsd: number | null;
+  /** Análisis del oficial: el motivo por el que no se reporta, o la nota del envío. */
+  note: string | null;
+  /** Por qué se reabrió. Solo en los eventos «reopened». */
+  reason: string | null;
+  actorName: string | null;
+  createdAt: string;
+}
+
+export function isCashReportEventKind(value: unknown): value is CashReportEventKind {
+  return value === "recorded" || value === "updated" || value === "reopened";
+}
+
+/** Ordena los eventos de un registro del más nuevo al más viejo. */
+export function sortCashReportEvents(events: readonly CashReportEvent[]): CashReportEvent[] {
+  return [...events].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+/**
+ * La última reapertura de una operación que sigue pendiente: lo que decía el análisis antes de reabrirla y por qué
+ * se reabrió. Si después se volvió a registrar, ya no hay nada pendiente que explicar y devuelve null.
+ */
+export function pendingReopen(events: readonly CashReportEvent[]): CashReportEvent | null {
+  const newest = sortCashReportEvents(events)[0];
+  return newest && newest.event === "reopened" ? newest : null;
+}
+
+export const REOPEN_REASON_MIN = 5;
+export const REOPEN_REASON_MAX = 300;
+
+/** Valida el motivo con que el oficial reabre una operación que había marcado como no reportable. */
+export function parseReopenReason(value: unknown): { reason: string } | { error: string } {
+  const reason = typeof value === "string" ? value.trim() : "";
+  if (reason.length < REOPEN_REASON_MIN) return { error: `Explica por qué reabres la operación (mínimo ${REOPEN_REASON_MIN} caracteres)` };
+  if (reason.length > REOPEN_REASON_MAX) return { error: `El motivo no puede superar ${REOPEN_REASON_MAX} caracteres` };
+  return { reason };
+}
+
 export const CASH_REPORT_STATUS_LABELS: Record<CashReportStatus | "pending", string> = {
   pending: "Pendiente de reportar",
   sent: "Reporte enviado",

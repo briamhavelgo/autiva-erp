@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { Button, Input, Label, Textarea } from "@autiva/ui/components";
 import { FormDialog } from "@/components/form-dialog";
-import { useToastAction } from "@/lib/use-toast-action";
 import { reopenCashReportAction, saveCashReportAction } from "./actions";
 
 const selectClass = "flex h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -62,7 +61,6 @@ function CashReportFields({ status: initial, reportedOn, reference, note, today 
 }
 
 export function CashReportActions(props: CashReportActionsProps) {
-  const reopen = useToastAction(reopenCashReportAction);
   const { orderId, orderNo, status, reportedOn, reference, note, today } = props;
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
@@ -78,10 +76,29 @@ export function CashReportActions(props: CashReportActionsProps) {
         <CashReportFields status={status} reportedOn={reportedOn} reference={reference} note={note} today={today} />
       </FormDialog>
       {status === "not_required" ? (
-        <form action={reopen.submit}>
-          <input type="hidden" name="sale_order_id" value={orderId} />
-          <Button type="submit" size="sm" variant="ghost" disabled={reopen.pending}>{reopen.pending ? "Reabriendo…" : "Reabrir"}</Button>
-        </form>
+        <FormDialog
+          trigger={<Button size="sm" variant="ghost">Reabrir</Button>}
+          title={`Reabrir la operación ${orderNo}`}
+          description="Vuelve a quedar pendiente de reporte. El análisis actual y el motivo de la reapertura quedan guardados en el historial (Norma 02-2018, art. 33)."
+          action={reopenCashReportAction}
+          hiddenInputs={[{ name: "sale_order_id", value: orderId }]}
+          submitLabel="Reabrir operación"
+          contentClassName="sm:max-w-lg"
+        >
+          <div className="space-y-4">
+            {note ? (
+              <div className="rounded-md border bg-muted/40 p-3 text-sm">
+                <p className="text-xs font-medium text-muted-foreground">Análisis que se conserva</p>
+                <p>{note}</p>
+              </div>
+            ) : null}
+            <div className="grid gap-2">
+              <Label htmlFor="cash-report-reopen-reason">¿Por qué la reabres?</Label>
+              <Textarea id="cash-report-reopen-reason" name="reason" rows={3} minLength={5} maxLength={300} required />
+              <p className="text-xs text-muted-foreground">Por ejemplo: llegó otro cobro en efectivo o cambió el monto de la operación.</p>
+            </div>
+          </div>
+        </FormDialog>
       ) : null}
     </div>
   );
