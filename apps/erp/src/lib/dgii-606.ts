@@ -277,6 +277,16 @@ export function summarizeDgii606Text(text: string): { records: number; totalAmou
 
 export type Dgii606TypeSummary = { type: string; count: number; totalAmount: number; itbis: number };
 
+/** Emisor y NCF de las filas del TXT 606 (primera y cuarta columnas), en el orden del archivo. */
+export function dgii606NcfRows(text: string): Array<{ issuer: string; ncf: string }> {
+  return text.trimEnd().split(/\r?\n/).slice(1)
+    .map((row) => {
+      const columns = row.split("|");
+      return { issuer: columns[0] ?? "", ncf: columns[3] ?? "" };
+    })
+    .filter((row) => row.ncf !== "");
+}
+
 /**
  * Cantidad, monto facturado e ITBIS en DOP del TXT 606 por tipo de comprobante (prefijo de 3 caracteres: B01, B11, E31…).
  * Mismo criterio que `summarizeDgii606Text`: las notas de crédito (B04/E34) restan, así que la suma de los tipos
