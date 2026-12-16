@@ -21,6 +21,7 @@ import { holidayDates } from "@/lib/holidays";
 import { loadHolidayRows } from "@/lib/holidays-data";
 import { loadOpenSuspicionDates } from "@/lib/suspicious-cases-data";
 import { CashReportActions } from "./cash-report-actions";
+import { CashReportHistory } from "./cash-report-history";
 
 const STATE_VARIANTS: Record<CashPanelRow["state"], "destructive" | "success" | "outline"> = {
   pending: "destructive",
@@ -61,7 +62,7 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
   // El rol ya se validó en el layout; el panel junta datos de ventas, cobros y fichas que no todos los roles leen por separado.
   const admin = createSupabaseAdminClient();
   const panel = await loadCompliancePanel(admin, dealerId, today, rangeDays);
-  const { config, cash, enhanced, kyc, counters } = panel;
+  const { config, cash, cashEvents, enhanced, kyc, counters } = panel;
   // Los casos de operaciones sospechosas son confidenciales (art. 39): solo se cuentan para quien los puede leer.
   const canReviewRos = await canUserReviewSuspicions(admin, dealerId, session.profile.id, role);
   const [openRos, holidayRows] = canReviewRos ? await Promise.all([loadOpenSuspicionDates(admin, dealerId), loadHolidayRows(admin, dealerId)]) : [[], []];
@@ -165,6 +166,7 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
                         </span>
                       ) : null}
                       {record?.status === "not_required" && record.note ? <span className="mt-1 block max-w-56 text-xs text-muted-foreground">{record.note}</span> : null}
+                      <CashReportHistory events={cashEvents[act.actKey] ?? []} />
                     </TableCell>
                     <TableCell>
                       {act.customerId ? (

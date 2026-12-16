@@ -1,7 +1,17 @@
 import type { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { summarizeCashActs } from "@/lib/compliance-alerts";
 import { loadCashPayments, loadCashPaymentsForOrders, loadCashReportRecords, loadDiligenceProfiles, loadKycProfiles } from "@/lib/compliance-alerts-data";
-import { buildCashPanel, buildKycPanel, panelCounters, type CashPanel, type KycPanelRow, type PanelCounters } from "@/lib/compliance-panel";
+import {
+  buildCashPanel,
+  buildKycPanel,
+  isCashReportEventKind,
+  panelCounters,
+  sortCashReportEvents,
+  type CashPanel,
+  type CashReportEvent,
+  type KycPanelRow,
+  type PanelCounters
+} from "@/lib/compliance-panel";
 import { chunks } from "@/lib/chunks";
 import { buildEnhancedCashCases, type EnhancedCashCase } from "@/lib/enhanced-diligence";
 import { configFromRow, type ComplianceConfig } from "@/lib/kyc";
@@ -11,6 +21,8 @@ type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
 export interface CompliancePanelData {
   config: ComplianceConfig;
   cash: CashPanel;
+  /** Historial del registro de cada operación de la tabla de efectivo, por id de orden (del más nuevo al más viejo). */
+  cashEvents: Record<string, CashReportEvent[]>;
   /** Efectivo diario mayor a US$15,000 de clientes no residentes o de residencia desconocida (art. 26 e). */
   enhanced: EnhancedCashCase[];
   kyc: KycPanelRow[];
@@ -34,6 +46,35 @@ async function loadCustomersWithKyc(admin: AdminClient, dealerId: string, custom
   return found;
 }
 
+/** Historial del registro del reporte de efectivo de las operaciones indicadas, por id de orden. */
+export async function loadCashReportEvents(admin: AdminClient, dealerId: string, orderIds: readonly string[]): Promise<Record<string, CashReportEvent[]>> {
+  const byOrder: Record<string, CashReportEvent[]> = {};
+  for (const part of chunks(orderIds)) {
+    const { data, error } = await admin
+      .from("cash_transaction_report_events")
+      .select("sale_order_id, event, status, reported_on, reference, amount_usd, note, reason, actor_name, created_at")
+      .eq("dealer_id", dealerId)
+      .in("sale_order_id", part);
+    if (error) throw new Error(error.message);
+    for (const row of data ?? []) {
+      if (!isCashReportEventKind(row.event)) continue;
+      (byOrder[row.sale_order_id] ??= []).push({
+        event: row.event,
+        status: row.status === "sent" ? "sent" : "not_required",
+        reportedOn: row.reported_on,
+        reference: row.reference,
+        amountUsd: row.amount_usd == null ? null : Number(row.amount_usd),
+        note: row.note,
+        reason: row.reason,
+        actorName: row.actor_name,
+        createdAt: row.created_at
+      });
+    }
+  }
+  for (const key of Object.keys(byOrder)) byOrder[key] = sortCashReportEvents(byOrder[key] ?? []);
+  return byOrder;
+}
+
 /** Todo lo que muestra el panel de cumplimiento de un concesionario. Se llama con el cliente de servicio: el rol se valida antes. */
 export async function loadCompliancePanel(admin: AdminClient, dealerId: string, today: string, rangeDays: number): Promise<CompliancePanelData> {
   const config = await loadConfig(admin, dealerId);
@@ -46,9 +87,10 @@ export async function loadCompliancePanel(admin: AdminClient, dealerId: string, 
   const customerIds = [...new Set(acts.map((act) => act.customerId).filter((id): id is string => Boolean(id)))];
   const [withKyc, diligenceProfiles] = await Promise.all([loadCustomersWithKyc(admin, dealerId, customerIds), loadDiligenceProfiles(admin, dealerId, customerIds)]);
   const cash = buildCashPanel(acts, records, config.cashReportThresholdUsd, withKyc);
+  const cashEvents = await loadCashReportEvents(admin, dealerId, cash.rows.map((row) => row.act.actKey));
   const enhanced = buildEnhancedCashCases(payments, config.referenceExchangeRate, diligenceProfiles);
   const kyc = buildKycPanel(profiles, today);
-  return { config, cash, enhanced, kyc, counters: panelCounters(cash, kyc, enhanced) };
+  return { config, cash, cashEvents, enhanced, kyc, counters: panelCounters(cash, kyc, enhanced) };
 }
 
 /** Efectivo total de una operación al día de hoy, en dólares, para dejarlo como evidencia al registrar el reporte. */
