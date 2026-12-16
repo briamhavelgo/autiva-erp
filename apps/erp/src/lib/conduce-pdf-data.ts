@@ -135,6 +135,8 @@ export function conduceControlLines(exit: {
 
 export interface ConduceReturnInfo {
   returned_at: string | null;
+  /** Conduce de entrega de una venta: la entrega autorizada sella returned_at sin regreso físico. */
+  sale_order_id?: string | null;
   odometer_out?: number | null;
   odometer_in?: number | null;
   fuel_in?: string | null;
@@ -143,9 +145,12 @@ export interface ConduceReturnInfo {
   return_notes?: string | null;
 }
 
-/** Datos del regreso de un conduce ya devuelto; vacío si sigue abierto. */
+/**
+ * Datos del regreso de un conduce devuelto; vacío si sigue abierto o si es el conduce de
+ * entrega de una venta (la autorización de la entrega cierra el conduce con returned_at).
+ */
 export function conduceReturnLines(exit: ConduceReturnInfo): ConduceControlLine[] {
-  if (!exit.returned_at) return [];
+  if (!exit.returned_at || exit.sale_order_id) return [];
   const travelled = exit.odometer_in != null && exit.odometer_out != null
     ? ` (${new Intl.NumberFormat("es-DO").format(exit.odometer_in - exit.odometer_out)} km recorridos)`
     : "";

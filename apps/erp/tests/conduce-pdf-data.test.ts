@@ -138,6 +138,20 @@ describe("conduce de entrega de una venta", () => {
     expect(conduceReturnLines({ ...returned, returned_at: null })).toEqual([]);
   });
 
+  it("no imprime REGRESO en el conduce de una venta: la entrega autorizada cierra el conduce sin regreso físico", () => {
+    // authorize_sale_delivery sella returned_at en el conduce de entrega de la venta.
+    expect(conduceReturnLines({
+      returned_at: "2026-12-16T15:45:00.000Z",
+      odometer_out: 34500,
+      odometer_in: 34560,
+      fuel_in: "half",
+      return_received_by: "Cliente",
+      return_condition: "Entregado",
+      return_notes: "Entregado al cliente (venta OV-00005)",
+      sale_order_id: "order-5"
+    })).toEqual([]);
+  });
+
   it("agrega los datos reales de la entrega a las observaciones", () => {
     const text = conduceObservations("delivery", "Entrega de la venta OV-1", {
       odometer_km: 45210,
