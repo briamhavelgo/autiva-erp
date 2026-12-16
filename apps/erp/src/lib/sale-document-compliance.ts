@@ -19,6 +19,7 @@ import {
   isArtifactSnapshotStaleWithManualFields
 } from "./sale-document-data";
 import { groupSaleOrderFees } from "./sale-fee-presentation";
+import { loadKycFormInput } from "./kyc-form-data";
 
 type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
 
@@ -358,6 +359,7 @@ export async function loadSaleDocumentOrderData(
     salespersonName: order.profiles?.full_name ?? null,
     tradeIn: tradeInData,
     delivery: deliveryRes.data,
+    kyc: order.customers ? await loadKycFormInput(admin, dealerId, order.customers) : null,
     paymentsSummary,
     feesSummary
   };
