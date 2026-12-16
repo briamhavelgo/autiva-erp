@@ -10,7 +10,8 @@ import {
   conduceKm,
   conduceMarkedOperation,
   conduceObservations,
-  conducePdfFileName
+  conducePdfFileName,
+  conduceReturnLines
 } from "@/lib/conduce-pdf-data";
 
 describe("formulario del conduce", () => {
@@ -113,6 +114,28 @@ describe("conduce de entrega de una venta", () => {
   it("agrega la condición al salir a las observaciones", () => {
     expect(conduceObservations("workshop", "Cambio de aceite", null, "  Rayón en la puerta ")).toBe("TALLER. Cambio de aceite Condición al salir: Rayón en la puerta");
     expect(conduceObservations("paint", null, null, "  ")).toBe("PINTURA");
+  });
+
+  it("imprime el regreso solo cuando el conduce fue devuelto", () => {
+    const returned = {
+      returned_at: "2026-12-16T15:45:00.000Z",
+      odometer_out: 34500,
+      odometer_in: 34560,
+      fuel_in: "half",
+      return_received_by: "Olga Owner",
+      return_condition: "Sin novedades; regresa limpio y sin golpes",
+      return_notes: "Regresó a Sede Principal"
+    };
+    const values = Object.fromEntries(conduceReturnLines(returned).map((line) => [line.label, line.value]));
+    expect(values).toMatchObject({
+      "Fecha y hora de regreso": conduceDateTime(returned.returned_at),
+      "Kilometraje de regreso": "34,560 km (60 km recorridos)",
+      "Combustible de regreso": "1/2",
+      "Recibido por": "Olga Owner",
+      "Condición al regresar": "Sin novedades; regresa limpio y sin golpes",
+      "Notas de regreso": "Regresó a Sede Principal"
+    });
+    expect(conduceReturnLines({ ...returned, returned_at: null })).toEqual([]);
   });
 
   it("agrega los datos reales de la entrega a las observaciones", () => {

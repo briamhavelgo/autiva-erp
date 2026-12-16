@@ -133,6 +133,34 @@ export function conduceControlLines(exit: {
   ];
 }
 
+export interface ConduceReturnInfo {
+  returned_at: string | null;
+  odometer_out?: number | null;
+  odometer_in?: number | null;
+  fuel_in?: string | null;
+  return_received_by?: string | null;
+  return_condition?: string | null;
+  return_notes?: string | null;
+}
+
+/** Datos del regreso de un conduce ya devuelto; vacío si sigue abierto. */
+export function conduceReturnLines(exit: ConduceReturnInfo): ConduceControlLine[] {
+  if (!exit.returned_at) return [];
+  const travelled = exit.odometer_in != null && exit.odometer_out != null
+    ? ` (${new Intl.NumberFormat("es-DO").format(exit.odometer_in - exit.odometer_out)} km recorridos)`
+    : "";
+  const lines: ConduceControlLine[] = [
+    { label: "Fecha y hora de regreso", value: conduceDateTime(exit.returned_at) },
+    { label: "Kilometraje de regreso", value: `${conduceKm(exit.odometer_in)}${travelled}` },
+    { label: "Combustible de regreso", value: fuelLevelLabel(exit.fuel_in) },
+    { label: "Recibido por", value: exit.return_received_by?.trim() || "-" },
+    { label: "Condición al regresar", value: exit.return_condition?.trim() || "-" }
+  ];
+  const notes = exit.return_notes?.trim();
+  if (notes) lines.push({ label: "Notas de regreso", value: notes });
+  return lines;
+}
+
 export function conducePdfFileName(conduceNo: string): string {
   const safe = conduceNo.replace(/[^A-Za-z0-9-]+/g, "_").replace(/^_+|_+$/g, "");
   return `CONDUCE_${safe || "SIN_NUMERO"}.pdf`;
