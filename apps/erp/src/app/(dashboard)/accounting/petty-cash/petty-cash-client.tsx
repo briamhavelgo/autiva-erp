@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@autiva/ui/components";
 import { fmtMoney } from "@/lib/format";
+import { disbursementDraftFromFormData, emptyDisbursementDraft } from "@/lib/petty-cash-draft";
 import { useToastAction } from "@/lib/use-toast-action";
 import {
   configurePettyCashBoxAction,
@@ -97,32 +98,33 @@ export function PettyCashClient({
 }) {
   const configureAction = useToastAction(configurePettyCashBoxAction);
   const [submissionId, setSubmissionId] = useState(initialDisbursementSubmissionId);
-  const [disbursementDraft, setDisbursementDraft] = useState({
-    petty_cash_box_id: "",
-    amount: "",
-    disbursement_date: new Date().toISOString().slice(0, 10),
-    beneficiary: "",
-    description: ""
-  });
+  const [disbursementDraft, setDisbursementDraft] = useState(() => emptyDisbursementDraft(new Date().toISOString().slice(0, 10)));
+  const [draftNonce, setDraftNonce] = useState(0);
+  const [draftWasPending, setDraftWasPending] = useState(false);
 
   const disburseAction = useToastAction(async (previous, formData) => {
     try {
       const result = await createPettyCashDisbursementAction(previous, formData);
       if (result.success) {
         setSubmissionId(window.crypto.randomUUID());
-        setDisbursementDraft({
-          petty_cash_box_id: "",
-          amount: "",
-          disbursement_date: new Date().toISOString().slice(0, 10),
-          beneficiary: "",
-          description: ""
-        });
+        setDisbursementDraft(emptyDisbursementDraft(new Date().toISOString().slice(0, 10)));
+      } else {
+        // El formulario se resetea al completar la acción: conserva lo enviado para reintentar.
+        setDisbursementDraft(disbursementDraftFromFormData(formData));
       }
       return result;
     } catch {
       return { error: "No se pudo confirmar el vale por un problema de conexión. Revisa los vales antes de reenviar para evitar duplicados." };
     }
   });
+
+  // El reset nativo del formulario (React 19, al completar la acción) pisa los campos con su
+  // valor por defecto después de nuestro setState; al terminar la acción se remonta el formulario
+  // para que el borrador restaurado se vea (si no, la caja vuelve a «Selecciona una caja»).
+  useEffect(() => {
+    if (draftWasPending && !disburseAction.pending) setDraftNonce((n) => n + 1);
+    setDraftWasPending(disburseAction.pending);
+  }, [disburseAction.pending, draftWasPending]);
   const returnAction = useToastAction(returnPettyCashSurplusAction);
   const formalizeAction = useToastAction(formalizePettyCashDisbursementAction);
   const requestReplAction = useToastAction(requestPettyCashReplenishmentAction);
@@ -208,35 +210,39 @@ export function PettyCashClient({
         <Card>
           <CardHeader><CardTitle>Nuevo vale de caja chica</CardTitle></CardHeader>
           <CardContent>
-            <form action={disburseAction.submit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <form action={disburseAction.submit} key={draftNonce} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <input
                 type="hidden"
                 name="submission_id"
                 value={submissionId}
               />
-              <select
-                name="petty_cash_box_id"
-                className="h-9 rounded-md border bg-background px-2 text-sm"
-                value={disbursementDraft.petty_cash_box_id}
-                onChange={(event) => setDisbursementDraft({ ...disbursementDraft, petty_cash_box_id: event.target.value })}
-                required
-              >
-                <option value="">Selecciona una caja</option>
-                {boxes.filter((b) => b.isActive).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-              <Input name="amount" type="number" min="0.01" step="0.01" placeholder="Monto" value={disbursementDraft.amount} onChange={(event) => setDisbursementDraft({ ...disbursementDraft, amount: event.target.value })} required />
-              <Input name="disbursement_date" type="date" value={disbursementDraft.disbursement_date} onChange={(event) => setDisbursementDraft({ ...disbursementDraft, disbursement_date: event.target.value })} required />
-              <Input name="beneficiary" placeholder="Beneficiario" value={disbursementDraft.beneficiary} onChange={(event) => setDisbursementDraft({ ...disbursementDraft, beneficiary: event.target.value })} required />
-              <Input name="description" placeholder="Concepto / detalle" value={disbursementDraft.description} onChange={(event) => setDisbursementDraft({ ...disbursementDraft, description: event.target.value })} required />
-              <div className="sm:col-span-2 lg:col-span-5">
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={disburseAction.pending}
+              {/* Mientras la acción está pendiente no se edita: el borrador restaurado tras un rechazo
+                  reemplaza lo enviado y pisaría cualquier cambio hecho a mitad de vuelo. */}
+              <fieldset disabled={disburseAction.pending} className="contents">
+                <select
+                  name="petty_cash_box_id"
+                  className="h-9 rounded-md border bg-background px-2 text-sm"
+                  value={disbursementDraft.petty_cash_box_id}
+                  onChange={(event) => setDisbursementDraft({ ...disbursementDraft, petty_cash_box_id: event.target.value })}
+                  required
                 >
-                  Registrar vale
-                </Button>
-              </div>
+                  <option value="">Selecciona una caja</option>
+                  {boxes.filter((b) => b.isActive).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+                <Input name="amount" type="number" min="0.01" step="0.01" placeholder="Monto" value={disbursementDraft.amount} onChange={(event) => setDisbursementDraft({ ...disbursementDraft, amount: event.target.value })} required />
+                <Input name="disbursement_date" type="date" value={disbursementDraft.disbursement_date} onChange={(event) => setDisbursementDraft({ ...disbursementDraft, disbursement_date: event.target.value })} required />
+                <Input name="beneficiary" placeholder="Beneficiario" value={disbursementDraft.beneficiary} onChange={(event) => setDisbursementDraft({ ...disbursementDraft, beneficiary: event.target.value })} required />
+                <Input name="description" placeholder="Concepto / detalle" value={disbursementDraft.description} onChange={(event) => setDisbursementDraft({ ...disbursementDraft, description: event.target.value })} required />
+                <div className="sm:col-span-2 lg:col-span-5">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={disburseAction.pending}
+                  >
+                    Registrar vale
+                  </Button>
+                </div>
+              </fieldset>
             </form>
           </CardContent>
         </Card>

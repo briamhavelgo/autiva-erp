@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const env = vi.hoisted(() => ({
   hookValues: [] as unknown[],
   hookIndex: 0,
-  createDisbursement: vi.fn()
+  createDisbursement: vi.fn(),
+  pending: false
 }));
 
 vi.mock("react", async (importOriginal) => {
@@ -31,7 +32,7 @@ vi.mock("react", async (importOriginal) => {
 vi.mock("@/lib/use-toast-action", () => ({
   useToastAction: (action: (previous: unknown, fd: FormData) => Promise<unknown>) => ({
     submit: (fd: FormData) => action({}, fd),
-    pending: false
+    pending: env.pending
   })
 }));
 vi.mock("@/app/(dashboard)/accounting/petty-cash/actions", () => ({
@@ -231,6 +232,16 @@ describe("PettyCashClient · intención de vale", () => {
     }
     return action(data);
   }
+
+  it("deshabilita los campos del vale mientras la acción está pendiente", () => {
+    env.pending = true;
+    try {
+      const fieldset = find(disbursementForm().props?.children, (el) => el.type === "fieldset");
+      expect(fieldset?.props?.disabled).toBe(true);
+    } finally {
+      env.pending = false;
+    }
+  });
 
   it("conserva la clave y valores ante rechazo; permite corregir y rota solo tras éxito", async () => {
     env.createDisbursement
