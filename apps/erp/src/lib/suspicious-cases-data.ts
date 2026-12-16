@@ -1,6 +1,6 @@
 import type { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { chunks } from "@/lib/chunks";
-import type { CaseStatus, SuspiciousCase } from "@/lib/suspicious-cases";
+import { UN_LISTED_SIGNAL, type CaseStatus, type SuspiciousCase } from "@/lib/suspicious-cases";
 
 type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
 
@@ -25,7 +25,7 @@ async function namesFor(admin: AdminClient, table: "customers" | "sale_orders" |
 export async function loadSuspiciousCases(admin: AdminClient, dealerId: string): Promise<SuspiciousCase[]> {
   const { data, error } = await admin
     .from("suspicious_operation_cases")
-    .select("id, customer_id, sale_order_id, branch_id, signals, description, operation_on, attempted, amount, currency, status, analysis, decided_at, reported_on, reference, created_at")
+    .select("id, customer_id, sale_order_id, branch_id, signals, description, operation_on, attempted, amount, currency, status, analysis, decided_at, reported_on, reference, public_prosecutor_notified_on, public_prosecutor_reference, created_at")
     .eq("dealer_id", dealerId)
     .order("operation_on", { ascending: true })
     .order("created_at", { ascending: true });
@@ -57,6 +57,8 @@ export async function loadSuspiciousCases(admin: AdminClient, dealerId: string):
     decidedAt: row.decided_at,
     reportedOn: row.reported_on,
     reference: row.reference,
+    prosecutorNotifiedOn: row.public_prosecutor_notified_on,
+    prosecutorReference: row.public_prosecutor_reference,
     createdAt: row.created_at
   }));
 }
@@ -66,4 +68,17 @@ export async function loadOpenSuspicionDates(admin: AdminClient, dealerId: strin
   const { data, error } = await admin.from("suspicious_operation_cases").select("operation_on").eq("dealer_id", dealerId).eq("status", "open");
   if (error) throw new Error(error.message);
   return (data ?? []).map((row) => ({ operationOn: row.operation_on }));
+}
+
+/** Casos con un cliente del listado de la ONU que siguen sin constancia de la notificación al Ministerio Público (art. 40). */
+export async function countPendingProsecutorNotices(admin: AdminClient, dealerId: string): Promise<number> {
+  const { count, error } = await admin
+    .from("suspicious_operation_cases")
+    .select("id", { count: "exact", head: true })
+    .eq("dealer_id", dealerId)
+    .neq("status", "dismissed")
+    .contains("signals", [UN_LISTED_SIGNAL])
+    .is("public_prosecutor_notified_on", null);
+  if (error) throw new Error(error.message);
+  return count ?? 0;
 }

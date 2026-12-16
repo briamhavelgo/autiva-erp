@@ -10,6 +10,8 @@ import {
   deadlineStatus,
   isValidMonth,
   monthlyStats,
+  needsProsecutorNotice,
+  prosecutorNoticePending,
   previousMonth,
   signalLabel,
   sortOpenCases,
@@ -85,6 +87,19 @@ function CaseCard({ item, today, holidays, children }: { item: SuspiciousCase; t
           <Badge variant={item.status === "open" ? "warning" : item.status === "reported" ? "success" : "outline"}>{CASE_STATUS_LABELS[item.status]}</Badge>
         </div>
         {item.status === "open" ? <DeadlineBadge operationOn={item.operationOn} today={today} holidays={holidays} /> : null}
+        {needsProsecutorNotice(item.signals) ? (
+          <div className={`rounded-md border px-3 py-2 text-sm ${prosecutorNoticePending(item) ? "border-destructive/40 bg-destructive/10" : "bg-muted/50"}`}>
+            <p className="font-medium">Cliente en el listado de terroristas de la ONU (art. 40)</p>
+            <p className="mt-0.5 text-muted-foreground">
+              {item.prosecutorNotifiedOn
+                ? `Ministerio Público notificado el ${fmtDate(item.prosecutorNotifiedOn)}${item.prosecutorReference ? ` · ${item.prosecutorReference}` : ""}. `
+                : item.status === "dismissed"
+                  ? "El oficial descartó el caso: no se notificó. "
+                  : "Falta notificar al Ministerio Público y registrar aquí la constancia. "}
+              {item.status === "dismissed" ? "" : "Además se presenta el ROS a la UAF."}
+            </p>
+          </div>
+        ) : null}
         {item.signals.length > 0 ? (
           <ul className="list-disc space-y-0.5 pl-5 text-sm">
             {item.signals.map((key) => <li key={key}>{signalLabel(key)}</li>)}
@@ -126,6 +141,7 @@ export default async function SuspiciousCasesPage({ searchParams }: { searchPara
   const states = open.map((item) => deadlineStatus(item.operationOn, today, holidays).state);
   const overdue = states.filter((state) => state === "overdue").length;
   const soon = states.filter((state) => state === "today" || state === "soon").length;
+  const prosecutorPending = cases.filter(prosecutorNoticePending).length;
   const stats = monthlyStats(cases, month, holidays);
   // Sin feriados cargados para el año de un plazo, solo se descuentan sábados y domingos: se avisa para que no pase inadvertido.
   const missingYears = missingHolidayYears(holidays, [Number(today.slice(0, 4)), ...(stats.deadline ? [Number(stats.deadline.slice(0, 4))] : [])]);
@@ -152,6 +168,13 @@ export default async function SuspiciousCasesPage({ searchParams }: { searchPara
         </p>
       ) : null}
 
+      {prosecutorPending > 0 ? (
+        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
+          <strong>{prosecutorPending === 1 ? "Un caso" : `${prosecutorPending} casos`} con un cliente del listado de terroristas de la ONU sin notificar al Ministerio Público.</strong>{" "}
+          Además del ROS a la UAF, la Norma exige notificarlo (art. 40).
+        </p>
+      ) : null}
+
       <div className="grid gap-4 sm:grid-cols-3">
         <Counter label="Casos por decidir" value={open.length} hint="Sin decisión del oficial" />
         <Counter label="Con el plazo vencido" value={overdue} hint="Pasaron 5 días hábiles desde la operación (art. 36)" danger />
@@ -165,7 +188,7 @@ export default async function SuspiciousCasesPage({ searchParams }: { searchPara
         ) : (
           open.map((item) => (
             <CaseCard key={item.id} item={item} today={today} holidays={holidays}>
-              <CaseActions caseId={item.id} status="open" reportedOn={null} reference={null} analysis={item.analysis} today={today} />
+              <CaseActions caseId={item.id} status="open" reportedOn={null} reference={null} analysis={item.analysis} today={today} unListed={needsProsecutorNotice(item.signals)} prosecutorNotifiedOn={item.prosecutorNotifiedOn} prosecutorReference={item.prosecutorReference} />
             </CaseCard>
           ))
         )}
@@ -178,7 +201,7 @@ export default async function SuspiciousCasesPage({ searchParams }: { searchPara
         ) : (
           decided.map((item) => (
             <CaseCard key={item.id} item={item} today={today} holidays={holidays}>
-              <CaseActions caseId={item.id} status={item.status} reportedOn={item.reportedOn} reference={item.reference} analysis={item.analysis} today={today} />
+              <CaseActions caseId={item.id} status={item.status} reportedOn={item.reportedOn} reference={item.reference} analysis={item.analysis} today={today} unListed={needsProsecutorNotice(item.signals)} prosecutorNotifiedOn={item.prosecutorNotifiedOn} prosecutorReference={item.prosecutorReference} />
             </CaseCard>
           ))
         )}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCashReportAlerts, buildKycAlerts, buildRosAlerts, reachesCashThreshold, summarizeCashActs, usdEquivalent, type CashPayment, type KycAlertProfile } from "@/lib/compliance-alerts";
+import { buildCashReportAlerts, buildKycAlerts, buildProsecutorAlerts, buildRosAlerts, reachesCashThreshold, summarizeCashActs, usdEquivalent, type CashPayment, type KycAlertProfile } from "@/lib/compliance-alerts";
 
 const DATE = "2026-12-15";
 const config = { cashReportThresholdUsd: 15000, referenceExchangeRate: null as number | null };
@@ -196,5 +196,23 @@ describe("aviso de plazo de operaciones sospechosas (art. 36 y 39)", () => {
   it("recuerda que no se le dice al cliente", () => {
     const [alert] = buildRosAlerts([{ operationOn: "2026-12-01" }], today);
     expect(alert!.body).toContain("art. 39");
+  });
+});
+
+describe("aviso de notificación al Ministerio Público (art. 40)", () => {
+  it("no avisa si no hay casos pendientes", () => {
+    expect(buildProsecutorAlerts(0, "2026-12-16")).toEqual([]);
+  });
+
+  it("un aviso diario, sin nombrar al cliente", () => {
+    const [alert] = buildProsecutorAlerts(2, "2026-12-16");
+    expect(alert).toMatchObject({ type: "ros_prosecutor_pending", link: "/compliance/ros", app: "erp", dedupe_key: "ros-prosecutor:2026-12-16" });
+    expect(alert!.body).toContain("2 casos");
+    expect(alert!.body).toContain("art. 40");
+    expect(alert!.body).toContain("art. 39");
+  });
+
+  it("habla en singular con un solo caso", () => {
+    expect(buildProsecutorAlerts(1, "2026-12-16")[0]!.body).toContain("un caso");
   });
 });

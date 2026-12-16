@@ -8414,6 +8414,9 @@ export type Database = {
           id: string
           operation_on: string
           reference: string | null
+          public_prosecutor_notified_by: string | null
+          public_prosecutor_notified_on: string | null
+          public_prosecutor_reference: string | null
           reported_on: string | null
           sale_order_id: string | null
           signals: string[]
@@ -8436,6 +8439,9 @@ export type Database = {
           id?: string
           operation_on: string
           reference?: string | null
+          public_prosecutor_notified_by?: string | null
+          public_prosecutor_notified_on?: string | null
+          public_prosecutor_reference?: string | null
           reported_on?: string | null
           sale_order_id?: string | null
           signals?: string[]
@@ -8458,6 +8464,9 @@ export type Database = {
           id?: string
           operation_on?: string
           reference?: string | null
+          public_prosecutor_notified_by?: string | null
+          public_prosecutor_notified_on?: string | null
+          public_prosecutor_reference?: string | null
           reported_on?: string | null
           sale_order_id?: string | null
           signals?: string[]
