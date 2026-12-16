@@ -122,6 +122,23 @@ describe("GET /api/ncf/export606", () => {
     expect(mocks.dealerFilters).toContain(`supplier_tax_documents:${dealerB}`);
   });
 
+  it("la vista previa del 606 incluye las secuencias por tipo con sus huecos", async () => {
+    setup();
+    mocks.documents = [
+      validDocument(validId),
+      { ...validDocument("d9444444-4444-4444-8444-444444444403"), ncf: "B0100000003" },
+      { ...validDocument("d9444444-4444-4444-8444-444444444404"), ncf: "B0200000001" }
+    ];
+    const response = await request("period=202609&preview=1");
+    const body = await response.json();
+
+    const b01 = body.sequences.types.find((entry: { type: string }) => entry.type === "B01");
+    expect(b01).toMatchObject({ first: "B0100000001", last: "B0100000003", count: 2, missing: 1 });
+    expect(b01.gaps).toEqual([{ from: "B0100000002", to: "B0100000002", count: 1 }]);
+    const b02 = body.sequences.types.find((entry: { type: string }) => entry.type === "B02");
+    expect(b02).toMatchObject({ first: "B0200000001", last: "B0200000001", count: 1, missing: 0 });
+  });
+
   it("rechaza una confirmación obsoleta si cambian motivos aunque el TXT sea idéntico", async () => {
     const { adminFrom } = setup();
     const broken = { ...validDocument(excludedId), supplier_document_enc: null, source_file_path: null };

@@ -8,9 +8,11 @@ import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger,
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
 import { RoleGate } from "@/components/role-gate";
+import { DgiiNcfSequences } from "@/components/dgii-ncf-sequences";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { triggerDownload } from "@/lib/templates/excel-generator";
 import type { Dgii606DocumentIssue } from "@/lib/dgii-606";
+import type { NcfSequenceSummary } from "@/lib/dgii-ncf-sequence";
 import { recordSupplierTax606ReportAction, updateSupplierEcfStatusAction, voidSupplierTaxDocumentAction, voidSupplierTaxPaymentAction } from "./actions";
 
 export interface SupplierTaxDocumentRow {
@@ -85,6 +87,7 @@ interface Dgii606Preview {
   itbis_dop?: number;
   /** Cantidad y total por tipo de comprobante (B01, B11, E31…); las notas de crédito restan. */
   by_type?: Array<{ type: string; count: number; totalAmount: number; itbis: number }>;
+  sequences?: NcfSequenceSummary;
   sha256?: string;
   confirmation_sha256?: string;
   format_version?: string;
@@ -354,7 +357,8 @@ export function Ncf606Client({
                   </ul>
                 </div>
               ) : null}
-              <p className="break-all text-xs text-muted-foreground">{preview.format_version} · SHA-256 {preview.sha256}</p>
+              <DgiiNcfSequences sequences={preview.sequences} showGaps gapsNote="Un número que falta puede ser un comprobante anulado (va en el 608), de otro mes o no emitido: confírmalo antes de presentar." />
+              <p className="break-all text-xs text-muted-foreground">Formato {preview.format_version} · Período {preview.period} · SHA-256 {preview.sha256}</p>
               {preview.excluded?.length ? (
                 <div role="alert" className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
                   <p className="font-medium">{preview.excluded.length} {preview.excluded.length === 1 ? "factura con errores queda FUERA del archivo" : "facturas con errores quedan FUERA del archivo"}</p>
@@ -410,7 +414,7 @@ export function Ncf606Client({
           <article key={report.id} className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 space-y-1">
               <p className="font-medium">{report.period} · {report.record_count} {report.record_count === 1 ? "registro" : "registros"}</p>
-              <p className="text-xs text-muted-foreground">Generado {fmtDate(report.generated_at)} · {report.format_version} · SHA-256 {report.sha256.slice(0, 16)}…</p>
+              <p className="text-xs text-muted-foreground">Generado {fmtDate(report.generated_at)} · Formato {report.format_version} · SHA-256 {report.sha256.slice(0, 16)}…</p>
               <p className="text-xs">Prevalidación: {PREVALIDATION_STATUS_LABELS[report.prevalidation_status] ?? report.prevalidation_status} · OFV: {SUBMISSION_STATUS_LABELS[report.submission_status] ?? report.submission_status}{report.ofv_reference ? ` · ${report.ofv_reference}` : ""}</p>
               {report.receipt_file_path ? <Link className="text-xs underline-offset-4 hover:underline" href={`/api/ncf/606/reports/${report.id}?kind=receipt`}>Descargar constancia</Link> : null}
             </div>
