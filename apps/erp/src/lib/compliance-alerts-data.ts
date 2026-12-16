@@ -6,6 +6,8 @@ import { configFromRow, REVIEW_SOON_DAYS } from "@/lib/kyc";
 import type { CashReportRecord } from "@/lib/compliance-panel";
 import { countPendingProsecutorNotices, loadOpenSuspicionDates } from "@/lib/suspicious-cases-data";
 import { holidayDates } from "@/lib/holidays";
+import { buildTrainingAlerts, TRAINING_REMINDER_FROM_MONTH } from "@/lib/compliance-training";
+import { loadTrainingStatus } from "@/lib/compliance-training-data";
 import { loadHolidayRows } from "@/lib/holidays-data";
 import type { DailyAlert } from "@/lib/time-alerts";
 
@@ -220,13 +222,17 @@ export async function collectComplianceAlerts(admin: AdminClient, dealerId: stri
   if (error) throw new Error(error.message);
   const config = configFromRow(settings);
 
-  const [payments, profiles, records, openCases, holidays, prosecutorPending] = await Promise.all([
+  // La capacitación anual solo se vigila al cierre del año: el resto del año no hay nada que avisar.
+  const trainingYear = Number(date.slice(0, 4));
+  const trainingSeason = Number(date.slice(5, 7)) >= TRAINING_REMINDER_FROM_MONTH;
+  const [payments, profiles, records, openCases, holidays, prosecutorPending, trainingStatus] = await Promise.all([
     loadCashPayments(admin, dealerId, date),
     loadKycProfiles(admin, dealerId, date),
     loadCashReportRecords(admin, dealerId),
     loadOpenSuspicionDates(admin, dealerId),
     loadHolidayRows(admin, dealerId),
-    countPendingProsecutorNotices(admin, dealerId)
+    countPendingProsecutorNotices(admin, dealerId),
+    trainingSeason ? loadTrainingStatus(admin, dealerId, trainingYear) : Promise.resolve(null)
   ]);
   // Una operación que el oficial ya registró no vuelve a avisar, ni cuenta como «sin tipo de cambio».
   const resolved = new Set(records.map((record) => record.saleOrderId));
@@ -239,6 +245,7 @@ export async function collectComplianceAlerts(admin: AdminClient, dealerId: stri
     ...buildEnhancedDiligenceAlerts(enhanced),
     ...buildKycAlerts(profiles, date),
     ...buildRosAlerts(openCases, date, holidayDates(holidays)),
-    ...buildProsecutorAlerts(prosecutorPending, date)
+    ...buildProsecutorAlerts(prosecutorPending, date),
+    ...(trainingStatus ? buildTrainingAlerts(trainingStatus, date) : [])
   ].map((alert): DailyAlert => ({ ...alert, audience: "compliance" }));
 }

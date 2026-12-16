@@ -20,6 +20,8 @@ import { deadlineStatus } from "@/lib/suspicious-cases";
 import { holidayDates } from "@/lib/holidays";
 import { loadHolidayRows } from "@/lib/holidays-data";
 import { loadOpenSuspicionDates } from "@/lib/suspicious-cases-data";
+import { loadTrainingStatus } from "@/lib/compliance-training-data";
+import { formatHours } from "@/lib/compliance-training";
 import { CashReportActions } from "./cash-report-actions";
 
 const STATE_VARIANTS: Record<CashPanelRow["state"], "destructive" | "success" | "outline"> = {
@@ -68,6 +70,8 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
   const holidays = holidayDates(holidayRows);
   const rosStates = openRos.map((item) => deadlineStatus(item.operationOn, today, holidays).state);
   const rosOverdue = rosStates.filter((state) => state === "overdue").length;
+  const training = await loadTrainingStatus(admin, dealerId, Number(today.slice(0, 4)));
+  const trainingMissing = training.staffTotal - training.staffCovered;
   const canOpenSales = canViewModule(role, "sales");
   const canOpenSettings = canViewModule(role, "settings");
   const threshold = fmtMoneyDecimal(config.cashReportThresholdUsd, "USD");
@@ -98,6 +102,16 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
           <span className="font-medium underline">Abrir</span>
         </Link>
       ) : null}
+
+      <Link href="/compliance/training" className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-4 py-3 text-sm hover:bg-accent">
+        <span>
+          <strong>Capacitación del año</strong>
+          {" · "}
+          {training.staffTotal === 0 ? "sin personal marcado para capacitarse" : trainingMissing === 0 ? "todo el personal capacitado" : `faltan ${trainingMissing} de ${training.staffTotal} del personal`}
+          {training.officer.designated ? `, oficial ${formatHours(training.officer.hours)} de ${formatHours(training.officer.minHours)}` : ""}
+        </span>
+        <span className="font-medium underline">Abrir</span>
+      </Link>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <Counter label="Reportes de efectivo pendientes" value={counters.cashPending} hint={`Operaciones desde ${threshold}`} tone="danger" />
