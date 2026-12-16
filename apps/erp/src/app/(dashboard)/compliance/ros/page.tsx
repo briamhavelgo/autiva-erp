@@ -17,6 +17,9 @@ import {
   type SuspiciousCase
 } from "@/lib/suspicious-cases";
 import { loadSuspiciousCases } from "@/lib/suspicious-cases-data";
+import { holidayDates, missingHolidayYears } from "@/lib/holidays";
+import { loadHolidayRows } from "@/lib/holidays-data";
+import { canViewModule } from "@/lib/permissions";
 import { CaseActions } from "./case-actions";
 
 const MONTH_NAMES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -49,8 +52,8 @@ function Counter({ label, value, hint, danger }: { label: string; value: number;
   );
 }
 
-function DeadlineBadge({ operationOn, today }: { operationOn: string; today: string }) {
-  const { deadline, daysLeft, state } = deadlineStatus(operationOn, today);
+function DeadlineBadge({ operationOn, today, holidays }: { operationOn: string; today: string; holidays: ReadonlySet<string> }) {
+  const { deadline, daysLeft, state } = deadlineStatus(operationOn, today, holidays);
   const variant = state === "overdue" ? "destructive" : state === "ok" ? "outline" : "warning";
   const text =
     state === "overdue"
@@ -66,7 +69,7 @@ function DeadlineBadge({ operationOn, today }: { operationOn: string; today: str
   );
 }
 
-function CaseCard({ item, today, children }: { item: SuspiciousCase; today: string; children: React.ReactNode }) {
+function CaseCard({ item, today, holidays, children }: { item: SuspiciousCase; today: string; holidays: ReadonlySet<string>; children: React.ReactNode }) {
   return (
     <Card>
       <CardContent className="space-y-3 p-4">
@@ -81,7 +84,7 @@ function CaseCard({ item, today, children }: { item: SuspiciousCase; today: stri
           </div>
           <Badge variant={item.status === "open" ? "warning" : item.status === "reported" ? "success" : "outline"}>{CASE_STATUS_LABELS[item.status]}</Badge>
         </div>
-        {item.status === "open" ? <DeadlineBadge operationOn={item.operationOn} today={today} /> : null}
+        {item.status === "open" ? <DeadlineBadge operationOn={item.operationOn} today={today} holidays={holidays} /> : null}
         {item.signals.length > 0 ? (
           <ul className="list-disc space-y-0.5 pl-5 text-sm">
             {item.signals.map((key) => <li key={key}>{signalLabel(key)}</li>)}
@@ -115,13 +118,18 @@ export default async function SuspiciousCasesPage({ searchParams }: { searchPara
   const month = isValidMonth(rawMonth) ? rawMonth : previousMonth(`${today.slice(0, 7)}-01`);
 
   // El layout ya validó el rol; los casos solo se leen con el cliente de servicio por ser confidenciales (art. 39).
-  const cases = await loadSuspiciousCases(createSupabaseAdminClient(), dealerId);
+  const admin = createSupabaseAdminClient();
+  const [cases, holidayRows] = await Promise.all([loadSuspiciousCases(admin, dealerId), loadHolidayRows(admin, dealerId)]);
+  const holidays = holidayDates(holidayRows);
   const open = sortOpenCases(cases.filter((item) => item.status === "open"));
   const decided = cases.filter((item) => item.status !== "open").sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""));
-  const states = open.map((item) => deadlineStatus(item.operationOn, today).state);
+  const states = open.map((item) => deadlineStatus(item.operationOn, today, holidays).state);
   const overdue = states.filter((state) => state === "overdue").length;
   const soon = states.filter((state) => state === "today" || state === "soon").length;
-  const stats = monthlyStats(cases, month);
+  const stats = monthlyStats(cases, month, holidays);
+  // Sin feriados cargados para el año de un plazo, solo se descuentan sábados y domingos: se avisa para que no pase inadvertido.
+  const missingYears = missingHolidayYears(holidays, [Number(today.slice(0, 4)), ...(stats.deadline ? [Number(stats.deadline.slice(0, 4))] : [])]);
+  const canEditHolidays = canViewModule(session.profile.role, "settings");
 
   return (
     <div className="space-y-6">
@@ -137,6 +145,13 @@ export default async function SuspiciousCasesPage({ searchParams }: { searchPara
         Esta pantalla solo la ven el dueño y el administrador, y el sistema no envía nada a la UAF: el reporte lo haces tú y aquí dejas la constancia.
       </p>
 
+      {missingYears.length > 0 ? (
+        <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+          No hay feriados cargados para {missingYears.join(" ni ")}: los plazos solo descuentan sábados y domingos.
+          {canEditHolidays ? <> Cárgalos en <Link href="/settings/compliance" className="underline">Configuración, Cumplimiento</Link>.</> : null}
+        </p>
+      ) : null}
+
       <div className="grid gap-4 sm:grid-cols-3">
         <Counter label="Casos por decidir" value={open.length} hint="Sin decisión del oficial" />
         <Counter label="Con el plazo vencido" value={overdue} hint="Pasaron 5 días hábiles desde la operación (art. 36)" danger />
@@ -149,7 +164,7 @@ export default async function SuspiciousCasesPage({ searchParams }: { searchPara
           <p className="text-sm text-muted-foreground">No hay casos por decidir. Quien detecte una operación inusual la anota desde la ficha del cliente.</p>
         ) : (
           open.map((item) => (
-            <CaseCard key={item.id} item={item} today={today}>
+            <CaseCard key={item.id} item={item} today={today} holidays={holidays}>
               <CaseActions caseId={item.id} status="open" reportedOn={null} reference={null} analysis={item.analysis} today={today} />
             </CaseCard>
           ))
@@ -162,7 +177,7 @@ export default async function SuspiciousCasesPage({ searchParams }: { searchPara
           <p className="text-sm text-muted-foreground">Todavía no hay casos decididos.</p>
         ) : (
           decided.map((item) => (
-            <CaseCard key={item.id} item={item} today={today}>
+            <CaseCard key={item.id} item={item} today={today} holidays={holidays}>
               <CaseActions caseId={item.id} status={item.status} reportedOn={item.reportedOn} reference={item.reference} analysis={item.analysis} today={today} />
             </CaseCard>
           ))
@@ -197,7 +212,7 @@ export default async function SuspiciousCasesPage({ searchParams }: { searchPara
               <p className="text-sm">
                 <strong>{stats.rows.length}</strong> {stats.rows.length === 1 ? "ROS enviado" : "ROS enviados"} en {monthLabel(month)}
                 {stats.totals.length > 0 ? ` · monto involucrado: ${stats.totals.map((total) => fmtMoneyDecimal(total.amount, total.currency)).join(" + ")}` : ""}.
-                {stats.deadline ? ` Fecha límite para enviarlo a la DGII: ${fmtDate(stats.deadline)} (sin descontar feriados).` : ""}
+                {stats.deadline ? ` Fecha límite para enviarlo a la DGII: ${fmtDate(stats.deadline)} (descontando los feriados cargados).` : ""}
               </p>
               {stats.withoutAmount > 0 ? <p className="text-xs text-muted-foreground">{stats.withoutAmount === 1 ? "1 caso no tiene monto anotado" : `${stats.withoutAmount} casos no tienen monto anotado`}: el reporte lo pide.</p> : null}
               <Table scrollRegionLabel="Datos del reporte estadístico">

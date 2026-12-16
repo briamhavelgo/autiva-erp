@@ -178,11 +178,11 @@ export function buildKycAlerts(profiles: readonly KycAlertProfile[], today: stri
  * Un aviso diario mientras haya casos de operaciones sospechosas sin decidir con el plazo vencido o por vencer. No nombra
  * al cliente ni la operación: la notificación también sale por correo y el art. 39 prohíbe revelarlo.
  */
-export function buildRosAlerts(openCases: readonly { operationOn: string }[], today: string): DailyAlert[] {
+export function buildRosAlerts(openCases: readonly { operationOn: string }[], today: string, holidays: ReadonlySet<string> = new Set()): DailyAlert[] {
   let overdue = 0;
   let soon = 0;
   for (const item of openCases) {
-    const { state } = deadlineStatus(item.operationOn, today);
+    const { state } = deadlineStatus(item.operationOn, today, holidays);
     if (state === "overdue") overdue += 1;
     else if (state === "today" || state === "soon") soon += 1;
   }

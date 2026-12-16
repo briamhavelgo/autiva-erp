@@ -75,8 +75,8 @@ export interface SuspiciousCase {
 }
 
 /** Fecha límite para remitir el ROS a la UAF: 5 días hábiles después de la operación realizada o intentada (art. 36). */
-export function rosDeadline(operationOn: string): string {
-  return addBusinessDays(operationOn, ROS_BUSINESS_DAYS);
+export function rosDeadline(operationOn: string, holidays: ReadonlySet<string> = new Set()): string {
+  return addBusinessDays(operationOn, ROS_BUSINESS_DAYS, holidays);
 }
 
 export type DeadlineState = "overdue" | "today" | "soon" | "ok";
@@ -88,9 +88,9 @@ export interface DeadlineStatus {
   state: DeadlineState;
 }
 
-export function deadlineStatus(operationOn: string, today: string): DeadlineStatus {
-  const deadline = rosDeadline(operationOn);
-  const daysLeft = businessDaysUntil(today, deadline);
+export function deadlineStatus(operationOn: string, today: string, holidays: ReadonlySet<string> = new Set()): DeadlineStatus {
+  const deadline = rosDeadline(operationOn, holidays);
+  const daysLeft = businessDaysUntil(today, deadline, holidays);
   const state: DeadlineState = daysLeft < 0 ? "overdue" : daysLeft === 0 ? "today" : daysLeft <= ROS_SOON_BUSINESS_DAYS ? "soon" : "ok";
   return { deadline, daysLeft, state };
 }
@@ -220,7 +220,7 @@ function nextMonthOf(month: string): { year: number; month: number } {
  * Datos del reporte estadístico de un mes (art. 30): cantidad, monto, oficina y fechas de los ROS que se remitieron a la
  * UAF en ese mes. No incluye datos del cliente ni de la operación, porque el reporte es solo cuantitativo.
  */
-export function monthlyStats(cases: readonly SuspiciousCase[], month: string): MonthlyStats {
+export function monthlyStats(cases: readonly SuspiciousCase[], month: string, holidays: ReadonlySet<string> = new Set()): MonthlyStats {
   const rows: MonthlyStatsRow[] = cases
     .filter((item) => item.status === "reported" && item.reportedOn?.startsWith(month))
     .map((item) => ({
@@ -241,7 +241,7 @@ export function monthlyStats(cases: readonly SuspiciousCase[], month: string): M
   const next = nextMonthOf(month);
   return {
     month,
-    deadline: rows.length > 0 ? nthBusinessDayOfMonth(next.year, next.month, STATS_REPORT_BUSINESS_DAYS) : null,
+    deadline: rows.length > 0 ? nthBusinessDayOfMonth(next.year, next.month, STATS_REPORT_BUSINESS_DAYS, holidays) : null,
     rows,
     totals: [...byCurrency.entries()].map(([currency, amount]) => ({ currency, amount: Math.round(amount * 100) / 100 })),
     withoutAmount: rows.filter((row) => row.amount === null).length

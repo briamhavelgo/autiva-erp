@@ -2,7 +2,12 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
 import { loadComplianceConfig } from "@/lib/kyc-data";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
+import { holidayDates, missingHolidayYears } from "@/lib/holidays";
+import { loadHolidayRows } from "@/lib/holidays-data";
+import { todayInSantoDomingo } from "@/lib/kyc";
 import { ComplianceForm } from "./compliance-form";
+import { HolidaysCard } from "./holidays-card";
 
 export default async function ComplianceSettingsPage() {
   const session = await requireActiveDealer();
@@ -10,6 +15,9 @@ export default async function ComplianceSettingsPage() {
   if (!dealerId) return <p>No se encontró el concesionario activo.</p>;
   const supabase = await createSupabaseServerClient();
   const config = await loadComplianceConfig(supabase, dealerId);
+  const holidayRows = await loadHolidayRows(createSupabaseAdminClient(), dealerId);
+  const thisYear = Number(todayInSantoDomingo().slice(0, 4));
+  const missingYears = missingHolidayYears(holidayDates(holidayRows), [thisYear]);
 
   return (
     <div className="space-y-6">
@@ -20,6 +28,7 @@ export default async function ComplianceSettingsPage() {
         backLabel="Volver a configuración"
       />
       <ComplianceForm config={config} />
+      <HolidaysCard rows={holidayRows} missingYears={missingYears} />
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { riskFactorsToStored, todayInSantoDomingo } from "@/lib/kyc";
 import { parseComplianceSettings } from "@/lib/kyc-settings";
+import { parseHolidayInput } from "@/lib/holidays";
 
 // Ajustes de cumplimiento PLA/FT del concesionario. Solo el dueño y el administrador los cambian (módulo de configuración).
 // Se escribe desde el servidor: la tabla no admite escrituras directas desde el navegador.
@@ -43,4 +44,50 @@ export const saveComplianceSettingsAction = withPermission("settings", async (fo
   revalidatePath("/settings/compliance");
   revalidatePath("/customers");
   return { success: "Configuración de cumplimiento guardada" };
+});
+
+/**
+ * Agrega un día no laborable propio (por ejemplo, uno decretado después de publicar el calendario). Los feriados
+ * oficiales los carga el sistema y no se editan aquí. Los plazos de los ROS se calculan con estos días.
+ */
+export const addHolidayAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+  const parsed = parseHolidayInput(formData.get("holiday_on"), formData.get("name"));
+  if ("error" in parsed) return { error: parsed.error };
+
+  const admin = createSupabaseAdminClient();
+  const { data: official } = await admin.from("business_holidays").select("id").is("dealer_id", null).eq("holiday_on", parsed.date).maybeSingle();
+  if (official) return { error: "Esa fecha ya es un feriado oficial" };
+  const { data: created, error } = await admin
+    .from("business_holidays")
+    .insert({ dealer_id: dealerId, holiday_on: parsed.date, name: parsed.name, created_by: userId })
+    .select("id")
+    .single();
+  if (error) return { error: error.code === "23505" ? "Esa fecha ya está en tu calendario" : "No se pudo agregar el día no laborable" };
+
+  await logAudit({ action: "create", entity: "business_holiday", entityId: created.id, dealerId, meta: { holiday_on: parsed.date, name: parsed.name } });
+  revalidatePath("/settings/compliance");
+  revalidatePath("/compliance", "layout");
+  return { success: "Día no laborable agregado" };
+});
+
+export const removeHolidayAction = withPermission("settings", async (formData: FormData, dealerId: string) => {
+  const holidayId = String(formData.get("holiday_id") ?? "");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(holidayId)) return { error: "Día inválido" };
+
+  const admin = createSupabaseAdminClient();
+  // Solo se quitan los días propios: un feriado oficial (sin concesionario) nunca coincide con este filtro.
+  const { data: removed, error } = await admin
+    .from("business_holidays")
+    .delete()
+    .eq("id", holidayId)
+    .eq("dealer_id", dealerId)
+    .select("holiday_on, name")
+    .maybeSingle();
+  if (error) return { error: "No se pudo quitar el día no laborable" };
+  if (!removed) return { error: "Día no encontrado" };
+
+  await logAudit({ action: "delete", entity: "business_holiday", entityId: holidayId, dealerId, meta: { holiday_on: removed.holiday_on, name: removed.name } });
+  revalidatePath("/settings/compliance");
+  revalidatePath("/compliance", "layout");
+  return { success: "Día no laborable quitado" };
 });

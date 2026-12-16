@@ -174,6 +174,9 @@ describe("aviso de plazo de operaciones sospechosas (art. 36 y 39)", () => {
 
   it("no avisa si no hay casos o si todavía falta tiempo", () => {
     expect(buildRosAlerts([], today)).toEqual([]);
+    // El 25 de diciembre es feriado: un plazo que sin feriados ya venció, con el feriado vence hoy.
+    expect(buildRosAlerts([{ operationOn: "2026-12-18" }], "2026-12-28")[0]?.type).toBe("ros_deadline_overdue");
+    expect(buildRosAlerts([{ operationOn: "2026-12-18" }], "2026-12-28", new Set(["2026-12-25"]))[0]?.type).toBe("ros_deadline_soon");
     expect(buildRosAlerts([{ operationOn: "2026-12-14" }], today)).toEqual([]);
   });
 
