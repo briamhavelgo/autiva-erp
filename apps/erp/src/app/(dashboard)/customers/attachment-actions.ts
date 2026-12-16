@@ -13,6 +13,7 @@ import {
   customerAttachmentPath,
   isCustomerAttachmentKind
 } from "@/lib/customer-attachments";
+import { parseRemovalReason } from "@/lib/retention";
 import type { ActionResult } from "@/lib/use-toast-action";
 
 // Adjuntos de un cliente. La carga va directo al almacenamiento con una URL firmada para no pasar el archivo por
@@ -173,40 +174,46 @@ export async function completeCustomerAttachmentUploadAction(customerId: string,
   return { success: "Documento adjuntado" };
 }
 
-/** Retira un documento del cliente: borra la fila (la política exige owner, admin o manager) y luego el archivo. */
-export async function removeCustomerAttachmentAction(attachmentId: string): Promise<ActionResult> {
+/**
+ * Retira un documento del cliente sin borrarlo (Norma 02-2018, art. 33: el expediente se conserva 10 años). La fila
+ * y el archivo quedan guardados con la fecha, el responsable y el motivo; la base de datos impide el borrado físico.
+ */
+export async function removeCustomerAttachmentAction(attachmentId: string, reasonInput: string): Promise<ActionResult> {
   const context = await writerContext();
   if ("error" in context) return { error: context.error };
   if (!canRemoveCustomerAttachments(context.role)) return { error: "Solo el dueño, el administrador o un gerente retiran documentos." };
   if (!z.uuid().safeParse(attachmentId).success) return { error: "Documento inválido" };
+  const parsedReason = parseRemovalReason(reasonInput);
+  if ("error" in parsedReason) return { error: parsedReason.error };
 
   const supabase = await createSupabaseServerClient();
   const { data: attachment } = await supabase
     .from("customer_attachments")
-    .select("id, customer_id, kind, file_path, file_name")
+    .select("id, customer_id, kind, file_name, removed_at")
     .eq("id", attachmentId)
     .eq("dealer_id", context.dealerId)
     .maybeSingle();
   if (!attachment) return { error: "Documento no encontrado" };
+  if (attachment.removed_at) return { error: "Este documento ya estaba retirado" };
 
-  const { data: deleted, error } = await supabase
+  const { data: updated, error } = await createSupabaseAdminClient()
     .from("customer_attachments")
-    .delete()
+    .update({ removed_at: new Date().toISOString(), removed_by: context.userId, removal_reason: parsedReason.reason })
     .eq("id", attachmentId)
     .eq("dealer_id", context.dealerId)
+    .is("removed_at", null)
     .select("id")
     .maybeSingle();
-  if (error || !deleted) return { error: "No se pudo retirar el documento" };
+  if (error || !updated) return { error: "No se pudo retirar el documento" };
 
-  await removeUploadedObject(attachment.file_path);
   await logAudit({
-    action: "delete",
+    action: "custom",
     entity: "customer_attachment",
     entityId: attachment.id,
     dealerId: context.dealerId,
-    meta: { customer_id: attachment.customer_id, kind: attachment.kind, file_name: attachment.file_name }
+    meta: { event: "removed", customer_id: attachment.customer_id, kind: attachment.kind, file_name: attachment.file_name, reason: parsedReason.reason }
   });
   revalidatePath(`/customers/${attachment.customer_id}`);
   revalidatePath(`/customers/${attachment.customer_id}/kyc`);
-  return { success: "Documento retirado" };
+  return { success: "Documento retirado; queda guardado con su motivo" };
 }

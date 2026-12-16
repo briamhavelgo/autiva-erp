@@ -20,17 +20,21 @@ export async function CustomerAttachmentsSection({
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase
     .from("customer_attachments")
-    .select("id, kind, file_name, description, size_bytes, created_at")
+    .select("id, kind, file_name, description, size_bytes, created_at, removed_at, removal_reason")
     .eq("customer_id", customerId)
     .order("created_at", { ascending: false });
   if (error) throw new Error("No se pudieron cargar los documentos del cliente.");
+  const rows = data ?? [];
+  const canRemove = !readOnly && canRemoveCustomerAttachments(role);
 
   return (
     <CustomerAttachmentsPanel
       customerId={customerId}
-      attachments={data ?? []}
+      attachments={rows.filter((row) => row.removed_at === null)}
+      // Los retirados se conservan 10 años: solo los ve quien puede retirar documentos.
+      removed={canRemoveCustomerAttachments(role) ? rows.filter((row) => row.removed_at !== null).map((row) => ({ ...row, removed_at: row.removed_at as string })) : []}
       canUpload={!readOnly && canEditModule(role, "customers")}
-      canRemove={!readOnly && canRemoveCustomerAttachments(role)}
+      canRemove={canRemove}
       manageHref={readOnly ? `/customers/${customerId}` : undefined}
     />
   );

@@ -150,6 +150,20 @@ describe("diffKycSnapshots", () => {
       expect(changes).toEqual([{ kind: "removed", label: "Beneficiario final quitado", detail: "Juan Dueño · 40 %" }]);
     });
 
+    it("una persona retirada con fecha y motivo se muestra como quitada, con su motivo", () => {
+      const retired = { ...owner, removed_at: "2026-12-16T12:00:00Z", removal_reason: "Ya no participa en la empresa" };
+      const changes = diffKycSnapshots(snapshot({}, { persons: [owner] }), snapshot({}, { persons: [retired] }), context);
+      expect(changes).toEqual([
+        { kind: "removed", label: "Beneficiario final quitado", detail: "Juan Dueño · 40 % · motivo: Ya no participa en la empresa" }
+      ]);
+    });
+
+    it("una persona que ya estaba retirada no vuelve a aparecer en las versiones siguientes", () => {
+      const retired = { ...owner, removed_at: "2026-12-16T12:00:00Z", removal_reason: "Ya no participa" };
+      expect(diffKycSnapshots(snapshot({}, { persons: [retired] }), snapshot({}, { persons: [retired] }), context)).toEqual([]);
+      expect(diffKycSnapshots(snapshot(), snapshot({}, { persons: [retired] }), context)).toEqual([]);
+    });
+
     it("nombra al representante", () => {
       const rep = { id: "p2", role: "representative", full_name: "Ana Rep", id_type: "cedula", id_enc: null, ownership_pct: null, is_pep: false };
       const changes = diffKycSnapshots(snapshot(), snapshot({}, { persons: [rep] }), context);

@@ -8,12 +8,16 @@ import { requireModuleEdit } from "@/lib/module-access";
 import { fmtDate } from "@/lib/format";
 import { loadKycContext } from "@/lib/kyc-data";
 import { loadKycHistory } from "@/lib/kyc-history-data";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
+import { loadCustomerEnhancedCases } from "@/lib/compliance-alerts-data";
+import { DILIGENCE_ITEM_LABELS, diligenceWithCash, ENHANCED_DILIGENCE_CASH_USD, enhancedDiligenceGaps } from "@/lib/enhanced-diligence";
+import { canViewModule } from "@/lib/permissions";
+import { fmtMoneyDecimal } from "@/lib/format";
 import {
   DILIGENCE_LABELS,
   REVIEW_STATUS_LABELS,
   RISK_LEVEL_LABELS,
   canManageKyc,
-  diligenceFor,
   isRiskLevel,
   maskIdentifier,
   reviewStatus,
@@ -21,7 +25,7 @@ import {
   type RiskLevel
 } from "@/lib/kyc";
 import { KycProfileForm } from "./kyc-profile-form";
-import { KycPersonsPanel, type RelatedPersonView } from "./kyc-persons-panel";
+import { KycPersonsPanel, type RelatedPersonView, type RemovedPersonView } from "./kyc-persons-panel";
 import { KycRiskPanel } from "./kyc-risk-panel";
 import { KycHistoryCard } from "./kyc-history-card";
 
@@ -49,7 +53,7 @@ export default async function CustomerKycPage({ params }: { params: Promise<{ id
   const context = await loadKycContext(supabase, dealerId, id);
   if (!context) notFound();
 
-  const { customer, config, profile, persons } = context;
+  const { customer, config, profile, persons, removedPersons } = context;
   const canManage = canManageKyc(session.profile.role);
   const today = todayInSantoDomingo();
   const status = reviewStatus(profile?.next_review_on, today);
@@ -64,6 +68,16 @@ export default async function CustomerKycPage({ params }: { params: Promise<{ id
     factorLabels: Object.fromEntries(config.riskFactors.map((factor) => [factor.key, factor.label]))
   });
 
+  // El efectivo de las ventas lo lee el servicio: solo se muestra a quien puede entrar al panel de cumplimiento.
+  const enhancedCases = canViewModule(session.profile.role, "compliance")
+    ? await loadCustomerEnhancedCases(createSupabaseAdminClient(), dealerId, customer.id, today, config.referenceExchangeRate)
+    : [];
+  const diligenceGaps = enhancedDiligenceGaps(
+    profile
+      ? { residenceCountry: profile.residence_country, bankReference: profile.bank_reference, commercialReferences: profile.commercial_references, verificationNotes: profile.verification_notes }
+      : null
+  );
+
   const personViews: RelatedPersonView[] = persons.map((person) => ({
     id: person.id,
     role: person.role === "representative" ? "representative" : "beneficial_owner",
@@ -74,6 +88,14 @@ export default async function CustomerKycPage({ params }: { params: Promise<{ id
     position: person.position,
     ownershipPct: person.ownership_pct === null ? null : Number(person.ownership_pct),
     isPep: person.is_pep
+  }));
+
+  const removedViews: RemovedPersonView[] = removedPersons.map((person) => ({
+    id: person.id,
+    role: person.role === "representative" ? "representative" : "beneficial_owner",
+    fullName: person.full_name,
+    removedAt: person.removed_at ?? "",
+    reason: person.removal_reason
   }));
 
   return (
@@ -92,7 +114,7 @@ export default async function CustomerKycPage({ params }: { params: Promise<{ id
             {profile ? (
               <>
                 <Badge variant={RISK_VARIANTS[level]}>{RISK_LEVEL_LABELS[level]}</Badge>
-                <Badge variant="outline">{DILIGENCE_LABELS[diligenceFor(level)]}</Badge>
+                <Badge variant="outline">{DILIGENCE_LABELS[diligenceWithCash(level, enhancedCases)]}</Badge>
               </>
             ) : (
               <Badge variant="outline">Sin clasificar</Badge>
@@ -120,6 +142,36 @@ export default async function CustomerKycPage({ params }: { params: Promise<{ id
           ) : null}
         </CardContent>
       </Card>
+
+      {enhancedCases.length > 0 ? (
+        <Card className="border-warning/40">
+          <CardHeader><CardTitle>Debida diligencia ampliada · efectivo (art. 26 e)</CardTitle></CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <p className="text-muted-foreground">
+              {enhancedCases.some((item) => item.residency === "unknown")
+                ? "Este cliente pagó más de " + fmtMoneyDecimal(ENHANCED_DILIGENCE_CASH_USD, "USD") + " en efectivo en un día y su ficha no dice dónde reside. Si no reside en el país, se le aplica la debida diligencia ampliada: registra el país de residencia."
+                : "Este cliente no reside en el país y pagó más de " + fmtMoneyDecimal(ENHANCED_DILIGENCE_CASH_USD, "USD") + " en efectivo en un día en una misma operación: se le aplica la debida diligencia ampliada."}
+            </p>
+            <ul className="list-disc pl-5 text-muted-foreground">
+              {enhancedCases.slice(0, 5).map((item) => (
+                <li key={`${item.act.actKey}-${item.act.date}`}>
+                  {fmtDate(item.act.date)} · orden {item.act.orderNo} · {fmtMoneyDecimal(item.act.usd, "USD")} en efectivo
+                </li>
+              ))}
+              {enhancedCases.length > 5 ? <li>y {enhancedCases.length - 5} más</li> : null}
+            </ul>
+            <div>
+              <p className="font-medium">Lo que pide la debida diligencia ampliada (art. 26, párrafo II):</p>
+              <ul className="list-disc pl-5 text-muted-foreground">
+                {(Object.keys(DILIGENCE_ITEM_LABELS) as (keyof typeof DILIGENCE_ITEM_LABELS)[]).map((key) => {
+                  const missing = diligenceGaps.some((gap) => gap.key === key);
+                  return <li key={key}>{DILIGENCE_ITEM_LABELS[key]}: {missing ? <strong className="text-foreground">falta</strong> : "registrada"}</li>;
+                })}
+              </ul>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <KycProfileForm
         customerId={customer.id}
@@ -153,6 +205,7 @@ export default async function CustomerKycPage({ params }: { params: Promise<{ id
         customerId={customer.id}
         isCompany={customer.is_company}
         persons={personViews}
+        removedPersons={removedViews}
         beneficialOwnerThresholdPct={config.beneficialOwnerThresholdPct}
       />
 

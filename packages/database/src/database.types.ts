@@ -1324,6 +1324,108 @@ export type Database = {
           },
         ]
       }
+      business_holidays: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          dealer_id: string | null
+          holiday_on: string
+          id: string
+          name: string
+          original_on: string | null
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string | null
+          holiday_on: string
+          id?: string
+          name: string
+          original_on?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string | null
+          holiday_on?: string
+          id?: string
+          name?: string
+          original_on?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "business_holidays_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      cash_transaction_reports: {
+        Row: {
+          amount_usd: number | null
+          created_at: string
+          dealer_id: string
+          id: string
+          note: string | null
+          recorded_by: string | null
+          reference: string | null
+          reported_on: string | null
+          sale_order_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          amount_usd?: number | null
+          created_at?: string
+          dealer_id: string
+          id?: string
+          note?: string | null
+          recorded_by?: string | null
+          reference?: string | null
+          reported_on?: string | null
+          sale_order_id: string
+          status: string
+          updated_at?: string
+        }
+        Update: {
+          amount_usd?: number | null
+          created_at?: string
+          dealer_id?: string
+          id?: string
+          note?: string | null
+          recorded_by?: string | null
+          reference?: string | null
+          reported_on?: string | null
+          sale_order_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cash_transaction_reports_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cash_transaction_reports_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "cash_transaction_reports_recorded_by_fkey"
+            columns: ["recorded_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       commissions: {
         Row: {
           amount: number
@@ -1739,6 +1841,10 @@ export type Database = {
           kind: string
           size_bytes: number
           uploaded_by: string | null
+          removal_reason: string | null
+          removed_at: string | null
+          removed_by: string | null
+          retain_until: string
         }
         Insert: {
           content_type: string
@@ -1752,6 +1858,10 @@ export type Database = {
           kind: string
           size_bytes: number
           uploaded_by?: string | null
+          removal_reason?: string | null
+          removed_at?: string | null
+          removed_by?: string | null
+          retain_until?: string
         }
         Update: {
           content_type?: string
@@ -1765,6 +1875,10 @@ export type Database = {
           kind?: string
           size_bytes?: number
           uploaded_by?: string | null
+          removal_reason?: string | null
+          removed_at?: string | null
+          removed_by?: string | null
+          retain_until?: string
         }
         Relationships: [
           {
@@ -1975,6 +2089,10 @@ export type Database = {
           position: string | null
           role: string
           updated_at: string
+          removal_reason: string | null
+          removed_at: string | null
+          removed_by: string | null
+          retain_until: string
         }
         Insert: {
           created_at?: string
@@ -1993,6 +2111,10 @@ export type Database = {
           position?: string | null
           role: string
           updated_at?: string
+          removal_reason?: string | null
+          removed_at?: string | null
+          removed_by?: string | null
+          retain_until?: string
         }
         Update: {
           created_at?: string
@@ -2011,6 +2133,10 @@ export type Database = {
           position?: string | null
           role?: string
           updated_at?: string
+          removal_reason?: string | null
+          removed_at?: string | null
+          removed_by?: string | null
+          retain_until?: string
         }
         Relationships: [
           {
@@ -2135,6 +2261,7 @@ export type Database = {
           officer_phone: string | null
           officer_position: string | null
           officer_uaf_registered_on: string | null
+          officer_profile_id: string | null
           reference_exchange_rate: number | null
           required_fields_company: string[] | null
           required_fields_individual: string[] | null
@@ -2155,6 +2282,7 @@ export type Database = {
           officer_phone?: string | null
           officer_position?: string | null
           officer_uaf_registered_on?: string | null
+          officer_profile_id?: string | null
           reference_exchange_rate?: number | null
           required_fields_company?: string[] | null
           required_fields_individual?: string[] | null
@@ -2175,6 +2303,7 @@ export type Database = {
           officer_phone?: string | null
           officer_position?: string | null
           officer_uaf_registered_on?: string | null
+          officer_profile_id?: string | null
           reference_exchange_rate?: number | null
           required_fields_company?: string[] | null
           required_fields_individual?: string[] | null
@@ -4419,11 +4548,13 @@ export type Database = {
       notifications: {
         Row: {
           app: string
+          audience: string
           body: string | null
           created_at: string
           dealer_id: string
           dedupe_key: string | null
           email_sent_at: string | null
+          officer_email_sent_at: string | null
           entity_id: string | null
           id: string
           link: string | null
@@ -4433,11 +4564,13 @@ export type Database = {
         }
         Insert: {
           app?: string
+          audience?: string
           body?: string | null
           created_at?: string
           dealer_id: string
           dedupe_key?: string | null
           email_sent_at?: string | null
+          officer_email_sent_at?: string | null
           entity_id?: string | null
           id?: string
           link?: string | null
@@ -4447,11 +4580,13 @@ export type Database = {
         }
         Update: {
           app?: string
+          audience?: string
           body?: string | null
           created_at?: string
           dealer_id?: string
           dedupe_key?: string | null
           email_sent_at?: string | null
+          officer_email_sent_at?: string | null
           entity_id?: string | null
           id?: string
           link?: string | null
@@ -8302,6 +8437,127 @@ export type Database = {
             columns: ["dealer_id"]
             isOneToOne: false
             referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      suspicious_operation_cases: {
+        Row: {
+          amount: number | null
+          analysis: string | null
+          attempted: boolean
+          branch_id: string | null
+          created_at: string
+          created_by: string | null
+          currency: string | null
+          customer_id: string
+          dealer_id: string
+          decided_at: string | null
+          decided_by: string | null
+          description: string
+          id: string
+          operation_on: string
+          reference: string | null
+          public_prosecutor_notified_by: string | null
+          public_prosecutor_notified_on: string | null
+          public_prosecutor_reference: string | null
+          reported_on: string | null
+          sale_order_id: string | null
+          signals: string[]
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          amount?: number | null
+          analysis?: string | null
+          attempted?: boolean
+          branch_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: string | null
+          customer_id: string
+          dealer_id: string
+          decided_at?: string | null
+          decided_by?: string | null
+          description: string
+          id?: string
+          operation_on: string
+          reference?: string | null
+          public_prosecutor_notified_by?: string | null
+          public_prosecutor_notified_on?: string | null
+          public_prosecutor_reference?: string | null
+          reported_on?: string | null
+          sale_order_id?: string | null
+          signals?: string[]
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          amount?: number | null
+          analysis?: string | null
+          attempted?: boolean
+          branch_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: string | null
+          customer_id?: string
+          dealer_id?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          description?: string
+          id?: string
+          operation_on?: string
+          reference?: string | null
+          public_prosecutor_notified_by?: string | null
+          public_prosecutor_notified_on?: string | null
+          public_prosecutor_reference?: string | null
+          reported_on?: string | null
+          sale_order_id?: string | null
+          signals?: string[]
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "suspicious_cases_customer_fkey"
+            columns: ["dealer_id", "customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "suspicious_cases_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "suspicious_operation_cases_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "suspicious_operation_cases_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "suspicious_operation_cases_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "suspicious_operation_cases_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]

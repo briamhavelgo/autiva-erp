@@ -175,9 +175,15 @@ function personName(person: Record<string, unknown>): string {
   return typeof person.full_name === "string" && person.full_name ? person.full_name : "sin nombre";
 }
 
-function personDetail(person: Record<string, unknown>): string {
+function personDetail(person: Record<string, unknown>, withReason = false): string {
   const pct = isEmpty(person.ownership_pct) ? "" : ` · ${String(person.ownership_pct)} %`;
-  return `${personName(person)}${pct}`;
+  const reason = withReason && !isEmpty(person.removal_reason) ? ` · motivo: ${String(person.removal_reason)}` : "";
+  return `${personName(person)}${pct}${reason}`;
+}
+
+/** Las personas se retiran con fecha y motivo en vez de borrarse: siguen en la copia, marcadas como retiradas. */
+function isRemoved(person: Record<string, unknown>): boolean {
+  return !isEmpty(person.removed_at);
 }
 
 /**
@@ -199,14 +205,18 @@ export function diffKycSnapshots(prev: KycSnapshotData | null, next: KycSnapshot
   for (const person of next.persons) {
     const old = beforeById.get(String(person.id));
     if (!old) {
-      changes.push({ kind: "added", label: `${personRoleLabel(person)} agregado`, detail: personDetail(person) });
+      if (!isRemoved(person)) changes.push({ kind: "added", label: `${personRoleLabel(person)} agregado`, detail: personDetail(person) });
+    } else if (isRemoved(old)) {
+      continue;
+    } else if (isRemoved(person)) {
+      changes.push({ kind: "removed", label: `${personRoleLabel(person)} quitado`, detail: personDetail(person, true) });
     } else {
       const prefix = `${personRoleLabel(person)} ${personName(person)}: `;
       changes.push(...diffFields(PERSON_FIELDS, old, person, context, prefix));
     }
   }
   for (const person of before.persons) {
-    if (!nextById.has(String(person.id))) {
+    if (!nextById.has(String(person.id)) && !isRemoved(person)) {
       changes.push({ kind: "removed", label: `${personRoleLabel(person)} quitado`, detail: personDetail(person) });
     }
   }

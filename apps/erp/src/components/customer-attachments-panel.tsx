@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { createSupabaseBrowserClient } from "@autiva/database/supabase-browser";
 import { fmtDate } from "@/lib/format";
+import { REMOVAL_REASON_MAX, RETENTION_NOTICE } from "@/lib/retention";
 import {
   CUSTOMER_ATTACHMENT_BUCKET,
   CUSTOMER_ATTACHMENT_KINDS,
@@ -27,17 +28,25 @@ export interface CustomerAttachmentRow {
   created_at: string;
 }
 
+export interface RemovedAttachmentRow extends CustomerAttachmentRow {
+  removed_at: string;
+  removal_reason: string | null;
+}
+
 // Documentos del cliente (identidad y autorizaciones): se adjuntan una vez y sirven para todas sus ventas.
 // La carga va directo al almacenamiento con una URL firmada; el servidor valida el archivo antes de registrarlo.
 export function CustomerAttachmentsPanel({
   customerId,
   attachments,
+  removed = [],
   canUpload,
   canRemove,
   manageHref
 }: {
   customerId: string;
   attachments: CustomerAttachmentRow[];
+  /** Documentos retirados: se conservan 10 años y solo se consultan. */
+  removed?: RemovedAttachmentRow[];
   canUpload: boolean;
   canRemove: boolean;
   /** En una venta el panel es de consulta: enlaza a la ficha del cliente, donde se administran. */
@@ -48,6 +57,8 @@ export function CustomerAttachmentsPanel({
   const [message, setMessage] = useState<{ error?: string; success?: string }>({});
   const [pending, setPending] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const [askingId, setAskingId] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -92,13 +103,16 @@ export function CustomerAttachmentsPanel({
   };
 
   const handleRemove = async (attachment: CustomerAttachmentRow) => {
-    if (!window.confirm(`¿Retirar «${attachment.file_name}»? El archivo se borra y no se puede recuperar.`)) return;
     setRemovingId(attachment.id);
     setMessage({});
     try {
-      const result = await removeCustomerAttachmentAction(attachment.id);
+      const result = await removeCustomerAttachmentAction(attachment.id, reason);
       setMessage(result);
-      if (result.success) router.refresh();
+      if (result.success) {
+        setAskingId(null);
+        setReason("");
+        router.refresh();
+      }
     } catch {
       setMessage({ error: "No se pudo retirar el documento" });
     } finally {
@@ -135,15 +149,58 @@ export function CustomerAttachmentsPanel({
                 <div className="flex items-center gap-2">
                   <Badge variant="outline">{CUSTOMER_ATTACHMENT_KIND_LABELS[attachment.kind as keyof typeof CUSTOMER_ATTACHMENT_KIND_LABELS] ?? attachment.kind}</Badge>
                   {canRemove ? (
-                    <Button type="button" variant="ghost" size="sm" disabled={removingId === attachment.id} onClick={() => handleRemove(attachment)}>
-                      {removingId === attachment.id ? "Retirando…" : "Retirar"}
+                    <Button type="button" variant="ghost" size="sm" disabled={removingId === attachment.id} onClick={() => { setAskingId(askingId === attachment.id ? null : attachment.id); setReason(""); setMessage({}); }}>
+                      Retirar
                     </Button>
                   ) : null}
                 </div>
+                {askingId === attachment.id ? (
+                  <div className="w-full basis-full">
+                  <div className="grid gap-2 rounded-md bg-muted/40 p-3 sm:max-w-md">
+                    <Label htmlFor={`removal-reason-${attachment.id}`}>Motivo del retiro *</Label>
+                    <Input
+                      id={`removal-reason-${attachment.id}`}
+                      value={reason}
+                      maxLength={REMOVAL_REASON_MAX}
+                      onChange={(event) => setReason(event.target.value)}
+                      placeholder="Ej.: se cargó el archivo equivocado"
+                    />
+                    <p className="text-xs text-muted-foreground">{RETENTION_NOTICE}</p>
+                    {message.error ? <p role="alert" className="text-sm text-destructive">{message.error}</p> : null}
+                    <div className="flex gap-2">
+                      <Button type="button" size="sm" disabled={removingId === attachment.id} onClick={() => handleRemove(attachment)}>
+                        {removingId === attachment.id ? "Retirando…" : "Confirmar retiro"}
+                      </Button>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => { setAskingId(null); setReason(""); }}>Cancelar</Button>
+                    </div>
+                  </div>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>
         )}
+        {removed.length > 0 ? (
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Retirados (se conservan 10 años)</p>
+            <ul className="divide-y rounded-md border px-3 text-sm text-muted-foreground">
+              {removed.map((attachment) => (
+                <li key={attachment.id} className="py-2">
+                  <a
+                    href={`/api/customers/attachments/${attachment.id}`}
+                    className="underline-offset-2 hover:underline [overflow-wrap:anywhere]"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {attachment.file_name}
+                  </a>
+                  <span className="text-xs"> · {CUSTOMER_ATTACHMENT_KIND_LABELS[attachment.kind as keyof typeof CUSTOMER_ATTACHMENT_KIND_LABELS] ?? attachment.kind} · retirado el {fmtDate(attachment.removed_at)}</span>
+                  {attachment.removal_reason ? <span className="block text-xs [overflow-wrap:anywhere]">Motivo: {attachment.removal_reason}</span> : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {canUpload ? (
           <form onSubmit={handleSubmit} className="grid gap-2 sm:max-w-md">
             <Label htmlFor="customer-attachment-kind">Tipo de documento</Label>
@@ -164,7 +221,7 @@ export function CustomerAttachmentsPanel({
             </div>
           </form>
         ) : null}
-        {message.error ? <p role="alert" className="text-sm text-destructive">{message.error}</p> : null}
+        {message.error && !askingId ? <p role="alert" className="text-sm text-destructive">{message.error}</p> : null}
         {message.success ? <p role="status" className="text-sm text-success">{message.success}</p> : null}
       </CardContent>
     </Card>

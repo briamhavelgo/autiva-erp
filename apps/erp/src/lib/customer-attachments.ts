@@ -12,6 +12,7 @@ export const CUSTOMER_ATTACHMENT_KINDS = [
   "company_registry",
   "power_of_attorney",
   "funds_origin",
+  "cash_report_receipt",
   "authorization",
   "other"
 ] as const;
@@ -23,6 +24,7 @@ export const CUSTOMER_ATTACHMENT_KIND_LABELS: Record<CustomerAttachmentKind, str
   company_registry: "Registro Mercantil o documento de constitución",
   power_of_attorney: "Poder de representación",
   funds_origin: "Soporte del origen de los fondos",
+  cash_report_receipt: "Acuse del reporte de efectivo (RTE)",
   authorization: "Autorización",
   other: "Otro documento"
 };

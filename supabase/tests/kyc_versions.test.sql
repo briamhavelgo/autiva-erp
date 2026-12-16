@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(29);
+select plan(31);
 
 insert into public.dealers (id, name, slug, status, plan) values
   ('fd111111-1111-4111-8111-111111111111', 'Versiones A', 'kyc-ver-a', 'active', 'pro'),
@@ -97,7 +97,9 @@ select is(
   0, 'la versión anterior no lo tenía'
 );
 
-delete from public.customer_related_persons where id = 'fd111111-1111-4111-8111-111111111301';
+-- Las personas no se borran: se retiran con fecha y motivo (art. 33).
+update public.customer_related_persons set removed_at = now(), removal_reason = 'Ya no participa en la empresa'
+where id = 'fd111111-1111-4111-8111-111111111301';
 select is(
   public.record_kyc_version('fd111111-1111-4111-8111-111111111111', 'fd111111-1111-4111-8111-111111111201', 'person_removed', 'fd111111-1111-4111-8111-111111111120'),
   4, 'quitar al beneficiario final crea otra versión'
@@ -105,6 +107,15 @@ select is(
 select is(
   (select snapshot -> 'persons' -> 0 ->> 'full_name' from public.customer_kyc_versions where version = 3),
   'Juan Dueño', 'quien se quitó sigue en la versión donde estaba'
+);
+select is(
+  (select snapshot -> 'persons' -> 0 ->> 'removal_reason' from public.customer_kyc_versions where version = 4),
+  'Ya no participa en la empresa', 'la versión del retiro guarda el motivo'
+);
+select ok(
+  (select snapshot -> 'persons' -> 0 ->> 'removed_at' is not null and snapshot -> 'persons' -> 0 ->> 'retain_until' is null
+   from public.customer_kyc_versions where version = 4),
+  'quien se retiró sigue en la copia, marcado como retirado, sin el plazo de conservación'
 );
 select is(
   (select event from public.customer_kyc_versions where version = 4),

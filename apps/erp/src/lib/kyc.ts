@@ -175,6 +175,8 @@ export interface ComplianceConfig {
   officerEmail: string | null;
   officerPhone: string | null;
   officerUafRegisteredOn: string | null;
+  /** Usuario designado como oficial. Sin designación ejercen el dueño y el administrador. */
+  officerProfileId: string | null;
   cashReportThresholdUsd: number;
   /** Pesos por dólar para convertir pagos en efectivo en pesos que no traen su propio tipo de cambio. */
   referenceExchangeRate: number | null;
@@ -197,6 +199,7 @@ export function defaultComplianceConfig(): ComplianceConfig {
     officerEmail: null,
     officerPhone: null,
     officerUafRegisteredOn: null,
+    officerProfileId: null,
     cashReportThresholdUsd: 15000,
     referenceExchangeRate: null,
     beneficialOwnerThresholdPct: 20,
@@ -263,6 +266,7 @@ export function configFromRow(row: ComplianceSettingsRow | null | undefined): Co
     officerEmail: row.officer_email,
     officerPhone: row.officer_phone,
     officerUafRegisteredOn: row.officer_uaf_registered_on,
+    officerProfileId: row.officer_profile_id,
     cashReportThresholdUsd: Number(row.cash_report_threshold_usd),
     referenceExchangeRate: row.reference_exchange_rate == null ? null : Number(row.reference_exchange_rate),
     beneficialOwnerThresholdPct: Number(row.beneficial_owner_threshold_pct),

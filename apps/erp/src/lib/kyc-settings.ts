@@ -17,6 +17,8 @@ export interface ComplianceSettingsInput {
   officerEmail: string | null;
   officerPhone: string | null;
   officerUafRegisteredOn: string | null;
+  /** Usuario designado como oficial; el servidor comprueba que sea del concesionario y pueda serlo. */
+  officerProfileId: string | null;
   cashReportThresholdUsd: number;
   referenceExchangeRate: number | null;
   beneficialOwnerThresholdPct: number;
@@ -71,6 +73,9 @@ export function parseComplianceSettings(formData: FormData, today: string): { va
   if (registeredOn && !isValidDateOnly(registeredOn)) return { error: "La fecha de registro del oficial en la UAF no es válida" };
   if (registeredOn && registeredOn > today) return { error: "La fecha de registro del oficial en la UAF no puede ser futura" };
 
+  const officerProfileId = text(formData, "officer_profile_id");
+  if (officerProfileId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(officerProfileId)) return { error: "El usuario designado como oficial no es válido" };
+
   const cash = numberField(formData, "cash_report_threshold_usd");
   if (!Number.isFinite(cash) || cash <= 0 || cash > 10_000_000) return { error: "El umbral de efectivo debe ser mayor que 0 y no pasar de 10,000,000 USD" };
   const rateText = text(formData, "reference_exchange_rate");
@@ -118,6 +123,7 @@ export function parseComplianceSettings(formData: FormData, today: string): { va
       officerEmail: email,
       officerPhone: text(formData, "officer_phone"),
       officerUafRegisteredOn: registeredOn,
+      officerProfileId: officerProfileId ? officerProfileId.toLowerCase() : null,
       cashReportThresholdUsd: cash,
       referenceExchangeRate: rate,
       beneficialOwnerThresholdPct: owner,

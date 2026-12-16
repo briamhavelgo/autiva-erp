@@ -22,7 +22,8 @@ create table public.customer_kyc_versions (
   changed_by uuid,
   changed_by_name text,
   changed_at timestamptz not null default now(),
-  -- { profile: {...}, nationality, persons: [...] }. Los documentos de identidad quedan cifrados.
+  -- { profile: {...}, nationality, persons: [...] }. Las personas incluyen a las retiradas (removed_at y su motivo).
+  -- Los documentos de identidad quedan cifrados.
   snapshot jsonb not null check (jsonb_typeof(snapshot) = 'object'),
   constraint customer_kyc_versions_customer_fkey
     foreign key (dealer_id, customer_id) references public.customers (dealer_id, id) on delete restrict,
@@ -96,7 +97,7 @@ begin
     'nationality', (select c.nationality from public.customers c where c.id = p_customer_id and c.dealer_id = p_dealer_id),
     'persons', coalesce((
       select jsonb_agg(
-        to_jsonb(r) - array['dealer_id', 'customer_id', 'created_by', 'created_at', 'updated_at']
+        to_jsonb(r) - array['dealer_id', 'customer_id', 'created_by', 'created_at', 'updated_at', 'retain_until']
         order by r.created_at, r.id
       )
       from public.customer_related_persons r
