@@ -105,15 +105,25 @@ export function canAccessCRMForPlan(role: string | null | undefined, plan: strin
 }
 
 /**
- * Casos de operaciones sospechosas: solo el dueño y el administrador, que ejercen de oficial de cumplimiento, los leen.
- * La Norma 02-2018 (art. 39) prohíbe revelar que se examina una operación por sospecha, así que ni quien la anotó la
- * ve después. Replica la política RLS de `suspicious_operation_cases`.
+ * Quién puede ser el oficial de cumplimiento designado: los roles que ya entran al módulo de cumplimiento. Replica la
+ * validación de `dealer_compliance_settings` en la base.
  */
-export const SUSPICION_REVIEW_ROLES: Role[] = ["owner", "admin"];
+export const COMPLIANCE_OFFICER_ROLES: Role[] = ["owner", "admin", "manager", "finance"];
 
-export function canReviewSuspicions(role: string | null | undefined): boolean {
+export function canBeComplianceOfficer(role: string | null | undefined): boolean {
   if (!role) return false;
-  return SUSPICION_REVIEW_ROLES.includes(role as Role);
+  return COMPLIANCE_OFFICER_ROLES.includes(role as Role);
+}
+
+/**
+ * Casos de operaciones sospechosas: los leen el dueño y el administrador, que ejercen de oficial de cumplimiento, y el
+ * oficial que el concesionario designe (`isOfficer`, ver `compliance-officer-data.ts`). La Norma 02-2018 (art. 39)
+ * prohíbe revelar que se examina una operación por sospecha, así que ni quien la anotó la ve después. Replica la
+ * política RLS de `suspicious_operation_cases`.
+ */
+export function canReviewSuspicions(role: string | null | undefined, isOfficer = false): boolean {
+  if (role === "owner" || role === "admin") return true;
+  return isOfficer && canBeComplianceOfficer(role);
 }
 
 /** Quién puede anotar una operación inusual: los roles que atienden a los clientes. Anotar no da acceso a leerla. */

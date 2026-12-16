@@ -3,6 +3,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
 import { loadComplianceConfig } from "@/lib/kyc-data";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
+import { loadOfficerCandidates } from "@/lib/compliance-officer-data";
 import { holidayDates, missingHolidayYears } from "@/lib/holidays";
 import { loadHolidayRows } from "@/lib/holidays-data";
 import { todayInSantoDomingo } from "@/lib/kyc";
@@ -15,7 +16,8 @@ export default async function ComplianceSettingsPage() {
   if (!dealerId) return <p>No se encontró el concesionario activo.</p>;
   const supabase = await createSupabaseServerClient();
   const config = await loadComplianceConfig(supabase, dealerId);
-  const holidayRows = await loadHolidayRows(createSupabaseAdminClient(), dealerId);
+  const admin = createSupabaseAdminClient();
+  const [holidayRows, officerCandidates] = await Promise.all([loadHolidayRows(admin, dealerId), loadOfficerCandidates(admin, dealerId)]);
   const thisYear = Number(todayInSantoDomingo().slice(0, 4));
   const missingYears = missingHolidayYears(holidayDates(holidayRows), [thisYear]);
 
@@ -27,7 +29,7 @@ export default async function ComplianceSettingsPage() {
         backHref="/settings"
         backLabel="Volver a configuración"
       />
-      <ComplianceForm config={config} />
+      <ComplianceForm config={config} officerCandidates={officerCandidates} />
       <HolidaysCard rows={holidayRows} missingYears={missingYears} />
     </div>
   );

@@ -1,4 +1,4 @@
-import { canReviewSuspicions, canViewModule, type Module } from "@/lib/permissions";
+import { canBeComplianceOfficer, canViewModule, type Module } from "@/lib/permissions";
 
 // Un módulo puede tener varias secciones en el menú. El de comprobantes fiscales ("ncf") se reparte entre Facturación
 // (/facturacion) e Impuestos (/impuestos); /ncf es la dirección anterior, que redirige a las nuevas.
@@ -31,8 +31,10 @@ const matchesPrefix = (pathname: string, prefix: string) => pathname === prefix 
 
 /** Guard de middleware: replica el canViewModule de los layouts antes de renderizar. */
 export function canAccessPath(role: string, pathname: string): boolean {
-  // El registro de operaciones sospechosas es más restringido que el resto del panel de cumplimiento (Norma 02-2018, art. 39).
-  if (matchesPrefix(pathname, "/compliance/ros")) return canReviewSuspicions(role);
+  // El registro de operaciones sospechosas es más restringido que el resto del panel de cumplimiento (Norma 02-2018, art. 39):
+  // dueño, administrador y el oficial designado. Aquí solo se sabe el rol, así que pasan los roles que pueden ser oficial;
+  // el layout de la pantalla comprueba la designación.
+  if (matchesPrefix(pathname, "/compliance/ros")) return canBeComplianceOfficer(role);
   for (const mod of Object.keys(MODULE_PATHS) as Module[]) {
     for (const prefix of MODULE_PATHS[mod]) {
       if (matchesPrefix(pathname, prefix)) return canViewModule(role, mod);
