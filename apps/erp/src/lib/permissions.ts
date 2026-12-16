@@ -104,6 +104,26 @@ export function canAccessCRMForPlan(role: string | null | undefined, plan: strin
   return plan === "pro" && canAccessCRM(role);
 }
 
+/**
+ * Casos de operaciones sospechosas: solo el dueño y el administrador, que ejercen de oficial de cumplimiento, los leen.
+ * La Norma 02-2018 (art. 39) prohíbe revelar que se examina una operación por sospecha, así que ni quien la anotó la
+ * ve después. Replica la política RLS de `suspicious_operation_cases`.
+ */
+export const SUSPICION_REVIEW_ROLES: Role[] = ["owner", "admin"];
+
+export function canReviewSuspicions(role: string | null | undefined): boolean {
+  if (!role) return false;
+  return SUSPICION_REVIEW_ROLES.includes(role as Role);
+}
+
+/** Quién puede anotar una operación inusual: los roles que atienden a los clientes. Anotar no da acceso a leerla. */
+export const SUSPICION_REPORT_ROLES: Role[] = ["owner", "admin", "manager", "sales", "finance", "service"];
+
+export function canReportSuspicion(role: string | null | undefined): boolean {
+  if (!role) return false;
+  return SUSPICION_REPORT_ROLES.includes(role as Role);
+}
+
 export function canManageUsers(role: string | null | undefined): boolean {
   return role === "owner" || role === "admin";
 }

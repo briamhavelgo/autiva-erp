@@ -1,7 +1,8 @@
 import type { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { summarizeCashActs } from "@/lib/compliance-alerts";
-import { chunks, loadCashPayments, loadCashPaymentsForOrders, loadCashReportRecords, loadKycProfiles } from "@/lib/compliance-alerts-data";
+import { loadCashPayments, loadCashPaymentsForOrders, loadCashReportRecords, loadKycProfiles } from "@/lib/compliance-alerts-data";
 import { buildCashPanel, buildKycPanel, panelCounters, type CashPanel, type KycPanelRow, type PanelCounters } from "@/lib/compliance-panel";
+import { chunks } from "@/lib/chunks";
 import { configFromRow, type ComplianceConfig } from "@/lib/kyc";
 
 type AdminClient = ReturnType<typeof createSupabaseAdminClient>;

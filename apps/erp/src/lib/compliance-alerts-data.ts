@@ -1,7 +1,9 @@
 import type { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
-import { buildCashReportAlerts, buildKycAlerts, type CashPayment, type KycAlertProfile } from "@/lib/compliance-alerts";
+import { buildCashReportAlerts, buildKycAlerts, buildRosAlerts, type CashPayment, type KycAlertProfile } from "@/lib/compliance-alerts";
+import { chunks } from "@/lib/chunks";
 import { configFromRow, REVIEW_SOON_DAYS } from "@/lib/kyc";
 import type { CashReportRecord } from "@/lib/compliance-panel";
+import { loadOpenSuspicionDates } from "@/lib/suspicious-cases-data";
 import type { DailyAlert } from "@/lib/time-alerts";
 
 type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
@@ -14,15 +16,7 @@ export interface CashLookup {
   lookbackDays?: number;
 }
 
-/** PostgREST limita el largo de la URL: las listas de ids se consultan por partes. */
-const CHUNK = 100;
 const PAGE_SIZE = 1000;
-
-export function chunks<T>(items: readonly T[], size = CHUNK): T[][] {
-  const out: T[][] = [];
-  for (let index = 0; index < items.length; index += size) out.push(items.slice(index, index + size));
-  return out;
-}
 
 export function shiftDate(date: string, days: number): string {
   const shifted = new Date(`${date}T00:00:00Z`);
@@ -192,12 +186,13 @@ export async function collectComplianceAlerts(admin: AdminClient, dealerId: stri
   if (error) throw new Error(error.message);
   const config = configFromRow(settings);
 
-  const [payments, profiles, records] = await Promise.all([
+  const [payments, profiles, records, openCases] = await Promise.all([
     loadCashPayments(admin, dealerId, date),
     loadKycProfiles(admin, dealerId, date),
-    loadCashReportRecords(admin, dealerId)
+    loadCashReportRecords(admin, dealerId),
+    loadOpenSuspicionDates(admin, dealerId)
   ]);
   // Una operación que el oficial ya registró no vuelve a avisar, ni cuenta como «sin tipo de cambio».
   const resolved = new Set(records.map((record) => record.saleOrderId));
-  return [...buildCashReportAlerts(payments.filter((payment) => !resolved.has(payment.actKey)), config, date), ...buildKycAlerts(profiles, date)];
+  return [...buildCashReportAlerts(payments.filter((payment) => !resolved.has(payment.actKey)), config, date), ...buildKycAlerts(profiles, date), ...buildRosAlerts(openCases, date)];
 }

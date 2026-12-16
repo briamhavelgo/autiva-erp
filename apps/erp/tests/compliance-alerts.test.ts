@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCashReportAlerts, buildKycAlerts, reachesCashThreshold, summarizeCashActs, usdEquivalent, type CashPayment, type KycAlertProfile } from "@/lib/compliance-alerts";
+import { buildCashReportAlerts, buildKycAlerts, buildRosAlerts, reachesCashThreshold, summarizeCashActs, usdEquivalent, type CashPayment, type KycAlertProfile } from "@/lib/compliance-alerts";
 
 const DATE = "2026-12-15";
 const config = { cashReportThresholdUsd: 15000, referenceExchangeRate: null as number | null };
@@ -166,5 +166,32 @@ describe("alertas de revisión de la ficha KYC (art. 27)", () => {
   it("un PEP con la revisión vencida genera los dos avisos", () => {
     const types = buildKycAlerts([profile({ isPep: true, nextReviewOn: "2026-01-01" })], DATE).map((alert) => alert.type);
     expect(types).toEqual(["kyc_review_overdue", "kyc_pep_pending"]);
+  });
+});
+
+describe("aviso de plazo de operaciones sospechosas (art. 36 y 39)", () => {
+  const today = "2026-12-16"; // miércoles
+
+  it("no avisa si no hay casos o si todavía falta tiempo", () => {
+    expect(buildRosAlerts([], today)).toEqual([]);
+    expect(buildRosAlerts([{ operationOn: "2026-12-14" }], today)).toEqual([]);
+  });
+
+  it("avisa de los casos por vencer, uno al día y sin nombrar al cliente", () => {
+    const alerts = buildRosAlerts([{ operationOn: "2026-12-10" }, { operationOn: "2026-12-11" }], today);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({ type: "ros_deadline_soon", link: "/compliance/ros", app: "erp", dedupe_key: "ros-deadline:2026-12-16" });
+    expect(alerts[0]!.body).toContain("2 casos por vencer");
+  });
+
+  it("si alguno ya venció el aviso lo dice primero", () => {
+    const [alert] = buildRosAlerts([{ operationOn: "2026-12-01" }, { operationOn: "2026-12-10" }], today);
+    expect(alert).toMatchObject({ type: "ros_deadline_overdue", title: "Operaciones sospechosas con el plazo vencido" });
+    expect(alert!.body).toContain("un caso con el plazo de 5 días hábiles vencido y un caso por vencer");
+  });
+
+  it("recuerda que no se le dice al cliente", () => {
+    const [alert] = buildRosAlerts([{ operationOn: "2026-12-01" }], today);
+    expect(alert!.body).toContain("art. 39");
   });
 });
