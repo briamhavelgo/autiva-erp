@@ -4,6 +4,8 @@ import { chunks } from "@/lib/chunks";
 import { configFromRow, REVIEW_SOON_DAYS } from "@/lib/kyc";
 import type { CashReportRecord } from "@/lib/compliance-panel";
 import { loadOpenSuspicionDates } from "@/lib/suspicious-cases-data";
+import { holidayDates } from "@/lib/holidays";
+import { loadHolidayRows } from "@/lib/holidays-data";
 import type { DailyAlert } from "@/lib/time-alerts";
 
 type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
@@ -186,13 +188,14 @@ export async function collectComplianceAlerts(admin: AdminClient, dealerId: stri
   if (error) throw new Error(error.message);
   const config = configFromRow(settings);
 
-  const [payments, profiles, records, openCases] = await Promise.all([
+  const [payments, profiles, records, openCases, holidays] = await Promise.all([
     loadCashPayments(admin, dealerId, date),
     loadKycProfiles(admin, dealerId, date),
     loadCashReportRecords(admin, dealerId),
-    loadOpenSuspicionDates(admin, dealerId)
+    loadOpenSuspicionDates(admin, dealerId),
+    loadHolidayRows(admin, dealerId)
   ]);
   // Una operación que el oficial ya registró no vuelve a avisar, ni cuenta como «sin tipo de cambio».
   const resolved = new Set(records.map((record) => record.saleOrderId));
-  return [...buildCashReportAlerts(payments.filter((payment) => !resolved.has(payment.actKey)), config, date), ...buildKycAlerts(profiles, date), ...buildRosAlerts(openCases, date)];
+  return [...buildCashReportAlerts(payments.filter((payment) => !resolved.has(payment.actKey)), config, date), ...buildKycAlerts(profiles, date), ...buildRosAlerts(openCases, date, holidayDates(holidays))];
 }

@@ -69,6 +69,21 @@ describe("plazo de 5 días hábiles (art. 36)", () => {
     expect(deadlineStatus("2026-12-04", TODAY)).toMatchObject({ deadline: "2026-12-11", daysLeft: -3, state: "overdue" });
   });
 
+  it("descuenta los feriados cargados", () => {
+    const holidays = new Set(["2026-12-25", "2027-01-01", "2027-01-04"]);
+    expect(rosDeadline("2026-12-21")).toBe("2026-12-28");
+    expect(rosDeadline("2026-12-21", holidays)).toBe("2026-12-29");
+    // Año Nuevo y Reyes (trasladado al lunes 4) caen dentro del plazo.
+    expect(rosDeadline("2026-12-28")).toBe("2027-01-04");
+    expect(rosDeadline("2026-12-28", holidays)).toBe("2027-01-06");
+  });
+
+  it("un feriado cambia si el plazo vence hoy o ya venció", () => {
+    const holidays = new Set(["2026-12-25"]);
+    expect(deadlineStatus("2026-12-18", "2026-12-28")).toMatchObject({ deadline: "2026-12-25", state: "overdue" });
+    expect(deadlineStatus("2026-12-18", "2026-12-28", holidays)).toMatchObject({ deadline: "2026-12-28", daysLeft: 0, state: "today" });
+  });
+
   it("ordena los casos abiertos por la operación más antigua", () => {
     const sorted = sortOpenCases([
       item({ id: "b", operationOn: "2026-12-12" }),
@@ -163,6 +178,13 @@ describe("meses", () => {
 });
 
 describe("reporte estadístico a la DGII (art. 30)", () => {
+  it("la fecha límite descuenta los feriados de enero", () => {
+    const december = [item({ reportedOn: "2026-12-12" })];
+    expect(monthlyStats(december, "2026-12").deadline).toBe("2027-01-21");
+    // Año Nuevo, Reyes (lunes 4), Altagracia y Duarte (lunes 25) caen dentro de los 15 días hábiles.
+    expect(monthlyStats(december, "2026-12", new Set(["2027-01-01", "2027-01-04", "2027-01-21", "2027-01-25"])).deadline).toBe("2027-01-27");
+  });
+
   it("reúne los ROS enviados en el mes con su monto, oficina y fechas, sin datos del cliente", () => {
     const stats = monthlyStats(
       [

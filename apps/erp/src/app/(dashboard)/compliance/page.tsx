@@ -15,6 +15,8 @@ import {
 import { REVIEW_STATUS_LABELS, todayInSantoDomingo } from "@/lib/kyc";
 import { canReviewSuspicions, canViewModule } from "@/lib/permissions";
 import { deadlineStatus } from "@/lib/suspicious-cases";
+import { holidayDates } from "@/lib/holidays";
+import { loadHolidayRows } from "@/lib/holidays-data";
 import { loadOpenSuspicionDates } from "@/lib/suspicious-cases-data";
 import { CashReportActions } from "./cash-report-actions";
 
@@ -60,8 +62,9 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
   const { config, cash, kyc, counters } = panel;
   // Los casos de operaciones sospechosas son confidenciales (art. 39): solo se cuentan para quien los puede leer.
   const canReviewRos = canReviewSuspicions(role);
-  const openRos = canReviewRos ? await loadOpenSuspicionDates(admin, dealerId) : [];
-  const rosStates = openRos.map((item) => deadlineStatus(item.operationOn, today).state);
+  const [openRos, holidayRows] = canReviewRos ? await Promise.all([loadOpenSuspicionDates(admin, dealerId), loadHolidayRows(admin, dealerId)]) : [[], []];
+  const holidays = holidayDates(holidayRows);
+  const rosStates = openRos.map((item) => deadlineStatus(item.operationOn, today, holidays).state);
   const rosOverdue = rosStates.filter((state) => state === "overdue").length;
   const canOpenSales = canViewModule(role, "sales");
   const canOpenSettings = canViewModule(role, "settings");

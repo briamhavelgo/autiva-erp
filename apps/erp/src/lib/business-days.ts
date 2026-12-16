@@ -1,6 +1,6 @@
 // Días hábiles para los plazos de la Norma 02-2018 (ROS: 5 días hábiles, art. 36; reporte estadístico: 15 días
-// hábiles del mes siguiente, art. 30). Por ahora un día hábil es de lunes a viernes: no se descuentan los feriados
-// nacionales. `holidays` queda como parámetro para cuando se cargue ese calendario.
+// hábiles del mes siguiente, art. 30). Un día hábil es de lunes a viernes sin los feriados del calendario
+// (business_holidays), que se pasa como `holidays`; sin ese conjunto solo se descuentan sábados y domingos.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

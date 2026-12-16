@@ -1324,6 +1324,44 @@ export type Database = {
           },
         ]
       }
+      business_holidays: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          dealer_id: string | null
+          holiday_on: string
+          id: string
+          name: string
+          original_on: string | null
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string | null
+          holiday_on: string
+          id?: string
+          name: string
+          original_on?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string | null
+          holiday_on?: string
+          id?: string
+          name?: string
+          original_on?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "business_holidays_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       cash_transaction_reports: {
         Row: {
           amount_usd: number | null
