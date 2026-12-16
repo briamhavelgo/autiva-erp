@@ -273,7 +273,7 @@ export const createTransactionAction = withPermission("finance", async (formData
     const adminSupabase = createSupabaseAdminClient();
     const { error: postingError } = await adminSupabase.rpc("post_manual_transaction", {
       p_transaction_id: data.id,
-      p_counterparty_account_id: effectiveConceptAccountId,
+      p_counterparty_account_id: effectivePostingAccountId,
       ...(currency === "USD" ? { p_exchange_rate: exchangeRate } : {})
     });
     if (postingError) {

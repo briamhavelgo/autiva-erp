@@ -95,7 +95,7 @@ describe("movimientos en USD: tasa DOP por USD", () => {
     expect(inserted).toMatchObject({ currency: "USD", exchange_rate: 60.5 });
     expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", {
       p_transaction_id: "tx-1",
-      p_counterparty_account_id: null,
+      p_counterparty_account_id: "acc-1",
       p_exchange_rate: 60.5
     });
   });
