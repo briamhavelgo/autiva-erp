@@ -12,6 +12,7 @@ import { manualSupplierDocumentNcfError } from "@/lib/manual-supplier-document";
 import { resolvePaymentTerms } from "@/lib/expense-invoices";
 import { supplierDocumentKind, supplierNoteFormError } from "@/lib/supplier-credit-note";
 import { CHECK_NUMBER_REQUIRED_MESSAGE, QUICK_PAYMENT_METHODS, resolvePaymentSource, supplierPaymentErrorMessage } from "@/lib/supplier-payment";
+import { isLooseUuid } from "@/lib/loose-uuid";
 import type { ActionResult } from "@/lib/use-toast-action";
 import { z } from "zod";
 
@@ -187,7 +188,8 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
     if (document.purchase_order_id) return { error: "Las compras de vehículos con orden de compra se registran desde Impuestos → 606" };
     if (!document.supplier_id) return { error: "Elige o crea el proveedor: sin él no se puede pagar la factura" };
     const accountId = nullableUuid(formText(formData, "expense_account_id"));
-    if (!accountId || !z.string().uuid().safeParse(accountId).success) return { error: "Elige la cuenta de gasto" };
+    // Forma de UUID sin exigir versión/variante RFC: el catálogo del seed usa UUIDs determinísticos (H-01 QA 2026-12-16).
+    if (!accountId || !isLooseUuid(accountId)) return { error: "Elige la cuenta de gasto" };
     const terms = isCreditNote
       ? { ok: true as const, paymentMode: null, dueDate: null }
       : resolvePaymentTerms(formText(formData, "payment_terms"), document.issue_date, formText(formData, "due_date"));
