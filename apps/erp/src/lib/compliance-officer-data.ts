@@ -46,3 +46,10 @@ export async function loadOfficerCandidates(admin: AdminClient, dealerId: string
   if (error) throw new Error(error.message);
   return (data ?? []).map((row) => ({ id: row.id, fullName: row.full_name, role: row.role }));
 }
+
+/** La bandeja de avisos es del dueño y, solo con los avisos de cumplimiento, del oficial designado. */
+export async function canReceiveNotifications(admin: AdminClient, dealerId: string, userId: string, role: string | null | undefined): Promise<boolean> {
+  if (role === "owner") return true;
+  if (!canBeComplianceOfficer(role)) return false;
+  return isComplianceOfficer(admin, dealerId, userId);
+}

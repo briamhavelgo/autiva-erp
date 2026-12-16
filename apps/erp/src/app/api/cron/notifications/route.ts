@@ -6,6 +6,7 @@ import { logEvent } from "@/lib/logger";
 import { sendMail } from "@/lib/mailer";
 import { renderNotificationDigest } from "@/lib/notification-email";
 import { collectComplianceAlerts } from "@/lib/compliance-alerts-data";
+import { sendOfficerDigest } from "@/lib/officer-digest";
 import { buildDailyAlerts, previousPeriod, santoDomingoDate, type DailyAlert } from "@/lib/time-alerts";
 import {
   buildCrmAgreementDueAlerts,
@@ -404,6 +405,7 @@ export async function GET(request: NextRequest) {
             body: alert.body,
             link: alert.link,
             app: alert.app,
+            audience: "audience" in alert ? (alert.audience ?? "owner") : "owner",
             dedupe_key: alert.dedupe_key
           })),
           { onConflict: "dealer_id,dedupe_key", ignoreDuplicates: true }
@@ -422,6 +424,13 @@ export async function GET(request: NextRequest) {
         .eq("role", "owner")
         .eq("is_active", true)
         .maybeSingle();
+      // El oficial de cumplimiento designado recibe aparte los avisos de cumplimiento. Un fallo aquí no frena el resumen del dueño.
+      try {
+        if (await sendOfficerDigest(admin, dealer, owner?.id ?? null, { sendMail, erpUrl: ERP_URL, crmUrl: CRM_URL })) emails += 1;
+      } catch (officerError) {
+        logEvent("error", "officer_digest_failed", { dealerId: dealer.id, message: officerError instanceof Error ? officerError.message : "unknown" });
+      }
+
       if (!owner) {
         skipped += 1;
         continue;

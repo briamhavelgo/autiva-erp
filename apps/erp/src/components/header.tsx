@@ -13,6 +13,7 @@ interface HeaderProps {
   userName: string;
   userEmail?: string | null;
   role: string;
+  showNotifications?: boolean;
   logoUrl?: string | null;
   avatarUrl?: string | null;
   onMenuClick: () => void;
@@ -23,6 +24,7 @@ export function Header({
   userName,
   userEmail,
   role,
+  showNotifications = role === "owner",
   logoUrl,
   avatarUrl,
   onMenuClick
@@ -60,7 +62,7 @@ export function Header({
             </Link>
           </Button>
         ) : null}
-        {role === "owner" ? <NotificationBell /> : null}
+        {showNotifications ? <NotificationBell /> : null}
         <UserMenu
           userName={userName}
           userEmail={userEmail}

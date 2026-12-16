@@ -8,6 +8,7 @@ export function DashboardShell({
   children,
   plan,
   role,
+  showNotifications,
   logoUrl,
   dealerName,
   userName,
@@ -17,6 +18,7 @@ export function DashboardShell({
   children: ReactNode;
   plan?: string;
   role?: string | null;
+  showNotifications?: boolean;
   logoUrl?: string | null;
   dealerName?: string;
   userName?: string;
@@ -44,6 +46,7 @@ export function DashboardShell({
           userName={userName ?? ""}
           userEmail={userEmail}
           role={role ?? "viewer"}
+          showNotifications={showNotifications ?? false}
           logoUrl={logoUrl}
           avatarUrl={avatarUrl}
           onMenuClick={() => setMobileOpen(true)}

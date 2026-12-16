@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
+import { canReceiveNotifications } from "@/lib/compliance-officer-data";
 
 export const dynamic = "force-dynamic";
 
@@ -11,8 +13,9 @@ export async function GET() {
   if (!session?.dealer || !session.profile.is_active || session.dealer.status === "suspended") {
     return NextResponse.json({ error: "Sin sesión activa" }, { status: 401, headers: HEADERS });
   }
-  if (session.profile.role !== "owner") {
-    return NextResponse.json({ error: "Solo el owner recibe notificaciones" }, { status: 403, headers: HEADERS });
+  // El dueño las recibe todas; el oficial de cumplimiento designado, solo las de cumplimiento (lo filtra RLS).
+  if (!(await canReceiveNotifications(createSupabaseAdminClient(), session.dealer.id, session.profile.id, session.profile.role))) {
+    return NextResponse.json({ error: "Solo el owner o el oficial de cumplimiento reciben notificaciones" }, { status: 403, headers: HEADERS });
   }
 
   const supabase = await createSupabaseServerClient();

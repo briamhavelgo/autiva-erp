@@ -24,6 +24,8 @@ export interface DailyAlert {
   link: string | null;
   app: "erp";
   dedupe_key: string;
+  /** A quién se muestra: solo al dueño (por omisión) o también al oficial de cumplimiento designado. */
+  audience?: "owner" | "compliance";
 }
 
 const MONTHS = [
