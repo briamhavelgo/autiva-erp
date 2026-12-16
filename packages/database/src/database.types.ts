@@ -112,6 +112,130 @@ export type Database = {
           },
         ]
       }
+      compliance_training_attendees: {
+        Row: {
+          attendee_name: string
+          created_at: string
+          dealer_id: string
+          id: string
+          profile_id: string | null
+          training_id: string
+        }
+        Insert: {
+          attendee_name: string
+          created_at?: string
+          dealer_id: string
+          id?: string
+          profile_id?: string | null
+          training_id: string
+        }
+        Update: {
+          attendee_name?: string
+          created_at?: string
+          dealer_id?: string
+          id?: string
+          profile_id?: string | null
+          training_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "compliance_training_attendees_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "compliance_training_attendees_training_fkey"
+            columns: ["dealer_id", "training_id"]
+            isOneToOne: false
+            referencedRelation: "compliance_trainings"
+            referencedColumns: ["dealer_id", "id"]
+          }
+        ]
+      }
+      compliance_trainings: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          held_on: string
+          hours: number
+          id: string
+          kind: string
+          location: string
+          modality: string
+          notes: string | null
+          removal_reason: string | null
+          removed_at: string | null
+          removed_by: string | null
+          topic: string
+          topics: string[]
+          trainer_credential: string
+          trainer_name: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          held_on: string
+          hours: number
+          id?: string
+          kind: string
+          location: string
+          modality: string
+          notes?: string | null
+          removal_reason?: string | null
+          removed_at?: string | null
+          removed_by?: string | null
+          topic: string
+          topics?: string[]
+          trainer_credential: string
+          trainer_name: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          held_on?: string
+          hours?: number
+          id?: string
+          kind?: string
+          location?: string
+          modality?: string
+          notes?: string | null
+          removal_reason?: string | null
+          removed_at?: string | null
+          removed_by?: string | null
+          topic?: string
+          topics?: string[]
+          trainer_credential?: string
+          trainer_name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "compliance_trainings_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "compliance_trainings_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "compliance_trainings_removed_by_fkey"
+            columns: ["removed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
       dealer_accounting_profiles: {
         Row: {
           approved_at: string | null
@@ -2226,6 +2350,9 @@ export type Database = {
           risk_factors: Json
           risk_high_from: number
           risk_medium_from: number
+          training_general_min_per_year: number
+          training_officer_min_hours: number
+          training_staff_roles: string[]
           updated_at: string
           updated_by: string | null
         }
@@ -2247,6 +2374,9 @@ export type Database = {
           risk_factors?: Json
           risk_high_from?: number
           risk_medium_from?: number
+          training_general_min_per_year?: number
+          training_officer_min_hours?: number
+          training_staff_roles?: string[]
           updated_at?: string
           updated_by?: string | null
         }
@@ -2268,6 +2398,9 @@ export type Database = {
           risk_factors?: Json
           risk_high_from?: number
           risk_medium_from?: number
+          training_general_min_per_year?: number
+          training_officer_min_hours?: number
+          training_staff_roles?: string[]
           updated_at?: string
           updated_by?: string | null
         }
