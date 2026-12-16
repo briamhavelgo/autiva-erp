@@ -10,7 +10,7 @@ import { fmtDate, fmtMoney } from "@/lib/format";
 import { mergeCreatedNames } from "@/lib/quick-create";
 import { useToastAction } from "@/lib/use-toast-action";
 import { canEditModule } from "@/lib/permissions";
-import { isFinanceMovementSource, isPettyCashSource } from "@/lib/journal-source";
+import { isFinanceMovementSource, isPettyCashSource, pettyCashReversalMessage } from "@/lib/journal-source";
 import { EVENT_SOURCE_LABELS, EVENT_TYPE_LABELS, eventSourceLabel, retryFailedEventsLabel } from "@/lib/accounting-recovery";
 import { rolesForEventType } from "@/lib/accounting-posting";
 import {
@@ -355,7 +355,7 @@ function EntryRow({ entry, today, accounts, reasons, canEdit }: { entry: Journal
         <p className="text-xs text-muted-foreground">
           {isFinanceMovementSource(entry.source_type)
             ? "Nace de un movimiento de Finanzas: para reversarlo, anula el movimiento (o la transferencia) en Finanzas."
-            : "Nace de un vale de caja chica: para corregirlo, anula el vale en Caja chica."}
+            : pettyCashReversalMessage(entry.source_type)}
         </p>
       ) : null}
       {canEdit && entry.status === "posted" && !isFinanceMovementSource(entry.source_type) && !isPettyCashSource(entry.source_type) ? (
