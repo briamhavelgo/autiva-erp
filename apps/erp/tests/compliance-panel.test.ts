@@ -133,7 +133,7 @@ describe("contadores", () => {
       [profile({ customerId: "1", nextReviewOn: "2026-01-01", isPep: true }), profile({ customerId: "2", nextReviewOn: "2026-12-20" }), profile({ customerId: "3", isPep: true })],
       TODAY
     );
-    expect(panelCounters(cash, kyc)).toEqual({ cashPending: 1, cashWithoutRate: 1, kycOverdue: 1, kycSoon: 1, pepPending: 2 });
+    expect(panelCounters(cash, kyc)).toEqual({ cashPending: 1, cashWithoutRate: 1, enhancedPending: 0, kycOverdue: 1, kycSoon: 1, pepPending: 2 });
   });
 });
 

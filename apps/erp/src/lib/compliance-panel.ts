@@ -7,6 +7,7 @@
 // - Art. 33: los registros y los resultados de los análisis se conservan 10 años.
 
 import { reachesCashThreshold, type CashAct, type KycAlertProfile } from "./compliance-alerts";
+import type { EnhancedCashCase } from "./enhanced-diligence";
 import { isValidDateOnly, reviewStatus } from "./kyc";
 
 /** Qué se hizo con el reporte de efectivo de una operación. */
@@ -103,15 +104,18 @@ export function buildKycPanel(profiles: readonly KycAlertProfile[], today: strin
 export interface PanelCounters {
   cashPending: number;
   cashWithoutRate: number;
+  /** Casos de efectivo de no residentes que aún piden acción (art. 26 e). */
+  enhancedPending: number;
   kycOverdue: number;
   kycSoon: number;
   pepPending: number;
 }
 
-export function panelCounters(cash: CashPanel, kyc: readonly KycPanelRow[]): PanelCounters {
+export function panelCounters(cash: CashPanel, kyc: readonly KycPanelRow[], enhanced: readonly EnhancedCashCase[] = []): PanelCounters {
   return {
     cashPending: cash.rows.filter((row) => row.state === "pending").length,
     cashWithoutRate: cash.withoutRate.length,
+    enhancedPending: enhanced.filter((item) => item.pending).length,
     kycOverdue: kyc.filter((row) => row.review === "overdue").length,
     kycSoon: kyc.filter((row) => row.review === "soon").length,
     pepPending: kyc.filter((row) => row.pepPending).length
