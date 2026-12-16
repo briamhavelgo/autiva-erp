@@ -1,6 +1,7 @@
 import type { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { buildCashReportAlerts, buildKycAlerts, buildRosAlerts, type CashPayment, type KycAlertProfile } from "@/lib/compliance-alerts";
 import { chunks } from "@/lib/chunks";
+import { buildEnhancedCashCases, buildEnhancedDiligenceAlerts, type DiligenceProfile } from "@/lib/enhanced-diligence";
 import { configFromRow, REVIEW_SOON_DAYS } from "@/lib/kyc";
 import type { CashReportRecord } from "@/lib/compliance-panel";
 import { loadOpenSuspicionDates } from "@/lib/suspicious-cases-data";
@@ -164,6 +165,28 @@ export async function loadKycProfiles(admin: AdminClient, dealerId: string, date
   }));
 }
 
+/** Datos de la ficha de los clientes indicados que sirven para la debida diligencia ampliada (art. 26 e). */
+export async function loadDiligenceProfiles(admin: AdminClient, dealerId: string, customerIds: readonly string[]): Promise<Map<string, DiligenceProfile>> {
+  const profiles = new Map<string, DiligenceProfile>();
+  for (const part of chunks([...new Set(customerIds)])) {
+    const { data, error } = await admin
+      .from("customer_kyc_profiles")
+      .select("customer_id, residence_country, bank_reference, commercial_references, verification_notes")
+      .eq("dealer_id", dealerId)
+      .in("customer_id", part);
+    if (error) throw new Error(error.message);
+    for (const row of data ?? []) {
+      profiles.set(row.customer_id, {
+        residenceCountry: row.residence_country,
+        bankReference: row.bank_reference,
+        commercialReferences: row.commercial_references,
+        verificationNotes: row.verification_notes
+      });
+    }
+  }
+  return profiles;
+}
+
 /** Operaciones cuyo reporte de efectivo ya se registró (enviado o revisado como no aplicable), por id de orden. */
 export async function loadCashReportRecords(admin: AdminClient, dealerId: string): Promise<CashReportRecord[]> {
   const { data, error } = await admin
@@ -197,5 +220,13 @@ export async function collectComplianceAlerts(admin: AdminClient, dealerId: stri
   ]);
   // Una operación que el oficial ya registró no vuelve a avisar, ni cuenta como «sin tipo de cambio».
   const resolved = new Set(records.map((record) => record.saleOrderId));
-  return [...buildCashReportAlerts(payments.filter((payment) => !resolved.has(payment.actKey)), config, date), ...buildKycAlerts(profiles, date), ...buildRosAlerts(openCases, date, holidayDates(holidays))];
+  // La debida diligencia ampliada no depende del reporte de efectivo: se evalúa con todos los cobros.
+  const diligenceProfiles = await loadDiligenceProfiles(admin, dealerId, payments.map((payment) => payment.customerId).filter((id): id is string => Boolean(id)));
+  const enhanced = buildEnhancedCashCases(payments, config.referenceExchangeRate, diligenceProfiles);
+  return [
+    ...buildCashReportAlerts(payments.filter((payment) => !resolved.has(payment.actKey)), config, date),
+    ...buildEnhancedDiligenceAlerts(enhanced),
+    ...buildKycAlerts(profiles, date),
+    ...buildRosAlerts(openCases, date, holidayDates(holidays))
+  ];
 }

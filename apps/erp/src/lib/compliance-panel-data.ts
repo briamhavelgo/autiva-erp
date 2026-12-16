@@ -1,8 +1,9 @@
 import type { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { summarizeCashActs } from "@/lib/compliance-alerts";
-import { loadCashPayments, loadCashPaymentsForOrders, loadCashReportRecords, loadKycProfiles } from "@/lib/compliance-alerts-data";
+import { loadCashPayments, loadCashPaymentsForOrders, loadCashReportRecords, loadDiligenceProfiles, loadKycProfiles } from "@/lib/compliance-alerts-data";
 import { buildCashPanel, buildKycPanel, panelCounters, type CashPanel, type KycPanelRow, type PanelCounters } from "@/lib/compliance-panel";
 import { chunks } from "@/lib/chunks";
+import { buildEnhancedCashCases, type EnhancedCashCase } from "@/lib/enhanced-diligence";
 import { configFromRow, type ComplianceConfig } from "@/lib/kyc";
 
 type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
@@ -10,6 +11,8 @@ type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
 export interface CompliancePanelData {
   config: ComplianceConfig;
   cash: CashPanel;
+  /** Efectivo diario mayor a US$15,000 de clientes no residentes o de residencia desconocida (art. 26 e). */
+  enhanced: EnhancedCashCase[];
   kyc: KycPanelRow[];
   counters: PanelCounters;
 }
@@ -41,10 +44,11 @@ export async function loadCompliancePanel(admin: AdminClient, dealerId: string, 
   ]);
   const acts = summarizeCashActs(payments, config.referenceExchangeRate);
   const customerIds = [...new Set(acts.map((act) => act.customerId).filter((id): id is string => Boolean(id)))];
-  const withKyc = await loadCustomersWithKyc(admin, dealerId, customerIds);
+  const [withKyc, diligenceProfiles] = await Promise.all([loadCustomersWithKyc(admin, dealerId, customerIds), loadDiligenceProfiles(admin, dealerId, customerIds)]);
   const cash = buildCashPanel(acts, records, config.cashReportThresholdUsd, withKyc);
+  const enhanced = buildEnhancedCashCases(payments, config.referenceExchangeRate, diligenceProfiles);
   const kyc = buildKycPanel(profiles, today);
-  return { config, cash, kyc, counters: panelCounters(cash, kyc) };
+  return { config, cash, enhanced, kyc, counters: panelCounters(cash, kyc, enhanced) };
 }
 
 /** Efectivo total de una operación al día de hoy, en dólares, para dejarlo como evidencia al registrar el reporte. */
