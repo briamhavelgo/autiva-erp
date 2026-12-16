@@ -100,6 +100,44 @@ describe("bank reconciliation exports", () => {
     expect(data.detailRows.slice(1).map(({ status }) => status)).toEqual(["conciliada", "sin vínculo"]);
   });
 
+  it("separates the month detail from prior transit in the PDF, each with its own heading", async () => {
+    const input = {
+      month: "2026-05",
+      account: { id: "account-1", currency: "DOP", openingBalanceCents: 0 },
+      transactions: [
+        { id: "prior", date: "2026-04-30", createdAt: "2026-04-30T12:00:00Z", type: "income", amount: 2, recordStatus: "active", note: "PRIOR-ROW" },
+        { id: "monthly-1", date: "2026-05-10", createdAt: "2026-05-10T12:00:00Z", type: "income", amount: 5, recordStatus: "active", note: "MONTHLY-ROW-A" },
+        { id: "monthly-2", date: "2026-05-11", createdAt: "2026-05-11T12:00:00Z", type: "expense", amount: 1, recordStatus: "active", note: "MONTHLY-ROW-B" }
+      ],
+      statementLines: [],
+      bridgeMatches: [],
+      reconciliation: null
+    };
+    loadBankReconciliationDataMock.mockResolvedValue(input);
+    const response = await GET(new Request(
+      "https://erp.example.test/api/accounting/bank-reconciliation/export?bank_account_id=account-1&month=2026-05&cutoff_date=2026-05-31&format=pdf"
+    ));
+    expect(response.status).toBe(200);
+    const pdf = Buffer.from(await response.arrayBuffer());
+    const parser = new PDFParse({ data: pdf });
+    try {
+      const text = (await parser.getText()).text.replace(/(?<=[A-Za-z])-\s+(?=[A-Za-z])/g, "").replace(/\s+/g, " ");
+      // El detalle del mes ya no mezcla los movimientos de meses anteriores: cada grupo
+      // lleva su propio encabezado con su conteo y las filas del mes no se rotulan con la sección.
+      expect(text).toContain("Detalle del mes (2)");
+      expect(text).toMatch(/Tr.nsito anterior \(estado vigente\) \(1\)/);
+      expect(text).not.toContain("Detalle completo (3)");
+      const monthlyHeading = text.indexOf("Detalle del mes (2)");
+      const priorHeading = text.search(/Tr.nsito anterior \(estado vigente\) \(1\)/);
+      expect(text.slice(monthlyHeading, priorHeading)).toContain("MONTHLY-ROW-A");
+      expect(text.slice(monthlyHeading, priorHeading)).toContain("MONTHLY-ROW-B");
+      expect(text.slice(monthlyHeading, priorHeading)).not.toContain("PRIOR-ROW");
+      expect(text.slice(priorHeading)).toContain("PRIOR-ROW");
+    } finally {
+      await parser.destroy();
+    }
+  });
+
   it("renders every PDF row across pages and wraps long descriptions without clipping", async () => {
     const longDescription = `DESCRIPTIONSTARTTOKEN ${"texto largo de prueba ".repeat(80)} DESCRIPTIONENDTOKEN`;
     const input = {
