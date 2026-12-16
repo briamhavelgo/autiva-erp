@@ -4,6 +4,7 @@ import { panelCounters } from "@/lib/compliance-panel";
 import {
   buildEnhancedCashCases,
   buildEnhancedDiligenceAlerts,
+  diligenceWithCash,
   dailyCashByAct,
   enhancedDiligenceGaps,
   ENHANCED_DILIGENCE_CASH_USD,
@@ -192,5 +193,17 @@ describe("contador del panel", () => {
 
   it("sin casos el contador es cero", () => {
     expect(panelCounters({ rows: [], withoutRate: [] }, []).enhancedPending).toBe(0);
+  });
+});
+
+describe("tipo de debida diligencia de la ficha", () => {
+  it("un no residente con efectivo diario alto pasa a ampliada aunque su riesgo sea bajo", () => {
+    expect(diligenceWithCash("low", [{ residency: "non_resident" }])).toBe("enhanced");
+  });
+
+  it("sin casos, o si solo falta saber la residencia, queda la del riesgo", () => {
+    expect(diligenceWithCash("low", [])).toBe("simplified");
+    expect(diligenceWithCash("medium", [{ residency: "unknown" }])).toBe("normal");
+    expect(diligenceWithCash("high", [])).toBe("enhanced");
   });
 });

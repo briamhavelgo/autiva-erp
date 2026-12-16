@@ -9,7 +9,7 @@ import { fmtDate } from "@/lib/format";
 import { loadKycContext } from "@/lib/kyc-data";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { loadCustomerEnhancedCases } from "@/lib/compliance-alerts-data";
-import { DILIGENCE_ITEM_LABELS, ENHANCED_DILIGENCE_CASH_USD, enhancedDiligenceGaps } from "@/lib/enhanced-diligence";
+import { DILIGENCE_ITEM_LABELS, diligenceWithCash, ENHANCED_DILIGENCE_CASH_USD, enhancedDiligenceGaps } from "@/lib/enhanced-diligence";
 import { canViewModule } from "@/lib/permissions";
 import { fmtMoneyDecimal } from "@/lib/format";
 import {
@@ -17,7 +17,6 @@ import {
   REVIEW_STATUS_LABELS,
   RISK_LEVEL_LABELS,
   canManageKyc,
-  diligenceFor,
   isRiskLevel,
   maskIdentifier,
   reviewStatus,
@@ -110,7 +109,7 @@ export default async function CustomerKycPage({ params }: { params: Promise<{ id
             {profile ? (
               <>
                 <Badge variant={RISK_VARIANTS[level]}>{RISK_LEVEL_LABELS[level]}</Badge>
-                <Badge variant="outline">{DILIGENCE_LABELS[diligenceFor(level)]}</Badge>
+                <Badge variant="outline">{DILIGENCE_LABELS[diligenceWithCash(level, enhancedCases)]}</Badge>
               </>
             ) : (
               <Badge variant="outline">Sin clasificar</Badge>

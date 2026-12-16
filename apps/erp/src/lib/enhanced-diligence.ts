@@ -12,7 +12,7 @@
 // es la de la norma, no la del umbral del reporte de efectivo, que cada concesionario puede ajustar.
 
 import { usdEquivalent, type CashPayment } from "./compliance-alerts";
-import { HOME_COUNTRY } from "./kyc";
+import { diligenceFor, HOME_COUNTRY, type DiligenceType, type RiskLevel } from "./kyc";
 import type { DailyAlert } from "./time-alerts";
 
 /** US$15,000: el efectivo diario debe ser mayor a esta cifra (art. 26 e). */
@@ -121,6 +121,11 @@ export function buildEnhancedCashCases(
     if (a.pending !== b.pending) return a.pending ? -1 : 1;
     return b.act.date.localeCompare(a.act.date) || a.act.orderNo.localeCompare(b.act.orderNo);
   });
+}
+
+/** Tipo de debida diligencia de un cliente: la del riesgo, o la ampliada si es no residente con efectivo diario sobre la cifra. */
+export function diligenceWithCash(level: RiskLevel, cases: readonly Pick<EnhancedCashCase, "residency">[]): DiligenceType {
+  return cases.some((item) => item.residency === "non_resident") ? "enhanced" : diligenceFor(level);
 }
 
 function usd(amount: number): string {
