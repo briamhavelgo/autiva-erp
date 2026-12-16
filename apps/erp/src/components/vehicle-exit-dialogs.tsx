@@ -134,7 +134,7 @@ export function formatFuel(out: string | null, back: string | null): string {
   return `${fuelLevelLabel(out)} → ${fuelLevelLabel(back)}`;
 }
 
-export function ReturnExitDialog({ exit, vehicleId }: { exit: ExitRow; vehicleId: string }) {
+export function ReturnExitDialog({ exit, vehicleId }: { exit: Pick<ExitRow, "id" | "conduce_no" | "out_at" | "odometer_out"> & Partial<ExitRow>; vehicleId: string }) {
   return (
     <FormDialog
       title={`Devolución del conduce ${exit.conduce_no}`}

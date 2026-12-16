@@ -225,3 +225,18 @@ Decisiones por defecto (a confirmar con el negocio; son configurables por empres
 Pasos siguientes: (2) vista «Vehículos en talleres» con filtros por taller, tipo, motivo, estado, atrasados, mecánico, VIN o stock y fechas; (3) crear el conduce al abrir una orden de reparación, pedir el de regreso al terminarla, traslado entre talleres y devolver el vehículo a «disponible» al regresar (hoy queda en `in_repair`); (4) los demás casos de conduce (consignación, subasta, compra, devolución de venta, garantía, permuta).
 
 Verificado el 2026-12-16 en local: pgTAP completo (186 archivos, incluido `workshops.test.sql` con 21 casos), typecheck, lint y Vitest; en el navegador se creó un taller, se registró un conduce de taller con el selector (el destino se rellenó con el nombre) y se comprobó que no se puede desactivar un taller con un vehículo adentro. No se probó la ficha del vehículo con el selector ni el rol Servicio, que hoy solo ve los conduces (no crea).
+
+### 6.8 Vista «En talleres» (paso 2)
+Pestaña nueva en `/workshop` que responde «qué vehículos están en talleres y en cuál». La lógica está en `apps/erp/src/lib/workshop-vehicles.ts` (pura, con pruebas en `tests/workshop-vehicles.test.ts`).
+
+| Pieza | Qué hay |
+| :--- | :--- |
+| Qué es una fila | Un vehículo en un taller. Sale de los conduces de taller o pintura (abiertos, o devueltos en los últimos 90 días) y de las órdenes de reparación abiertas (recibida, en curso o lista). Si el vehículo tiene conduce y orden abiertos, es una sola fila con ambos. Una orden abierta sin conduce aparece como «Taller interno (sin conduce)» con la marca «Sin conduce». |
+| Estado | «Adentro», «Atrasado» (pasó la fecha de regreso esperada del conduce, o la fecha prometida de la orden si el conduce no tiene) y «Regresó». |
+| Resumen | Vehículos adentro, atrasados, listos para recoger (orden en «Lista»), sin conduce y promedio de días, más el conteo por taller. Cuenta todo lo que hay adentro, no solo lo que dejan ver los filtros. |
+| Filtros | Estado (por defecto «Adentro ahora»), taller del catálogo o «fuera del catálogo», tipo (propio o externo), motivo (taller o pintura), mecánico, con o sin conduce, fecha de entrada (desde y hasta, hora del dealer) y búsqueda por vehículo, VIN, conduce, orden, taller o mecánico. |
+| Acciones | Enlaces al vehículo y al conduce, «Marcar devuelto» (quien edita inventario) y exportar a CSV lo que se ve con los filtros. |
+
+Verificado el 2026-12-16 en local con datos de prueba: filas con conduce, con conduce y orden juntos, sin conduce y fuera del catálogo; filtros de estado y búsqueda; y «Marcar devuelto» desde la vista (los totales se actualizan). Sin probar en pantalla: exportar CSV, los filtros de tipo, motivo, mecánico y fechas (sí están cubiertos por las pruebas de `workshop-vehicles.test.ts`) y el rol Servicio.
+
+Decisiones por defecto: el historial de devueltos se limita a 90 días y a 500 conduces para no cargar de más; los filtros viven en la pantalla (no en la URL).
