@@ -5,9 +5,9 @@ describe("submitFormInTransition", () => {
   it("previene el envío nativo y manda el FormData dentro de startTransition (H-05)", () => {
     const preventDefault = vi.fn();
     const submit = vi.fn();
-    let transitionCallback: (() => void) | null = null;
+    const captured: { transition?: () => void } = {};
     const startTransition = vi.fn((callback: () => void) => {
-      transitionCallback = callback;
+      captured.transition = callback;
     });
     const formData = new FormData();
     formData.set("ncf", "B0100000997");
@@ -18,7 +18,7 @@ describe("submitFormInTransition", () => {
     expect(startTransition).toHaveBeenCalledTimes(1);
     expect(submit).not.toHaveBeenCalled();
 
-    transitionCallback?.();
+    captured.transition?.();
 
     expect(submit).toHaveBeenCalledTimes(1);
     expect(submit).toHaveBeenCalledWith(formData);
