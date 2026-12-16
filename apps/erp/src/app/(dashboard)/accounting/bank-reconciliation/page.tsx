@@ -227,10 +227,13 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
         differenceCents={summaryModel?.differenceCents ?? null}
         priorInTransit={(summaryModel?.priorInTransit ?? []).map(({ id, date, type, amount, note, counterparty }) => ({ id, date, type, amount, note, counterparty }))}
         summary={{
+          openingBalanceCents: summaryModel?.openingBalanceCents ?? 0,
           closingBookBalance: (summaryModel?.bookBalanceCents ?? 0) / 100,
           currentBookBalance: Number(selectedAccount?.balance ?? 0),
           statementBalance: summaryModel?.statementBalanceCents == null ? null : summaryModel.statementBalanceCents / 100,
           inTransit: summaryCounts.inTransit,
+          inTransitCents: summaryModel?.inTransitCents ?? 0,
+          priorInTransitCents: summaryModel?.priorInTransitCents ?? 0,
           reconciledCount: summaryCounts.reconciledCount,
           conflictCount: summaryCounts.conflictCount,
           currency: selectedAccount?.currency ?? "DOP"

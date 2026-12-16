@@ -35,6 +35,23 @@ describe("buildBankReconciliationSummary", () => {
     expect(result.cutoffDate).toBe("2026-11-15");
   });
 
+  it("totals the in-transit amount for the month and for prior months separately", () => {
+    const input = fixture();
+    input.transactions.push(
+      { id: "prior-transit", date: "2026-10-20", createdAt: "2026-10-20T10:00:00Z", type: "expense", amount: 4, recordStatus: "active" },
+      { id: "prior-matched", date: "2026-10-21", createdAt: "2026-10-21T10:00:00Z", type: "income", amount: 7, recordStatus: "active" }
+    );
+    input.statementLines = [
+      { id: "match-1", postedOn: "2026-10-21", lineNo: 1, balanceCents: null, status: "matched", matchedTransactionId: "prior-matched" }
+    ];
+
+    const result = buildBankReconciliationSummary(input, "2026-11-15");
+
+    expect(result.inTransitCents).toBe(1_501);
+    // priorInTransit incluye «before» (10.00 sin vínculo) y «prior-transit» (4.00): 1000 - 400
+    expect(result.priorInTransitCents).toBe(600);
+  });
+
   it("uses the end of month cutoff and excludes voided and pre-month movements from detail", () => {
     const result = buildBankReconciliationSummary(fixture(), "2026-11-30");
 
