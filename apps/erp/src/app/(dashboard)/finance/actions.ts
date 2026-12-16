@@ -213,7 +213,6 @@ export const createTransactionAction = withPermission("finance", async (formData
     return { error: "Indica la tasa DOP por USD: el asiento de un movimiento en dólares se convierte a pesos con ella." };
   }
   let effectivePostingAccountId = postingAccountId;
-  let effectiveConceptAccountId = conceptAccountId;
   if (!effectivePostingAccountId && bankChargeType) {
     const { data: typeAccount } = await supabase
       .from("bank_charge_type_accounts")
@@ -223,7 +222,6 @@ export const createTransactionAction = withPermission("finance", async (formData
       .maybeSingle();
     if (typeAccount?.accounting_account_id) {
       effectivePostingAccountId = typeAccount.accounting_account_id;
-      effectiveConceptAccountId = typeAccount.accounting_account_id;
     }
   }
 
