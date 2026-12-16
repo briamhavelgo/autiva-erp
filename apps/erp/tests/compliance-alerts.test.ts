@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildCashReportAlerts, buildKycAlerts, usdEquivalent, type CashPayment, type KycAlertProfile } from "@/lib/compliance-alerts";
+import { buildCashReportAlerts, buildKycAlerts, reachesCashThreshold, summarizeCashActs, usdEquivalent, type CashPayment, type KycAlertProfile } from "@/lib/compliance-alerts";
 
 const DATE = "2026-12-15";
 const config = { cashReportThresholdUsd: 15000, referenceExchangeRate: null as number | null };
 
 function cash(overrides: Partial<CashPayment> = {}): CashPayment {
-  return { actKey: "orden-1", orderNo: "OV-2026-0001", customerName: "Pedro Jiménez", currency: "USD", amount: 5000, exchangeRate: null, ...overrides };
+  return { actKey: "orden-1", orderNo: "OV-2026-0001", customerId: "cliente-1", customerName: "Pedro Jiménez", date: "2026-12-14", currency: "USD", amount: 5000, exchangeRate: null, ...overrides };
 }
 
 describe("equivalente en dólares de un cobro en efectivo", () => {
@@ -21,6 +21,31 @@ describe("equivalente en dólares de un cobro en efectivo", () => {
   it("sin ningún tipo de cambio no adivina", () => {
     expect(usdEquivalent(cash({ currency: "DOP", amount: 600000 }), null)).toBeNull();
     expect(usdEquivalent(cash({ currency: "DOP", amount: 600000, exchangeRate: 0 }), 0)).toBeNull();
+  });
+});
+
+describe("efectivo por operación", () => {
+  it("suma los cobros de una operación y recuerda el rango de fechas y el cliente", () => {
+    const [act, ...rest] = summarizeCashActs(
+      [cash({ amount: 6000, date: "2026-12-10" }), cash({ amount: 4500.256, date: "2026-12-14" }), cash({ amount: 1000, date: "2026-12-01" })],
+      null
+    );
+    expect(rest).toEqual([]);
+    expect(act).toMatchObject({ actKey: "orden-1", orderNo: "OV-2026-0001", customerId: "cliente-1", usd: 11500.26, unconverted: 0, firstDate: "2026-12-01", lastDate: "2026-12-14" });
+  });
+
+  it("separa las operaciones y cuenta los cobros en pesos que no se pueden convertir", () => {
+    const acts = summarizeCashActs(
+      [cash({ actKey: "a", amount: 100 }), cash({ actKey: "b", currency: "DOP", amount: 900000 }), cash({ actKey: "b", currency: "DOP", amount: 1000, exchangeRate: 60 })],
+      null
+    );
+    expect(acts.map((act) => act.actKey)).toEqual(["a", "b"]);
+    expect(acts[1]).toMatchObject({ usd: 16.67, unconverted: 1 });
+  });
+
+  it("el umbral se alcanza con el total exacto", () => {
+    expect(reachesCashThreshold({ usd: 15000 }, 15000)).toBe(true);
+    expect(reachesCashThreshold({ usd: 14999.99 }, 15000)).toBe(false);
   });
 });
 

@@ -1,6 +1,7 @@
 import type { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { buildCashReportAlerts, buildKycAlerts, type CashPayment, type KycAlertProfile } from "@/lib/compliance-alerts";
 import { configFromRow, REVIEW_SOON_DAYS } from "@/lib/kyc";
+import type { CashReportRecord } from "@/lib/compliance-panel";
 import type { DailyAlert } from "@/lib/time-alerts";
 
 type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
@@ -8,16 +9,22 @@ type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
 /** Cuántos días atrás se buscan cobros en efectivo nuevos. Los demás cobros de esas operaciones se leen completos. */
 export const CASH_LOOKBACK_DAYS = 14;
 
+/** Las alertas del cron y el panel de cumplimiento buscan efectivo nuevo en ventanas distintas. */
+export interface CashLookup {
+  lookbackDays?: number;
+}
+
 /** PostgREST limita el largo de la URL: las listas de ids se consultan por partes. */
 const CHUNK = 100;
+const PAGE_SIZE = 1000;
 
-function chunks<T>(items: readonly T[], size = CHUNK): T[][] {
+export function chunks<T>(items: readonly T[], size = CHUNK): T[][] {
   const out: T[][] = [];
   for (let index = 0; index < items.length; index += size) out.push(items.slice(index, index + size));
   return out;
 }
 
-function shiftDate(date: string, days: number): string {
+export function shiftDate(date: string, days: number): string {
   const shifted = new Date(`${date}T00:00:00Z`);
   shifted.setUTCDate(shifted.getUTCDate() + days);
   return shifted.toISOString().slice(0, 10);
@@ -25,6 +32,7 @@ function shiftDate(date: string, days: number): string {
 
 interface PaymentRow {
   id: string;
+  date: string;
   amount: number;
   currency: string;
   sale_order_id: string | null;
@@ -35,28 +43,39 @@ interface PaymentRow {
  * Cobros en efectivo de los clientes agrupados por operación (orden de venta). Solo se revisan las operaciones que
  * recibieron efectivo en los últimos días, pero de cada una se suma todo el efectivo: el umbral aplica al total.
  */
-async function loadCashPayments(admin: AdminClient, dealerId: string, date: string): Promise<CashPayment[]> {
-  const { data: recent, error: recentError } = await admin
-    .from("payments")
-    .select("id, amount, currency, sale_order_id, receivable_id")
-    .eq("dealer_id", dealerId)
-    .eq("method", "cash")
-    .eq("record_status", "active")
-    .is("payable_id", null)
-    .gte("date", shiftDate(date, -CASH_LOOKBACK_DAYS))
-    .lte("date", date);
-  if (recentError) throw new Error(recentError.message);
+export async function loadCashPayments(admin: AdminClient, dealerId: string, date: string, { lookbackDays = CASH_LOOKBACK_DAYS }: CashLookup = {}): Promise<CashPayment[]> {
+  // PostgREST devuelve como máximo 1000 filas por consulta: con una ventana larga se lee por páginas.
+  const recent: PaymentRow[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await admin
+      .from("payments")
+      .select("id, date, amount, currency, sale_order_id, receivable_id")
+      .eq("dealer_id", dealerId)
+      .eq("method", "cash")
+      .eq("record_status", "active")
+      .is("payable_id", null)
+      .gte("date", shiftDate(date, -lookbackDays))
+      .lte("date", date)
+      .order("id")
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw new Error(error.message);
+    recent.push(...(data ?? []));
+    if ((data ?? []).length < PAGE_SIZE) break;
+  }
 
-  const recentReceivableIds = [...new Set((recent ?? []).map((row) => row.receivable_id).filter((id): id is string => Boolean(id)))];
-  const orderIds = new Set((recent ?? []).map((row) => row.sale_order_id).filter((id): id is string => Boolean(id)));
+  const recentReceivableIds = [...new Set(recent.map((row) => row.receivable_id).filter((id): id is string => Boolean(id)))];
+  const orderIds = new Set(recent.map((row) => row.sale_order_id).filter((id): id is string => Boolean(id)));
   for (const part of chunks(recentReceivableIds)) {
     const { data, error } = await admin.from("receivables").select("id, sale_order_id").eq("dealer_id", dealerId).in("id", part);
     if (error) throw new Error(error.message);
     for (const row of data ?? []) if (row.sale_order_id) orderIds.add(row.sale_order_id);
   }
-  if (orderIds.size === 0) return [];
+  return loadCashPaymentsForOrders(admin, dealerId, [...orderIds], date);
+}
 
-  const orderList = [...orderIds];
+/** Todo el efectivo cobrado hasta la fecha en las operaciones indicadas, ya sea del pago o de su cuenta por cobrar. */
+export async function loadCashPaymentsForOrders(admin: AdminClient, dealerId: string, orderList: readonly string[], date: string): Promise<CashPayment[]> {
+  if (orderList.length === 0) return [];
   const orders = new Map<string, { orderNo: string; customerId: string | null; rate: number | null }>();
   for (const part of chunks(orderList)) {
     const { data, error } = await admin.from("sale_orders").select("id, order_no, customer_id, exchange_rate").eq("dealer_id", dealerId).in("id", part);
@@ -79,7 +98,7 @@ async function loadCashPayments(admin: AdminClient, dealerId: string, date: stri
   const base = () =>
     admin
       .from("payments")
-      .select("id, amount, currency, sale_order_id, receivable_id")
+      .select("id, date, amount, currency, sale_order_id, receivable_id")
       .eq("dealer_id", dealerId)
       .eq("method", "cash")
       .eq("record_status", "active")
@@ -108,7 +127,9 @@ async function loadCashPayments(admin: AdminClient, dealerId: string, date: stri
     result.push({
       actKey: orderId,
       orderNo: order.orderNo,
+      customerId: order.customerId,
       customerName: (order.customerId ? names.get(order.customerId) : null) ?? "El cliente",
+      date: payment.date,
       currency: payment.currency,
       amount: Number(payment.amount),
       // El tipo de cambio del cobro no sirve: en pesos queda en 1. Se usa el de la orden.
@@ -128,7 +149,7 @@ async function loadCustomerNames(admin: AdminClient, dealerId: string, ids: read
   return names;
 }
 
-async function loadKycProfiles(admin: AdminClient, dealerId: string, date: string): Promise<KycAlertProfile[]> {
+export async function loadKycProfiles(admin: AdminClient, dealerId: string, date: string): Promise<KycAlertProfile[]> {
   const soonLimit = shiftDate(date, REVIEW_SOON_DAYS);
   const { data, error } = await admin
     .from("customer_kyc_profiles")
@@ -147,12 +168,36 @@ async function loadKycProfiles(admin: AdminClient, dealerId: string, date: strin
   }));
 }
 
+/** Operaciones cuyo reporte de efectivo ya se registró (enviado o revisado como no aplicable), por id de orden. */
+export async function loadCashReportRecords(admin: AdminClient, dealerId: string): Promise<CashReportRecord[]> {
+  const { data, error } = await admin
+    .from("cash_transaction_reports")
+    .select("sale_order_id, status, reported_on, reference, amount_usd, note, created_at, updated_at")
+    .eq("dealer_id", dealerId);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => ({
+    saleOrderId: row.sale_order_id,
+    status: row.status === "sent" ? "sent" : "not_required",
+    reportedOn: row.reported_on,
+    reference: row.reference,
+    amountUsd: row.amount_usd == null ? null : Number(row.amount_usd),
+    note: row.note,
+    updatedAt: row.updated_at
+  }));
+}
+
 /** Alertas de cumplimiento de un concesionario: efectivo desde el umbral y fichas por revisar. */
 export async function collectComplianceAlerts(admin: AdminClient, dealerId: string, date: string): Promise<DailyAlert[]> {
   const { data: settings, error } = await admin.from("dealer_compliance_settings").select("*").eq("dealer_id", dealerId).maybeSingle();
   if (error) throw new Error(error.message);
   const config = configFromRow(settings);
 
-  const [payments, profiles] = await Promise.all([loadCashPayments(admin, dealerId, date), loadKycProfiles(admin, dealerId, date)]);
-  return [...buildCashReportAlerts(payments, config, date), ...buildKycAlerts(profiles, date)];
+  const [payments, profiles, records] = await Promise.all([
+    loadCashPayments(admin, dealerId, date),
+    loadKycProfiles(admin, dealerId, date),
+    loadCashReportRecords(admin, dealerId)
+  ]);
+  // Una operación que el oficial ya registró no vuelve a avisar, ni cuenta como «sin tipo de cambio».
+  const resolved = new Set(records.map((record) => record.saleOrderId));
+  return [...buildCashReportAlerts(payments.filter((payment) => !resolved.has(payment.actKey)), config, date), ...buildKycAlerts(profiles, date)];
 }

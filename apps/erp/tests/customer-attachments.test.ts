@@ -35,6 +35,7 @@ describe("tipos de documento", () => {
       "company_registry",
       "power_of_attorney",
       "funds_origin",
+      "cash_report_receipt",
       "authorization",
       "other"
     ]);

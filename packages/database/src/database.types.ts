@@ -1324,6 +1324,70 @@ export type Database = {
           },
         ]
       }
+      cash_transaction_reports: {
+        Row: {
+          amount_usd: number | null
+          created_at: string
+          dealer_id: string
+          id: string
+          note: string | null
+          recorded_by: string | null
+          reference: string | null
+          reported_on: string | null
+          sale_order_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          amount_usd?: number | null
+          created_at?: string
+          dealer_id: string
+          id?: string
+          note?: string | null
+          recorded_by?: string | null
+          reference?: string | null
+          reported_on?: string | null
+          sale_order_id: string
+          status: string
+          updated_at?: string
+        }
+        Update: {
+          amount_usd?: number | null
+          created_at?: string
+          dealer_id?: string
+          id?: string
+          note?: string | null
+          recorded_by?: string | null
+          reference?: string | null
+          reported_on?: string | null
+          sale_order_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cash_transaction_reports_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cash_transaction_reports_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "cash_transaction_reports_recorded_by_fkey"
+            columns: ["recorded_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       commissions: {
         Row: {
           amount: number

@@ -14,7 +14,10 @@ export interface CashPayment {
   /** Acto u operación al que pertenece el cobro: la orden de venta. */
   actKey: string;
   orderNo: string;
+  customerId: string | null;
   customerName: string;
+  /** Fecha en que se recibió el cobro (AAAA-MM-DD). */
+  date: string;
   currency: string;
   amount: number;
   /** Pesos por dólar del cobro o, si no lo trae, de la orden. */
@@ -38,11 +41,47 @@ function shortDate(isoDate: string): string {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : isoDate;
 }
 
-interface Act {
+/** Efectivo recibido en una operación (orden de venta), sumado en dólares. */
+export interface CashAct {
+  actKey: string;
   orderNo: string;
+  customerId: string | null;
   customerName: string;
+  /** Total en dólares, redondeado a centavos; no incluye los cobros en pesos sin tipo de cambio. */
   usd: number;
+  /** Cobros en pesos que no se pudieron convertir por falta de tipo de cambio. */
   unconverted: number;
+  firstDate: string;
+  lastDate: string;
+}
+
+/** Agrupa los cobros en efectivo por operación: el umbral del reporte aplica al total del acto, no a cada pago. */
+export function summarizeCashActs(payments: readonly CashPayment[], referenceRate: number | null): CashAct[] {
+  const acts = new Map<string, CashAct>();
+  for (const payment of payments) {
+    const act = acts.get(payment.actKey) ?? {
+      actKey: payment.actKey,
+      orderNo: payment.orderNo,
+      customerId: payment.customerId,
+      customerName: payment.customerName,
+      usd: 0,
+      unconverted: 0,
+      firstDate: payment.date,
+      lastDate: payment.date
+    };
+    const converted = usdEquivalent(payment, referenceRate);
+    if (converted === null) act.unconverted += 1;
+    else act.usd += converted;
+    if (payment.date < act.firstDate) act.firstDate = payment.date;
+    if (payment.date > act.lastDate) act.lastDate = payment.date;
+    acts.set(payment.actKey, act);
+  }
+  return [...acts.values()].map((act) => ({ ...act, usd: Math.round(act.usd * 100) / 100 }));
+}
+
+/** Una operación se reporta cuando su efectivo total iguala o supera el umbral (art. 34). */
+export function reachesCashThreshold(act: Pick<CashAct, "usd">, thresholdUsd: number): boolean {
+  return act.usd >= thresholdUsd;
 }
 
 /**
@@ -51,28 +90,18 @@ interface Act {
  * avisan aparte para que se configure uno.
  */
 export function buildCashReportAlerts(payments: readonly CashPayment[], config: Pick<ComplianceConfig, "cashReportThresholdUsd" | "referenceExchangeRate">, date: string): DailyAlert[] {
-  const acts = new Map<string, Act>();
-  for (const payment of payments) {
-    const act = acts.get(payment.actKey) ?? { orderNo: payment.orderNo, customerName: payment.customerName, usd: 0, unconverted: 0 };
-    const converted = usdEquivalent(payment, config.referenceExchangeRate);
-    if (converted === null) act.unconverted += 1;
-    else act.usd += converted;
-    acts.set(payment.actKey, act);
-  }
-
   const alerts: DailyAlert[] = [];
   const threshold = config.cashReportThresholdUsd;
   let withoutRate = 0;
-  for (const [actKey, act] of acts) {
-    const total = Math.round(act.usd * 100) / 100;
-    if (total >= threshold) {
+  for (const act of summarizeCashActs(payments, config.referenceExchangeRate)) {
+    if (reachesCashThreshold(act, threshold)) {
       alerts.push({
         type: "cash_report_due",
         title: `Efectivo desde ${usd(threshold)}: orden ${act.orderNo}`,
-        body: `${act.customerName} ha pagado ${usd(total)} en efectivo en esta operación${act.unconverted > 0 ? ` (sin contar ${act.unconverted} ${act.unconverted === 1 ? "cobro en pesos" : "cobros en pesos"} sin tipo de cambio)` : ""}. Corresponde el Reporte de Transacciones en Efectivo a la UAF; si siguen llegando pagos de la misma operación no se hace otro (Norma 02-2018, art. 34).`,
-        link: `/sales/${actKey}`,
+        body: `${act.customerName} ha pagado ${usd(act.usd)} en efectivo en esta operación${act.unconverted > 0 ? ` (sin contar ${act.unconverted} ${act.unconverted === 1 ? "cobro en pesos" : "cobros en pesos"} sin tipo de cambio)` : ""}. Corresponde el Reporte de Transacciones en Efectivo a la UAF; si siguen llegando pagos de la misma operación no se hace otro (Norma 02-2018, art. 34).`,
+        link: `/sales/${act.actKey}`,
         app: "erp",
-        dedupe_key: `cash-report:${actKey}`
+        dedupe_key: `cash-report:${act.actKey}`
       });
     } else if (act.unconverted > 0) {
       withoutRate += 1;

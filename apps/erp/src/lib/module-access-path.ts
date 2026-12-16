@@ -13,6 +13,7 @@ const MODULE_PATHS: Record<Module, string[]> = {
   // Contabilidad cuelga del permiso de Finanzas, igual que su layout; Rentabilidad es el único informe con ese permiso fijo.
   finance: ["/finance", "/accounting", "/reports/profitability"],
   ncf: ["/facturacion", "/impuestos", "/ncf"],
+  compliance: ["/compliance"],
   branches: ["/branches"],
   users: ["/users"],
   audit: ["/audit"],
