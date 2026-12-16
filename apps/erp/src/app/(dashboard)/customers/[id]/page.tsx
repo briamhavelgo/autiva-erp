@@ -5,11 +5,13 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { fmtDate, fmtMoney, formatCedula, formatPhone } from "@/lib/format";
-import { canEditModule, canViewModule } from "@/lib/permissions";
+import { canEditModule, canReportSuspicion, canViewModule } from "@/lib/permissions";
+import { todayInSantoDomingo } from "@/lib/kyc";
 import { CLAIM_CATEGORY_LABELS, CLAIM_STATUS_LABELS, CLAIM_STATUS_VARIANTS } from "@/lib/claims";
 import { StatusBadge } from "@/components/status-badge";
 import { CustomerAttachmentsSection } from "@/components/customer-attachments-section";
 import { KycSummaryCard } from "@/components/kyc-summary-card";
+import { ReportSuspicionDialog } from "@/components/report-suspicion-dialog";
 import { VerifyDocumentsForm } from "./verify-documents-form";
 import { CustomerActions } from "./customer-actions";
 import { PostSaleForm } from "./post-sale-form";
@@ -133,7 +135,12 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
         </Link>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold">{customer.full_name}</h1>
-          <CustomerActions customerId={customer.id} />
+          <div className="flex flex-wrap items-center gap-2">
+            {canReportSuspicion(session.profile.role) ? (
+              <ReportSuspicionDialog customerId={customer.id} orders={rawOrders.map((order) => ({ id: order.id, orderNo: order.order_no }))} today={todayInSantoDomingo()} />
+            ) : null}
+            <CustomerActions customerId={customer.id} />
+          </div>
         </div>
         <p className="text-sm text-muted-foreground">
           {customer.is_company ? "Empresa" : "Persona física"} · Registrado {fmtDate(customer.created_at)}

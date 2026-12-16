@@ -70,6 +70,15 @@ describe("canAccessPath", () => {
     expect(canAccessPath("sales", "/compliance-demo")).toBe(true);
   });
 
+  it("el registro de operaciones sospechosas es solo del dueño y el administrador (art. 39)", () => {
+    for (const path of ["/compliance/ros", "/compliance/ros/abc"]) {
+      for (const role of ["owner", "admin"]) expect(canAccessPath(role, path)).toBe(true);
+      for (const role of ["manager", "finance", "sales", "service", "mechanic", "viewer"]) expect(canAccessPath(role, path)).toBe(false);
+    }
+    expect(canAccessPath("manager", "/compliance")).toBe(true);
+    expect(canAccessPath("manager", "/compliance/rosa")).toBe(true);
+  });
+
   it("cubre subrutas y no confunde prefijos parecidos", () => {
     expect(canAccessPath("finance", "/users/invitations")).toBe(false);
     expect(canAccessPath("sales", "/settings-backup")).toBe(true);

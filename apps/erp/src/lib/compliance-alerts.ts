@@ -6,8 +6,11 @@
 //   se vigila el total en efectivo de la operación, no cada cobro por separado.
 // - Art. 27: los clientes se actualizan cada año (habituales) o cada dos años (ocasionales).
 // - Art. 26 d y 28: con una persona expuesta políticamente se necesita la aprobación de la alta gerencia.
+// - Art. 36: el ROS se remite a la UAF dentro de 5 días hábiles; art. 39: no se revela al cliente ni a terceros que se
+//   examina una operación por sospecha. Por eso los avisos de ROS no dicen de quién se trata.
 
 import { reviewStatus, type ComplianceConfig } from "./kyc";
+import { deadlineStatus, ROS_BUSINESS_DAYS } from "./suspicious-cases";
 import type { DailyAlert } from "./time-alerts";
 
 export interface CashPayment {
@@ -169,4 +172,34 @@ export function buildKycAlerts(profiles: readonly KycAlertProfile[], today: stri
     }
   }
   return alerts;
+}
+
+/**
+ * Un aviso diario mientras haya casos de operaciones sospechosas sin decidir con el plazo vencido o por vencer. No nombra
+ * al cliente ni la operación: la notificación también sale por correo y el art. 39 prohíbe revelarlo.
+ */
+export function buildRosAlerts(openCases: readonly { operationOn: string }[], today: string): DailyAlert[] {
+  let overdue = 0;
+  let soon = 0;
+  for (const item of openCases) {
+    const { state } = deadlineStatus(item.operationOn, today);
+    if (state === "overdue") overdue += 1;
+    else if (state === "today" || state === "soon") soon += 1;
+  }
+  if (overdue === 0 && soon === 0) return [];
+  const plural = (n: number) => (n === 1 ? "un caso" : `${n} casos`);
+  const parts = [
+    overdue > 0 ? `${plural(overdue)} con el plazo de ${ROS_BUSINESS_DAYS} días hábiles vencido` : null,
+    soon > 0 ? `${plural(soon)} por vencer` : null
+  ].filter(Boolean);
+  return [
+    {
+      type: overdue > 0 ? "ros_deadline_overdue" : "ros_deadline_soon",
+      title: overdue > 0 ? "Operaciones sospechosas con el plazo vencido" : "Operaciones sospechosas por vencer",
+      body: `Hay ${parts.join(" y ")} sin decidir. Entra a Cumplimiento para decidir si se reportan a la UAF (Norma 02-2018, art. 36). No lo comentes con el cliente (art. 39).`,
+      link: "/compliance/ros",
+      app: "erp",
+      dedupe_key: `ros-deadline:${today}`
+    }
+  ];
 }

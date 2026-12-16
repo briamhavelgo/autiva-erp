@@ -13,7 +13,9 @@ import {
   type KycPanelRow
 } from "@/lib/compliance-panel";
 import { REVIEW_STATUS_LABELS, todayInSantoDomingo } from "@/lib/kyc";
-import { canViewModule } from "@/lib/permissions";
+import { canReviewSuspicions, canViewModule } from "@/lib/permissions";
+import { deadlineStatus } from "@/lib/suspicious-cases";
+import { loadOpenSuspicionDates } from "@/lib/suspicious-cases-data";
 import { CashReportActions } from "./cash-report-actions";
 
 const STATE_VARIANTS: Record<CashPanelRow["state"], "destructive" | "success" | "outline"> = {
@@ -53,8 +55,14 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
   const today = todayInSantoDomingo();
 
   // El rol ya se validó en el layout; el panel junta datos de ventas, cobros y fichas que no todos los roles leen por separado.
-  const panel = await loadCompliancePanel(createSupabaseAdminClient(), dealerId, today, rangeDays);
+  const admin = createSupabaseAdminClient();
+  const panel = await loadCompliancePanel(admin, dealerId, today, rangeDays);
   const { config, cash, kyc, counters } = panel;
+  // Los casos de operaciones sospechosas son confidenciales (art. 39): solo se cuentan para quien los puede leer.
+  const canReviewRos = canReviewSuspicions(role);
+  const openRos = canReviewRos ? await loadOpenSuspicionDates(admin, dealerId) : [];
+  const rosStates = openRos.map((item) => deadlineStatus(item.operationOn, today).state);
+  const rosOverdue = rosStates.filter((state) => state === "overdue").length;
   const canOpenSales = canViewModule(role, "sales");
   const canOpenSettings = canViewModule(role, "settings");
   const threshold = fmtMoneyDecimal(config.cashReportThresholdUsd, "USD");
@@ -74,6 +82,17 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
       ) : (
         <p className="text-sm text-muted-foreground">Oficial de cumplimiento: {config.officerName}{config.officerPosition ? `, ${config.officerPosition}` : ""}.</p>
       )}
+
+      {canReviewRos ? (
+        <Link href="/compliance/ros" className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-4 py-3 text-sm hover:bg-accent">
+          <span>
+            <strong>Operaciones sospechosas (ROS)</strong>
+            {" · "}
+            {openRos.length === 0 ? "ninguna por decidir" : `${openRos.length} por decidir${rosOverdue > 0 ? `, ${rosOverdue} con el plazo vencido` : ""}`}
+          </span>
+          <span className="font-medium underline">Abrir</span>
+        </Link>
+      ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Counter label="Reportes de efectivo pendientes" value={counters.cashPending} hint={`Operaciones desde ${threshold}`} tone="danger" />
