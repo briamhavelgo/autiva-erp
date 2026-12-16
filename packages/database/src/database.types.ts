@@ -1803,6 +1803,10 @@ export type Database = {
           kind: string
           size_bytes: number
           uploaded_by: string | null
+          removal_reason: string | null
+          removed_at: string | null
+          removed_by: string | null
+          retain_until: string
         }
         Insert: {
           content_type: string
@@ -1816,6 +1820,10 @@ export type Database = {
           kind: string
           size_bytes: number
           uploaded_by?: string | null
+          removal_reason?: string | null
+          removed_at?: string | null
+          removed_by?: string | null
+          retain_until?: string
         }
         Update: {
           content_type?: string
@@ -1829,6 +1837,10 @@ export type Database = {
           kind?: string
           size_bytes?: number
           uploaded_by?: string | null
+          removal_reason?: string | null
+          removed_at?: string | null
+          removed_by?: string | null
+          retain_until?: string
         }
         Relationships: [
           {
@@ -1995,6 +2007,10 @@ export type Database = {
           position: string | null
           role: string
           updated_at: string
+          removal_reason: string | null
+          removed_at: string | null
+          removed_by: string | null
+          retain_until: string
         }
         Insert: {
           created_at?: string
@@ -2013,6 +2029,10 @@ export type Database = {
           position?: string | null
           role: string
           updated_at?: string
+          removal_reason?: string | null
+          removed_at?: string | null
+          removed_by?: string | null
+          retain_until?: string
         }
         Update: {
           created_at?: string
@@ -2031,6 +2051,10 @@ export type Database = {
           position?: string | null
           role?: string
           updated_at?: string
+          removal_reason?: string | null
+          removed_at?: string | null
+          removed_by?: string | null
+          retain_until?: string
         }
         Relationships: [
           {
