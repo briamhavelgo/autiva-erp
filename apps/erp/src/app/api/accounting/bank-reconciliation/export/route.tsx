@@ -156,22 +156,29 @@ export async function GET(request: Request) {
             </View>
           ))}
         </View>
-        <Text style={styles.sectionTitle}>Detalle completo ({data.detailRows.length})</Text>
-        <View style={styles.headerRow} fixed>
-          <Text style={styles.colDate}>Fecha</Text>
-          <Text style={styles.colDesc}>Descripción</Text>
-          <Text style={styles.colType}>Tipo</Text>
-          <Text style={styles.colStatus}>Estado</Text>
-          <Text style={styles.colAmt}>Monto</Text>
-        </View>
-        {data.detailRows.map((row, index) => (
-          <View key={`${row.section}-${row.date}-${index}`} style={styles.row}>
-            <Text style={styles.colDate}>{row.date}</Text>
-            <Text style={styles.colDesc}>{row.section}: {row.description}</Text>
-            <Text style={styles.colType}>{row.type}</Text>
-            <Text style={styles.colStatus}>{row.status}</Text>
-            <Text style={styles.colAmt}>{fmtMoney(row.amount, currency)}</Text>
-          </View>
+        {[
+          { title: "Detalle del mes", rows: data.detailRows.filter((row) => row.section === "Detalle del mes") },
+          { title: "Tránsito anterior (estado vigente)", rows: data.detailRows.filter((row) => row.section !== "Detalle del mes") }
+        ].filter((group) => group.rows.length > 0).map((group) => (
+          <React.Fragment key={group.title}>
+            <Text style={styles.sectionTitle}>{group.title} ({group.rows.length})</Text>
+            <View style={styles.headerRow} fixed>
+              <Text style={styles.colDate}>Fecha</Text>
+              <Text style={styles.colDesc}>Descripción</Text>
+              <Text style={styles.colType}>Tipo</Text>
+              <Text style={styles.colStatus}>Estado</Text>
+              <Text style={styles.colAmt}>Monto</Text>
+            </View>
+            {group.rows.map((row, index) => (
+              <View key={`${row.section}-${row.date}-${index}`} style={styles.row}>
+                <Text style={styles.colDate}>{row.date}</Text>
+                <Text style={styles.colDesc}>{row.description}</Text>
+                <Text style={styles.colType}>{row.type}</Text>
+                <Text style={styles.colStatus}>{row.status}</Text>
+                <Text style={styles.colAmt}>{fmtMoney(row.amount, currency)}</Text>
+              </View>
+            ))}
+          </React.Fragment>
         ))}
         <View style={styles.sigRow}>
           <Text style={styles.sigBox}>Preparado por</Text>
