@@ -6,6 +6,7 @@ import { GLOBAL_DOCUMENT_CATALOG } from "@/lib/document-process-rules";
 import { extractTemplateVariables } from "@/lib/document-template-studio-shared";
 import { buildSaleDocumentVariables, findMissingTemplateVariables, interpolateTemplateContent } from "@/lib/sale-document-data";
 import { TemplateMarkdownPdf } from "@/lib/pdf-documents";
+import { KYC_FORM_VARIABLE_KEYS } from "@/lib/kyc-form-variables";
 
 const repoRoot = path.resolve(__dirname, "../../..");
 const content = fs.readFileSync(path.join(repoRoot, "docs/plantillas-ventas/conozca_cliente.md"), "utf8").replace(/\r\n/g, "\n");
@@ -21,7 +22,9 @@ const variables = buildSaleDocumentVariables({
 describe("plantilla «Conozca su Cliente»", () => {
   it("usa solo variables que toda venta resuelve, para poder emitirse sin datos manuales", () => {
     const required = extractTemplateVariables(content);
-    expect(required.sort()).toEqual(["customer_document", "customer_name", "dealer_legal_name", "dealer_rnc", "issue_date", "order_no"]);
+    expect(required).toEqual(expect.arrayContaining(["customer_document", "customer_name", "dealer_legal_name", "dealer_rnc", "issue_date", "order_no"]));
+    expect(required.filter((key) => !key.startsWith("kyc_")).sort()).toEqual(["customer_document", "customer_name", "dealer_legal_name", "dealer_rnc", "issue_date", "order_no"]);
+    expect(required.filter((key) => key.startsWith("kyc_")).sort()).toEqual([...KYC_FORM_VARIABLE_KEYS].sort());
     expect(findMissingTemplateVariables(required, variables)).toEqual([]);
     expect(interpolateTemplateContent(content, variables)).not.toMatch(/\{\{/);
   });
