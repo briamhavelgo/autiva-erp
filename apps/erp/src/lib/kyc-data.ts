@@ -53,12 +53,15 @@ export interface RelatedPersonRecord {
   ownership_pct: number | null;
   is_pep: boolean;
   notes: string | null;
+  /** Persona retirada de la ficha: se conserva 10 años y ya no cuenta para la evaluación (Norma 02-2018, art. 33). */
+  removed_at: string | null;
+  removal_reason: string | null;
 }
 
 const PROFILE_COLUMNS =
   "id, id_doc_type, id_doc_enc, residence_country, occupation, main_activity, company_type, registry_number, registry_jurisdiction, purpose, origin_of_funds, bank_reference, commercial_references, verification_notes, sanctions_checked_on, is_pep, pep_position, pep_approved_by, pep_approved_at, risk_flags, risk_score, risk_level, risk_override_level, risk_override_reason, last_reviewed_on, next_review_on";
 
-const PERSON_COLUMNS = "id, role, full_name, id_type, id_enc, nationality, position, ownership_pct, is_pep, notes";
+const PERSON_COLUMNS = "id, role, full_name, id_type, id_enc, nationality, position, ownership_pct, is_pep, notes, removed_at, removal_reason";
 
 export async function loadComplianceConfig(supabase: SupabaseClient, dealerId: string): Promise<ComplianceConfig> {
   const { data, error } = await supabase.from("dealer_compliance_settings").select("*").eq("dealer_id", dealerId).maybeSingle();
@@ -80,6 +83,8 @@ export interface KycContext {
   config: ComplianceConfig;
   profile: KycProfileRecord | null;
   persons: RelatedPersonRecord[];
+  /** Representantes y beneficiarios finales retirados de la ficha, solo para consulta. */
+  removedPersons: RelatedPersonRecord[];
   attachmentKinds: string[];
   snapshot: KycSnapshot;
   gaps: KycGap[];
@@ -105,14 +110,16 @@ export async function loadKycContext(supabase: SupabaseClient, dealerId: string,
     loadComplianceConfig(supabase, dealerId),
     supabase.from("customer_kyc_profiles").select(PROFILE_COLUMNS).eq("dealer_id", dealerId).eq("customer_id", customerId).maybeSingle(),
     supabase.from("customer_related_persons").select(PERSON_COLUMNS).eq("dealer_id", dealerId).eq("customer_id", customerId).order("created_at"),
-    supabase.from("customer_attachments").select("kind").eq("dealer_id", dealerId).eq("customer_id", customerId)
+    supabase.from("customer_attachments").select("kind").eq("dealer_id", dealerId).eq("customer_id", customerId).is("removed_at", null)
   ]);
   if (profileResult.error || personsResult.error || attachmentsResult.error) {
     throw new Error("No se pudo cargar la ficha de Conozca su Cliente.");
   }
 
   const profile = profileResult.data as KycProfileRecord | null;
-  const persons = (personsResult.data ?? []) as RelatedPersonRecord[];
+  const allPersons = (personsResult.data ?? []) as RelatedPersonRecord[];
+  const persons = allPersons.filter((person) => person.removed_at === null);
+  const removedPersons = allPersons.filter((person) => person.removed_at !== null);
   const attachmentKinds = [...new Set((attachmentsResult.data ?? []).map((row) => row.kind))];
 
   const snapshot: KycSnapshot = {
@@ -153,6 +160,7 @@ export async function loadKycContext(supabase: SupabaseClient, dealerId: string,
     config,
     profile,
     persons,
+    removedPersons,
     attachmentKinds,
     snapshot,
     gaps: missing,

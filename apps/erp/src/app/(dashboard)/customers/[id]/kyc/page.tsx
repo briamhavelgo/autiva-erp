@@ -20,7 +20,7 @@ import {
   type RiskLevel
 } from "@/lib/kyc";
 import { KycProfileForm } from "./kyc-profile-form";
-import { KycPersonsPanel, type RelatedPersonView } from "./kyc-persons-panel";
+import { KycPersonsPanel, type RelatedPersonView, type RemovedPersonView } from "./kyc-persons-panel";
 import { KycRiskPanel } from "./kyc-risk-panel";
 
 const RISK_VARIANTS: Record<RiskLevel, "success" | "warning" | "destructive"> = {
@@ -47,7 +47,7 @@ export default async function CustomerKycPage({ params }: { params: Promise<{ id
   const context = await loadKycContext(supabase, dealerId, id);
   if (!context) notFound();
 
-  const { customer, config, profile, persons } = context;
+  const { customer, config, profile, persons, removedPersons } = context;
   const canManage = canManageKyc(session.profile.role);
   const today = todayInSantoDomingo();
   const status = reviewStatus(profile?.next_review_on, today);
@@ -69,6 +69,14 @@ export default async function CustomerKycPage({ params }: { params: Promise<{ id
     position: person.position,
     ownershipPct: person.ownership_pct === null ? null : Number(person.ownership_pct),
     isPep: person.is_pep
+  }));
+
+  const removedViews: RemovedPersonView[] = removedPersons.map((person) => ({
+    id: person.id,
+    role: person.role === "representative" ? "representative" : "beneficial_owner",
+    fullName: person.full_name,
+    removedAt: person.removed_at ?? "",
+    reason: person.removal_reason
   }));
 
   return (
@@ -148,6 +156,7 @@ export default async function CustomerKycPage({ params }: { params: Promise<{ id
         customerId={customer.id}
         isCompany={customer.is_company}
         persons={personViews}
+        removedPersons={removedViews}
         beneficialOwnerThresholdPct={config.beneficialOwnerThresholdPct}
       />
 
