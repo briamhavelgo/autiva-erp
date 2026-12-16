@@ -216,29 +216,33 @@ export function PettyCashClient({
                 name="submission_id"
                 value={submissionId}
               />
-              <select
-                name="petty_cash_box_id"
-                className="h-9 rounded-md border bg-background px-2 text-sm"
-                value={disbursementDraft.petty_cash_box_id}
-                onChange={(event) => setDisbursementDraft({ ...disbursementDraft, petty_cash_box_id: event.target.value })}
-                required
-              >
-                <option value="">Selecciona una caja</option>
-                {boxes.filter((b) => b.isActive).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-              <Input name="amount" type="number" min="0.01" step="0.01" placeholder="Monto" value={disbursementDraft.amount} onChange={(event) => setDisbursementDraft({ ...disbursementDraft, amount: event.target.value })} required />
-              <Input name="disbursement_date" type="date" value={disbursementDraft.disbursement_date} onChange={(event) => setDisbursementDraft({ ...disbursementDraft, disbursement_date: event.target.value })} required />
-              <Input name="beneficiary" placeholder="Beneficiario" value={disbursementDraft.beneficiary} onChange={(event) => setDisbursementDraft({ ...disbursementDraft, beneficiary: event.target.value })} required />
-              <Input name="description" placeholder="Concepto / detalle" value={disbursementDraft.description} onChange={(event) => setDisbursementDraft({ ...disbursementDraft, description: event.target.value })} required />
-              <div className="sm:col-span-2 lg:col-span-5">
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={disburseAction.pending}
+              {/* Mientras la acción está pendiente no se edita: el borrador restaurado tras un rechazo
+                  reemplaza lo enviado y pisaría cualquier cambio hecho a mitad de vuelo. */}
+              <fieldset disabled={disburseAction.pending} className="contents">
+                <select
+                  name="petty_cash_box_id"
+                  className="h-9 rounded-md border bg-background px-2 text-sm"
+                  value={disbursementDraft.petty_cash_box_id}
+                  onChange={(event) => setDisbursementDraft({ ...disbursementDraft, petty_cash_box_id: event.target.value })}
+                  required
                 >
-                  Registrar vale
-                </Button>
-              </div>
+                  <option value="">Selecciona una caja</option>
+                  {boxes.filter((b) => b.isActive).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+                <Input name="amount" type="number" min="0.01" step="0.01" placeholder="Monto" value={disbursementDraft.amount} onChange={(event) => setDisbursementDraft({ ...disbursementDraft, amount: event.target.value })} required />
+                <Input name="disbursement_date" type="date" value={disbursementDraft.disbursement_date} onChange={(event) => setDisbursementDraft({ ...disbursementDraft, disbursement_date: event.target.value })} required />
+                <Input name="beneficiary" placeholder="Beneficiario" value={disbursementDraft.beneficiary} onChange={(event) => setDisbursementDraft({ ...disbursementDraft, beneficiary: event.target.value })} required />
+                <Input name="description" placeholder="Concepto / detalle" value={disbursementDraft.description} onChange={(event) => setDisbursementDraft({ ...disbursementDraft, description: event.target.value })} required />
+                <div className="sm:col-span-2 lg:col-span-5">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={disburseAction.pending}
+                  >
+                    Registrar vale
+                  </Button>
+                </div>
+              </fieldset>
             </form>
           </CardContent>
         </Card>
