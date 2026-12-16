@@ -55,6 +55,8 @@ begin
 end;
 $$;
 
+revoke all on function public.customer_kyc_versions_immutable() from public, anon, authenticated;
+
 create trigger customer_kyc_versions_immutable
   before update or delete on public.customer_kyc_versions
   for each row execute function public.customer_kyc_versions_immutable();
