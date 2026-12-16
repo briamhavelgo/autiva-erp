@@ -15,7 +15,7 @@ import { withPermission } from "@/lib/server-action";
 import { rolesForEventType } from "@/lib/accounting-posting";
 import { formatRecoveryResult, isAccountingRecoveryResult, type AccountingRecoveryResult } from "@/lib/accounting-recovery";
 import { accountingFailureMessage, accountingFailureReason } from "@/lib/journal-query";
-import { FINANCE_MOVEMENT_REVERSAL_MESSAGE, isFinanceMovementSource } from "@/lib/journal-source";
+import { FINANCE_MOVEMENT_REVERSAL_MESSAGE, isFinanceMovementSource, isPettyCashSource, pettyCashReversalMessage } from "@/lib/journal-source";
 
 type AccountType = "asset" | "liability" | "equity" | "income" | "expense";
 const ACCOUNT_GROUPS = ["asset", "liability", "equity", "income", "expense", "cost", "order"] as const;
@@ -1026,6 +1026,9 @@ export const reverseJournalEntryAction = withPermission("finance", async (formDa
   if (!source) return { error: "Asiento no encontrado" };
   if (isFinanceMovementSource(source.source_type)) {
     return { error: FINANCE_MOVEMENT_REVERSAL_MESSAGE };
+  }
+  if (isPettyCashSource(source.source_type)) {
+    return { error: pettyCashReversalMessage(source.source_type) };
   }
 
   const { data: reversalId, error } = await supabase.rpc("reverse_journal_entry", {

@@ -756,7 +756,7 @@ select set_config('request.jwt.claims', '{"sub":"f2000000-0000-4000-8000-0000000
 select set_config('request.jwt.claim.sub', 'f2000000-0000-4000-8000-000000000011', true);
 select set_config('request.jwt.claim.role', 'authenticated', true);
 set local role authenticated;
-select lives_ok(
+select throws_ok(
   $$select public.reverse_journal_entry(
     (select j.id from public.journal_entries j
      where j.dealer_id = 'f2000000-0000-4000-8000-000000000001'
@@ -766,9 +766,10 @@ select lives_ok(
        and j.reversal_of is null),
     current_date, 'Corrección vale formalizado'
   )$$,
-  'manual reversal remains available for a formalized expense voucher without a dedicated void channel'
+  '42501', 'Los asientos de caja chica no se reversan desde el libro diario.',
+  'a formalized petty cash voucher entry cannot be reversed by hand from the ledger'
 );
-select lives_ok(
+select throws_ok(
   $$select public.reverse_journal_entry(
     (select j.id from public.journal_entries j
      where j.dealer_id = 'f2000000-0000-4000-8000-000000000001'
@@ -778,7 +779,8 @@ select lives_ok(
        and j.reversal_of is null),
     current_date, 'Corrección reposición pagada'
   )$$,
-  'manual reversal remains available for a paid replenishment without a dedicated void channel'
+  '42501', 'Los asientos de caja chica no se reversan desde el libro diario.',
+  'a paid petty cash replenishment entry cannot be reversed by hand from the ledger'
 );
 
 select * from finish();
