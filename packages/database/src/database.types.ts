@@ -1362,6 +1362,62 @@ export type Database = {
           }
         ]
       }
+      cash_transaction_report_events: {
+        Row: {
+          actor_id: string | null
+          actor_name: string | null
+          amount_usd: number | null
+          created_at: string
+          dealer_id: string
+          event: string
+          id: string
+          note: string | null
+          reason: string | null
+          reference: string | null
+          reported_on: string | null
+          sale_order_id: string
+          status: string
+        }
+        Insert: {
+          actor_id?: string | null
+          actor_name?: string | null
+          amount_usd?: number | null
+          created_at?: string
+          dealer_id: string
+          event: string
+          id?: string
+          note?: string | null
+          reason?: string | null
+          reference?: string | null
+          reported_on?: string | null
+          sale_order_id: string
+          status: string
+        }
+        Update: {
+          actor_id?: string | null
+          actor_name?: string | null
+          amount_usd?: number | null
+          created_at?: string
+          dealer_id?: string
+          event?: string
+          id?: string
+          note?: string | null
+          reason?: string | null
+          reference?: string | null
+          reported_on?: string | null
+          sale_order_id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cash_transaction_report_events_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          }
+        ]
+      }
       cash_transaction_reports: {
         Row: {
           amount_usd: number | null
@@ -10591,6 +10647,10 @@ export type Database = {
           vehicle_vin: string | null
           vehicle_year: number | null
         }[]
+      }
+      reopen_cash_report: {
+        Args: { p_dealer_id: string; p_reason: string; p_sale_order_id: string; p_user_id: string }
+        Returns: undefined
       }
       record_followup_attempt: {
         Args: { p_followup_id: string; p_notes?: string | null; p_outcome: string; p_survey?: Json | null }
