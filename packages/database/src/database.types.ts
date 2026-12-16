@@ -8326,6 +8326,118 @@ export type Database = {
           },
         ]
       }
+      suspicious_operation_cases: {
+        Row: {
+          amount: number | null
+          analysis: string | null
+          attempted: boolean
+          branch_id: string | null
+          created_at: string
+          created_by: string | null
+          currency: string | null
+          customer_id: string
+          dealer_id: string
+          decided_at: string | null
+          decided_by: string | null
+          description: string
+          id: string
+          operation_on: string
+          reference: string | null
+          reported_on: string | null
+          sale_order_id: string | null
+          signals: string[]
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          amount?: number | null
+          analysis?: string | null
+          attempted?: boolean
+          branch_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: string | null
+          customer_id: string
+          dealer_id: string
+          decided_at?: string | null
+          decided_by?: string | null
+          description: string
+          id?: string
+          operation_on: string
+          reference?: string | null
+          reported_on?: string | null
+          sale_order_id?: string | null
+          signals?: string[]
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          amount?: number | null
+          analysis?: string | null
+          attempted?: boolean
+          branch_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          currency?: string | null
+          customer_id?: string
+          dealer_id?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          description?: string
+          id?: string
+          operation_on?: string
+          reference?: string | null
+          reported_on?: string | null
+          sale_order_id?: string | null
+          signals?: string[]
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "suspicious_cases_customer_fkey"
+            columns: ["dealer_id", "customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "suspicious_cases_order_fkey"
+            columns: ["dealer_id", "sale_order_id"]
+            isOneToOne: false
+            referencedRelation: "sale_orders"
+            referencedColumns: ["dealer_id", "id"]
+          },
+          {
+            foreignKeyName: "suspicious_operation_cases_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "suspicious_operation_cases_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "suspicious_operation_cases_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "suspicious_operation_cases_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tax_period_balances: {
         Row: {
           created_at: string
