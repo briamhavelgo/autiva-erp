@@ -2027,6 +2027,50 @@ export type Database = {
           }
         ]
       }
+      customer_kyc_versions: {
+        Row: {
+          changed_at: string
+          changed_by: string | null
+          changed_by_name: string | null
+          customer_id: string
+          dealer_id: string
+          event: string
+          id: string
+          snapshot: Json
+          version: number
+        }
+        Insert: {
+          changed_at?: string
+          changed_by?: string | null
+          changed_by_name?: string | null
+          customer_id: string
+          dealer_id: string
+          event: string
+          id?: string
+          snapshot: Json
+          version: number
+        }
+        Update: {
+          changed_at?: string
+          changed_by?: string | null
+          changed_by_name?: string | null
+          customer_id?: string
+          dealer_id?: string
+          event?: string
+          id?: string
+          snapshot?: Json
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_kyc_versions_customer_fkey"
+            columns: ["dealer_id", "customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["dealer_id", "id"]
+          }
+        ]
+      }
       customer_related_persons: {
         Row: {
           created_at: string
@@ -10591,6 +10635,10 @@ export type Database = {
           vehicle_vin: string | null
           vehicle_year: number | null
         }[]
+      }
+      record_kyc_version: {
+        Args: { p_customer_id: string; p_dealer_id: string; p_event: string; p_user_id: string }
+        Returns: number | null
       }
       record_followup_attempt: {
         Args: { p_followup_id: string; p_notes?: string | null; p_outcome: string; p_survey?: Json | null }
