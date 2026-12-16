@@ -70,10 +70,11 @@ describe("canAccessPath", () => {
     expect(canAccessPath("sales", "/compliance-demo")).toBe(true);
   });
 
-  it("el registro de operaciones sospechosas es solo del dueño y el administrador (art. 39)", () => {
+  it("el registro de operaciones sospechosas es de quien puede ser oficial: dueño, administrador, gerente y finanzas (art. 39)", () => {
+    // El layout comprueba además que gerente y finanzas sean el oficial designado.
     for (const path of ["/compliance/ros", "/compliance/ros/abc"]) {
-      for (const role of ["owner", "admin"]) expect(canAccessPath(role, path)).toBe(true);
-      for (const role of ["manager", "finance", "sales", "service", "mechanic", "viewer"]) expect(canAccessPath(role, path)).toBe(false);
+      for (const role of ["owner", "admin", "manager", "finance"]) expect(canAccessPath(role, path)).toBe(true);
+      for (const role of ["sales", "service", "mechanic", "viewer"]) expect(canAccessPath(role, path)).toBe(false);
     }
     expect(canAccessPath("manager", "/compliance")).toBe(true);
     expect(canAccessPath("manager", "/compliance/rosa")).toBe(true);

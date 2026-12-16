@@ -6,7 +6,8 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { withPermission } from "@/lib/server-action";
 import { logEvent } from "@/lib/logger";
 import { todayInSantoDomingo } from "@/lib/kyc";
-import { SUSPICION_REPORT_ROLES, SUSPICION_REVIEW_ROLES } from "@/lib/permissions";
+import { canUserReviewSuspicions } from "@/lib/compliance-officer-data";
+import { COMPLIANCE_OFFICER_ROLES, SUSPICION_REPORT_ROLES } from "@/lib/permissions";
 import { parseDecisionInput, parseSuspicionInput, ROS_BUSINESS_DAYS } from "@/lib/suspicious-cases";
 
 // Registro de operaciones sospechosas (Norma DGII 02-2018, arts. 36 a 39). Son datos confidenciales: el art. 39 prohíbe
@@ -14,8 +15,17 @@ import { parseDecisionInput, parseSuspicionInput, ROS_BUSINESS_DAYS } from "@/li
 // - Quien anota la sospecha no la vuelve a ver: solo recibe la confirmación.
 // - No se escribe nada en la auditoría general (la leen más roles): cada caso guarda por sí mismo quién lo anotó, quién
 //   decidió y cuándo.
-// - Los avisos al dueño no nombran al cliente.
+// - Los avisos al dueño y al oficial no nombran al cliente.
+// - Decide el dueño, el administrador o el oficial designado: los roles que pueden serlo entran a la acción y aquí se
+//   comprueba la designación.
 // La tabla solo se escribe desde el servidor.
+
+const NOT_REVIEWER = "No tienes acceso a este registro";
+
+async function reviewerAllowed(admin: ReturnType<typeof createSupabaseAdminClient>, dealerId: string, userId: string): Promise<boolean> {
+  const { data } = await admin.from("profiles").select("role").eq("id", userId).eq("dealer_id", dealerId).maybeSingle();
+  return canUserReviewSuspicions(admin, dealerId, userId, data?.role);
+}
 
 function field(formData: FormData, name: string): string | null {
   const value = formData.get(name);
@@ -83,7 +93,7 @@ export const recordSuspicionAction = withPermission(
       .single();
     if (error || !created) return { error: "No se pudo anotar la operación" };
 
-    // Aviso inmediato al dueño: el plazo corre desde la operación. No nombra al cliente ni la operación (art. 39).
+    // Aviso inmediato al dueño y al oficial: el plazo corre desde la operación. No nombra al cliente ni la operación (art. 39).
     const { error: notifyError } = await admin.from("notifications").upsert(
       {
         dealer_id: dealerId,
@@ -92,6 +102,7 @@ export const recordSuspicionAction = withPermission(
         body: `Entra a Cumplimiento para analizarla y decidir si se reporta a la UAF: el plazo es de ${ROS_BUSINESS_DAYS} días hábiles desde la operación (Norma 02-2018, art. 36). No lo comentes con el cliente (art. 39).`,
         link: "/compliance/ros",
         app: "erp",
+        audience: "compliance",
         entity_id: created.id,
         dedupe_key: `ros-new:${created.id}`
       },
@@ -119,6 +130,7 @@ export const decideSuspicionAction = withPermission(
     const decision = parsed.value;
 
     const admin = createSupabaseAdminClient();
+    if (!(await reviewerAllowed(admin, dealerId, userId))) return { error: NOT_REVIEWER };
     const { data: current, error: readError } = await admin.from("suspicious_operation_cases").select("id, status").eq("id", caseId.data).eq("dealer_id", dealerId).maybeSingle();
     if (readError) return { error: "No se pudo leer el caso" };
     if (!current) return { error: "Caso no encontrado" };
@@ -141,17 +153,18 @@ export const decideSuspicionAction = withPermission(
     revalidatePath("/compliance/ros");
     return { success: decision.status === "reported" ? "ROS registrado como enviado a la UAF" : "Caso marcado como no reportable" };
   },
-  { roles: [...SUSPICION_REVIEW_ROLES] }
+  { roles: [...COMPLIANCE_OFFICER_ROLES] }
 );
 
 /** Devuelve a «por decidir» un caso que se había descartado. Un ROS enviado no se reabre. */
 export const reopenSuspicionAction = withPermission(
   "compliance",
-  async (formData: FormData, dealerId: string) => {
+  async (formData: FormData, dealerId: string, userId: string) => {
     const caseId = z.uuid().safeParse(field(formData, "case_id"));
     if (!caseId.success) return { error: "Caso inválido" };
 
     const admin = createSupabaseAdminClient();
+    if (!(await reviewerAllowed(admin, dealerId, userId))) return { error: NOT_REVIEWER };
     const { data: current, error: readError } = await admin.from("suspicious_operation_cases").select("id, status").eq("id", caseId.data).eq("dealer_id", dealerId).maybeSingle();
     if (readError) return { error: "No se pudo leer el caso" };
     if (!current) return { error: "Caso no encontrado" };
@@ -167,5 +180,5 @@ export const reopenSuspicionAction = withPermission(
     revalidatePath("/compliance/ros");
     return { success: "El caso volvió a quedar por decidir" };
   },
-  { roles: [...SUSPICION_REVIEW_ROLES] }
+  { roles: [...COMPLIANCE_OFFICER_ROLES] }
 );

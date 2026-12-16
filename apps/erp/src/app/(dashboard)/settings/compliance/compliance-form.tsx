@@ -10,9 +10,12 @@ import {
   customFactorKey,
   type ComplianceConfig
 } from "@/lib/kyc";
+import type { OfficerCandidate } from "@/lib/compliance-officer-data";
 import { saveComplianceSettingsAction } from "./actions";
 
-export function ComplianceForm({ config }: { config: ComplianceConfig }) {
+const ROLE_LABELS: Record<string, string> = { owner: "Dueño", admin: "Administrador", manager: "Gerente", finance: "Finanzas" };
+
+export function ComplianceForm({ config, officerCandidates }: { config: ComplianceConfig; officerCandidates: OfficerCandidate[] }) {
   const { submit, pending } = useToastAction(saveComplianceSettingsAction);
   const individual = new Set<string>(config.requiredIndividual);
   const company = new Set<string>(config.requiredCompany);
@@ -29,6 +32,26 @@ export function ComplianceForm({ config }: { config: ComplianceConfig }) {
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-2 md:col-span-2">
+            <Label htmlFor="officer_profile_id">Usuario que ejerce de oficial en el sistema</Label>
+            <select
+              id="officer_profile_id"
+              name="officer_profile_id"
+              defaultValue={config.officerProfileId ?? ""}
+              className="flex h-9 w-full rounded-md border bg-background px-2 text-sm md:max-w-md"
+            >
+              <option value="">El dueño y el administrador</option>
+              {officerCandidates.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>
+                  {candidate.fullName} ({ROLE_LABELS[candidate.role] ?? candidate.role})
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">
+              La persona elegida recibe los avisos de cumplimiento (también por correo) y lee y decide los casos de operaciones sospechosas, igual que el dueño y el
+              administrador, que siguen viéndolos. Nadie más los ve (art. 39). Solo pueden ser oficial los usuarios activos con rol de dueño, administrador, gerente o finanzas.
+            </p>
+          </div>
           <div className="grid gap-2">
             <Label htmlFor="officer_name">Nombre</Label>
             <Input id="officer_name" name="officer_name" defaultValue={config.officerName ?? ""} maxLength={120} />

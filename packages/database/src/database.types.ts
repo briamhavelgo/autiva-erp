@@ -2217,6 +2217,7 @@ export type Database = {
           officer_phone: string | null
           officer_position: string | null
           officer_uaf_registered_on: string | null
+          officer_profile_id: string | null
           reference_exchange_rate: number | null
           required_fields_company: string[] | null
           required_fields_individual: string[] | null
@@ -2237,6 +2238,7 @@ export type Database = {
           officer_phone?: string | null
           officer_position?: string | null
           officer_uaf_registered_on?: string | null
+          officer_profile_id?: string | null
           reference_exchange_rate?: number | null
           required_fields_company?: string[] | null
           required_fields_individual?: string[] | null
@@ -2257,6 +2259,7 @@ export type Database = {
           officer_phone?: string | null
           officer_position?: string | null
           officer_uaf_registered_on?: string | null
+          officer_profile_id?: string | null
           reference_exchange_rate?: number | null
           required_fields_company?: string[] | null
           required_fields_individual?: string[] | null
@@ -4501,11 +4504,13 @@ export type Database = {
       notifications: {
         Row: {
           app: string
+          audience: string
           body: string | null
           created_at: string
           dealer_id: string
           dedupe_key: string | null
           email_sent_at: string | null
+          officer_email_sent_at: string | null
           entity_id: string | null
           id: string
           link: string | null
@@ -4515,11 +4520,13 @@ export type Database = {
         }
         Insert: {
           app?: string
+          audience?: string
           body?: string | null
           created_at?: string
           dealer_id: string
           dedupe_key?: string | null
           email_sent_at?: string | null
+          officer_email_sent_at?: string | null
           entity_id?: string | null
           id?: string
           link?: string | null
@@ -4529,11 +4536,13 @@ export type Database = {
         }
         Update: {
           app?: string
+          audience?: string
           body?: string | null
           created_at?: string
           dealer_id?: string
           dedupe_key?: string | null
           email_sent_at?: string | null
+          officer_email_sent_at?: string | null
           entity_id?: string | null
           id?: string
           link?: string | null

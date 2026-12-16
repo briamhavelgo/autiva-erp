@@ -232,10 +232,11 @@ export async function collectComplianceAlerts(admin: AdminClient, dealerId: stri
   // La debida diligencia ampliada no depende del reporte de efectivo: se evalúa con todos los cobros.
   const diligenceProfiles = await loadDiligenceProfiles(admin, dealerId, payments.map((payment) => payment.customerId).filter((id): id is string => Boolean(id)));
   const enhanced = buildEnhancedCashCases(payments, config.referenceExchangeRate, diligenceProfiles);
+  // Estos avisos también le llegan al oficial de cumplimiento designado, no solo al dueño.
   return [
     ...buildCashReportAlerts(payments.filter((payment) => !resolved.has(payment.actKey)), config, date),
     ...buildEnhancedDiligenceAlerts(enhanced),
     ...buildKycAlerts(profiles, date),
     ...buildRosAlerts(openCases, date, holidayDates(holidays))
-  ];
+  ].map((alert): DailyAlert => ({ ...alert, audience: "compliance" }));
 }

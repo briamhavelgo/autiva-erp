@@ -29,6 +29,8 @@ export function renderNotificationDigest(params: {
   items: DigestItem[];
   erpUrl: string;
   crmUrl: string;
+  /** A quién va el resumen: el dueño (por omisión) o el oficial de cumplimiento designado. */
+  recipient?: "owner" | "officer";
 }): DigestEmail {
   const count = params.items.length;
   const subject = `${params.dealerName}: ${count} novedad(es) en Autiva`;
@@ -51,7 +53,7 @@ export function renderNotificationDigest(params: {
       <h1 style="margin:0 0 4px;font-size:20px">Resumen de ${escapeHtml(params.dealerName)}</h1>
       <p style="margin:0 0 20px;color:#64748b;font-size:14px">${count} novedad(es) desde el último correo.</p>
       <ul style="margin:0;padding-left:18px">${rows}</ul>
-      <p style="margin:24px 0 0;color:#94a3b8;font-size:12px">Autiva · Notificaciones automáticas para el owner del concesionario.</p>
+      <p style="margin:24px 0 0;color:#94a3b8;font-size:12px">Autiva · ${params.recipient === "officer" ? "Avisos de cumplimiento para el oficial designado del concesionario." : "Notificaciones automáticas para el owner del concesionario."}</p>
     </div>
   </body>
 </html>`;

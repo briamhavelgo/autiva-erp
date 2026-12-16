@@ -14,7 +14,8 @@ import {
 } from "@/lib/compliance-panel";
 import { ENHANCED_DILIGENCE_CASH_USD } from "@/lib/enhanced-diligence";
 import { REVIEW_STATUS_LABELS, todayInSantoDomingo } from "@/lib/kyc";
-import { canReviewSuspicions, canViewModule } from "@/lib/permissions";
+import { canUserReviewSuspicions } from "@/lib/compliance-officer-data";
+import { canViewModule } from "@/lib/permissions";
 import { deadlineStatus } from "@/lib/suspicious-cases";
 import { holidayDates } from "@/lib/holidays";
 import { loadHolidayRows } from "@/lib/holidays-data";
@@ -62,7 +63,7 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
   const panel = await loadCompliancePanel(admin, dealerId, today, rangeDays);
   const { config, cash, enhanced, kyc, counters } = panel;
   // Los casos de operaciones sospechosas son confidenciales (art. 39): solo se cuentan para quien los puede leer.
-  const canReviewRos = canReviewSuspicions(role);
+  const canReviewRos = await canUserReviewSuspicions(admin, dealerId, session.profile.id, role);
   const [openRos, holidayRows] = canReviewRos ? await Promise.all([loadOpenSuspicionDates(admin, dealerId), loadHolidayRows(admin, dealerId)]) : [[], []];
   const holidays = holidayDates(holidayRows);
   const rosStates = openRos.map((item) => deadlineStatus(item.operationOn, today, holidays).state);

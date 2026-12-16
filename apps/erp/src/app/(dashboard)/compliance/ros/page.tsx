@@ -142,7 +142,7 @@ export default async function SuspiciousCasesPage({ searchParams }: { searchPara
 
       <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
         <strong>Confidencial.</strong> No se puede revelar al cliente ni a terceros que se examina una operación por sospecha ni que se envió información a la UAF (art. 39).
-        Esta pantalla solo la ven el dueño y el administrador, y el sistema no envía nada a la UAF: el reporte lo haces tú y aquí dejas la constancia.
+        Esta pantalla solo la ven el dueño, el administrador y el oficial de cumplimiento designado, y el sistema no envía nada a la UAF: el reporte lo haces tú y aquí dejas la constancia.
       </p>
 
       {missingYears.length > 0 ? (
