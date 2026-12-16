@@ -218,6 +218,9 @@ describe("configuración por concesionario", () => {
     required_fields_individual: null,
     required_fields_company: ["rnc", "beneficial_owner", "no_existe"],
     risk_factors: [],
+    training_officer_min_hours: 12,
+    training_general_min_per_year: 1,
+    training_staff_roles: ["owner", "admin", "manager", "sales", "finance", "service"],
     updated_at: "2026-12-15T00:00:00Z",
     updated_by: null,
     ...overrides
