@@ -180,8 +180,15 @@ export function buildInventoryGlReconciliation(
     vehiclesById.set(line.vehicle_id, vehicle);
   }
 
+  // Orden legible para contabilidad: stock, luego VIN y por último el id interno; nunca por UUID a secas.
+  const vehicleLabel = (vehicle: { stockNo: string | null; vin: string | null; vehicleId: string }) =>
+    (vehicle.stockNo ?? "").trim() || (vehicle.vin ?? "").trim() || vehicle.vehicleId;
+  const vehicleVin = (vehicle: { vin: string | null }) => (vehicle.vin ?? "").trim();
   const vehicleRows = [...vehiclesById.values()]
-    .sort((left, right) => left.vehicleId.localeCompare(right.vehicleId))
+    .sort((left, right) =>
+      vehicleLabel(left).localeCompare(vehicleLabel(right), "es", { numeric: true, sensitivity: "base" })
+      || vehicleVin(left).localeCompare(vehicleVin(right), "es", { numeric: true, sensitivity: "base" })
+      || left.vehicleId.localeCompare(right.vehicleId))
     .map(({ balanceCents, ...vehicle }) => ({
       ...vehicle,
       balanceCents: balanceCents.toString(),

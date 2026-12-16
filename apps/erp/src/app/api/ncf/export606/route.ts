@@ -4,7 +4,8 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { canEditModule } from "@/lib/permissions";
-import { buildDgii606Report, Dgii606ValidationError, summarizeDgii606ByType, summarizeDgii606Text, type Dgii606Document, type Dgii606DocumentIssue, type Dgii606Payment } from "@/lib/dgii-606";
+import { buildDgii606Report, Dgii606ValidationError, dgii606NcfRows, summarizeDgii606ByType, summarizeDgii606Text, type Dgii606Document, type Dgii606DocumentIssue, type Dgii606Payment } from "@/lib/dgii-606";
+import { summarizeNcfSequencesByIssuer } from "@/lib/dgii-ncf-sequence";
 import { readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 
 export const runtime = "nodejs";
@@ -317,6 +318,7 @@ async function generateExport(
       total_amount_dop: totalAmountDop,
       itbis_dop: itbisDop,
       by_type: summarizeDgii606ByType(text),
+      sequences: summarizeNcfSequencesByIssuer(dgii606NcfRows(text)),
       sha256: hash,
       confirmation_sha256: confirmationHash,
       format_version: DGII_606_FORMAT_VERSION,

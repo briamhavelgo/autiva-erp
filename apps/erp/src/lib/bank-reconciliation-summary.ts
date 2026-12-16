@@ -48,6 +48,8 @@ export type BankReconciliationSummary = {
   bookBalanceCents: number;
   statementBalanceCents: number | null;
   differenceCents: number | null;
+  inTransitCents: number;
+  priorInTransitCents: number;
   counts: ReturnType<typeof summarizeBankReconciliation>;
   classifications: Map<string, BankReconciliationClassification>;
   monthlyTransactions: BankReconciliationTransaction[];
@@ -110,6 +112,11 @@ export function buildBankReconciliationSummary(
   const priorInTransit = activeTransactions
     .filter(({ date, id }) => date < monthStart && classifications.get(id) === "sin vínculo")
     .sort(compareTransactions);
+  const inTransitCents = monthlyTransactions
+    .filter(({ id }) => classifications.get(id) === "sin vínculo")
+    .reduce((total, transaction) => total + signedCents(transaction), 0);
+  const priorInTransitCents = priorInTransit
+    .reduce((total, transaction) => total + signedCents(transaction), 0);
 
   const exactSavedBalance = input.reconciliation?.cutoffDate === cutoffDate
     ? input.reconciliation.statementBalanceCents
@@ -133,6 +140,8 @@ export function buildBankReconciliationSummary(
     bookBalanceCents,
     statementBalanceCents,
     differenceCents: statementBalanceCents === null ? null : statementBalanceCents - bookBalanceCents,
+    inTransitCents,
+    priorInTransitCents,
     counts,
     classifications,
     monthlyTransactions,

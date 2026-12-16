@@ -582,6 +582,19 @@ describe("accounting actions", () => {
     expect(mocks.logAudit).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["petty_cash_disbursement", "vale de caja chica"],
+    ["petty_cash_replenishment", "reposición de caja chica"]
+  ])("no reversa desde Asientos un asiento de origen %s y no promete una anulación que no existe", async (sourceType, label) => {
+    mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: { source_type: sourceType }, error: null })));
+    const result = await reverseJournalEntryAction({}, form({ entry_id: "entry-1", reversal_date: "2026-03-02", reason: "Error" }));
+    expect(result).toEqual({ error: expect.stringContaining(label) });
+    expect(result.error).toContain("no se reversa a mano");
+    expect(result.error).not.toMatch(/anula el vale/i);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.logAudit).not.toHaveBeenCalled();
+  });
+
   it("reversa un asiento de otro origen", async () => {
     mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: { source_type: "manual" }, error: null })));
     mocks.rpc.mockResolvedValue({ data: "reversal-1", error: null });

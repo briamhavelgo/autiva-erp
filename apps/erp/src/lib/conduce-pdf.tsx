@@ -64,6 +64,8 @@ export type ConducePdfProps = {
   vehicle: { type: string; make: string; model: string; vin: string; year: string; color: string; engine: string; plate: string };
   observations: string;
   control: ConduceControlLine[];
+  /** Datos del regreso cuando el conduce ya fue devuelto. */
+  returnLines?: ConduceControlLine[];
   deliveredBy: string | null;
   voided: boolean;
   /** Taller, pintura o traslado interno: no hay cliente ni comprador, así que no se imprimen sus datos ni la cláusula de riesgos. */
@@ -83,7 +85,7 @@ function Field({ label, value, flex = 1 }: { label: string; value: string; flex?
   );
 }
 
-export function ConducePdf({ dealer, conduceNo, date, markedOperation, customerName, customerPhone, customerDocument = "", customerAddress = "", receivedBy = null, vehicle, observations, control, deliveredBy, voided, internalMove = false }: ConducePdfProps) {
+export function ConducePdf({ dealer, conduceNo, date, markedOperation, customerName, customerPhone, customerDocument = "", customerAddress = "", receivedBy = null, vehicle, observations, control, returnLines = [], deliveredBy, voided, internalMove = false }: ConducePdfProps) {
   return (
     <Document title={`Conduce ${conduceNo}`} author="Autiva">
       <Page size="LETTER" style={styles.page}>
@@ -165,6 +167,20 @@ export function ConducePdf({ dealer, conduceNo, date, markedOperation, customerN
             </View>
           ))}
         </View>
+
+        {returnLines.length > 0 ? (
+          <>
+            <Text style={styles.section}>REGRESO</Text>
+            <View style={styles.controlGrid}>
+              {returnLines.map((line) => (
+                <View key={line.label} style={styles.controlItem}>
+                  <Text style={styles.label}>{line.label.toUpperCase()}</Text>
+                  <Text style={{ fontSize: 9, marginTop: 1 }}>{line.value}</Text>
+                </View>
+              ))}
+            </View>
+          </>
+        ) : null}
 
         <Text style={styles.section}>ACCESORIOS</Text>
         <View style={styles.accHead}>

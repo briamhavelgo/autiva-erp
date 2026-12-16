@@ -9,6 +9,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { DgiiNcfSequences } from "@/components/dgii-ncf-sequences";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import type { NcfSequenceSummary } from "@/lib/dgii-ncf-sequence";
+import { CANCELLATION_TYPE_LABELS } from "@/lib/dgii-608-types";
 import { triggerDownload } from "@/lib/templates/excel-generator";
 import type { ActionResult } from "@/lib/use-toast-action";
 
@@ -47,6 +48,8 @@ interface DgiiPreview {
   records: number;
   excluded_ecf?: number;
   sequences?: NcfSequenceSummary;
+  /** Comprobantes anulados incluidos en el 608, con su motivo oficial (1–10). */
+  cancellations?: Array<{ ncf: string; issue_date: string; cancellation_type: number }>;
   amount_dop?: number;
   isr_dop?: number;
   sha256?: string;
@@ -146,7 +149,19 @@ export function DgiiReportPanel({
                 </p>
               ) : null}
               {kind === "608" ? <DgiiNcfSequences sequences={preview.sequences} showGaps={false} gapsNote="En el 608 solo se listan los NCF anulados: los números entre uno y otro no son faltantes." /> : null}
-              <p className="break-all text-xs text-muted-foreground">{preview.format_version} · SHA-256 {preview.sha256}</p>
+              {kind === "608" && preview.cancellations?.length ? (
+                <div className="space-y-1 rounded-md border bg-muted/30 p-3">
+                  <h4 className="text-sm font-semibold">Comprobantes anulados</h4>
+                  <ul className="space-y-0.5 text-xs">
+                    {preview.cancellations.map((cancellation) => (
+                      <li key={cancellation.ncf}>
+                        <span className="font-mono font-semibold">{cancellation.ncf}</span> · {cancellation.issue_date} · Motivo {CANCELLATION_TYPE_LABELS[cancellation.cancellation_type] ?? cancellation.cancellation_type}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              <p className="break-all text-xs text-muted-foreground">Formato {preview.format_version} · Período {preview.period} · SHA-256 {preview.sha256}</p>
             </>
           ) : (
             <>
@@ -165,7 +180,7 @@ export function DgiiReportPanel({
           <article key={report.id} className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 space-y-1">
               <p className="font-medium">{report.period} · {report.record_count} {report.record_count === 1 ? "registro" : "registros"}</p>
-              <p className="text-xs text-muted-foreground">Generado {fmtDate(report.generated_at)} · {report.format_version} · SHA-256 {report.sha256.slice(0, 16)}…</p>
+              <p className="text-xs text-muted-foreground">Generado {fmtDate(report.generated_at)} · Formato {report.format_version} · SHA-256 {report.sha256.slice(0, 16)}…</p>
               <p className="text-xs">Prevalidación: {PREVALIDATION_STATUS_LABELS[report.prevalidation_status] ?? report.prevalidation_status} · OFV: {SUBMISSION_STATUS_LABELS[report.submission_status] ?? report.submission_status}{report.ofv_reference ? ` · ${report.ofv_reference}` : ""}</p>
               {report.receipt_file_path ? <Link className="text-xs underline-offset-4 hover:underline" href={`/api/ncf/${kind}/reports/${report.id}?kind=receipt`}>Descargar constancia</Link> : null}
             </div>

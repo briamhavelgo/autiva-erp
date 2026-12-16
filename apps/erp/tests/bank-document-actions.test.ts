@@ -29,16 +29,21 @@ describe("cheques y transferencias", () => {
   let inserted: Record<string, unknown> | null = null;
   let insertError: { code?: string; message: string } | null = null;
   let accountCurrency = "DOP";
+  let conceptRow: Record<string, unknown> | null = null;
 
   beforeEach(() => {
     vi.clearAllMocks();
     inserted = null;
     insertError = null;
     accountCurrency = "DOP";
+    conceptRow = null;
     mocks.createSupabaseServerClient.mockResolvedValue({
       from: (table: string) => {
         if (table === "bank_accounts") {
           return { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { currency: accountCurrency, is_active: true }, error: null }) }) }) }) };
+        }
+        if (table === "transaction_concepts") {
+          return { select: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: conceptRow, error: null }) }) }) }) }) };
         }
         if (table === "transactions") {
           return {
@@ -104,6 +109,20 @@ describe("cheques y transferencias", () => {
       source: "bank:bank-1", type: "expense", document_kind: "check", amount: "10", document_number: "1001", counterparty: "X"
     }));
     expect(result).toEqual({ error: "El cheque N.º 1001 ya existe en esta cuenta (un cheque anulado conserva su número)" });
+  });
+
+  it("un concepto sin cuenta usa la contrapartida del formulario y contabiliza en el mismo paso", async () => {
+    conceptRow = { id: "concept-1", dealer_id: "dealer-1", name: "QA concepto", scope: "banco", direction: "salida", is_active: true, account_id: null };
+    const result = await createTransactionAction({}, form({
+      source: "bank:bank-1", type: "expense", amount: "100",
+      conceptId: "concept-1", counterparty_account_id: "acc-5101", note: "QA concepto flujo"
+    }));
+    expect(result).toMatchObject({ success: "Movimiento registrado", posted: true });
+    expect(inserted).toMatchObject({ concept_id: "concept-1", counterparty_account_id: "acc-5101" });
+    expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", {
+      p_transaction_id: "tx-1",
+      p_counterparty_account_id: "acc-5101"
+    });
   });
 
   it("marca un cheque como entregado con el RPC protegido y deja auditoría", async () => {
