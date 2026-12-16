@@ -209,3 +209,19 @@ Valores por defecto usados mientras el negocio no responda las preguntas 9 y 10 
 - El PDF de un movimiento interno no imprime datos de cliente ni la cláusula de riesgos del comprador; sí el origen, el destino, la condición y las firmas «Entregado por» y «Recibido conforme por» con los nombres indicados.
 
 Sin verificar: la migración y el pgTAP no se ejecutaron contra una base de datos, y no se probó el formulario ni el PDF en el navegador.
+
+### 6.7 Catálogo de talleres y vínculo con el conduce
+Pedido de Starlin (2026-12-16): para meter o sacar un vehículo de un taller el sistema debe pedir o crear el conduce que corresponda, y el módulo Taller debe poder crear talleres y mostrar qué vehículos están en cuál. Se construye por pasos; este es el **paso 1** (migración `20261229100000_workshops_catalog.sql`, pgTAP `supabase/tests/workshops.test.sql`).
+
+| Pieza | Qué hay |
+| :--- | :--- |
+| Catálogo | Tabla `workshops` por dealer: nombre (único sin importar mayúsculas), tipo (`own` propio / `external` externo), contacto, teléfono, correo, dirección, especialidad, sucursal opcional (misma empresa), notas y estado. Se desactiva, no se borra. Escriben owner, admin, manager y service; leen todos los de la empresa. |
+| Pestaña «Talleres» | En `/workshop`: lista con tipo, contacto, sucursal, vehículos adentro y estado; crear y editar en diálogo; activar o desactivar. Un taller con vehículos adentro no se puede desactivar (trigger `workshops_guard`). |
+| Conduce | `vehicle_exits.workshop_id` (FK compuesta por dealer, `on delete restrict`). Solo con motivo taller o pintura (CHECK). Una salida nueva solo puede ir a un taller activo y el taller de un conduce no se cambia (trigger `vehicle_exits_guard_workshop`). |
+| Formularios | El conduce de la lista y el de la ficha del vehículo muestran el selector «Taller» cuando el motivo es taller o pintura. Si el campo «Destino» queda vacío, se usa el nombre del taller. El taller es opcional: el destino de texto libre sigue funcionando. |
+
+Decisiones por defecto (a confirmar con el negocio; son configurables por empresa en un paso posterior): un taller externo exige conduce y uno propio lo hace opcional; el sistema crea el conduce prellenado desde la orden de reparación, pero no bloquea la orden.
+
+Pasos siguientes: (2) vista «Vehículos en talleres» con filtros por taller, tipo, motivo, estado, atrasados, mecánico, VIN o stock y fechas; (3) crear el conduce al abrir una orden de reparación, pedir el de regreso al terminarla, traslado entre talleres y devolver el vehículo a «disponible» al regresar (hoy queda en `in_repair`); (4) los demás casos de conduce (consignación, subasta, compra, devolución de venta, garantía, permuta).
+
+Verificado el 2026-12-16 en local: pgTAP completo (186 archivos, incluido `workshops.test.sql` con 21 casos), typecheck, lint y Vitest; en el navegador se creó un taller, se registró un conduce de taller con el selector (el destino se rellenó con el nombre) y se comprobó que no se puede desactivar un taller con un vehículo adentro. No se probó la ficha del vehículo con el selector ni el rol Servicio, que hoy solo ve los conduces (no crea).

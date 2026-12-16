@@ -10,6 +10,7 @@ import { fmtMoney } from "@/lib/format";
 import { canEditModule, type Role } from "@/lib/permissions";
 import { AssignMechanicForm, RepairActions, RepairItemsForm } from "./workshop-forms";
 import { createRepairOrderAction } from "./actions";
+import { WorkshopsTab, type BranchOption, type WorkshopRow } from "./workshops-tab";
 
 export interface OrderRow {
   id: string;
@@ -54,12 +55,16 @@ export function WorkshopClient({
   items,
   mechanics,
   vehicleOptions,
+  workshops,
+  branches,
   role
 }: {
   orders: OrderRow[];
   items: ItemRow[];
   mechanics: { id: string; full_name: string | null }[];
   vehicleOptions: { id: string; label: string }[];
+  workshops: WorkshopRow[];
+  branches: BranchOption[];
   role: string;
 }) {
   const canEdit = canEditModule(role as Role, "workshop");
@@ -103,6 +108,7 @@ export function WorkshopClient({
       <TabsList>
         <TabsTrigger value="orders">Órdenes</TabsTrigger>
         <TabsTrigger value="items">Partidas</TabsTrigger>
+        <TabsTrigger value="workshops">Talleres</TabsTrigger>
       </TabsList>
 
       <TabsContent value="orders" className="space-y-4">
@@ -151,6 +157,10 @@ export function WorkshopClient({
           emptyTitle="Sin partidas"
           pageSize={10}
         />
+      </TabsContent>
+
+      <TabsContent value="workshops" className="space-y-4">
+        <WorkshopsTab workshops={workshops} branches={branches} role={role} />
       </TabsContent>
     </Tabs>
   );

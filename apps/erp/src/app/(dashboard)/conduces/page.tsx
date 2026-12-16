@@ -44,12 +44,13 @@ export default async function ConducesPage(props: { searchParams: Promise<Record
   }
   query = applyExitFilters(query, filters, nowIso);
 
-  const [{ data, count, error }, { count: outNow }, { count: overdue }] = await Promise.all([
+  const [{ data, count, error }, { count: outNow }, { count: overdue }, { data: workshops }] = await Promise.all([
     query.order("out_at", { ascending: false }).range((filters.page - 1) * filters.size, filters.page * filters.size - 1),
     supabase.from("vehicle_exits").select("id", { count: "exact", head: true })
       .eq("dealer_id", dealerId).is("returned_at", null).is("voided_at", null),
     supabase.from("vehicle_exits").select("id", { count: "exact", head: true })
-      .eq("dealer_id", dealerId).is("returned_at", null).is("voided_at", null).lt("expected_return_at", nowIso)
+      .eq("dealer_id", dealerId).is("returned_at", null).is("voided_at", null).lt("expected_return_at", nowIso),
+    supabase.from("workshops").select("id, name, kind").eq("dealer_id", dealerId).eq("is_active", true).order("name")
   ]);
   if (error) throw new Error(error.message);
 
@@ -101,6 +102,7 @@ export default async function ConducesPage(props: { searchParams: Promise<Record
         totalCount={count ?? 0}
         filters={{ state: filters.state, reason: filters.reason, from: filters.from, to: filters.to }}
         canEdit={canEdit}
+        workshops={workshops ?? []}
         canVoid={["owner", "admin", "manager"].includes(session.profile.role)}
       />
     </div>

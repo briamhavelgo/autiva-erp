@@ -9520,6 +9520,7 @@ export type Database = {
           sale_order_id: string | null
           returned_at: string | null
           vehicle_id: string
+          workshop_id: string | null
         }
         Insert: {
           conduce_no?: string
@@ -9557,6 +9558,7 @@ export type Database = {
           sale_order_id?: string | null
           returned_at?: string | null
           vehicle_id: string
+          workshop_id?: string | null
         }
         Update: {
           conduce_no?: string
@@ -9594,6 +9596,7 @@ export type Database = {
           sale_order_id?: string | null
           returned_at?: string | null
           vehicle_id?: string
+          workshop_id?: string | null
         }
         Relationships: [
           {
@@ -9609,6 +9612,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "vehicles"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehicle_exits_same_dealer_workshop_fkey"
+            columns: ["dealer_id", "workshop_id"]
+            isOneToOne: false
+            referencedRelation: "workshops"
+            referencedColumns: ["dealer_id", "id"]
           },
         ]
       }
@@ -10214,6 +10224,82 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "dealers"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      workshops: {
+        Row: {
+          address: string | null
+          branch_id: string | null
+          contact_name: string | null
+          created_at: string
+          created_by: string | null
+          dealer_id: string
+          email: string | null
+          id: string
+          is_active: boolean
+          kind: string
+          name: string
+          notes: string | null
+          phone: string | null
+          specialty: string | null
+          updated_at: string
+        }
+        Insert: {
+          address?: string | null
+          branch_id?: string | null
+          contact_name?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id: string
+          email?: string | null
+          id?: string
+          is_active?: boolean
+          kind?: string
+          name: string
+          notes?: string | null
+          phone?: string | null
+          specialty?: string | null
+          updated_at?: string
+        }
+        Update: {
+          address?: string | null
+          branch_id?: string | null
+          contact_name?: string | null
+          created_at?: string
+          created_by?: string | null
+          dealer_id?: string
+          email?: string | null
+          id?: string
+          is_active?: boolean
+          kind?: string
+          name?: string
+          notes?: string | null
+          phone?: string | null
+          specialty?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workshops_dealer_id_fkey"
+            columns: ["dealer_id"]
+            isOneToOne: false
+            referencedRelation: "dealers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "workshops_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "workshops_same_dealer_branch_fkey"
+            columns: ["dealer_id", "branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["dealer_id", "id"]
           },
         ]
       }

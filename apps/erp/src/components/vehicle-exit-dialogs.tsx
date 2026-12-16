@@ -1,10 +1,12 @@
 "use client";
 
+import { useState, type ReactNode } from "react";
 import { Badge, Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Textarea } from "@autiva/ui/components";
 import { returnExitAction, voidExitAction } from "@/app/(dashboard)/inventory/actions";
 import { FormDialog } from "@/components/form-dialog";
 import { isoToDealerLocal } from "@/lib/sale-delivery";
-import { EXIT_TEXT_LIMITS, FUEL_LEVELS, FUEL_LEVEL_LABELS, VEHICLE_EXIT_STATE_LABELS, fuelLevelLabel, type VehicleExitState } from "@/lib/vehicle-exits";
+import { EXIT_TEXT_LIMITS, FUEL_LEVELS, FUEL_LEVEL_LABELS, VEHICLE_EXIT_REASONS, VEHICLE_EXIT_STATE_LABELS, fuelLevelLabel, vehicleExitReasonLabel, type VehicleExitState } from "@/lib/vehicle-exits";
+import { reasonUsesWorkshop, workshopKindLabel } from "@/lib/workshops";
 
 export interface ExitRow {
   id: string;
@@ -26,6 +28,53 @@ export interface ExitRow {
   received_by?: string | null;
   return_received_by?: string | null;
   state: VehicleExitState;
+}
+
+export interface WorkshopOption {
+  id: string;
+  name: string;
+  kind: string;
+}
+
+/**
+ * Motivo del conduce y, cuando el motivo es taller o pintura, el taller del catálogo al que va el vehículo.
+ * El taller es opcional: si no se elige, el destino sigue siendo texto libre. Al elegirlo, el servidor usa su
+ * nombre como destino cuando el campo «Destino» queda vacío.
+ */
+export function ExitReasonFields({ idPrefix, workshops, helpLabel }: { idPrefix: string; workshops: WorkshopOption[]; helpLabel?: (text: string) => ReactNode }) {
+  const [reason, setReason] = useState<string>("test_drive");
+  const showWorkshop = reasonUsesWorkshop(reason);
+  const label = (text: string) => (helpLabel ? helpLabel(text) : <Label>{text}</Label>);
+  return (
+    <>
+      <div className="grid gap-2">
+        {label("Motivo")}
+        <Select name="reason" value={reason} onValueChange={setReason}>
+          <SelectTrigger><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {VEHICLE_EXIT_REASONS.map((value) => (
+              <SelectItem key={value} value={value}>{vehicleExitReasonLabel(value)}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {showWorkshop ? (
+        <div className="grid gap-2">
+          <Label htmlFor={`${idPrefix}-workshop`}>Taller</Label>
+          <Select name="workshop_id" defaultValue="none">
+            <SelectTrigger id={`${idPrefix}-workshop`}><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Sin taller del catálogo</SelectItem>
+              {workshops.map((workshop) => (
+                <SelectItem key={workshop.id} value={workshop.id}>{workshop.name} · {workshopKindLabel(workshop.kind)}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {workshops.length === 0 ? <p className="text-xs text-muted-foreground">Aún no hay talleres activos. Créalos en Taller → Talleres.</p> : null}
+        </div>
+      ) : null}
+    </>
+  );
 }
 
 /**

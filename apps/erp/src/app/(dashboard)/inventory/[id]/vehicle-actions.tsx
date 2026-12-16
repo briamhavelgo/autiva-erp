@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { addVehicleCostAction, createExitAction, deleteVehicleAction, updateVehicleStatusAction } from "../actions";
-import { ExitMovementFields, ExitStateBadge, ReturnExitDialog, VoidExitDialog, formatFuel, formatKm, type ExitRow } from "@/components/vehicle-exit-dialogs";
+import { ExitMovementFields, ExitReasonFields, ExitStateBadge, ReturnExitDialog, VoidExitDialog, formatFuel, formatKm, type ExitRow, type WorkshopOption } from "@/components/vehicle-exit-dialogs";
 import { useToastAction } from "@/lib/use-toast-action";
 import { fmtDateTime, VEHICLE_STATUS_LABELS } from "@/lib/format";
-import { FUEL_LEVELS, FUEL_LEVEL_LABELS, VEHICLE_EXIT_REASONS, exitHandoffLabel, exitRouteLabel, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
+import { FUEL_LEVELS, FUEL_LEVEL_LABELS, exitHandoffLabel, exitRouteLabel, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { HelpLabel } from "@/components/help-label";
 
-export function VehicleActions({ vehicle }: { vehicle: { id: string; status: string } }) {
+export function VehicleActions({ vehicle, workshops }: { vehicle: { id: string; status: string }; workshops: WorkshopOption[] }) {
   const status = useToastAction(updateVehicleStatusAction);
   const cost = useToastAction(addVehicleCostAction);
   const exit = useToastAction(createExitAction);
@@ -102,17 +102,11 @@ export function VehicleActions({ vehicle }: { vehicle: { id: string; status: str
         <h3 className="mb-3 text-sm font-semibold">Conduce de salida</h3>
         <form action={exit.submit} className="grid gap-3 md:grid-cols-3">
           <input type="hidden" name="vehicle_id" value={vehicle.id} />
-          <div className="grid gap-2">
-             <HelpLabel help="Razón por la que el vehículo sale temporalmente del inventario, como prueba de manejo o entrega.">Motivo</HelpLabel>
-            <Select name="reason" defaultValue="test_drive">
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {VEHICLE_EXIT_REASONS.map((reason) => (
-                  <SelectItem key={reason} value={reason}>{vehicleExitReasonLabel(reason)}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <ExitReasonFields
+            idPrefix="exit"
+            workshops={workshops}
+            helpLabel={(text) => <HelpLabel help="Razón por la que el vehículo sale temporalmente del inventario, como prueba de manejo o entrega.">{text}</HelpLabel>}
+          />
           <div className="grid gap-2">
              <HelpLabel htmlFor="exit-customer" help="Cliente que utiliza o recibe el vehículo durante la salida.">Cliente</HelpLabel>
             <Input id="exit-customer" name="customer_name" />
