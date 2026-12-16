@@ -8,6 +8,7 @@ import { riskFactorsToStored, todayInSantoDomingo } from "@/lib/kyc";
 import { parseComplianceSettings } from "@/lib/kyc-settings";
 import { parseHolidayInput } from "@/lib/holidays";
 import { loadOfficerCandidates, loadOfficerProfileId } from "@/lib/compliance-officer-data";
+import { parseTrainingSettings } from "@/lib/compliance-training";
 
 // Ajustes de cumplimiento PLA/FT del concesionario. Solo el dueño y el administrador los cambian (módulo de configuración).
 // Se escribe desde el servidor: la tabla no admite escrituras directas desde el navegador.
@@ -108,4 +109,39 @@ export const removeHolidayAction = withPermission("settings", async (formData: F
   revalidatePath("/settings/compliance");
   revalidatePath("/compliance", "layout");
   return { success: "Día no laborable quitado" };
+});
+
+/**
+ * Ajustes de la capacitación anual (Norma 02-2018, art. 9): horas mínimas del oficial, capacitaciones generales al año y
+ * qué roles cuentan como personal. Solo se tocan esas columnas; el resto de la configuración de cumplimiento sigue igual.
+ */
+export const saveTrainingSettingsAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+  const text = (name: string) => {
+    const value = formData.get(name);
+    return typeof value === "string" ? value : null;
+  };
+  const parsed = parseTrainingSettings({
+    officerMinHours: text("training_officer_min_hours"),
+    generalMinPerYear: text("training_general_min_per_year"),
+    staffRoles: formData.getAll("training_staff_roles").filter((value): value is string => typeof value === "string")
+  });
+  if ("error" in parsed) return { error: parsed.error };
+
+  const admin = createSupabaseAdminClient();
+  const { error } = await admin.from("dealer_compliance_settings").upsert(
+    {
+      dealer_id: dealerId,
+      training_officer_min_hours: parsed.value.officerMinHours,
+      training_general_min_per_year: parsed.value.generalMinPerYear,
+      training_staff_roles: parsed.value.staffRoles,
+      updated_by: userId
+    },
+    { onConflict: "dealer_id" }
+  );
+  if (error) return { error: "No se pudieron guardar los ajustes de capacitación" };
+
+  await logAudit({ action: "update", entity: "dealer_compliance_settings", entityId: dealerId, dealerId, meta: { training_officer_min_hours: parsed.value.officerMinHours, training_general_min_per_year: parsed.value.generalMinPerYear, training_staff_roles: parsed.value.staffRoles } });
+  revalidatePath("/settings/compliance");
+  revalidatePath("/compliance", "layout");
+  return { success: "Ajustes de capacitación guardados" };
 });
