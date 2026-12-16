@@ -277,11 +277,14 @@ export function summarizeDgii606Text(text: string): { records: number; totalAmou
 
 export type Dgii606TypeSummary = { type: string; count: number; totalAmount: number; itbis: number };
 
-/** NCF de las filas del TXT 606 (cuarta columna), en el orden del archivo. */
-export function dgii606Ncfs(text: string): string[] {
+/** Emisor y NCF de las filas del TXT 606 (primera y cuarta columnas), en el orden del archivo. */
+export function dgii606NcfRows(text: string): Array<{ issuer: string; ncf: string }> {
   return text.trimEnd().split(/\r?\n/).slice(1)
-    .map((row) => row.split("|")[3] ?? "")
-    .filter((ncf) => ncf !== "");
+    .map((row) => {
+      const columns = row.split("|");
+      return { issuer: columns[0] ?? "", ncf: columns[3] ?? "" };
+    })
+    .filter((row) => row.ncf !== "");
 }
 
 /**

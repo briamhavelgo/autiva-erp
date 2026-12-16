@@ -357,7 +357,7 @@ export function Ncf606Client({
                   </ul>
                 </div>
               ) : null}
-              <DgiiNcfSequences sequences={preview.sequences} showGaps gapsNote="Un número que falta puede ser un comprobante anulado (va en el 608), de otro mes o no emitido: confírmalo antes de presentar." />
+              <DgiiNcfSequences sequences={preview.sequences} showGaps ecfExcluded={false} gapsNote="Un número que falta puede ser un comprobante anulado (va en el 608), de otro mes o no emitido: confírmalo antes de presentar." />
               <p className="break-all text-xs text-muted-foreground">Formato {preview.format_version} · Período {preview.period} · SHA-256 {preview.sha256}</p>
               {preview.excluded?.length ? (
                 <div role="alert" className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">

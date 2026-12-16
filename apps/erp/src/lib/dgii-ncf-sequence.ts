@@ -21,6 +21,8 @@ export type NcfSequenceGap = {
 export type NcfTypeSequence = {
   /** Prefijo de 3 caracteres: B01, B02, E31… */
   type: string;
+  /** Emisor (RNC/cédula) cuando las secuencias se agrupan por proveedor, como en el 606. */
+  issuer?: string;
   /** `true` para e-CF (prefijo E). */
   electronic: boolean;
   first: string;
@@ -113,5 +115,28 @@ export function summarizeNcfSequences(ncfs: readonly string[]): NcfSequenceSumma
       };
     });
 
+  return { types, malformed };
+}
+
+/**
+ * Igual que `summarizeNcfSequences` pero agrupando por emisor: en el 606 dos proveedores
+ * pueden usar legalmente el mismo NCF (el TXT los distingue por la columna del RNC), así que
+ * los huecos y repetidos se calculan dentro de cada emisor y no entre proveedores distintos.
+ */
+export function summarizeNcfSequencesByIssuer(rows: readonly { issuer: string; ncf: string }[]): NcfSequenceSummary {
+  const byIssuer = new Map<string, string[]>();
+  for (const row of rows) {
+    const issuer = row.issuer.trim();
+    const list = byIssuer.get(issuer) ?? [];
+    list.push(row.ncf);
+    byIssuer.set(issuer, list);
+  }
+  const types: NcfTypeSequence[] = [];
+  const malformed: string[] = [];
+  for (const [issuer, ncfs] of [...byIssuer.entries()].sort(([left], [right]) => left.localeCompare(right))) {
+    const summary = summarizeNcfSequences(ncfs);
+    types.push(...summary.types.map((entry) => ({ ...entry, issuer })));
+    malformed.push(...summary.malformed);
+  }
   return { types, malformed };
 }

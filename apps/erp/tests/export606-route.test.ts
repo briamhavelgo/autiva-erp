@@ -14,13 +14,14 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   reportInsert: vi.fn(),
   reportDelete: vi.fn(),
-  auditInsert: vi.fn()
+  auditInsert: vi.fn(),
+  decryptPii: (value: string) => value.startsWith("enc:") ? value.slice(4) : "999999992"
 }));
 
 vi.mock("@autiva/auth", () => ({ requireActiveDealer: mocks.requireActiveDealer }));
 vi.mock("@autiva/database", () => ({
   createSupabaseServerClient: mocks.createSupabaseServerClient,
-  decryptPii: () => "999999992"
+  decryptPii: (value: string) => mocks.decryptPii(value)
 }));
 vi.mock("@autiva/database/supabase-admin", () => ({ createSupabaseAdminClient: mocks.createSupabaseAdminClient }));
 
@@ -137,6 +138,24 @@ describe("GET /api/ncf/export606", () => {
     expect(b01.gaps).toEqual([{ from: "B0100000002", to: "B0100000002", count: 1 }]);
     const b02 = body.sequences.types.find((entry: { type: string }) => entry.type === "B02");
     expect(b02).toMatchObject({ first: "B0200000001", last: "B0200000001", count: 1, missing: 0 });
+  });
+
+  it("calcula secuencias y huecos por emisor: dos proveedores pueden repetir el mismo NCF", async () => {
+    setup();
+    mocks.documents = [
+      { ...validDocument("d9444444-4444-4444-8444-444444444401"), supplier_document_enc: "enc:132000005", ncf: "B0100000001" },
+      { ...validDocument("d9444444-4444-4444-8444-444444444402"), supplier_document_enc: "encrypted", ncf: "B0100000001" }
+    ];
+    const response = await request("period=202609&preview=1");
+    const body = await response.json();
+
+    const b01 = body.sequences.types.filter((entry: { type: string }) => entry.type === "B01");
+    expect(b01).toHaveLength(2);
+    expect(b01.map((entry: { issuer: string }) => entry.issuer).sort()).toEqual(["132000005", "999999992"]);
+    for (const entry of b01) {
+      expect(entry).toMatchObject({ first: "B0100000001", last: "B0100000001", count: 1, missing: 0, duplicates: 0 });
+    }
+    expect(body.sequences.malformed).toEqual([]);
   });
 
   it("rechaza una confirmación obsoleta si cambian motivos aunque el TXT sea idéntico", async () => {
