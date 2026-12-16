@@ -6,6 +6,7 @@
 //   se vigila el total en efectivo de la operación, no cada cobro por separado.
 // - Art. 27: los clientes se actualizan cada año (habituales) o cada dos años (ocasionales).
 // - Art. 26 d y 28: con una persona expuesta políticamente se necesita la aprobación de la alta gerencia.
+// - Art. 40: con un cliente del listado de terroristas de la ONU se notifica al Ministerio Público y se presenta un ROS.
 // - Art. 36: el ROS se remite a la UAF dentro de 5 días hábiles; art. 39: no se revela al cliente ni a terceros que se
 //   examina una operación por sospecha. Por eso los avisos de ROS no dicen de quién se trata.
 
@@ -200,6 +201,24 @@ export function buildRosAlerts(openCases: readonly { operationOn: string }[], to
       link: "/compliance/ros",
       app: "erp",
       dedupe_key: `ros-deadline:${today}`
+    }
+  ];
+}
+
+/**
+ * Un aviso diario mientras haya casos con un cliente del listado de la ONU sin constancia de la notificación al
+ * Ministerio Público (art. 40). Como los demás avisos de ROS, no nombra al cliente (art. 39).
+ */
+export function buildProsecutorAlerts(pending: number, today: string): DailyAlert[] {
+  if (pending <= 0) return [];
+  return [
+    {
+      type: "ros_prosecutor_pending",
+      title: "Falta notificar al Ministerio Público",
+      body: `Hay ${pending === 1 ? "un caso" : `${pending} casos`} con un cliente del listado de terroristas de la ONU sin constancia de la notificación al Ministerio Público. Además del ROS a la UAF, la Norma lo exige (art. 40). Entra a Cumplimiento. No lo comentes con el cliente (art. 39).`,
+      link: "/compliance/ros",
+      app: "erp",
+      dedupe_key: `ros-prosecutor:${today}`
     }
   ];
 }

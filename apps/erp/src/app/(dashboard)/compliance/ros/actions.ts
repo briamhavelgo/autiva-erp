@@ -8,7 +8,7 @@ import { logEvent } from "@/lib/logger";
 import { todayInSantoDomingo } from "@/lib/kyc";
 import { canUserReviewSuspicions } from "@/lib/compliance-officer-data";
 import { COMPLIANCE_OFFICER_ROLES, SUSPICION_REPORT_ROLES } from "@/lib/permissions";
-import { parseDecisionInput, parseSuspicionInput, ROS_BUSINESS_DAYS } from "@/lib/suspicious-cases";
+import { needsProsecutorNotice, parseDecisionInput, parseProsecutorNotice, parseSuspicionInput, ROS_BUSINESS_DAYS } from "@/lib/suspicious-cases";
 
 // Registro de operaciones sospechosas (Norma DGII 02-2018, arts. 36 a 39). Son datos confidenciales: el art. 39 prohíbe
 // revelar al cliente o a terceros que se examina una operación, por eso:
@@ -94,12 +94,16 @@ export const recordSuspicionAction = withPermission(
     if (error || !created) return { error: "No se pudo anotar la operación" };
 
     // Aviso inmediato al dueño y al oficial: el plazo corre desde la operación. No nombra al cliente ni la operación (art. 39).
+    // Con un cliente del listado de la ONU el aviso es más urgente: además del ROS se notifica al Ministerio Público (art. 40).
+    const unListed = needsProsecutorNotice(input.signals);
     const { error: notifyError } = await admin.from("notifications").upsert(
       {
         dealer_id: dealerId,
         type: "ros_case_new",
-        title: "Se anotó una operación inusual para revisar",
-        body: `Entra a Cumplimiento para analizarla y decidir si se reporta a la UAF: el plazo es de ${ROS_BUSINESS_DAYS} días hábiles desde la operación (Norma 02-2018, art. 36). No lo comentes con el cliente (art. 39).`,
+        title: unListed ? "Se anotó un caso con un cliente del listado de la ONU" : "Se anotó una operación inusual para revisar",
+        body: unListed
+          ? `Entra a Cumplimiento: además del ROS a la UAF (plazo de ${ROS_BUSINESS_DAYS} días hábiles desde la operación, art. 36), hay que notificar al Ministerio Público (art. 40). No lo comentes con el cliente (art. 39).`
+          : `Entra a Cumplimiento para analizarla y decidir si se reporta a la UAF: el plazo es de ${ROS_BUSINESS_DAYS} días hábiles desde la operación (Norma 02-2018, art. 36). No lo comentes con el cliente (art. 39).`,
         link: "/compliance/ros",
         app: "erp",
         audience: "compliance",
@@ -131,10 +135,19 @@ export const decideSuspicionAction = withPermission(
 
     const admin = createSupabaseAdminClient();
     if (!(await reviewerAllowed(admin, dealerId, userId))) return { error: NOT_REVIEWER };
-    const { data: current, error: readError } = await admin.from("suspicious_operation_cases").select("id, status").eq("id", caseId.data).eq("dealer_id", dealerId).maybeSingle();
+    const { data: current, error: readError } = await admin
+      .from("suspicious_operation_cases")
+      .select("id, status, signals, public_prosecutor_notified_on")
+      .eq("id", caseId.data)
+      .eq("dealer_id", dealerId)
+      .maybeSingle();
     if (readError) return { error: "No se pudo leer el caso" };
     if (!current) return { error: "Caso no encontrado" };
     if (current.status === "reported" && decision.status !== "reported") return { error: "Un ROS ya enviado a la UAF no se descarta: corrige sus datos" };
+    // Art. 40: con un cliente del listado de la ONU el ROS va acompañado de la notificación al Ministerio Público.
+    if (decision.status === "reported" && needsProsecutorNotice(current.signals ?? []) && !current.public_prosecutor_notified_on) {
+      return { error: "Antes de dar el ROS por enviado, registra la notificación al Ministerio Público (Norma 02-2018, art. 40)" };
+    }
 
     const { error } = await admin
       .from("suspicious_operation_cases")
@@ -179,6 +192,36 @@ export const reopenSuspicionAction = withPermission(
 
     revalidatePath("/compliance/ros");
     return { success: "El caso volvió a quedar por decidir" };
+  },
+  { roles: [...COMPLIANCE_OFFICER_ROLES] }
+);
+
+/** Constancia de que el oficial notificó al Ministerio Público por un cliente del listado de la ONU (art. 40). */
+export const recordProsecutorNoticeAction = withPermission(
+  "compliance",
+  async (formData: FormData, dealerId: string, userId: string) => {
+    const caseId = z.uuid().safeParse(field(formData, "case_id"));
+    if (!caseId.success) return { error: "Caso inválido" };
+    const parsed = parseProsecutorNotice({ notifiedOn: field(formData, "notified_on"), reference: field(formData, "reference") }, todayInSantoDomingo());
+    if ("error" in parsed) return { error: parsed.error };
+
+    const admin = createSupabaseAdminClient();
+    if (!(await reviewerAllowed(admin, dealerId, userId))) return { error: NOT_REVIEWER };
+    const { data: current, error: readError } = await admin.from("suspicious_operation_cases").select("id, status, signals").eq("id", caseId.data).eq("dealer_id", dealerId).maybeSingle();
+    if (readError) return { error: "No se pudo leer el caso" };
+    if (!current) return { error: "Caso no encontrado" };
+    if (!needsProsecutorNotice(current.signals ?? [])) return { error: "Este caso no tiene un cliente del listado de la ONU: no requiere notificar al Ministerio Público" };
+    if (current.status === "dismissed") return { error: "El caso se descartó: no hay notificación que registrar" };
+
+    const { error } = await admin
+      .from("suspicious_operation_cases")
+      .update({ public_prosecutor_notified_on: parsed.value.notifiedOn, public_prosecutor_reference: parsed.value.reference, public_prosecutor_notified_by: userId })
+      .eq("id", caseId.data)
+      .eq("dealer_id", dealerId);
+    if (error) return { error: "No se pudo guardar la notificación" };
+
+    revalidatePath("/compliance/ros");
+    return { success: "Notificación al Ministerio Público registrada" };
   },
   { roles: [...COMPLIANCE_OFFICER_ROLES] }
 );

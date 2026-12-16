@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button, Input, Label, Textarea } from "@autiva/ui/components";
 import { FormDialog } from "@/components/form-dialog";
 import { useToastAction } from "@/lib/use-toast-action";
-import { decideSuspicionAction, reopenSuspicionAction } from "./actions";
+import { decideSuspicionAction, recordProsecutorNoticeAction, reopenSuspicionAction } from "./actions";
 
 const selectClass = "flex h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -15,9 +15,13 @@ export interface CaseActionsProps {
   reference: string | null;
   analysis: string | null;
   today: string;
+  /** Caso del listado de la ONU (art. 40): hay que notificar al Ministerio Público además del ROS. */
+  unListed?: boolean;
+  prosecutorNotifiedOn?: string | null;
+  prosecutorReference?: string | null;
 }
 
-function DecisionFields({ status, reportedOn, reference, analysis, today }: Omit<CaseActionsProps, "caseId">) {
+function DecisionFields({ status, reportedOn, reference, analysis, today, unListed, prosecutorNotifiedOn }: Omit<CaseActionsProps, "caseId">) {
   const [decision, setDecision] = useState<"reported" | "dismissed">(status === "dismissed" ? "dismissed" : "reported");
   return (
     <div className="space-y-4">
@@ -36,6 +40,11 @@ function DecisionFields({ status, reportedOn, reference, analysis, today }: Omit
         </select>
         {status === "reported" ? <input type="hidden" name="decision" value="reported" /> : null}
       </div>
+      {decision === "reported" && unListed && !prosecutorNotifiedOn ? (
+        <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
+          Antes de dar el ROS por enviado, registra la notificación al Ministerio Público: la Norma la exige con un cliente del listado de la ONU (art. 40).
+        </p>
+      ) : null}
       {decision === "reported" ? (
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="grid gap-2">
@@ -59,9 +68,31 @@ function DecisionFields({ status, reportedOn, reference, analysis, today }: Omit
 
 export function CaseActions(props: CaseActionsProps) {
   const reopen = useToastAction(reopenSuspicionAction);
-  const { caseId, status, reportedOn, reference, analysis, today } = props;
+  const { caseId, status, reportedOn, reference, analysis, today, unListed, prosecutorNotifiedOn, prosecutorReference } = props;
   return (
     <div className="flex flex-wrap items-center gap-2">
+      {unListed && status !== "dismissed" ? (
+        <FormDialog
+          trigger={<Button size="sm" variant={prosecutorNotifiedOn ? "outline" : "destructive"}>{prosecutorNotifiedOn ? "Editar la notificación" : "Registrar notificación al Ministerio Público"}</Button>}
+          title="Notificación al Ministerio Público"
+          description="El sistema no notifica nada: lo haces tú y aquí dejas la constancia (Norma 02-2018, art. 40)."
+          action={recordProsecutorNoticeAction}
+          hiddenInputs={[{ name: "case_id", value: caseId }]}
+          submitLabel="Guardar constancia"
+          contentClassName="sm:max-w-md"
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-2">
+              <Label htmlFor="mp-notified-on">Fecha de la notificación</Label>
+              <Input id="mp-notified-on" name="notified_on" type="date" max={today} defaultValue={prosecutorNotifiedOn ?? today} required />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="mp-reference">Referencia o número (opcional)</Label>
+              <Input id="mp-reference" name="reference" defaultValue={prosecutorReference ?? ""} maxLength={120} />
+            </div>
+          </div>
+        </FormDialog>
+      ) : null}
       <FormDialog
         trigger={<Button size="sm" variant={status === "open" ? "default" : "outline"}>{status === "open" ? "Decidir" : "Editar"}</Button>}
         title={status === "open" ? "Decidir sobre la operación" : "Corregir la decisión"}
@@ -71,7 +102,7 @@ export function CaseActions(props: CaseActionsProps) {
         submitLabel="Guardar decisión"
         contentClassName="sm:max-w-lg"
       >
-        <DecisionFields status={status} reportedOn={reportedOn} reference={reference} analysis={analysis} today={today} />
+        <DecisionFields status={status} reportedOn={reportedOn} reference={reference} analysis={analysis} today={today} unListed={unListed} prosecutorNotifiedOn={prosecutorNotifiedOn} />
       </FormDialog>
       {status === "dismissed" ? (
         <form action={reopen.submit}>

@@ -1,10 +1,10 @@
 import type { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
-import { buildCashReportAlerts, buildKycAlerts, buildRosAlerts, type CashPayment, type KycAlertProfile } from "@/lib/compliance-alerts";
+import { buildCashReportAlerts, buildKycAlerts, buildProsecutorAlerts, buildRosAlerts, type CashPayment, type KycAlertProfile } from "@/lib/compliance-alerts";
 import { chunks } from "@/lib/chunks";
 import { buildEnhancedCashCases, buildEnhancedDiligenceAlerts, type DiligenceProfile, type EnhancedCashCase } from "@/lib/enhanced-diligence";
 import { configFromRow, REVIEW_SOON_DAYS } from "@/lib/kyc";
 import type { CashReportRecord } from "@/lib/compliance-panel";
-import { loadOpenSuspicionDates } from "@/lib/suspicious-cases-data";
+import { countPendingProsecutorNotices, loadOpenSuspicionDates } from "@/lib/suspicious-cases-data";
 import { holidayDates } from "@/lib/holidays";
 import { loadHolidayRows } from "@/lib/holidays-data";
 import type { DailyAlert } from "@/lib/time-alerts";
@@ -220,12 +220,13 @@ export async function collectComplianceAlerts(admin: AdminClient, dealerId: stri
   if (error) throw new Error(error.message);
   const config = configFromRow(settings);
 
-  const [payments, profiles, records, openCases, holidays] = await Promise.all([
+  const [payments, profiles, records, openCases, holidays, prosecutorPending] = await Promise.all([
     loadCashPayments(admin, dealerId, date),
     loadKycProfiles(admin, dealerId, date),
     loadCashReportRecords(admin, dealerId),
     loadOpenSuspicionDates(admin, dealerId),
-    loadHolidayRows(admin, dealerId)
+    loadHolidayRows(admin, dealerId),
+    countPendingProsecutorNotices(admin, dealerId)
   ]);
   // Una operación que el oficial ya registró no vuelve a avisar, ni cuenta como «sin tipo de cambio».
   const resolved = new Set(records.map((record) => record.saleOrderId));
@@ -237,6 +238,7 @@ export async function collectComplianceAlerts(admin: AdminClient, dealerId: stri
     ...buildCashReportAlerts(payments.filter((payment) => !resolved.has(payment.actKey)), config, date),
     ...buildEnhancedDiligenceAlerts(enhanced),
     ...buildKycAlerts(profiles, date),
-    ...buildRosAlerts(openCases, date, holidayDates(holidays))
+    ...buildRosAlerts(openCases, date, holidayDates(holidays)),
+    ...buildProsecutorAlerts(prosecutorPending, date)
   ].map((alert): DailyAlert => ({ ...alert, audience: "compliance" }));
 }

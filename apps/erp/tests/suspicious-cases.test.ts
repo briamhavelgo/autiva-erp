@@ -3,7 +3,10 @@ import {
   deadlineStatus,
   isValidMonth,
   monthlyStats,
+  needsProsecutorNotice,
   parseDecisionInput,
+  parseProsecutorNotice,
+  prosecutorNoticePending,
   parseSuspicionInput,
   previousMonth,
   rosDeadline,
@@ -34,6 +37,8 @@ function item(overrides: Partial<SuspiciousCase> = {}): SuspiciousCase {
     decidedAt: "2026-12-12T15:00:00Z",
     reportedOn: "2026-12-12",
     reference: null,
+    prosecutorNotifiedOn: null,
+    prosecutorReference: null,
     createdAt: "2026-12-10T15:00:00Z",
     ...overrides
   };
@@ -217,5 +222,33 @@ describe("reporte estadístico a la DGII (art. 30)", () => {
     const stats = monthlyStats([item({ reportedOn: "2026-11-20", amount: null, currency: null })], "2026-11");
     expect(stats.withoutAmount).toBe(1);
     expect(stats.totals).toEqual([]);
+  });
+});
+
+describe("notificación al Ministerio Público (art. 40)", () => {
+  it("solo aplica con la señal del listado de la ONU", () => {
+    expect(needsProsecutorNotice(["un_listed"])).toBe(true);
+    expect(needsProsecutorNotice(["profile_mismatch", "un_listed"])).toBe(true);
+    expect(needsProsecutorNotice(["profile_mismatch"])).toBe(false);
+    expect(needsProsecutorNotice([])).toBe(false);
+  });
+
+  it("falta la notificación mientras el caso sigue vigente y sin constancia", () => {
+    expect(prosecutorNoticePending(item({ status: "open", signals: ["un_listed"] }))).toBe(true);
+    expect(prosecutorNoticePending(item({ status: "open", signals: ["un_listed"], prosecutorNotifiedOn: "2026-12-11" }))).toBe(false);
+  });
+
+  it("un caso descartado o sin la señal no queda pendiente", () => {
+    expect(prosecutorNoticePending(item({ status: "dismissed", signals: ["un_listed"] }))).toBe(false);
+    expect(prosecutorNoticePending(item({ status: "open", signals: ["profile_mismatch"] }))).toBe(false);
+  });
+
+  it("valida la constancia: fecha real, no futura, referencia corta", () => {
+    expect(parseProsecutorNotice({ notifiedOn: "2026-12-11", reference: " MP-1 " }, TODAY)).toEqual({ value: { notifiedOn: "2026-12-11", reference: "MP-1" } });
+    expect(parseProsecutorNotice({ notifiedOn: "2026-12-11", reference: "" }, TODAY)).toEqual({ value: { notifiedOn: "2026-12-11", reference: null } });
+    expect(parseProsecutorNotice({ notifiedOn: null, reference: null }, TODAY)).toEqual({ error: "Indica la fecha en que notificaste al Ministerio Público" });
+    expect(parseProsecutorNotice({ notifiedOn: "2026-02-30", reference: null }, TODAY)).toEqual({ error: "La fecha de la notificación no es válida" });
+    expect(parseProsecutorNotice({ notifiedOn: "2026-12-17", reference: null }, TODAY)).toEqual({ error: "La fecha de la notificación no puede ser futura" });
+    expect(parseProsecutorNotice({ notifiedOn: "2026-12-11", reference: "x".repeat(121) }, TODAY)).toEqual({ error: "La referencia no puede superar 120 caracteres" });
   });
 });

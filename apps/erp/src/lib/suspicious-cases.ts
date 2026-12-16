@@ -3,7 +3,9 @@
 // Base normativa: Norma General DGII 02-2018.
 // - Art. 13 e: el oficial de cumplimiento elabora los ROS y los remite a la UAF.
 // - Art. 36: el ROS se remite a la UAF dentro de 5 días hábiles después de realizada o intentada la operación.
-// - Art. 38: señales de alerta «explicativas y no limitativas»; art. 40: cliente en el listado de terroristas de la ONU.
+// - Art. 38: señales de alerta «explicativas y no limitativas».
+// - Art. 40: cliente en el listado de terroristas del Consejo de Seguridad de la ONU: se notifica al Ministerio Público y
+//   se presenta un ROS a la UAF.
 // - Art. 39: no se puede revelar al cliente ni a terceros que se examina una operación por sospecha.
 // - Art. 30: reporte estadístico a la DGII en los 15 días hábiles del mes siguiente, solo si hubo ROS en el mes.
 
@@ -38,6 +40,14 @@ export const SUSPICION_SIGNALS: readonly SuspicionSignal[] = [
   { key: "other", label: "Otra situación insólita, compleja o extraordinaria", norm: "art. 38, párrafo" }
 ];
 
+/** Señal de un cliente designado como terrorista en los listados de la ONU (art. 40). */
+export const UN_LISTED_SIGNAL = "un_listed";
+
+/** ¿El caso incluye un cliente del listado de la ONU, y por tanto hay que notificar al Ministerio Público? */
+export function needsProsecutorNotice(signals: readonly string[]): boolean {
+  return signals.includes(UN_LISTED_SIGNAL);
+}
+
 const SIGNAL_KEYS = new Set(SUSPICION_SIGNALS.map((signal) => signal.key));
 const SIGNAL_LABELS = new Map(SUSPICION_SIGNALS.map((signal) => [signal.key, signal.label]));
 
@@ -71,7 +81,15 @@ export interface SuspiciousCase {
   decidedAt: string | null;
   reportedOn: string | null;
   reference: string | null;
+  /** Fecha en que el oficial notificó al Ministerio Público (art. 40); solo aplica con la señal del listado de la ONU. */
+  prosecutorNotifiedOn: string | null;
+  prosecutorReference: string | null;
   createdAt: string;
+}
+
+/** Falta notificar al Ministerio Público: el caso es del listado de la ONU, sigue vigente y no hay constancia. */
+export function prosecutorNoticePending(item: Pick<SuspiciousCase, "signals" | "status" | "prosecutorNotifiedOn">): boolean {
+  return needsProsecutorNotice(item.signals) && item.status !== "dismissed" && !item.prosecutorNotifiedOn;
 }
 
 /** Fecha límite para remitir el ROS a la UAF: 5 días hábiles después de la operación realizada o intentada (art. 36). */
@@ -175,6 +193,27 @@ export function parseDecisionInput(fields: DecisionFields, today: string): { val
   }
   if (fields.decision === "dismissed") return { value: { status: "dismissed", analysis } };
   return { error: "Elige si el ROS se envió a la UAF o si no se reporta" };
+}
+
+export interface ProsecutorNoticeFields {
+  notifiedOn: string | null;
+  reference: string | null;
+}
+
+export interface ProsecutorNoticeInput {
+  notifiedOn: string;
+  reference: string | null;
+}
+
+/** Valida la constancia de la notificación al Ministerio Público (art. 40). */
+export function parseProsecutorNotice(fields: ProsecutorNoticeFields, today: string): { value: ProsecutorNoticeInput } | { error: string } {
+  const notifiedOn = fields.notifiedOn?.trim() ?? "";
+  const reference = fields.reference?.trim() || null;
+  if (!notifiedOn) return { error: "Indica la fecha en que notificaste al Ministerio Público" };
+  if (!isValidDateOnly(notifiedOn)) return { error: "La fecha de la notificación no es válida" };
+  if (notifiedOn > today) return { error: "La fecha de la notificación no puede ser futura" };
+  if (reference && reference.length > 120) return { error: "La referencia no puede superar 120 caracteres" };
+  return { value: { notifiedOn, reference } };
 }
 
 // ------------------------------------------------------------------ reporte estadístico (art. 30)
