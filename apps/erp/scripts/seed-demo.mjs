@@ -282,13 +282,24 @@ async function main() {
   const mainBranch = branches.find((b) => b.is_main);
   const workshopBranch = branches.find((b) => b.name === "Taller Central");
 
+  // Cuentas contables del catálogo (supabase/seed.sql) para que los movimientos manuales
+  // de bancos y cajas contabilicen en el mismo paso (asiento de un movimiento manual).
+  const { data: catalogAccounts, error: catalogAccountsError } = await admin
+    .from("accounting_accounts")
+    .select("id, code")
+    .eq("dealer_id", dealerId)
+    .in("code", ["1101", "1102"]);
+  if (catalogAccountsError) throw new Error(`accounting_accounts: ${catalogAccountsError.message}`);
+  const accountByCode = new Map((catalogAccounts ?? []).map((account) => [account.code, account.id]));
+
   const [bankDop, bankUsd] = await many("bank_accounts", [
-    { dealer_id: dealerId, name: "Banco Popular · Operaciones", account_type: "checking", currency: "DOP", account_no: "712345678", balance: 2450000 },
-    { dealer_id: dealerId, name: "Banreservas · Dólares", account_type: "savings", currency: "USD", account_no: "9600112233", balance: 38000 }
+    // Solo la cuenta en DOP lleva cuenta contable: el catálogo no tiene cuenta bancaria en USD.
+    { dealer_id: dealerId, name: "Banco Popular · Operaciones", account_type: "checking", currency: "DOP", account_no: "712345678", balance: 2450000, accounting_account_id: accountByCode.get("1102") ?? null },
+    { dealer_id: dealerId, name: "Banreservas · Dólares", account_type: "savings", currency: "USD", account_no: "9600112233", balance: 38000, accounting_account_id: null }
   ]);
   const [mainBox, workshopBox] = await many("cash_boxes", [
-    { dealer_id: dealerId, branch_id: mainBranch.id, name: "Caja Principal", currency: "DOP", balance: 185000, opening_balance: 185000, open_at: `${daysAgo(180)}T08:00:00.000Z` },
-    { dealer_id: dealerId, branch_id: workshopBranch.id, name: "Caja Taller", currency: "DOP", balance: 22000, opening_balance: 22000, open_at: `${daysAgo(180)}T08:00:00.000Z` }
+    { dealer_id: dealerId, branch_id: mainBranch.id, name: "Caja Principal", currency: "DOP", balance: 185000, opening_balance: 185000, open_at: `${daysAgo(180)}T08:00:00.000Z`, accounting_account_id: accountByCode.get("1101") ?? null },
+    { dealer_id: dealerId, branch_id: workshopBranch.id, name: "Caja Taller", currency: "DOP", balance: 22000, opening_balance: 22000, open_at: `${daysAgo(180)}T08:00:00.000Z`, accounting_account_id: accountByCode.get("1101") ?? null }
   ]);
   const [salesCenter, workshopCenter, adminCenter] = await many("cost_centers", [
     { dealer_id: dealerId, name: "Ventas", budget: 500000, currency: "DOP" },
