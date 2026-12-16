@@ -7,6 +7,7 @@ import { CustomerAttachmentsSection } from "@/components/customer-attachments-se
 import { requireModuleEdit } from "@/lib/module-access";
 import { fmtDate } from "@/lib/format";
 import { loadKycContext } from "@/lib/kyc-data";
+import { loadKycHistory } from "@/lib/kyc-history-data";
 import {
   DILIGENCE_LABELS,
   REVIEW_STATUS_LABELS,
@@ -22,6 +23,7 @@ import {
 import { KycProfileForm } from "./kyc-profile-form";
 import { KycPersonsPanel, type RelatedPersonView } from "./kyc-persons-panel";
 import { KycRiskPanel } from "./kyc-risk-panel";
+import { KycHistoryCard } from "./kyc-history-card";
 
 const RISK_VARIANTS: Record<RiskLevel, "success" | "warning" | "destructive"> = {
   low: "success",
@@ -58,6 +60,9 @@ export default async function CustomerKycPage({ params }: { params: Promise<{ id
     .filter((factor) => factor.source === "manual" && factor.enabled)
     .map(({ key, label, norm, points }) => ({ key, label, norm, points }));
   const pepNeedsApproval = context.pepActive && !profile?.pep_approved_at;
+  const history = await loadKycHistory(supabase, dealerId, id, {
+    factorLabels: Object.fromEntries(config.riskFactors.map((factor) => [factor.key, factor.label]))
+  });
 
   const personViews: RelatedPersonView[] = persons.map((person) => ({
     id: person.id,
@@ -160,6 +165,8 @@ export default async function CustomerKycPage({ params }: { params: Promise<{ id
         overrideLevel={profile?.risk_override_level ?? null}
         overrideReason={profile?.risk_override_reason ?? null}
       />
+
+      <KycHistoryCard entries={history.entries} total={history.total} />
     </div>
   );
 }

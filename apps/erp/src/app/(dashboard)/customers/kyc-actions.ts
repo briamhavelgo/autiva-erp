@@ -7,6 +7,8 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { loadKycContext } from "@/lib/kyc-data";
+import { recordKycVersion } from "@/lib/kyc-history-data";
+import { type KycVersionEvent } from "@/lib/kyc-history";
 import {
   KYC_MANAGER_ROLES,
   canManageKyc,
@@ -95,6 +97,24 @@ async function ensureProfile(dealerId: string, customerId: string, userId: strin
     .insert({ dealer_id: dealerId, customer_id: customerId, created_by: userId, updated_by: userId });
   // Otra petición pudo crearla a la vez: la restricción única lo detiene y la ficha ya existe.
   if (error && error.code !== "23505") throw new Error("No se pudo crear la ficha del cliente.");
+}
+
+/**
+ * Cierra una acción sobre la ficha: guarda la versión con lo que quedó (Norma 02-2018, art. 33), refresca las
+ * páginas y devuelve el resultado. Si el historial falla, el cambio ya está guardado y se avisa para que se repita.
+ */
+async function finishKycAction(
+  dealerId: string,
+  customerId: string,
+  userId: string,
+  event: KycVersionEvent,
+  success: string
+): Promise<{ success: string } | { error: string }> {
+  const recorded = await recordKycVersion(dealerId, customerId, event, userId);
+  revalidatePath(`/customers/${customerId}`);
+  revalidatePath(`/customers/${customerId}/kyc`);
+  if (!recorded) return { error: "El cambio se guardó, pero no se pudo registrar en el historial de la ficha. Vuelve a guardar para completarlo." };
+  return { success };
 }
 
 async function customerExists(dealerId: string, customerId: string): Promise<boolean> {
@@ -192,14 +212,15 @@ export const saveKycProfileAction = withPermission("customers", async (formData:
       .update({ nationality: input.nationality })
       .eq("id", input.customer_id)
       .eq("dealer_id", dealerId);
-    if (customerError) return { error: "Se guardó la ficha, pero no se pudo actualizar la nacionalidad del cliente" };
+    if (customerError) {
+      await recordKycVersion(dealerId, input.customer_id, "profile_saved", userId);
+      return { error: "Se guardó la ficha, pero no se pudo actualizar la nacionalidad del cliente" };
+    }
   }
 
   await syncRisk(dealerId, input.customer_id, userId);
   await logAudit({ action: "update", entity: "customer_kyc", entityId: current.profile.id, dealerId, meta: { customer_id: input.customer_id } });
-  revalidatePath(`/customers/${input.customer_id}`);
-  revalidatePath(`/customers/${input.customer_id}/kyc`);
-  return { success: "Ficha guardada" };
+  return finishKycAction(dealerId, input.customer_id, userId, "profile_saved", "Ficha guardada");
 });
 
 const personSchema = z.object({
@@ -274,9 +295,13 @@ export const addRelatedPersonAction = withPermission("customers", async (formDat
 
   await syncRisk(dealerId, input.customer_id, userId);
   await logAudit({ action: "create", entity: "customer_related_person", entityId: person.id, dealerId, meta: { customer_id: input.customer_id, role: input.role } });
-  revalidatePath(`/customers/${input.customer_id}`);
-  revalidatePath(`/customers/${input.customer_id}/kyc`);
-  return { success: input.role === "representative" ? "Representante agregado" : "Beneficiario final agregado" };
+  return finishKycAction(
+    dealerId,
+    input.customer_id,
+    userId,
+    "person_added",
+    input.role === "representative" ? "Representante agregado" : "Beneficiario final agregado"
+  );
 });
 
 export const removeRelatedPersonAction = withPermission("customers", async (formData: FormData, dealerId: string, userId: string) => {
@@ -296,9 +321,7 @@ export const removeRelatedPersonAction = withPermission("customers", async (form
 
   await syncRisk(dealerId, person.customer_id, userId);
   await logAudit({ action: "delete", entity: "customer_related_person", entityId: person.id, dealerId, meta: { customer_id: person.customer_id, role: person.role } });
-  revalidatePath(`/customers/${person.customer_id}`);
-  revalidatePath(`/customers/${person.customer_id}/kyc`);
-  return { success: "Persona quitada de la ficha" };
+  return finishKycAction(dealerId, person.customer_id, userId, "person_removed", "Persona quitada de la ficha");
 });
 
 /** La relación con una PEP necesita la aprobación de la alta gerencia antes de establecerse o continuar (art. 28). */
@@ -321,9 +344,7 @@ export const approvePepAction = withPermission(
     if (error) return { error: "No se pudo registrar la aprobación" };
 
     await logAudit({ action: "custom", entity: "customer_kyc", entityId: context.profile.id, dealerId, meta: { customer_id: customerId.data, event: "pep_approved" } });
-    revalidatePath(`/customers/${customerId.data}`);
-    revalidatePath(`/customers/${customerId.data}/kyc`);
-    return { success: "Aprobación de la alta gerencia registrada" };
+    return finishKycAction(dealerId, customerId.data, userId, "pep_approved", "Aprobación de la alta gerencia registrada");
   },
   { roles: [...KYC_MANAGER_ROLES] }
 );
@@ -363,9 +384,13 @@ export const overrideRiskAction = withPermission(
       dealerId,
       meta: { customer_id: customerId.data, event: "risk_override", level: levelText }
     });
-    revalidatePath(`/customers/${customerId.data}`);
-    revalidatePath(`/customers/${customerId.data}/kyc`);
-    return { success: levelText === null ? "Se volvió al cálculo automático del riesgo" : "Nivel de riesgo ajustado" };
+    return finishKycAction(
+      dealerId,
+      customerId.data,
+      userId,
+      "risk_override",
+      levelText === null ? "Se volvió al cálculo automático del riesgo" : "Nivel de riesgo ajustado"
+    );
   },
   { roles: [...KYC_MANAGER_ROLES] }
 );
@@ -413,7 +438,5 @@ export const markKycReviewedAction = withPermission("customers", async (formData
     dealerId,
     meta: { customer_id: customerId.data, event: "reviewed", habitual, next_review_on: next }
   });
-  revalidatePath(`/customers/${customerId.data}`);
-  revalidatePath(`/customers/${customerId.data}/kyc`);
-  return { success: `Ficha revisada. Próxima revisión: ${next}` };
+  return finishKycAction(dealerId, customerId.data, userId, "reviewed", `Ficha revisada. Próxima revisión: ${next}`);
 });
