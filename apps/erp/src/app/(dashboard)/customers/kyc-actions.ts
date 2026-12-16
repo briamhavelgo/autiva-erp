@@ -7,6 +7,7 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { loadKycContext } from "@/lib/kyc-data";
+import { parseRemovalReason } from "@/lib/retention";
 import {
   KYC_MANAGER_ROLES,
   canManageKyc,
@@ -247,7 +248,8 @@ export const addRelatedPersonAction = withPermission("customers", async (formDat
     .from("customer_related_persons")
     .select("id", { count: "exact", head: true })
     .eq("dealer_id", dealerId)
-    .eq("customer_id", input.customer_id);
+    .eq("customer_id", input.customer_id)
+    .is("removed_at", null);
   if ((count ?? 0) >= MAX_RELATED_PERSONS) return { error: `Un cliente admite hasta ${MAX_RELATED_PERSONS} representantes y beneficiarios finales` };
 
   await ensureProfile(dealerId, input.customer_id, userId);
@@ -279,26 +281,46 @@ export const addRelatedPersonAction = withPermission("customers", async (formDat
   return { success: input.role === "representative" ? "Representante agregado" : "Beneficiario final agregado" };
 });
 
+/**
+ * Quita a una persona de la ficha sin borrarla (Norma 02-2018, art. 33): el registro de quién era representante o
+ * beneficiario final se conserva 10 años con la fecha, el responsable y el motivo del retiro.
+ */
 export const removeRelatedPersonAction = withPermission("customers", async (formData: FormData, dealerId: string, userId: string) => {
   const personId = z.uuid().safeParse(formData.get("person_id"));
   if (!personId.success) return { error: "Persona inválida" };
+  const parsedReason = parseRemovalReason(formData.get("reason"));
+  if ("error" in parsedReason) return { error: parsedReason.error };
   const admin = createSupabaseAdminClient();
   const { data: person } = await admin
     .from("customer_related_persons")
-    .select("id, customer_id, role")
+    .select("id, customer_id, role, removed_at")
     .eq("id", personId.data)
     .eq("dealer_id", dealerId)
     .maybeSingle();
   if (!person) return { error: "Persona no encontrada" };
+  if (person.removed_at) return { error: "Esta persona ya estaba retirada de la ficha" };
 
-  const { error } = await admin.from("customer_related_persons").delete().eq("id", person.id).eq("dealer_id", dealerId);
-  if (error) return { error: "No se pudo quitar a la persona" };
+  const { data: updated, error } = await admin
+    .from("customer_related_persons")
+    .update({ removed_at: new Date().toISOString(), removed_by: userId, removal_reason: parsedReason.reason })
+    .eq("id", person.id)
+    .eq("dealer_id", dealerId)
+    .is("removed_at", null)
+    .select("id")
+    .maybeSingle();
+  if (error || !updated) return { error: "No se pudo quitar a la persona" };
 
   await syncRisk(dealerId, person.customer_id, userId);
-  await logAudit({ action: "delete", entity: "customer_related_person", entityId: person.id, dealerId, meta: { customer_id: person.customer_id, role: person.role } });
+  await logAudit({
+    action: "custom",
+    entity: "customer_related_person",
+    entityId: person.id,
+    dealerId,
+    meta: { event: "removed", customer_id: person.customer_id, role: person.role, reason: parsedReason.reason }
+  });
   revalidatePath(`/customers/${person.customer_id}`);
   revalidatePath(`/customers/${person.customer_id}/kyc`);
-  return { success: "Persona quitada de la ficha" };
+  return { success: "Persona quitada de la ficha; queda guardada con su motivo" };
 });
 
 /** La relación con una PEP necesita la aprobación de la alta gerencia antes de establecerse o continuar (art. 28). */

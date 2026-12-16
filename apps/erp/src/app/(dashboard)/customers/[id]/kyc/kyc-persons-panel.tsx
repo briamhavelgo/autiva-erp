@@ -2,6 +2,8 @@
 
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Checkbox, Input, Label } from "@autiva/ui/components";
 import { useToastAction } from "@/lib/use-toast-action";
+import { fmtDate } from "@/lib/format";
+import { REMOVAL_REASON_MAX, RETENTION_NOTICE } from "@/lib/retention";
 import { ID_DOC_TYPE_LABELS, RELATED_ROLE_LABELS } from "@/lib/kyc";
 import { addRelatedPersonAction, removeRelatedPersonAction } from "../../kyc-actions";
 
@@ -17,13 +19,22 @@ export interface RelatedPersonView {
   isPep: boolean;
 }
 
+export interface RemovedPersonView {
+  id: string;
+  role: "representative" | "beneficial_owner";
+  fullName: string;
+  removedAt: string;
+  reason: string | null;
+}
+
 const selectClass = "flex h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function RemoveButton({ personId }: { personId: string }) {
   const { submit, pending } = useToastAction(removeRelatedPersonAction);
   return (
-    <form action={submit}>
+    <form action={submit} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="person_id" value={personId} />
+      <Input name="reason" required minLength={5} maxLength={REMOVAL_REASON_MAX} placeholder="Motivo del retiro" aria-label="Motivo del retiro" className="h-9 w-56" autoComplete="off" />
       <Button type="submit" variant="outline" size="sm" disabled={pending}>{pending ? "Quitando…" : "Quitar"}</Button>
     </form>
   );
@@ -33,11 +44,14 @@ export function KycPersonsPanel({
   customerId,
   isCompany,
   persons,
+  removedPersons = [],
   beneficialOwnerThresholdPct
 }: {
   customerId: string;
   isCompany: boolean;
   persons: RelatedPersonView[];
+  /** Personas retiradas de la ficha: se conservan 10 años y solo se consultan. */
+  removedPersons?: RemovedPersonView[];
   beneficialOwnerThresholdPct: number;
 }) {
   const { submit, pending } = useToastAction(addRelatedPersonAction);
@@ -50,6 +64,7 @@ export function KycPersonsPanel({
           {isCompany
             ? `Beneficiario final: la persona física dueña o que controla la empresa (referencia: ${beneficialOwnerThresholdPct} % o más de participación). Agrega también a quien actúa en su nombre.`
             : "Agrega a quien actúa en nombre del cliente, o a la persona en cuyo beneficio se hace la compra si no es el cliente."}
+          {" "}{RETENTION_NOTICE}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -77,6 +92,21 @@ export function KycPersonsPanel({
         ) : (
           <p className="text-sm text-muted-foreground">Todavía no hay representantes ni beneficiarios finales registrados.</p>
         )}
+
+        {removedPersons.length ? (
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Retirados de la ficha (se conservan 10 años)</p>
+            <ul className="divide-y rounded-md border px-3 text-sm text-muted-foreground">
+              {removedPersons.map((person) => (
+                <li key={person.id} className="py-2">
+                  <span className="font-medium text-foreground">{person.fullName}</span>
+                  <span className="text-xs"> · {RELATED_ROLE_LABELS[person.role]} · retirado el {fmtDate(person.removedAt)}</span>
+                  {person.reason ? <span className="block text-xs [overflow-wrap:anywhere]">Motivo: {person.reason}</span> : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
 
         {/* Al crecer la lista el formulario se reinicia; si falla, conserva lo escrito. */}
         <form key={persons.length} action={submit} className="space-y-4 rounded-md border p-4">

@@ -119,18 +119,21 @@ select throws_ok(
   '42501', null, 'otro dealer no inserta sobre un cliente ajeno'
 );
 
--- Retirar un documento: ventas no; gerencia sí. Los adjuntos no se editan.
+-- Los adjuntos no se editan ni se borran por la API: retirarlos lo hace el servidor (ver retención a 10 años).
 select set_config('request.jwt.claim.sub', 'fb111111-1111-4111-8111-111111111130', true);
-delete from public.customer_attachments where file_name = 'autorizacion.pdf';
-select is((select count(*) from public.customer_attachments), 2::bigint, 'ventas no retira documentos');
+select throws_ok(
+  $$delete from public.customer_attachments where file_name = 'autorizacion.pdf'$$,
+  '42501', null, 'ventas no borra documentos directo por la API'
+);
 select throws_ok(
   $$update public.customer_attachments set file_name = 'otro-nombre.pdf' where file_name = 'cedula.pdf'$$,
   '42501', null, 'un adjunto no se edita'
 );
 select set_config('request.jwt.claim.sub', 'fb111111-1111-4111-8111-111111111120', true);
-delete from public.customer_attachments where file_name = 'autorizacion.pdf';
-select is((select count(*) from public.customer_attachments), 1::bigint, 'gerencia retira un documento');
-
+select throws_ok(
+  $$delete from public.customer_attachments where file_name = 'autorizacion.pdf'$$,
+  '42501', null, 'gerencia tampoco borra documentos directo por la API'
+);
 
 -- Almacenamiento: carpeta del dealer y roles que editan clientes.
 select set_config('request.jwt.claim.sub', 'fb111111-1111-4111-8111-111111111130', true);
