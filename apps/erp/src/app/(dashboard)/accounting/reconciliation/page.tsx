@@ -341,9 +341,7 @@ export default async function AccountingReconciliationPage({
                 {inventoryGl.unassigned.lines.length === 0 ? <p className="text-xs text-muted-foreground">Sin partidas.</p> : null}
               </section>
             </>
-          ) : (
-            <p role="status" className="text-sm text-muted-foreground">Cargando conciliación del mayor…</p>
-          )}
+          ) : null}
         </CardContent>
       </Card>
     </div>

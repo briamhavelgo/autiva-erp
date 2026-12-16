@@ -117,6 +117,22 @@ describe("inventory GL reconciliation", () => {
     expect(JSON.stringify(result)).toContain('"balanceCents":"10325"');
   });
 
+  it("orders vehicles by stock number (then VIN) instead of internal UUID", () => {
+    const result = buildInventoryGlReconciliation(
+      [
+        // UUID lexicográficamente menor pero stock mayor: el orden viejo lo ponía primero.
+        line(1, { vehicle_id: "11111111-0000-4000-8000-000000000010", stock_no: "A-0010", vin: "VIN-10", base_debit: "1.00" }),
+        line(2, { vehicle_id: "99999999-0000-4000-8000-000000000002", stock_no: "A-0002", vin: "VIN-02", base_debit: "1.00" }),
+        line(3, { vehicle_id: "aaaaaaaa-0000-4000-8000-000000000000", stock_no: null, vin: "VIN-00", base_debit: "1.00" }),
+        line(4, { vehicle_id: "bbbbbbbb-0000-4000-8000-000000000001", stock_no: "A-0002", vin: "VIN-01", base_debit: "1.00" })
+      ],
+      [{ id: "inventory", code: "1300", name: "Inventario" }]
+    );
+
+    expect(result.vehicles.map(({ stockNo, vin }) => stockNo ?? vin)).toEqual(["A-0002", "A-0002", "A-0010", "VIN-00"]);
+    expect(result.vehicles.slice(0, 2).map(({ vin }) => vin)).toEqual(["VIN-01", "VIN-02"]);
+  });
+
   it("rejects amounts with unsupported fractional precision rather than rounding", () => {
     expect(() =>
       buildInventoryGlReconciliation([line(1, { base_debit: "0.001" })], [
