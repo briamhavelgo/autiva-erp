@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
+import { Button, HelpTooltip, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { useToastAction } from "@/lib/use-toast-action";
 import { EXCHANGE_RATE_SOURCES, EXCHANGE_RATE_SOURCE_LABELS, isExchangeRateSource, type ExchangeRateSource } from "@/lib/exchange-rate-meta";
 import { registerOrderExchangeRateMetaAction } from "../actions";
@@ -40,7 +40,10 @@ export function ExchangeRateMetaForm({ orderId }: { orderId: string }) {
           </SelectContent>
         </Select>
       </div>
-      <Button type="submit" size="sm" variant="outline" disabled={register.pending}>Registrar fecha y fuente</Button>
+      <div className="flex items-center gap-1.5">
+        <Button type="submit" size="sm" variant="outline" disabled={register.pending}>Registrar fecha y fuente</Button>
+        <HelpTooltip text="Solo registra a qué fecha corresponde la tasa y de qué fuente proviene para poder facturar; la tasa de la orden no cambia." />
+      </div>
     </form>
   );
 }
