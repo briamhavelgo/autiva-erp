@@ -462,7 +462,12 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
 
       <OrderStepper status={order.status} />
 
-      <OrderActions orderId={order.id} status={order.status} ncfType={order.ncf_type} />
+      <OrderActions
+        orderId={order.id}
+        status={order.status}
+        ncfType={order.ncf_type}
+        pendingStages={documentPendingStages}
+      />
 
       <SaleDeliveryPanel
         orderId={order.id}
