@@ -109,7 +109,7 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
           <strong>Capacitación del año</strong>
           {" · "}
           {training.staffTotal === 0 ? "sin personal marcado para capacitarse" : trainingMissing === 0 ? "todo el personal capacitado" : `faltan ${trainingMissing} de ${training.staffTotal} del personal`}
-          {training.officer.designated ? `, oficial ${formatHours(training.officer.hours)} de ${formatHours(training.officer.minHours)}` : ""}
+          {training.officer.designated ? `, oficial ${formatHours(training.officer.hours)} de ${formatHours(training.officer.minHours)}` : ", capacitación del oficial sin verificar"}
         </span>
         <span className="font-medium underline">Abrir</span>
       </Link>
