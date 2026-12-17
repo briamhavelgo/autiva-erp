@@ -107,11 +107,13 @@ describe("ajustes de capacitación", () => {
     expect(parseTrainingSettings({ officerMinHours: "16", generalMinPerYear: "2", staffRoles: ["sales", "sales", "jefe"] })).toEqual({
       value: { officerMinHours: 16, generalMinPerYear: 2, staffRoles: ["sales"] }
     });
-    expect(parseTrainingSettings({ officerMinHours: "12,5", generalMinPerYear: "0", staffRoles: [] })).toEqual({
-      value: { officerMinHours: 12.5, generalMinPerYear: 0, staffRoles: [] }
+    expect(parseTrainingSettings({ officerMinHours: "12,5", generalMinPerYear: "1", staffRoles: [] })).toEqual({
+      value: { officerMinHours: 12.5, generalMinPerYear: 1, staffRoles: [] }
     });
     for (const bad of [
-      { officerMinHours: "-1", generalMinPerYear: "1", staffRoles: [] },
+      { officerMinHours: "11.9", generalMinPerYear: "1", staffRoles: [] },
+      { officerMinHours: "0", generalMinPerYear: "1", staffRoles: [] },
+      { officerMinHours: "12", generalMinPerYear: "0", staffRoles: [] },
       { officerMinHours: "201", generalMinPerYear: "1", staffRoles: [] },
       { officerMinHours: "12.25", generalMinPerYear: "1", staffRoles: [] },
       { officerMinHours: "", generalMinPerYear: "1", staffRoles: [] },
@@ -199,8 +201,9 @@ describe("estado anual de la capacitación", () => {
     const base = { year: 2026, sessions, personnel: people, officerProfileId: "p-manager" };
     const short = computeTrainingStatus({ ...base, settings });
     expect(short.officer).toMatchObject({ hours: 11.5, ok: false });
-    const lower = computeTrainingStatus({ ...base, settings: { ...settings, officerMinHours: 10 } });
-    expect(lower.officer.ok).toBe(true);
+    const higher = computeTrainingStatus({ ...base, sessions: [...sessions, session({ id: "s4", kind: "specialized", hours: 0.5, attendeeProfileIds: ["p-manager"] })], settings: { ...settings, officerMinHours: 16, generalMinPerYear: 2 } });
+    expect(higher.officer).toMatchObject({ hours: 12, minHours: 16, ok: false });
+    expect(higher.staff.find((row) => row.id === "p-manager")).toMatchObject({ generalCount: 1, required: 2, ok: false });
   });
 
   it("un oficial que ya no es personal activo no cuenta como designado", () => {
@@ -222,10 +225,33 @@ describe("estado anual de la capacitación", () => {
     expect(status.complete).toBe(true);
   });
 
-  it("con cero capacitaciones generales exigidas todos cumplen", () => {
-    const status = computeTrainingStatus({ year: 2026, sessions: [], personnel: people, officerProfileId: null, settings: { ...settings, generalMinPerYear: 0 } });
-    expect(status.staffCovered).toBe(status.staffTotal);
-    expect(status.complete).toBe(true);
+  it("usa los mínimos aunque existan ajustes anteriores en cero", () => {
+    const status = computeTrainingStatus({ year: 2026, sessions: [], personnel: people, officerProfileId: "p-manager", settings: { ...settings, generalMinPerYear: 0, officerMinHours: 0 } });
+    expect(status.staffCovered).toBe(0);
+    expect(status.staff.every((row) => row.required === 1)).toBe(true);
+    expect(status.officer).toMatchObject({ hours: 0, minHours: 12, ok: false });
+    expect(status.complete).toBe(false);
+    expect(buildTrainingAlerts(status, TODAY)).toHaveLength(1);
+  });
+
+  it.each([null, "p-manager"])("no completa el año si el vínculo del oficial no resuelve a un usuario activo (%s)", (officerProfileId) => {
+    const status = computeTrainingStatus({
+      year: 2026,
+      sessions: [
+        session({ id: "s1", attendeeProfileIds: ["p-sales"] }),
+        session({ id: "s2", kind: "specialized", hours: 12, attendeeProfileIds: ["p-manager"] })
+      ],
+      personnel: people.filter((person) => person.id === "p-sales"),
+      officerProfileId,
+      settings
+    });
+    expect(status.staffCovered).toBe(1);
+    expect(status.officer).toMatchObject({ designated: false, hours: 0, ok: false });
+    expect(status.complete).toBe(false);
+    const alerts = buildTrainingAlerts(status, TODAY);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.body).toContain("sin un oficial vinculado a un usuario activo");
+    expect(alerts[0]?.body).not.toContain("le faltan 12 h");
   });
 });
 
@@ -275,7 +301,13 @@ describe("avisos de capacitación", () => {
     expect(alert?.body).toContain("le faltan 7.5 h");
     expect(alert?.body).not.toContain("del personal");
 
-    const onlyStaff = computeTrainingStatus({ year: 2026, sessions: [], personnel: people, officerProfileId: null, settings });
+    const onlyStaff = computeTrainingStatus({
+      year: 2026,
+      sessions: [session({ id: "s1", kind: "specialized", hours: 12, attendeeProfileIds: ["p-manager"] })],
+      personnel: people,
+      officerProfileId: "p-manager",
+      settings
+    });
     const staffAlert = buildTrainingAlerts(onlyStaff, TODAY)[0];
     expect(staffAlert?.body).toContain("personas del personal");
     expect(staffAlert?.body).not.toContain("oficial");
