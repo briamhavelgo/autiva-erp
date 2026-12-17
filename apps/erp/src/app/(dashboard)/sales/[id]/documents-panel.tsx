@@ -285,7 +285,7 @@ function DocumentRow({
       </div>
 
       {missingProtected.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-900 dark:text-amber-200">
+        <div className="sale-warning flex flex-wrap items-center gap-1 rounded border px-2.5 py-1.5 text-xs">
           <span>
             Completa en el ERP antes de emitir:{" "}
             {missingProtected.map((k) => `${getVariableLabel(k)} (${MISSING_VARIABLE_GUIDANCE[k] ?? "Registro ERP"})`).join(" · ")}
@@ -295,7 +295,7 @@ function DocumentRow({
       ) : null}
 
       {isStale ? (
-        <div className="flex items-center gap-2 rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-900 dark:text-amber-200">
+        <div className="sale-warning flex items-center gap-2 rounded border px-2.5 py-1.5 text-xs">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           <span>Los datos relevantes de este documento cambiaron tras emitir v{latestArtifact?.versionNo}. Regenera y vuelve a firmar si aplica.</span>
           <HelpTooltip text="Un documento desactualizado no cuenta como aprobado. Regenera el PDF, firma la nueva versión y adjúntala al expediente." />
@@ -525,7 +525,7 @@ export function SaleDocumentsPanel({
           <HelpTooltip text="Requisitos documentales que aplican a la venta según su modalidad y la política activa. Cada documento indica la etapa que bloquea y su estado; si no se puede obtener, un dueño, administrador o gerente puede autorizar una excepción con motivo." />
         </div>
         {exceptionReadError ? (
-          <div role="status" className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
+          <div role="status" className="sale-warning rounded-lg border p-3 text-xs">
             No se pudieron consultar las excepciones vigentes; vuelve a cargar la ficha para verificar su alcance.
           </div>
         ) : null}
@@ -537,7 +537,7 @@ export function SaleDocumentsPanel({
           </div>
         ) : null}
         {blockingNow.length > 0 ? (
-          <div role="status" className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
+          <div role="status" className="sale-warning rounded-lg border p-3 text-xs">
             <p className="flex items-center gap-1 font-medium">
               Documentos que bloquean este paso
               <HelpTooltip text="Documentos y evidencias de la etapa actual que aún no están aprobados ni tienen excepción vigente. Mientras queden pendientes no se puede confirmar, facturar o entregar, según corresponda." />

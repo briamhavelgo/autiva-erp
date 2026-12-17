@@ -13,6 +13,14 @@
 }
 
 @layer utilities {
+  .sale-warning {
+    @apply border-warning/50 border-l-4 border-l-amber-700 bg-warning/20 text-warning-foreground;
+  }
+
+  .dark .sale-warning {
+    @apply border-l-warning bg-warning/10 text-warning;
+  }
+
   .scrollbar-none {
     scrollbar-width: none;
   }

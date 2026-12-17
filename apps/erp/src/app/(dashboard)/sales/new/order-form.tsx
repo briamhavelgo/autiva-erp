@@ -533,7 +533,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities:
           className={
             hasDestructiveEcfWarning
               ? "rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm"
-              : "rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
+              : "sale-warning rounded-md border px-4 py-3 text-sm"
           }
         >
           <p className="font-medium">Preparación e-CF</p>
@@ -541,7 +541,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities:
             {ecfWarnings.map((warning) => (
               <li
                 key={`${warning.code}:${warning.subject}`}
-                className={warning.tone === "destructive" ? "text-destructive" : "text-muted-foreground"}
+                className={warning.tone === "destructive" ? "text-destructive" : undefined}
               >
                 {warning.message}
                 {warning.link === "/settings" && showSettingsLink ? (
@@ -627,7 +627,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities:
             </Select>
           )}
           {vehicle?.out_notice ? (
-            <p role="status" className="rounded-md border border-warning/40 bg-warning/15 p-2 text-xs text-warning">{vehicle.out_notice}</p>
+            <p role="status" className="sale-warning rounded-md border p-2 text-xs">{vehicle.out_notice}</p>
           ) : null}
         </div>
 
