@@ -122,12 +122,12 @@ export default async function TrainingPage({ searchParams }: { searchParams: Pro
         <Summary
           label="Personal con la capacitación general"
           value={`${status.staffCovered} de ${status.staffTotal}`}
-          hint={settings.generalMinPerYear === 0 ? "El concesionario no exige capacitación general" : `Mínimo ${settings.generalMinPerYear} al año (art. 9 b)`}
+          hint={`Mínimo ${settings.generalMinPerYear} al año (art. 9 b)`}
           ok={status.staffTotal === 0 ? null : status.staffCovered === status.staffTotal}
         />
         <Summary
           label="Horas del oficial de cumplimiento"
-          value={status.officer.designated ? `${formatHours(status.officer.hours)} de ${formatHours(status.officer.minHours)}` : "Sin oficial"}
+          value={status.officer.designated ? `${formatHours(status.officer.hours)} de ${formatHours(status.officer.minHours)}` : "Sin verificar"}
           hint={status.officer.designated ? `${status.officer.fullName}: capacitación especializada (art. 9 c)` : "Designa al oficial como usuario en Configuración para llevar sus horas"}
           ok={status.officer.designated ? status.officer.ok : null}
         />
@@ -136,7 +136,7 @@ export default async function TrainingPage({ searchParams }: { searchParams: Pro
 
       {!status.officer.designated ? (
         <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
-          No hay un oficial de cumplimiento designado entre los usuarios activos, así que no se pueden contar sus horas.{" "}
+          No hay un oficial de cumplimiento vinculado a un usuario activo. Su capacitación no se puede verificar.{" "}
           {canOpenSettings ? <Link href="/settings/compliance" className="font-medium underline">Designarlo</Link> : "Pídele al dueño o al administrador que lo designe."}
         </p>
       ) : null}
