@@ -7,7 +7,8 @@ export interface FacturaDgiiInput {
   tasaCambio: number | null | undefined;
   co2GPerKm: number | null | undefined;
   anioFabricacion: number | null | undefined;
-  anioActual: number;
+  /** @deprecated El corte del marbete se fija por temporada, no por año calendario. */
+  anioActual?: number;
   precioVenta: number; // precio del vehículo con ITBIS en la moneda de la venta
   moneda: "DOP" | "USD";
   tasasGuardadas?: StoredVehicleTaxes;
@@ -49,10 +50,12 @@ function convertCurrency(amount: number, from: "DOP" | "USD", to: "DOP" | "USD",
   return from === "DOP" ? round2(amount / tasa) : round2(amount * tasa);
 }
 
-export function calcularMarbete(anioFabricacion: number | null | undefined, anioActual = new Date().getFullYear()): number {
-  return anioFabricacion
-    ? anioActual - anioFabricacion <= 5 ? 4000 : 2000
-    : 0;
+// DGII, Resolución DDG-AR1-2026-00009: temporada 2026–2027.
+const MARBETE_2026_2027_ULTIMO_ANIO_TRAMO_BAJO = 2021;
+
+export function calcularMarbete(anioFabricacion: number | null | undefined): number {
+  if (!anioFabricacion) return 0;
+  return anioFabricacion <= MARBETE_2026_2027_ULTIMO_ANIO_TRAMO_BAJO ? 2000 : 4000;
 }
 
 export function calcularFacturaDgii(p: FacturaDgiiInput): FacturaDgii {
@@ -80,7 +83,7 @@ export function calcularFacturaDgii(p: FacturaDgiiInput): FacturaDgii {
     else if (g > 220) pctCo2 = 0.02;
     else if (g >= 120) pctCo2 = 0.01;
     const co2 = cifDop > 0 ? round2(cifDop * pctCo2) : 0;
-    const marbete = calcularMarbete(p.anioFabricacion, p.anioActual);
+    const marbete = calcularMarbete(p.anioFabricacion);
 
     fees = [
       { concept: "placa", amount: feeAmount(placa), currency: "DOP", mode: modes.placa },
@@ -153,6 +156,7 @@ export interface VehiculoImpuestosInput {
   tasaCambio: number | null | undefined;
   co2GPerKm: number | null | undefined;
   anioFabricacion: number | null | undefined;
+  /** @deprecated El corte del marbete se fija por temporada, no por año calendario. */
   anioActual?: number;
   precioLista?: number | null;
   monedaLista?: "DOP" | "USD";
@@ -217,7 +221,6 @@ export function calcularPrecioCompraDealer(p: CompraDealerInput): CompraDealerRe
 }
 
 export function calcularImpuestosVehiculo(p: VehiculoImpuestosInput): VehiculoImpuestosResult {
-  const anioActual = p.anioActual ?? new Date().getFullYear();
   const tasa = p.tasaCambio ?? 0;
   const cifDop = round2((p.cifUsd ?? 0) * tasa);
   const placa = cifDop > 0 ? round2(cifDop * 0.17) : 0;
@@ -229,7 +232,7 @@ export function calcularImpuestosVehiculo(p: VehiculoImpuestosInput): VehiculoIm
   else if (g >= 120) pctCo2 = 0.01;
   const co2 = cifDop > 0 ? round2(cifDop * pctCo2) : 0;
 
-  const marbete = calcularMarbete(p.anioFabricacion, anioActual);
+  const marbete = calcularMarbete(p.anioFabricacion);
 
   const totalTasasDop = round2(placa + marbete + co2);
   const totalTasasMoneda = p.monedaLista === "USD" && tasa > 0 ? round2(totalTasasDop / tasa) : totalTasasDop;
