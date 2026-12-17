@@ -546,7 +546,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               </div>
             ) : null}
             {feeGroups.legacyPending.length > 0 ? (
-              <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-warning">
+              <div className="sale-warning rounded-lg border p-3">
                 <p className="font-medium">Cargo legacy pendiente de clasificación</p>
                 <p className="text-xs">El importe histórico se conserva y no se recalcula; requiere clasificación antes de una nueva emisión.</p>
                 {feeGroups.legacyPending.map((fee) => (
