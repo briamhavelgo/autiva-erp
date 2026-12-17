@@ -47,10 +47,13 @@ vi.mock("@/lib/server-action", () => ({
 import {
   addProfitabilityAdjustmentAction,
   addVehicleCostComponentAction,
+  resolveVehicleCostSupplierDocumentLinkAction,
   validateVehicleCostComponentAction
 } from "@/app/(dashboard)/inventory/[id]/cost-actions";
 
 const vehicleId = "d9222222-2222-4222-8222-000000000101";
+const componentId = "d9222222-2222-4222-8222-000000000102";
+const supplierDocumentId = "d9222222-2222-4222-8222-000000000103";
 
 function form(overrides: Record<string, string> = {}) {
   const formData = new FormData();
@@ -61,7 +64,11 @@ function form(overrides: Record<string, string> = {}) {
 describe("vehicle cost component actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.serverFrom.mockImplementation(() => tableMock(() => ({ data: { id: vehicleId }, error: null })));
+    mocks.serverFrom.mockImplementation((table: string) => tableMock(() => (
+      table === "vehicle_cost_types"
+        ? { data: { code: "freight", is_active: true }, error: null }
+        : { data: { id: vehicleId }, error: null }
+    )));
     mocks.adminFrom.mockImplementation(() => tableMock((operation) =>
       operation === "select" ? { data: { id: "component-1" }, error: null } : { data: { id: "component-1" }, error: null }
     ));
@@ -89,15 +96,145 @@ describe("vehicle cost component actions", () => {
     }));
   });
 
+  it("rechaza un concepto inactivo del catálogo sin insertar el costo", async () => {
+    mocks.serverFrom.mockImplementation((table: string) => tableMock(() => (
+      table === "vehicle_cost_types"
+        ? { data: { code: "freight", is_active: false }, error: null }
+        : { data: { id: vehicleId }, error: null }
+    )));
+    const result = await addVehicleCostComponentAction({}, form({
+      vehicle_id: vehicleId, concept: "freight", amount: "100", currency: "DOP",
+      capitalization: "capitalize"
+    }));
+    expect(result).toEqual({ error: "Concepto de costo inválido o inactivo" });
+    expect(mocks.adminFrom).not.toHaveBeenCalled();
+  });
+
   it("valida un costo pendiente", async () => {
     const result = await validateVehicleCostComponentAction({}, form({
       vehicle_id: vehicleId, component_id: "component-1"
     }));
     expect(result).toEqual({ success: "Costo validado y contabilizado" });
-    expect(mocks.adminRpc).toHaveBeenCalledWith("validate_vehicle_cost_component", expect.objectContaining({
-      p_component_id: "component-1", p_vehicle_id: vehicleId, p_payment_channel: "accounts_payable", p_already_posted: false
+    expect(mocks.adminRpc).toHaveBeenCalledWith("decide_vehicle_cost_component", expect.objectContaining({
+      p_component_id: "component-1", p_vehicle_id: vehicleId, p_payment_channel: "accounts_payable",
+      p_already_posted: false, p_reason: null
     }));
-    expect(mocks.logAudit).toHaveBeenCalledWith(expect.objectContaining({ entity: "vehicle_cost_component" }));
+    expect(mocks.logAudit).not.toHaveBeenCalled();
+  });
+
+  it("requiere motivo no vacío para excluir antes de llamar la RPC", async () => {
+    const result = await validateVehicleCostComponentAction({}, form({
+      vehicle_id: vehicleId, component_id: "component-1",
+      settlement_mode: "exclude_without_supplier_document", reason: "  "
+    }));
+
+    expect(result).toEqual({ error: "El motivo de la decisión es obligatorio." });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("pasa el motivo a la decisión atómica para already_posted sin factura", async () => {
+    const result = await validateVehicleCostComponentAction({}, form({
+      vehicle_id: vehicleId, component_id: "component-1", settlement_mode: "already_posted",
+      reason: "Pagado fuera del sistema"
+    }));
+    expect(result).toEqual({ success: "Costo validado y contabilizado" });
+    expect(mocks.adminRpc).toHaveBeenCalledWith("decide_vehicle_cost_component", expect.objectContaining({
+      p_already_posted: true, p_supplier_tax_document_id: null, p_reason: "Pagado fuera del sistema"
+    }));
+    expect(mocks.logAudit).not.toHaveBeenCalled();
+  });
+
+  it("requiere motivo no vacío antes de resolver un vínculo", async () => {
+    const result = await resolveVehicleCostSupplierDocumentLinkAction({}, form({
+      vehicle_id: vehicleId, component_id: componentId,
+      expected_supplier_tax_document_id: supplierDocumentId, reason: " \t "
+    }));
+
+    expect(result).toEqual({ error: "El motivo de la resolución es obligatorio." });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("rechaza IDs inválidos sin llamar la RPC", async () => {
+    const result = await resolveVehicleCostSupplierDocumentLinkAction({}, form({
+      vehicle_id: "not-a-uuid", component_id: componentId, reason: "Documento incorrecto"
+    }));
+
+    expect(result).toEqual({ error: "IDs del costo inválidos." });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects unlink without the UUID of the document the user saw", async () => {
+    const result = await resolveVehicleCostSupplierDocumentLinkAction({}, form({
+      vehicle_id: vehicleId, component_id: componentId, reason: "Wrong document",
+      confirmation: "confirm"
+    }));
+
+    expect(result).toEqual({ error: "El vínculo activo no está disponible. Recarga el costo antes de resolverlo." });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid expected document UUID without calling the RPC", async () => {
+    const result = await resolveVehicleCostSupplierDocumentLinkAction({}, form({
+      vehicle_id: vehicleId, component_id: componentId, expected_supplier_tax_document_id: "document-1",
+      reason: "Wrong document", confirmation: "confirm"
+    }));
+
+    expect(result).toEqual({ error: "El UUID esperado de la factura es inv?lido." });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("requires the exact unlink confirmation value", async () => {
+    const result = await resolveVehicleCostSupplierDocumentLinkAction({}, form({
+      vehicle_id: vehicleId, component_id: componentId,
+      expected_supplier_tax_document_id: supplierDocumentId,
+      reason: "Wrong document", confirmation: "Confirm"
+    }));
+
+    expect(result).toEqual({ error: "Confirma que quieres desligar el vínculo." });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("exige confirmación explícita antes de llamar la RPC", async () => {
+    const result = await resolveVehicleCostSupplierDocumentLinkAction({}, form({
+      vehicle_id: vehicleId, component_id: componentId,
+      expected_supplier_tax_document_id: supplierDocumentId, reason: "Documento incorrecto"
+    }));
+
+    expect(result).toEqual({ error: "Confirma que quieres desligar el vínculo." });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("resuelve el vínculo con dealer y actor de sesión y motivo obligatorio", async () => {
+    const result = await resolveVehicleCostSupplierDocumentLinkAction({}, form({
+      vehicle_id: vehicleId, component_id: componentId,
+      expected_supplier_tax_document_id: supplierDocumentId,
+      reason: "  Documento asociado por error  ", confirmation: "confirm"
+    }));
+
+    expect(result).toHaveProperty("success");
+    expect(mocks.adminRpc).toHaveBeenCalledWith("resolve_vehicle_cost_supplier_document_link", {
+      p_dealer_id: "d9222222-2222-4222-8222-000000000001",
+      p_actor_id: "d9222222-2222-4222-8222-000000000011",
+      p_component_id: componentId,
+      p_vehicle_id: vehicleId,
+      p_expected_supplier_tax_document_id: supplierDocumentId,
+      p_reason: "Documento asociado por error"
+    });
+  });
+
+  it("preserves stale-link RPC errors and tells the user to reload", async () => {
+    mocks.adminRpc.mockResolvedValue({
+      data: null,
+      error: { code: "23514", message: "Stale linked document" }
+    });
+
+    const result = await resolveVehicleCostSupplierDocumentLinkAction({}, form({
+      vehicle_id: vehicleId, component_id: componentId,
+      expected_supplier_tax_document_id: supplierDocumentId,
+      reason: "Wrong document", confirmation: "confirm"
+    }));
+
+    expect(result).toEqual({ error: "Stale linked document Recarga la página antes de volver a resolver el vínculo." });
   });
 
   it("avisa cuando el costo a validar no existe o ya está validado", async () => {

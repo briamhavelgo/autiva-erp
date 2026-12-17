@@ -1,5 +1,6 @@
 import { computeDocumentFingerprint, type DocumentFingerprintData } from "./document-process-rules";
 import { extractTemplateVariables } from "./document-template-studio-shared";
+import { buildKycFormVariables, type KycFormInput } from "./kyc-form-variables";
 
 export interface BuildSaleDocumentVariablesInput {
   order: {
@@ -80,6 +81,8 @@ export interface BuildSaleDocumentVariablesInput {
   paymentsSummary?: string;
   disbursedTotal?: number;
   feesSummary?: string;
+  /** Ficha «Conozca su Cliente» del cliente: llena el formulario imprimible. Sin ella, el formulario sale en blanco. */
+  kyc?: KycFormInput | null;
   extras?: Record<string, string | null | undefined>;
 }
 
@@ -335,6 +338,11 @@ export function buildSaleDocumentVariables(input: BuildSaleDocumentVariablesInpu
   }
 
   for (const [k, v] of Object.entries(saleDeliveryVariables(input.order.sale_type, input.delivery))) {
+    if (!Object.prototype.hasOwnProperty.call(base, k)) base[k] = v;
+  }
+
+  // Siempre con valor (dato o línea en blanco): el formulario KYC no debe pedir campos manuales ni bloquear la emisión.
+  for (const [k, v] of Object.entries(buildKycFormVariables(input.kyc))) {
     if (!Object.prototype.hasOwnProperty.call(base, k)) base[k] = v;
   }
 

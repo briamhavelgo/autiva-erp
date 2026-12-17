@@ -300,6 +300,43 @@ describe("checklist", () => {
     expect(pendingByStage(changedPolicy).before_confirm).toEqual(["Formulario conozca su cliente"]);
   });
 
+  it("adjunta cada excepción solo al documento que la tiene, sin tapar otros requisitos (H-02)", () => {
+    const policy = {
+      id: "policy-bank",
+      modality: "bank",
+      version: 1,
+      requirements: [
+        { stage: "before_confirm", document_code: "conozca_cliente" },
+        { stage: "before_invoice", document_code: "contrato_venta_vehiculo" },
+        { stage: "before_invoice", document_code: "cuadre_operacion" },
+        { stage: "before_delivery", document_code: "conduce_vehiculo" }
+      ]
+    };
+    const [checklist] = buildOrderChecklists({
+      modalities: ["bank"],
+      policies: [policy],
+      documents: [],
+      exceptions: [{
+        id: "exception-1",
+        policy_id: "policy-bank",
+        modality: "bank",
+        stage: "before_confirm",
+        document_code: "conozca_cliente",
+        reason: "Falta firma del cliente",
+        actor_profile_id: "manager-1",
+        created_at: "2026-12-16T12:00:00Z"
+      }],
+      hasTradeIn: false
+    });
+    const byCode = new Map(checklist!.items.map((item) => [item.code, item]));
+    expect(byCode.get("conozca_cliente")?.exceptions).toHaveLength(1);
+    expect(byCode.get("contrato_venta_vehiculo")?.exceptions).toEqual([]);
+    expect(byCode.get("cuadre_operacion")?.exceptions).toEqual([]);
+    expect(byCode.get("conduce_vehiculo")?.exceptions).toEqual([]);
+    expect(pendingByStage([checklist!]).before_confirm).toEqual([]);
+    expect(pendingByStage([checklist!]).before_invoice).toEqual(["Contrato de venta de vehículo", "Cuadre de operación"]);
+  });
+
   it("prefiere la revisión de la versión actual sobre una versión anterior aprobada", () => {
     const checklists = buildOrderChecklists({
       modalities: ["bank"],

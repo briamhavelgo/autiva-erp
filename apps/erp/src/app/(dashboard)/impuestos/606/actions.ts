@@ -11,7 +11,8 @@ import { isValidDgiiNcf } from "@/lib/dgii-606";
 import { manualSupplierDocumentNcfError } from "@/lib/manual-supplier-document";
 import { resolvePaymentTerms } from "@/lib/expense-invoices";
 import { supplierDocumentKind, supplierNoteFormError } from "@/lib/supplier-credit-note";
-import { QUICK_PAYMENT_METHODS, resolvePaymentSource, supplierPaymentErrorMessage } from "@/lib/supplier-payment";
+import { CHECK_NUMBER_REQUIRED_MESSAGE, QUICK_PAYMENT_METHODS, resolvePaymentSource, supplierPaymentErrorMessage } from "@/lib/supplier-payment";
+import { isLooseUuid } from "@/lib/loose-uuid";
 import type { ActionResult } from "@/lib/use-toast-action";
 import { z } from "zod";
 
@@ -187,7 +188,8 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
     if (document.purchase_order_id) return { error: "Las compras de vehículos con orden de compra se registran desde Impuestos → 606" };
     if (!document.supplier_id) return { error: "Elige o crea el proveedor: sin él no se puede pagar la factura" };
     const accountId = nullableUuid(formText(formData, "expense_account_id"));
-    if (!accountId || !z.string().uuid().safeParse(accountId).success) return { error: "Elige la cuenta de gasto" };
+    // Forma de UUID sin exigir versión/variante RFC: el catálogo del seed usa UUIDs determinísticos (H-01 QA 2026-12-16).
+    if (!accountId || !isLooseUuid(accountId)) return { error: "Elige la cuenta de gasto" };
     const terms = isCreditNote
       ? { ok: true as const, paymentMode: null, dueDate: null }
       : resolvePaymentTerms(formText(formData, "payment_terms"), document.issue_date, formText(formData, "due_date"));
@@ -213,7 +215,9 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
         cashBoxId: nullableUuid(formText(formData, "pay_cash_box_id"))
       });
       if (!source.ok) return { error: source.error };
-      quickPayment = { form: kind.form, method: source.method, bankAccountId: source.bankAccountId, cashBoxId: source.cashBoxId, reference: formText(formData, "pay_reference") || null };
+      const payReference = formText(formData, "pay_reference") || null;
+      if (source.method === "check" && !payReference) return { error: CHECK_NUMBER_REQUIRED_MESSAGE };
+      quickPayment = { form: kind.form, method: source.method, bankAccountId: source.bankAccountId, cashBoxId: source.cashBoxId, reference: payReference };
     }
   }
 
@@ -304,7 +308,7 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
       p_reference: quickPayment.reference
     });
     if (paymentError) {
-      return { success: `Factura de gasto registrada, pero el pago falló: ${supplierPaymentErrorMessage(paymentError)}. Págala desde Por pagar.` };
+      return { success: `Factura de gasto registrada, pero el pago falló: ${supplierPaymentErrorMessage(paymentError, { checkNumber: quickPayment.method === "check" ? quickPayment.reference : null })}. Págala desde Por pagar.` };
     }
     await logAudit({ action: "create", entity: "supplier_payable_payment", entityId: paymentId, meta: { payable_id: payable.id, document_id: id, amount: Number(payable.amount), method: quickPayment.method, from: "expense_cash" }, dealerId });
     return { success: "Factura de gasto registrada y pagada" };
@@ -326,7 +330,6 @@ export const voidSupplierTaxDocumentAction = withPermission("ncf", async (formDa
     p_reason: reason
   });
   if (error) return { error: error.message };
-  await logAudit({ action: "status_change", entity: "supplier_tax_document", entityId: id, meta: { record_status: "voided", reason }, dealerId });
   revalidatePath("/impuestos/606");
   return { success: "Registro fiscal anulado; se conserva para auditoría" };
 });

@@ -3,7 +3,7 @@
 import { useActionState, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Check, CheckCircle2, Clock, Download, FilePlus2, FileText, RefreshCw, Save, Upload, X } from "lucide-react";
-import { Badge, Button, Checkbox, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
+import { Badge, Button, Checkbox, HelpTooltip, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import {
   COMPLIANCE_STATUS_LABELS,
   FULFILLMENT_LABELS,
@@ -69,6 +69,30 @@ interface ComplianceRow {
 }
 
 const STAGES: DocumentStage[] = ["before_confirm", "before_invoice", "before_delivery", "post_delivery"];
+
+const COMPLIANCE_STATUS_HELP: Record<string, string> = {
+  pending_generation: "Aún no se ha emitido el PDF con los datos del expediente.",
+  generated: "El PDF está emitido; falta firmarlo, adjuntar la copia firmada y aceptarla.",
+  pending_signature: "El PDF está emitido; falta firmar y adjuntar la copia firmada.",
+  signed_pending_review: "La copia firmada o la evidencia está pendiente de que alguien la acepte o la rechace.",
+  accepted: "Documento aprobado: ya cubre su requisito en la etapa correspondiente.",
+  rejected: "La copia fue rechazada; revisa el motivo y adjunta una nueva.",
+  outdated: "Cambiaron los datos del expediente después de emitir; regenera el PDF y vuelve a firmar.",
+  pending_evidence: "Falta adjuntar la evidencia externa que respalda este requisito."
+};
+
+const FULFILLMENT_HELP: Record<string, string> = {
+  generable: "El ERP genera el PDF con los datos del expediente. Después se firma, se adjunta la copia firmada y se acepta.",
+  pending_content: "Aún no hay plantilla oficial para generarlo; cuando exista el formato se adjunta la copia firmada o la evidencia.",
+  external_evidence: "Se respalda con un documento o comprobante externo: adjúntalo y acéptalo para darlo por recibido."
+};
+
+const STAGE_HELP: Record<DocumentStage, string> = {
+  before_confirm: "Documentos que deben estar aprobados (o con excepción vigente) antes de confirmar la orden.",
+  before_invoice: "Documentos que deben estar aprobados (o con excepción vigente) antes de emitir la factura con NCF.",
+  before_delivery: "Documentos que deben estar aprobados (o con excepción vigente) antes de autorizar la entrega del vehículo.",
+  post_delivery: "Trámites posteriores a la entrega; se pueden completar después y no bloquean la entrega."
+};
 
 function resolveComplianceStatus(
   doc: GlobalDocumentDefinition,
@@ -175,70 +199,98 @@ function DocumentRow({
             >
               {COMPLIANCE_STATUS_LABELS[status]}
             </Badge>
+            <HelpTooltip text={COMPLIANCE_STATUS_HELP[status] ?? "Estado del documento en el expediente."} />
             <Badge variant="outline" className="text-[10px]">
               {PROCESS_LABELS[doc.processCode]}
             </Badge>
             <Badge variant="outline" className="text-[10px]">
               {FULFILLMENT_LABELS[doc.fulfillmentMode]}
             </Badge>
+            <HelpTooltip text={FULFILLMENT_HELP[doc.fulfillmentMode] ?? "Forma en que se obtiene este documento."} />
           </div>
-          <p className="text-xs text-muted-foreground">
-            Firmantes: {doc.requiredSigners.join(", ")}
-            {doc.notes ? ` · ${doc.notes}` : ""}
+          <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+            <span>
+              Firmantes: {doc.requiredSigners.join(", ")}
+              {doc.notes ? ` · ${doc.notes}` : ""}
+            </span>
+            <HelpTooltip text="Personas que deben firmar el documento. La copia firmada se adjunta abajo y debe aceptarse para que el requisito cuente como recibido." />
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           {latestArtifact ? (
-            <Button asChild size="sm" variant="outline" className="h-7 px-2 text-xs">
-              <a
-                href={`/api/sales/${orderId}/documents/${doc.code}/pdf?artifact_id=${latestArtifact.id}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <Download className="mr-1 h-3.5 w-3.5" />
-                PDF v{latestArtifact.versionNo}
-              </a>
-            </Button>
+            <>
+              <Button asChild size="sm" variant="outline" className="h-7 px-2 text-xs">
+                <a
+                  href={`/api/sales/${orderId}/documents/${doc.code}/pdf?artifact_id=${latestArtifact.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <Download className="mr-1 h-3.5 w-3.5" />
+                  PDF v{latestArtifact.versionNo}
+                </a>
+              </Button>
+              <HelpTooltip text="Abre la última versión emitida del PDF. Para la copia firmada usa el formulario «Adjuntar documento firmado o evidencia externa»." />
+            </>
           ) : null}
 
           {canEdit && doc.fulfillmentMode === "generable" ? (
             missingProtected.length > 0 ? (
-              <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled>
-                Faltan datos ERP ({missingProtected.length})
-              </Button>
+              <>
+                <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled>
+                  Faltan datos ERP ({missingProtected.length})
+                </Button>
+                <HelpTooltip text="Faltan datos obligatorios en el ERP para emitir este PDF. La franja amarilla de abajo indica cada campo y la ficha donde se completa; después vuelve a cargar la orden." />
+              </>
             ) : unresolvedManual.length > 0 ? (
-              <Button
-                type="button"
-                size="sm"
-                variant={showMissingForm ? "default" : "outline"}
-                className="h-7 px-2 text-xs"
-                onClick={() => setShowMissingForm((prev) => !prev)}
-              >
-                <FilePlus2 className="mr-1 h-3.5 w-3.5" />
-                Completar ({unresolvedManual.length}) y emitir
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={showMissingForm ? "default" : "outline"}
+                  className="h-7 px-2 text-xs"
+                  onClick={() => setShowMissingForm((prev) => !prev)}
+                >
+                  <FilePlus2 className="mr-1 h-3.5 w-3.5" />
+                  Completar ({unresolvedManual.length}) y emitir
+                </Button>
+                <HelpTooltip text="Faltan datos complementarios que sí puedes capturar aquí mismo. Complétalos para habilitar la emisión del PDF." />
+              </>
             ) : (
-              <Button
-                type="button"
-                size="sm"
-                variant={isStale ? "default" : "outline"}
-                className="h-7 px-2 text-xs"
-                disabled={generating}
-                onClick={handleGeneratePdf}
-              >
-                {isStale ? <RefreshCw className="mr-1 h-3.5 w-3.5" /> : <FileText className="mr-1 h-3.5 w-3.5" />}
-                {generating ? "Emitiendo..." : latestArtifact ? (isStale ? "Regenerar PDF" : "Nueva versión") : "Emitir PDF"}
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={isStale ? "default" : "outline"}
+                  className="h-7 px-2 text-xs"
+                  disabled={generating}
+                  onClick={handleGeneratePdf}
+                >
+                  {isStale ? <RefreshCw className="mr-1 h-3.5 w-3.5" /> : <FileText className="mr-1 h-3.5 w-3.5" />}
+                  {generating ? "Emitiendo..." : latestArtifact ? (isStale ? "Regenerar PDF" : "Nueva versión") : "Emitir PDF"}
+                </Button>
+                <HelpTooltip
+                  text={
+                    latestArtifact
+                      ? isStale
+                        ? "Vuelve a emitir el PDF con los datos actualizados; la versión anterior queda en el historial."
+                        : "Emite una nueva versión del PDF con los datos actuales del expediente."
+                      : "Genera el PDF con los datos del expediente para firmarlo y adjuntar la copia firmada."
+                  }
+                />
+              </>
             )
           ) : null}
         </div>
       </div>
 
       {missingProtected.length > 0 ? (
-        <div className="rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-900 dark:text-amber-200">
-          Completa en el ERP antes de emitir:{" "}
-          {missingProtected.map((k) => `${getVariableLabel(k)} (${MISSING_VARIABLE_GUIDANCE[k] ?? "Registro ERP"})`).join(" · ")}
+        <div className="flex flex-wrap items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-900 dark:text-amber-200">
+          <span>
+            Completa en el ERP antes de emitir:{" "}
+            {missingProtected.map((k) => `${getVariableLabel(k)} (${MISSING_VARIABLE_GUIDANCE[k] ?? "Registro ERP"})`).join(" · ")}
+          </span>
+          <HelpTooltip text="Cada dato indica el campo y la ficha del ERP donde se completa (cliente, vehículo, vendedor o configuración). Al guardarlo, vuelve a cargar la orden para emitir el PDF." />
         </div>
       ) : null}
 
@@ -246,6 +298,7 @@ function DocumentRow({
         <div className="flex items-center gap-2 rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-900 dark:text-amber-200">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           <span>Los datos relevantes de este documento cambiaron tras emitir v{latestArtifact?.versionNo}. Regenera y vuelve a firmar si aplica.</span>
+          <HelpTooltip text="Un documento desactualizado no cuenta como aprobado. Regenera el PDF, firma la nueva versión y adjúntala al expediente." />
         </div>
       ) : null}
 
@@ -263,8 +316,11 @@ function DocumentRow({
 
       {showMissingForm && missingManual.length > 0 ? (
         <div className="rounded-md bg-muted/40 p-2.5 space-y-2 border">
-          <p className="text-xs font-medium">
-            Completa únicamente los datos complementarios permitidos para emitir <strong>{doc.name}</strong>:
+          <p className="flex flex-wrap items-center gap-1 text-xs font-medium">
+            <span>
+              Completa únicamente los datos complementarios permitidos para emitir <strong>{doc.name}</strong>:
+            </span>
+            <HelpTooltip text="Estos datos complementarios solo se usan para emitir este PDF; no modifican las fichas del cliente ni del vehículo." />
           </p>
           <div className="grid gap-2 sm:grid-cols-2">
             {missingManual.map((key) => (
@@ -297,7 +353,10 @@ function DocumentRow({
       {attachedDocs.length > 0 ? (
         <div className="space-y-1.5 pt-1">
           <div className="flex flex-wrap items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400">
-            <span className="font-medium">Adjuntos en expediente:</span>
+            <span className="inline-flex items-center gap-1 font-medium">
+              Adjuntos en expediente:
+              <HelpTooltip text="Copias firmadas y evidencias subidas para este documento. Solo las aceptadas cuentan como recibidas; las pendientes necesitan revisión." />
+            </span>
             {attachedDocs.map((d) => (
               <a key={d.id} href={`/api/documents/${d.id}`} target="_blank" rel="noreferrer" className="underline underline-offset-2">
                 {d.name} ({d.review_status === "accepted" ? "aceptado" : d.review_status === "rejected" ? "rechazado" : d.review_status === "superseded" ? "sustituido" : "pendiente revisión"})
@@ -306,7 +365,7 @@ function DocumentRow({
           </div>
           {canEdit && latestAttachment && latestAttachment.review_status === "pending_review" ? (
             <div className="flex flex-wrap items-center gap-2 rounded border bg-muted/20 p-2">
-              <form action={reviewAction} className="inline-flex">
+              <form action={reviewAction} className="inline-flex items-center gap-1">
                 <input type="hidden" name="order_id" value={orderId} />
                 <input type="hidden" name="document_code" value={doc.code} />
                 <input type="hidden" name="document_id" value={latestAttachment.id} />
@@ -315,6 +374,7 @@ function DocumentRow({
                   <Check className="mr-1 h-3.5 w-3.5 text-emerald-600" />
                   Aceptar firma / copia
                 </Button>
+                <HelpTooltip text="Acepta la copia o evidencia si es correcta. Al aceptarla, el documento cuenta como aprobado para su etapa." />
               </form>
               <form action={reviewAction} className="flex flex-wrap items-center gap-1.5">
                 <input type="hidden" name="order_id" value={orderId} />
@@ -332,6 +392,7 @@ function DocumentRow({
                   <X className="mr-1 h-3.5 w-3.5" />
                   Rechazar
                 </Button>
+                <HelpTooltip text="Rechaza la copia indicando el motivo; el equipo deberá corregirla y subir una nueva." />
               </form>
               {reviewState.error ? <span className="text-xs text-destructive">{reviewState.error}</span> : null}
             </div>
@@ -459,7 +520,10 @@ export function SaleDocumentsPanel({
   return (
     <div className="space-y-5">
       <div className="space-y-3">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Checklist documental</p>
+        <div className="flex items-center gap-1.5">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Checklist documental</p>
+          <HelpTooltip text="Requisitos documentales que aplican a la venta según su modalidad y la política activa. Cada documento indica la etapa que bloquea y su estado; si no se puede obtener, un dueño, administrador o gerente puede autorizar una excepción con motivo." />
+        </div>
         {exceptionReadError ? (
           <div role="status" className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
             No se pudieron consultar las excepciones vigentes; vuelve a cargar la ficha para verificar su alcance.
@@ -474,7 +538,10 @@ export function SaleDocumentsPanel({
         ) : null}
         {blockingNow.length > 0 ? (
           <div role="status" className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-xs">
-            <p className="font-medium">Documentos que bloquean este paso</p>
+            <p className="flex items-center gap-1 font-medium">
+              Documentos que bloquean este paso
+              <HelpTooltip text="Documentos y evidencias de la etapa actual que aún no están aprobados ni tienen excepción vigente. Mientras queden pendientes no se puede confirmar, facturar o entregar, según corresponda." />
+            </p>
             <ul className="mt-1 space-y-1">
               {blockingNow.map((stage) => (
                 <li key={stage}><span className="font-medium">{STAGE_LABELS[stage]}:</span> {(pendingStages[stage] ?? []).join(" · ")}</li>
@@ -484,7 +551,10 @@ export function SaleDocumentsPanel({
         ) : null}
         {pendingLater.length > 0 ? (
           <div role="status" className="rounded-lg border p-3 text-xs text-muted-foreground">
-            <p className="font-medium">Se pedirán en otras etapas (no bloquean este paso)</p>
+            <p className="flex items-center gap-1 font-medium">
+              Se pedirán en otras etapas (no bloquean este paso)
+              <HelpTooltip text="Requisitos de etapas posteriores. Puedes adelantarlos, pero no impiden avanzar en la etapa actual." />
+            </p>
             <ul className="mt-1 space-y-1">
               {pendingLater.map((stage) => (
                 <li key={stage}><span className="font-medium">{STAGE_LABELS[stage]}:</span> {(pendingStages[stage] ?? []).join(" · ")}</li>
@@ -496,13 +566,22 @@ export function SaleDocumentsPanel({
           <section key={checklist.modality} aria-label={checklist.label} className="rounded-lg border p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-medium">{checklist.label}</p>
-              <p className="text-xs text-muted-foreground">
+              <p className="flex items-center gap-1 text-xs text-muted-foreground">
                 {checklist.source === "policy"
                   ? `Política activa v${checklist.policyVersion}`
                   : checklist.source === "catalog"
                     ? "Vista D2 y gates activos del catálogo"
                     : "Vista previa; no bloquea"}
                 {" · "}{canReadDocuments ? `${checklist.received} de ${checklist.items.length} recibidos` : `${checklist.items.length} requeridos`}
+                <HelpTooltip
+                  text={
+                    checklist.source === "policy"
+                      ? "La política documental activa define qué documentos exige esta modalidad en cada etapa. Solo los aprobados o con excepción vigente permiten avanzar; los pendientes de revisión no cuentan como recibidos."
+                      : checklist.source === "catalog"
+                        ? "Vista de la lista D2 con los gates activos del catálogo. No hay una política activa publicada para esta modalidad."
+                        : "Vista previa de la lista D2 sin política activa: es informativa y no bloquea las etapas."
+                  }
+                />
               </p>
             </div>
             <ul className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
@@ -527,11 +606,14 @@ export function SaleDocumentsPanel({
                   </span>
                   </div>
                   {canManageExceptions ? item.exceptions.map((exception) => (
-                    <p key={exception.id} className="rounded bg-muted p-2 text-xs">
-                      Excepción vigente para {STAGE_LABELS[exception.stage]}: {exception.reason}
-                      {" · Autorizada por perfil "}{exception.actorProfileId}
-                      {" · "}<time dateTime={exception.createdAt}>{fmtDate(exception.createdAt)}</time>
-                    </p>
+                    <div key={exception.id} className="flex flex-wrap items-center gap-1 rounded bg-muted p-2 text-xs">
+                      <span>
+                        Excepción vigente para {STAGE_LABELS[exception.stage]}: {exception.reason}
+                        {" · Autorizada por perfil "}{exception.actorProfileId}
+                        {" · "}<time dateTime={exception.createdAt}>{fmtDate(exception.createdAt)}</time>
+                      </span>
+                      <HelpTooltip text="Esta excepción reemplaza el requisito únicamente para este documento y la etapa indicada; queda registrada con motivo, autor y fecha." />
+                    </div>
                   )) : null}
                   {canManageExceptions && item.reviewStatus !== "accepted" && exceptionStagesFor(item.stages, activeStage)
                     .filter((stage) => !item.exceptions.some((exception) => exception.stage === stage))
@@ -542,8 +624,9 @@ export function SaleDocumentsPanel({
                           <input type="hidden" name="order_id" value={orderId} />
                           <input type="hidden" name="stage" value={stage} />
                           <input type="hidden" name="document_code" value={item.code} />
-                          <label htmlFor={reasonId} className="block font-medium">
-                            Motivo de excepción para {STAGE_LABELS[stage].toLowerCase()} (obligatorio)
+                          <label htmlFor={reasonId} className="flex flex-wrap items-center gap-1 font-medium">
+                            <span>Motivo de excepción para {STAGE_LABELS[stage].toLowerCase()} (obligatorio)</span>
+                            <HelpTooltip text="Explica por qué no se puede obtener o emitir el documento. La excepción solo cubre este documento en la etapa activa y queda registrada con tu usuario y la fecha." />
                           </label>
                           <textarea
                             id={reasonId}
@@ -554,9 +637,12 @@ export function SaleDocumentsPanel({
                             rows={2}
                             className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                           />
-                          <Button type="submit" size="sm" disabled={exceptionPending}>
-                            {exceptionPending ? "Guardando…" : "Autorizar excepción"}
-                          </Button>
+                          <div className="flex items-center gap-1.5">
+                            <Button type="submit" size="sm" disabled={exceptionPending}>
+                              {exceptionPending ? "Guardando…" : "Autorizar excepción"}
+                            </Button>
+                            <HelpTooltip text="Autoriza la excepción con el motivo escrito arriba. Solo dueño, administrador o gerente pueden hacerlo." />
+                          </div>
                         </form>
                       );
                     })}
@@ -570,66 +656,87 @@ export function SaleDocumentsPanel({
       <div className="rounded-lg border bg-muted/20 p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="font-medium text-sm">Reglas del expediente por proceso y modalidades combinadas</p>
-            <p className="text-xs text-muted-foreground">
-              Procedencia del vehículo: <strong>{ctx.vehicleSource}</strong> · Pago:{" "}
-              <strong>{ctx.paymentMode === "cash" ? "Contado" : ctx.paymentMode === "internal_financing" ? "Financiamiento interno" : "Banco / Financiera"}</strong>
-              {ctx.hasInternalAdditional ? " + Completivo interno" : ""} · Flujo:{" "}
-              <strong>{ctx.process === "recovery" ? "Recuperación por incumplimiento" : "Venta normal"}</strong>
+            <p className="flex items-center gap-1 font-medium text-sm">
+              Reglas del expediente por proceso y modalidades combinadas
+              <HelpTooltip text="Configuración de la venta que determina qué documentos aplican: flujo, procedencia del vehículo, forma de pago y supuestos especiales (descuento, cheque o comisión bancaria, matrícula o traspaso pendiente)." />
+            </p>
+            <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+              <span>
+                Procedencia del vehículo: <strong>{ctx.vehicleSource}</strong> · Pago:{" "}
+                <strong>{ctx.paymentMode === "cash" ? "Contado" : ctx.paymentMode === "internal_financing" ? "Financiamiento interno" : "Banco / Financiera"}</strong>
+                {ctx.hasInternalAdditional ? " + Completivo interno" : ""} · Flujo:{" "}
+                <strong>{ctx.process === "recovery" ? "Recuperación por incumplimiento" : "Venta normal"}</strong>
+              </span>
+              <HelpTooltip text="La procedencia del vehículo, la forma de pago y el flujo se combinan para resolver la modalidad documental y los requisitos aplicables." />
             </p>
           </div>
           {canEdit ? (
             <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant={ctx.process === "sale" ? "default" : "outline"}
-                className="h-7 px-2.5 text-xs"
-                disabled={ctxPending}
-                onClick={() => submitPersistedContext({ ...ctx, process: "sale" })}
-              >
-                Flujo venta
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={ctx.process === "recovery" ? "destructive" : "outline"}
-                className="h-7 px-2.5 text-xs"
-                disabled={ctxPending}
-                onClick={() => submitPersistedContext({ ...ctx, process: "recovery" })}
-              >
-                Flujo recuperación
-              </Button>
+              <span className="inline-flex items-center gap-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={ctx.process === "sale" ? "default" : "outline"}
+                  className="h-7 px-2.5 text-xs"
+                  disabled={ctxPending}
+                  onClick={() => submitPersistedContext({ ...ctx, process: "sale" })}
+                >
+                  Flujo venta
+                </Button>
+                <HelpTooltip text="Flujo normal de venta de vehículo. Aplica los documentos estándar según el pago y la procedencia del vehículo." />
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={ctx.process === "recovery" ? "destructive" : "outline"}
+                  className="h-7 px-2.5 text-xs"
+                  disabled={ctxPending}
+                  onClick={() => submitPersistedContext({ ...ctx, process: "recovery" })}
+                >
+                  Flujo recuperación
+                </Button>
+                <HelpTooltip text="Flujo de recuperación por incumplimiento del deudor. Activa documentos específicos de recuperación; no es una venta normal." />
+              </span>
             </div>
           ) : null}
         </div>
 
         {ctx.process === "sale" ? (
           <div className="flex flex-wrap items-center gap-4 text-xs">
-            <label className="flex items-center gap-1.5">
-              <Checkbox
-                checked={Boolean(ctx.hasDiscount)}
-                disabled={!canEdit || ctxPending}
-                onCheckedChange={(v) => submitPersistedContext({ ...ctx, hasDiscount: Boolean(v) })}
-              />
-              Descuento acordado
-            </label>
-            <label className="flex items-center gap-1.5">
-              <Checkbox
-                checked={Boolean(ctx.hasBankCheckOrCommission)}
-                disabled={!canEdit || ctxPending}
-                onCheckedChange={(v) => submitPersistedContext({ ...ctx, hasBankCheckOrCommission: Boolean(v) })}
-              />
-              Cheque / comisión banco
-            </label>
-            <label className="flex items-center gap-1.5">
-              <Checkbox
-                checked={Boolean(ctx.hasPendingRegistration)}
-                disabled={!canEdit || ctxPending}
-                onCheckedChange={(v) => submitPersistedContext({ ...ctx, hasPendingRegistration: Boolean(v) })}
-              />
-              Matrícula / traspaso pendiente
-            </label>
+            <span className="inline-flex items-center gap-1">
+              <label className="flex items-center gap-1.5">
+                <Checkbox
+                  checked={Boolean(ctx.hasDiscount)}
+                  disabled={!canEdit || ctxPending}
+                  onCheckedChange={(v) => submitPersistedContext({ ...ctx, hasDiscount: Boolean(v) })}
+                />
+                Descuento acordado
+              </label>
+              <HelpTooltip text="Marca si el precio incluye un descuento acordado; activa el reconocimiento de descuento en la etapa Facturar." />
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <label className="flex items-center gap-1.5">
+                <Checkbox
+                  checked={Boolean(ctx.hasBankCheckOrCommission)}
+                  disabled={!canEdit || ctxPending}
+                  onCheckedChange={(v) => submitPersistedContext({ ...ctx, hasBankCheckOrCommission: Boolean(v) })}
+                />
+                Cheque / comisión banco
+              </label>
+              <HelpTooltip text="Marca si la operación bancaria incluye cheque o comisión del banco; activa autorizaciones y cartas adicionales." />
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <label className="flex items-center gap-1.5">
+                <Checkbox
+                  checked={Boolean(ctx.hasPendingRegistration)}
+                  disabled={!canEdit || ctxPending}
+                  onCheckedChange={(v) => submitPersistedContext({ ...ctx, hasPendingRegistration: Boolean(v) })}
+                />
+                Matrícula / traspaso pendiente
+              </label>
+              <HelpTooltip text="Marca si la matrícula o el traspaso quedan pendientes; activa documentos y evidencias de matrícula/traspaso." />
+            </span>
             {ctxPending ? (
               <span className="inline-flex items-center gap-1 text-muted-foreground">
                 <Save className="h-3 w-3" /> Guardando contexto...
@@ -641,17 +748,20 @@ export function SaleDocumentsPanel({
 
         {activeStage && ctx.process === "sale" ? (
           <div className="rounded border bg-background px-3 py-2 text-xs">
-            {missingDocNames.length === 0 ? (
-              <span className="text-emerald-700 dark:text-emerald-400 font-medium">
-                Etapa actual ({STAGE_LABELS[activeStage]}): todos los documentos requeridos cumplen generación, firma y revisión.
-              </span>
-            ) : (
-              <span className="text-amber-800 dark:text-amber-300">
-                Faltan <strong>{missingDocNames.length}</strong> requisito(s) por completar/aprobar en{" "}
-                <strong>{STAGE_LABELS[activeStage]}</strong>:{" "}
-                {missingDocNames.join(", ")}.
-              </span>
-            )}
+            <div className="flex items-start gap-1">
+              {missingDocNames.length === 0 ? (
+                <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                  Etapa actual ({STAGE_LABELS[activeStage]}): todos los documentos requeridos cumplen generación, firma y revisión.
+                </span>
+              ) : (
+                <span className="text-amber-800 dark:text-amber-300">
+                  Faltan <strong>{missingDocNames.length}</strong> requisito(s) por completar/aprobar en{" "}
+                  <strong>{STAGE_LABELS[activeStage]}</strong>:{" "}
+                  {missingDocNames.join(", ")}.
+                </span>
+              )}
+              <HelpTooltip text="Resumen de la etapa documental activa según el estado de la orden. Para avanzar, todos los requisitos deben estar aprobados o con excepción vigente." />
+            </div>
           </div>
         ) : null}
       </div>
@@ -663,8 +773,9 @@ export function SaleDocumentsPanel({
           if (docsInStage.length === 0) return null;
           return (
             <div key={stage} className="space-y-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 {STAGE_LABELS[stage]} ({docsInStage.length})
+                <HelpTooltip text={STAGE_HELP[stage]} />
               </h3>
               <div className="space-y-2">
                 {docsInStage.map((doc) => {
@@ -698,8 +809,9 @@ export function SaleDocumentsPanel({
       {/* Evidencias externas del expediente */}
       {applicableEvidences.length > 0 ? (
         <div className="rounded-lg border border-dashed p-3 space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Evidencias externas y trámites requeridos en el expediente
+            <HelpTooltip text="Requisitos que no genera el ERP: se respaldan con un comprobante o documento externo (cartas bancarias, comprobantes de depósito, placas, etc.). Se adjuntan y aceptan igual que los documentos." />
           </p>
           <div className="space-y-2">
             {applicableEvidences.map((ev) => {
@@ -747,7 +859,10 @@ export function SaleDocumentsPanel({
         <form action={action} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_auto]">
           <input type="hidden" name="order_id" value={orderId} />
           <div className="space-y-1.5">
-            <Label htmlFor="sale-document-code" className="text-xs">Adjuntar documento firmado o evidencia externa</Label>
+            <div className="flex items-center gap-1">
+              <Label htmlFor="sale-document-code" className="text-xs">Adjuntar documento firmado o evidencia externa</Label>
+              <HelpTooltip text="Sube la copia firmada de un documento generado por el ERP o una evidencia externa. Elige el requisito al que pertenece; después acéptala en la lista del expediente." />
+            </div>
             <Select
               name="sale_document_code"
               value={selectedCode}
@@ -768,7 +883,10 @@ export function SaleDocumentsPanel({
           </div>
           {requiresExplicitArtifact ? (
             <div className="space-y-1.5">
-              <Label htmlFor="sale-document-artifact" className="text-xs">Emisión generada que se firmó</Label>
+              <div className="flex items-center gap-1">
+                <Label htmlFor="sale-document-artifact" className="text-xs">Emisión generada que se firmó</Label>
+                <HelpTooltip text="Selecciona la versión del PDF emitido por el ERP que se imprimió y firmó. Es obligatorio para vincular la copia firmada a su emisión." />
+              </div>
               {selectedDocArtifacts.length > 0 ? (
                 <Select name="artifact_id" value={selectedArtifactId} onValueChange={setSelectedArtifactId} required>
                   <SelectTrigger id="sale-document-artifact"><SelectValue placeholder="Selecciona la versión emitida" /></SelectTrigger>
@@ -788,11 +906,17 @@ export function SaleDocumentsPanel({
             </div>
           ) : null}
           <div className="space-y-1.5">
-            <Label htmlFor="sale-document-title" className="text-xs">Título (opcional)</Label>
+            <div className="flex items-center gap-1">
+              <Label htmlFor="sale-document-title" className="text-xs">Título (opcional)</Label>
+              <HelpTooltip text="Nombre visible del archivo en el expediente; si lo dejas vacío se usa el nombre original." />
+            </div>
             <Input id="sale-document-title" name="title" placeholder="Contrato firmado / Evidencia" />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="sale-document-file" className="text-xs">Archivo (.pdf, imagen, .docx)</Label>
+            <div className="flex items-center gap-1">
+              <Label htmlFor="sale-document-file" className="text-xs">Archivo (.pdf, imagen, .docx)</Label>
+              <HelpTooltip text="Formatos permitidos: PDF, imágenes o DOCX. El archivo queda pendiente de revisión hasta que se acepte." />
+            </div>
             <Input id="sale-document-file" name="file" type="file" required />
           </div>
           <div className="flex items-end">

@@ -6,6 +6,7 @@ import {
   type TemplateFamily
 } from "./document-process-rules";
 import { SALE_DOCUMENT_LABELS } from "./sale-document-requirements";
+import { KYC_FORM_VARIABLE_KEYS, KYC_FORM_VARIABLE_LABELS, buildKycFormVariables } from "./kyc-form-variables";
 
 export interface TemplateAssignmentOption {
   code: string;
@@ -17,7 +18,7 @@ export interface TemplateAssignmentOption {
   defaultModality: string;
 }
 
-export type VariableCategory = "venta" | "cliente" | "vehiculo" | "dealer" | "financiera_notario";
+export type VariableCategory = "venta" | "cliente" | "vehiculo" | "dealer" | "financiera_notario" | "ficha_kyc";
 
 export interface TemplateVariableDef {
   key: string;
@@ -31,7 +32,8 @@ export const VARIABLE_CATEGORY_LABELS: Record<VariableCategory, string> = {
   cliente: "Cliente / Deudor",
   vehiculo: "Vehículo",
   dealer: "Dealer / Emisor",
-  financiera_notario: "Financiera / Notario"
+  financiera_notario: "Financiera / Notario",
+  ficha_kyc: "Ficha Conozca su Cliente"
 };
 
 export const PHASE_LABELS: Record<string, string> = {
@@ -125,7 +127,15 @@ export const TEMPLATE_VARIABLE_CATALOG: TemplateVariableDef[] = [
   { key: "issue_date", label: "Fecha emisión", category: "financiera_notario", sampleValue: "2026-11-17" },
   { key: "issue_day", label: "Día emisión", category: "financiera_notario", sampleValue: "17" },
   { key: "issue_month", label: "Mes emisión", category: "financiera_notario", sampleValue: "noviembre" },
-  { key: "issue_year", label: "Año emisión", category: "financiera_notario", sampleValue: "2026" }
+  { key: "issue_year", label: "Año emisión", category: "financiera_notario", sampleValue: "2026" },
+
+  // Se llenan con la ficha del cliente; lo que no esté registrado sale como línea en blanco.
+  ...KYC_FORM_VARIABLE_KEYS.map((key) => ({
+    key,
+    label: KYC_FORM_VARIABLE_LABELS[key] ?? key,
+    category: "ficha_kyc" as const,
+    sampleValue: buildKycFormVariables(null)[key] ?? ""
+  }))
 ];
 
 export { FAMILY_LABELS, PROCESS_LABELS };

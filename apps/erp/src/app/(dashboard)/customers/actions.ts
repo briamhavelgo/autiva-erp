@@ -136,6 +136,28 @@ export const deleteCustomerAction = withPermission("customers", async (formData:
     .eq("dealer_id", dealerId);
   if (claimsError) return { error: "No se pudo validar las referencias del cliente" };
   if ((claimsCount ?? 0) > 0) return { error: "No se puede eliminar: el cliente tiene reclamaciones post-venta registradas" };
+  const { count: attachmentsCount, error: attachmentsError } = await supabase
+    .from("customer_attachments")
+    .select("id", { count: "exact", head: true })
+    .eq("customer_id", customerId)
+    .eq("dealer_id", dealerId);
+  if (attachmentsError) return { error: "No se pudo validar las referencias del cliente" };
+  if ((attachmentsCount ?? 0) > 0) return { error: "No se puede eliminar: el cliente tiene documentos adjuntos; retíralos primero" };
+  // La Norma 02-2018 de la DGII (art. 33) obliga a conservar el expediente de debida diligencia 10 años.
+  const { count: kycCount, error: kycError } = await supabase
+    .from("customer_kyc_profiles")
+    .select("id", { count: "exact", head: true })
+    .eq("customer_id", customerId)
+    .eq("dealer_id", dealerId);
+  if (kycError) return { error: "No se pudo validar las referencias del cliente" };
+  if ((kycCount ?? 0) > 0) return { error: "No se puede eliminar: el cliente tiene una ficha de Conozca su Cliente, que se conserva 10 años" };
+  const { count: relatedCount, error: relatedError } = await supabase
+    .from("customer_related_persons")
+    .select("id", { count: "exact", head: true })
+    .eq("customer_id", customerId)
+    .eq("dealer_id", dealerId);
+  if (relatedError) return { error: "No se pudo validar las referencias del cliente" };
+  if ((relatedCount ?? 0) > 0) return { error: "No se puede eliminar: el cliente tiene representantes o beneficiarios finales registrados" };
   const { error } = await supabase.from("customers").delete().eq("id", customerId).eq("dealer_id", dealerId);
   if (error) {
     if (error.code === "23503") return { error: "No se puede eliminar: el cliente tiene registros vinculados (facturas, cobros o reclamaciones)" };

@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { HelpLabel } from "@/components/help-label";
 import { NewSupplierDialog } from "@/components/new-supplier-dialog";
 import { useToastAction } from "@/lib/use-toast-action";
+import { submitFormInTransition } from "@/lib/form-submit";
 import { fmtMoney } from "@/lib/format";
 import { PAYMENT_TERMS } from "@/lib/expense-invoices";
 import { supplierProposal } from "@/lib/supplier-profile";
@@ -70,6 +71,14 @@ export function SupplierTaxDocumentForm({
 }) {
   const router = useRouter();
   const { state, submit, pending } = useToastAction(createSupplierTaxDocumentAction);
+  const [, startTransition] = useTransition();
+  // Se envía con onSubmit y no con <form action>: React 19 reinicia los campos no controlados al completar la acción
+  // y el usuario perdía proveedor, cuenta, fecha y montos cuando el servidor rechazaba el envío (H-05 QA 2026-12-16).
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const formData = new FormData(event.currentTarget, submitter instanceof HTMLElement ? submitter : null);
+    submitFormInTransition(event, formData, submit, startTransition);
+  };
   // Proveedor y sus datos fiscales son controlados para poder rellenarlos al crear un proveedor nuevo desde el diálogo.
   const [supplierId, setSupplierId] = useState(prefill?.supplierId ?? (expense ? "" : "__none"));
   const [supplierName, setSupplierName] = useState(prefill?.supplierName ?? "");
@@ -149,7 +158,7 @@ export function SupplierTaxDocumentForm({
           Precargado desde <b>{prefill.poNo}</b> · {prefill.vehicleLabel}. Revisa los importes contra la factura y adjunta el soporte del proveedor antes de guardar.
         </section>
       ) : null}
-      <form action={submit} className="space-y-8">
+      <form onSubmit={handleSubmit} className="space-y-8">
       {expense ? <input type="hidden" name="expense_mode" value="1" /> : null}
       {state.error ? <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{state.error}</p> : null}
       <section className="space-y-4 rounded-lg border p-4 sm:p-5">
@@ -370,8 +379,8 @@ export function SupplierTaxDocumentForm({
                         </Select>
                       </div>
                       <div className="grid gap-2 md:col-span-2">
-                        <HelpLabel htmlFor="pay-reference" help="Número del cheque o de la transferencia.">Nº de cheque o referencia</HelpLabel>
-                        <Input id="pay-reference" name="pay_reference" maxLength={80} autoComplete="off" />
+                        <HelpLabel htmlFor="pay-reference" help={payMethod === "check" ? "Número del cheque: obligatorio y único por cuenta bancaria." : "Número de la operación (opcional)."}>{payMethod === "check" ? "N.º de cheque *" : "Referencia"}</HelpLabel>
+                        <Input id="pay-reference" name="pay_reference" maxLength={80} autoComplete="off" required={payMethod === "check"} />
                       </div>
                     </>
                   )}

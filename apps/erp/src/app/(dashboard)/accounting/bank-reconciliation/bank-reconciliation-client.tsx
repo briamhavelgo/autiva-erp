@@ -74,7 +74,10 @@ export function BankReconciliationClient({
   month,
   exportFrom,
   exportTo,
+  cutoffDate = exportTo,
+  priorInTransit = [],
   summary,
+  differenceCents,
   page,
   totalPages,
   totalLines,
@@ -94,15 +97,21 @@ export function BankReconciliationClient({
   month: string;
   exportFrom: string;
   exportTo: string;
+  cutoffDate?: string;
+  priorInTransit?: Array<{ id: string; date: string; type: string; amount: number; note?: string | null; counterparty?: string | null }>;
   summary: {
+    openingBalanceCents: number;
     closingBookBalance: number;
     currentBookBalance: number;
     statementBalance: number | null;
     inTransit: number;
+    inTransitCents: number;
+    priorInTransitCents: number;
     reconciledCount: number;
     conflictCount: number;
     currency: string;
   };
+  differenceCents: number | null;
   page: number;
   totalPages: number;
   totalLines: number;
@@ -144,8 +153,20 @@ export function BankReconciliationClient({
   const reopenAction = useToastAction(reopenBankReconciliationAction);
   const [selectedLineIds, setSelectedLineIds] = useState<string[]>([]);
   const [selectedTxIds, setSelectedTxIds] = useState<string[]>([]);
+  const [filterMonth, setFilterMonth] = useState(month);
+  const [filterCutoff, setFilterCutoff] = useState(cutoffDate);
 
   const isClosed = reconciliation.status === "closed";
+  const [filterFrom, filterTo] = /^\d{4}-\d{2}$/.test(filterMonth)
+    ? [`${filterMonth}-01`, new Date(Date.UTC(Number(filterMonth.slice(0, 4)), Number(filterMonth.slice(5, 7)), 0)).toISOString().slice(0, 10)]
+    : [undefined, undefined];
+  const closingBalance = reconciliation.statementBalanceCents != null
+    ? reconciliation.statementBalanceCents / 100
+    : reconciliation.cutoffDate === cutoffDate
+      ? summary.statementBalance
+      : null;
+  const [closingCutoffDate, setClosingCutoffDate] = useState(reconciliation.cutoffDate);
+  const [statementBalance, setStatementBalance] = useState(closingBalance?.toFixed(2) ?? "");
   const pendingLines = lines.filter((l) => l.status === "unmatched");
   const selectedLinesCents = pendingLines
     .filter((l) => selectedLineIds.includes(l.id))
@@ -162,7 +183,7 @@ export function BankReconciliationClient({
   };
 
   const reportUrl = (format: "pdf" | "xlsx" | "csv") =>
-    `/api/accounting/bank-reconciliation/export?bank_account_id=${encodeURIComponent(selectedAccountId)}&month=${encodeURIComponent(month)}&format=${format}`;
+    `/api/accounting/bank-reconciliation/export?bank_account_id=${encodeURIComponent(selectedAccountId)}&month=${encodeURIComponent(month)}&cutoff_date=${encodeURIComponent(cutoffDate)}&format=${format}`;
   const movementsExportUrl = (format: "csv" | "xlsx") =>
     `/api/finance/movements/export?bank_account_id=${encodeURIComponent(selectedAccountId)}&from=${exportFrom}&to=${exportTo}&format=${format}`;
 
@@ -174,7 +195,7 @@ export function BankReconciliationClient({
           <Badge variant={isClosed ? "default" : "outline"}>{isClosed ? "Mes cerrado" : "Mes abierto"}</Badge>
         </CardHeader>
         <CardContent className="space-y-4">
-          <form method="get" action="/accounting/bank-reconciliation" className="grid gap-3 sm:grid-cols-6">
+          <form method="get" action="/accounting/bank-reconciliation" className="grid gap-3 sm:grid-cols-7">
             <div className="space-y-1 sm:col-span-2">
               <Label htmlFor="filter_bank_account_id">Cuenta bancaria</Label>
               <select id="filter_bank_account_id" name="bank_account_id" defaultValue={selectedAccountId}
@@ -182,7 +203,15 @@ export function BankReconciliationClient({
                 {accounts.map((account) => <option key={account.id} value={account.id}>{account.name} ({account.currency})</option>)}
               </select>
             </div>
-            <div className="space-y-1"><Label htmlFor="month">Mes</Label><Input id="month" name="month" type="month" defaultValue={month} /></div>
+            <div className="space-y-1"><Label htmlFor="month">Mes</Label><Input id="month" name="month" type="month" value={filterMonth} onChange={(event) => {
+              const nextMonth = event.target.value;
+              setFilterMonth(nextMonth);
+              const nextTo = /^\d{4}-\d{2}$/.test(nextMonth)
+                ? new Date(Date.UTC(Number(nextMonth.slice(0, 4)), Number(nextMonth.slice(5, 7)), 0)).toISOString().slice(0, 10)
+                : "";
+              setFilterCutoff(nextTo);
+            }} /></div>
+            <div className="space-y-1"><Label htmlFor="summary_cutoff_date">Fecha de corte del resumen</Label><Input id="summary_cutoff_date" name="cutoff_date" type="date" min={filterFrom} max={filterTo} value={filterCutoff} onChange={(event) => setFilterCutoff(event.target.value)} /></div>
             <div className="space-y-1"><Label htmlFor="days">Tolerancia días</Label><Input id="days" name="days" type="number" min={0} max={30} defaultValue={criteria.dayTolerance} /></div>
             <div className="space-y-1"><Label htmlFor="amount_tol">Tolerancia monto</Label><Input id="amount_tol" name="amount_tol" type="number" min={0} step="0.01" defaultValue={(criteria.amountToleranceCents / 100).toFixed(2)} /></div>
             <div className="flex flex-col justify-end gap-2">
@@ -212,11 +241,14 @@ export function BankReconciliationClient({
                   <input type="hidden" name="period_month" value={month} />
                   <div className="space-y-1">
                     <Label htmlFor="cutoff_date">Fecha de corte *</Label>
-                    <Input id="cutoff_date" name="cutoff_date" type="date" min={exportFrom} max={exportTo} defaultValue={reconciliation.cutoffDate} required className="h-8" />
+                     <Input id="cutoff_date" name="cutoff_date" type="date" min={exportFrom} max={exportTo} value={closingCutoffDate} onChange={(event) => {
+                       setClosingCutoffDate(event.target.value);
+                       setStatementBalance("");
+                     }} required className="h-8" />
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="statement_balance">Saldo según banco</Label>
-                    <Input id="statement_balance" name="statement_balance" type="number" step="0.01" defaultValue={reconciliation.statementBalanceCents != null ? (reconciliation.statementBalanceCents / 100).toFixed(2) : summary.statementBalance != null ? summary.statementBalance.toFixed(2) : ""} className="h-8 w-40" />
+                     <Input id="statement_balance" name="statement_balance" type="number" step="0.01" value={statementBalance} onChange={(event) => setStatementBalance(event.target.value)} className="h-8 w-40" />
                   </div>
                   <Button type="submit" size="sm" disabled={closeAction.pending}>Cerrar conciliación del mes</Button>
                 </form>
@@ -236,14 +268,29 @@ export function BankReconciliationClient({
         </CardContent>
       </Card>
 
-      <section aria-label="Resumen del mes" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Saldo al {exportTo}</p><p className="font-semibold">{fmtMoneyDecimal(summary.closingBookBalance, summary.currency)}</p></CardContent></Card>
+      <section aria-label="Resumen del mes" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">
+        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Saldo inicial</p><p className="font-semibold">{fmtMoneyDecimal(summary.openingBalanceCents / 100, summary.currency)}</p></CardContent></Card>
+        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Saldo al {cutoffDate}</p><p className="font-semibold">{fmtMoneyDecimal(summary.closingBookBalance, summary.currency)}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Saldo actual</p><p className="font-semibold">{fmtMoneyDecimal(summary.currentBookBalance, summary.currency)}</p></CardContent></Card>
-        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Según extracto</p><p className="font-semibold">{summary.statementBalance == null ? "—" : fmtMoneyDecimal(summary.statementBalance, summary.currency)}</p></CardContent></Card>
-        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">En tránsito</p><p className="font-semibold">{summary.inTransit}</p></CardContent></Card>
+        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Según extracto</p><p className="font-semibold">{summary.statementBalance == null ? "N/D" : fmtMoneyDecimal(summary.statementBalance, summary.currency)}</p></CardContent></Card>
+        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Diferencia (extracto − libros)</p><p className="font-semibold">{differenceCents == null ? "N/D" : `${differenceCents > 0 ? "+" : ""}${fmtMoneyDecimal(differenceCents / 100, summary.currency)}`}</p></CardContent></Card>
+        <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">En tránsito</p><p className="font-semibold">{fmtMoneyDecimal(summary.inTransitCents / 100, summary.currency)}</p><p className="text-xs text-muted-foreground">{summary.inTransit} sin vínculo en el mes{summary.priorInTransitCents !== 0 ? ` · meses anteriores ${fmtMoneyDecimal(summary.priorInTransitCents / 100, summary.currency)}` : ""}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Transacciones conciliadas</p><p className="font-semibold">{summary.reconciledCount}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">En conflicto</p><p className="font-semibold">{summary.conflictCount}</p></CardContent></Card>
       </section>
+
+      <Card>
+        <CardHeader><CardTitle>Tránsito anterior (estado vigente)</CardTitle></CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          {priorInTransit.length === 0 ? <p className="text-muted-foreground">No hay partidas anteriores pendientes al estado vigente.</p> : null}
+          {priorInTransit.map((transaction) => (
+            <div key={transaction.id} className="flex flex-wrap justify-between gap-2 border-b py-2 last:border-0">
+              <span>{transaction.date} · {transaction.counterparty ?? transaction.note ?? "Movimiento bancario"}</span>
+              <span className="font-mono">{fmtMoneyDecimal((transaction.type === "income" ? 1 : -1) * transaction.amount, summary.currency)}</span>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
 
       {conflictGroups.length > 0 ? (
         <Card>

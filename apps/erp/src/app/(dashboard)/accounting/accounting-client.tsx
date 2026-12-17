@@ -10,11 +10,10 @@ import { fmtDate, fmtMoney } from "@/lib/format";
 import { mergeCreatedNames } from "@/lib/quick-create";
 import { useToastAction } from "@/lib/use-toast-action";
 import { canEditModule } from "@/lib/permissions";
-import { isFinanceMovementSource } from "@/lib/journal-source";
+import { isFinanceMovementSource, isPettyCashSource, pettyCashReversalMessage } from "@/lib/journal-source";
 import { EVENT_SOURCE_LABELS, EVENT_TYPE_LABELS, eventSourceLabel, retryFailedEventsLabel } from "@/lib/accounting-recovery";
 import { rolesForEventType } from "@/lib/accounting-posting";
 import {
-  closeAccountingPeriodAction,
   cloneAccountingAccountAction,
   createAccountingAccountAction,
   createAccountingPeriodAction,
@@ -352,10 +351,14 @@ function EntryRow({ entry, today, accounts, reasons, canEdit }: { entry: Journal
         </form>
       ) : null}
       {canEdit && editing && entry.status === "draft" ? <JournalEntryForm accounts={accounts} reasons={reasons} entry={entry} today={today} onCancel={() => setEditing(false)} /> : null}
-      {canEdit && entry.status === "posted" && isFinanceMovementSource(entry.source_type) ? (
-        <p className="text-xs text-muted-foreground">Nace de un movimiento de Finanzas: para reversarlo, anula el movimiento (o la transferencia) en Finanzas.</p>
+      {canEdit && entry.status === "posted" && (isFinanceMovementSource(entry.source_type) || isPettyCashSource(entry.source_type)) ? (
+        <p className="text-xs text-muted-foreground">
+          {isFinanceMovementSource(entry.source_type)
+            ? "Nace de un movimiento de Finanzas: para reversarlo, anula el movimiento (o la transferencia) en Finanzas."
+            : pettyCashReversalMessage(entry.source_type)}
+        </p>
       ) : null}
-      {canEdit && entry.status === "posted" && !isFinanceMovementSource(entry.source_type) ? (
+      {canEdit && entry.status === "posted" && !isFinanceMovementSource(entry.source_type) && !isPettyCashSource(entry.source_type) ? (
         <form action={reverse.submit} className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="entry_id" value={entry.id} />
           <div className="space-y-1">
@@ -374,7 +377,6 @@ function EntryRow({ entry, today, accounts, reasons, canEdit }: { entry: Journal
 }
 
 function PeriodRow({ period, canEdit }: { period: { id: string; name: string; starts_on: string; ends_on: string; status: string }; canEdit: boolean }) {
-  const close = useToastAction(closeAccountingPeriodAction);
   const reopen = useToastAction(reopenAccountingPeriodAction);
   const isOpen = period.status === "open";
 
@@ -385,13 +387,17 @@ function PeriodRow({ period, canEdit }: { period: { id: string; name: string; st
         <Badge variant={isOpen ? "default" : "outline"}>{isOpen ? "Abierto" : "Cerrado"}</Badge>
       </div>
       {canEdit ? (
-        <form action={isOpen ? close.submit : reopen.submit} className="flex flex-wrap items-end gap-2">
-          <input type="hidden" name="period_id" value={period.id} />
-          <Input name="reason" className="h-8 max-w-sm" placeholder={isOpen ? "Motivo de cierre" : "Motivo de reapertura"} required />
-          <Button type="submit" size="sm" variant="outline" disabled={close.pending || reopen.pending}>
-            {isOpen ? "Cerrar período" : "Reabrir período"}
-          </Button>
-        </form>
+        isOpen ? (
+          <Link href="/accounting/periods#monthly-close" className="text-sm underline underline-offset-4">
+            Revisar requisitos de cierre
+          </Link>
+        ) : (
+          <form action={reopen.submit} className="flex flex-wrap items-end gap-2">
+            <input type="hidden" name="period_id" value={period.id} />
+            <Input name="reason" className="h-8 max-w-sm" placeholder="Motivo de reapertura" required />
+            <Button type="submit" size="sm" variant="outline" disabled={reopen.pending}>Reabrir período</Button>
+          </form>
+        )
       ) : null}
     </li>
   );
@@ -399,7 +405,8 @@ function PeriodRow({ period, canEdit }: { period: { id: string; name: string; st
 
 function EventRow({ event, canEdit }: { event: AccountingEvent; canEdit: boolean }) {
   const retry = useToastAction(retryAccountingEventAction);
-  const variant = event.status === "processed" ? "default" : event.status === "failed" ? "destructive" : "secondary";
+  const variant = event.status === "processed" ? "default" : event.status === "failed" ? "destructive" : event.status === "superseded" ? "outline" : "secondary";
+  const label = event.status === "processed" ? "Contabilizado" : event.status === "failed" ? "Fallido" : event.status === "superseded" ? "Reemplazado por factura" : "Pendiente";
   return (
     <li className="space-y-1 rounded-lg border p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -407,10 +414,10 @@ function EventRow({ event, canEdit }: { event: AccountingEvent; canEdit: boolean
           <p className="font-medium">{EVENT_TYPE_LABELS[event.event_type] ?? event.event_type} · {eventSourceLabel(event.source_type, EVENT_SOURCE_LABELS)}</p>
           <p className="font-mono text-xs text-muted-foreground">{event.source_id}</p>
         </div>
-        <Badge variant={variant}>{event.status === "processed" ? "Contabilizado" : event.status === "failed" ? "Fallido" : "Pendiente"}</Badge>
+        <Badge variant={variant}>{label}</Badge>
       </div>
       <p className="text-xs text-muted-foreground">Intentos: {event.attempts}</p>
-      {canEdit && event.status !== "processed" ? (
+      {canEdit && (event.status === "pending" || event.status === "failed") ? (
         <form action={retry.submit}>
           <input type="hidden" name="event_id" value={event.id} />
           <Button type="submit" size="sm" variant="outline" disabled={retry.pending}>Reintentar</Button>
@@ -538,7 +545,8 @@ const RECON_STATUS_LABELS: Record<string, { label: string; variant: "default" | 
   pending: { label: "Pendiente", variant: "secondary" },
   failed: { label: "Fallido", variant: "destructive" },
   amount_mismatch: { label: "Diferencia", variant: "destructive" },
-  missing: { label: "Sin asiento", variant: "outline" }
+  missing: { label: "Sin asiento", variant: "outline" },
+  superseded: { label: "Reemplazado por factura", variant: "outline" }
 };
 
 export function AccountingClient({

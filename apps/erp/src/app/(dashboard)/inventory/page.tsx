@@ -4,6 +4,7 @@ import { createSupabaseServerClient, type VehicleTrackingStage } from "@autiva/d
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { PageHeader } from "@/components/page-header";
 import { latestTrackingStage } from "@/lib/vehicle-tracking";
+import { exitDestinationLabel, exitResponsibleLabel, fetchOpenExits, isOpenExitOverdue } from "@/lib/vehicle-out";
 import { canViewModule } from "@/lib/permissions";
 import { InventoryTable } from "./inventory-table";
 export default async function InventoryPage(props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -16,9 +17,13 @@ export default async function InventoryPage(props: { searchParams: Promise<Recor
   const page = Number(searchParams?.page) || 1;
   const size = Number(searchParams?.size) || 10;
   const status = searchParams?.status ? String(searchParams.status) : null;
+  const onlyOut = searchParams?.fuera === "1";
   const query = searchParams?.q
     ? String(searchParams.q).replace(/[^\p{L}\p{N} -]/gu, "").trim() || null
     : null;
+
+  // «Fuera» = tiene un conduce abierto. Es un dato derivado: no cambia el estado ni la ubicación del vehículo.
+  const { byVehicle: openExits } = await fetchOpenExits(supabase, session.profile.dealer_id!);
 
   let queryBuilder = admin
     .from("vehicles")
@@ -33,6 +38,10 @@ export default async function InventoryPage(props: { searchParams: Promise<Recor
   }
   if (status) {
     queryBuilder = queryBuilder.eq("status", status as never);
+  }
+  if (onlyOut) {
+    // Sin vehículos fuera, un UUID nulo hace que la lista quede vacía en lugar de ignorar el filtro.
+    queryBuilder = queryBuilder.in("id", openExits.size ? [...openExits.keys()] : ["00000000-0000-0000-0000-000000000000"]);
   }
 
   const { data: vehicles, count } = await queryBuilder
@@ -52,15 +61,28 @@ export default async function InventoryPage(props: { searchParams: Promise<Recor
     ]);
   }
 
-  const rows = (vehicles ?? []).map((vehicle) => ({
-    ...vehicle,
-    stage: latestTrackingStage(stagesByVehicle.get(vehicle.id) ?? [])
-  }));
+  const rows = (vehicles ?? []).map((vehicle) => {
+    const exit = openExits.get(vehicle.id);
+    return {
+      ...vehicle,
+      stage: latestTrackingStage(stagesByVehicle.get(vehicle.id) ?? []),
+      outExit: exit
+        ? {
+          exitId: exit.id,
+          conduceNo: exit.conduce_no,
+          destination: exitDestinationLabel(exit),
+          responsible: exitResponsibleLabel(exit),
+          outAt: exit.out_at,
+          overdue: isOpenExitOverdue(exit)
+        }
+        : null
+    };
+  });
 
   return (
     <div>
       <PageHeader title="Inventario" description="Vehículos, ficha técnica, costos y trazabilidad" />
-      <InventoryTable data={rows as never} role={session.profile.role} totalCount={count ?? 0} status={status} />
+      <InventoryTable data={rows as never} role={session.profile.role} totalCount={count ?? 0} status={status} onlyOut={onlyOut} outCount={openExits.size} />
     </div>
   );
 }

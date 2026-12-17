@@ -2,6 +2,26 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+const hookState = vi.hoisted(() => ({ values: [] as unknown[], cursor: 0 }));
+vi.mock("react", async (importOriginal) => {
+  const react = await importOriginal<typeof import("react")>();
+  return {
+    ...react,
+    useState: <T,>(initial: T | (() => T)): [T, (value: T | ((current: T) => T)) => void] => {
+      const index = hookState.cursor++;
+      if (!(index in hookState.values)) {
+        hookState.values[index] = typeof initial === "function" ? (initial as () => T)() : initial;
+      }
+      return [
+        hookState.values[index] as T,
+        (value) => {
+          const current = hookState.values[index] as T;
+          hookState.values[index] = typeof value === "function" ? (value as (current: T) => T)(current) : value;
+        }
+      ];
+    }
+  };
+});
 vi.mock("@/lib/use-toast-action", () => ({
   useToastAction: () => ({ submit: vi.fn(), pending: false })
 }));
@@ -26,14 +46,18 @@ const props = {
   exportFrom: "2026-06-01",
   exportTo: "2026-06-30",
   summary: {
+    openingBalanceCents: 0,
     closingBookBalance: 0,
     currentBookBalance: 0,
     statementBalance: null,
     inTransit: 0,
+    inTransitCents: 0,
+    priorInTransitCents: 0,
     reconciledCount: 0,
     conflictCount: 1,
     currency: "DOP"
   },
+  differenceCents: null,
   page: 1,
   totalPages: 1,
   totalLines: 0,
@@ -90,6 +114,26 @@ describe("BankReconciliationClient importes (H-4)", () => {
     expect(html).toMatch(/1[.,]250[.,]75/);
     expect(html).not.toContain("RD$56<");
   });
+
+  it("muestra el saldo inicial y el monto en tránsito, no solo el conteo (#277)", () => {
+    const html = renderToStaticMarkup(createElement(BankReconciliationClient, {
+      ...props,
+      canEdit: true,
+      conflictGroups: [],
+      summary: {
+        ...props.summary,
+        openingBalanceCents: 2_330_000_00,
+        inTransit: 2,
+        inTransitCents: 325_000_00,
+        priorInTransitCents: -1_500_25
+      }
+    }));
+    expect(html).toContain("Saldo inicial");
+    expect(html).toMatch(/RD\$2[.,]330[.,]000[.,]00/);
+    expect(html).toMatch(/RD\$325[.,]000[.,]00/);
+    expect(html).toContain("2 sin vínculo en el mes");
+    expect(html).toContain("-RD$1,500.25");
+  });
 });
 
 describe("BankReconciliationClient write controls", () => {
@@ -133,5 +177,158 @@ describe("BankReconciliationClient write controls", () => {
     expect(html).not.toContain("Registrar crédito");
     expect(html).toContain("extracto.csv");
     expect(html).toContain("COMISION");
+  });
+});
+
+describe("BankReconciliationClient cutoff and prior transit", () => {
+  it("shows the selected summary cutoff and separates prior transit as current status", () => {
+    const html = renderToStaticMarkup(createElement(BankReconciliationClient, {
+      ...props,
+      canEdit: false,
+      conflictGroups: [],
+      cutoffDate: "2026-06-12",
+      priorInTransit: [{
+        id: "prior-1",
+        date: "2026-05-31",
+        type: "expense",
+        amount: 25,
+        counterparty: "Proveedor previo"
+      }]
+    }));
+
+    expect(html).toContain('id="summary_cutoff_date"');
+    expect(html).toContain('value="2026-06-12"');
+    expect(html).toContain("anterior (estado vigente)");
+    expect(html).toContain("Proveedor previo");
+    expect(html).toContain("2026-05-31");
+  });
+
+  it("updates the month bounds and cutoff without submitting or replacing other filter values", () => {
+    hookState.values = [];
+    hookState.cursor = 0;
+    let tree = BankReconciliationClient({ ...props, canEdit: false, conflictGroups: [] });
+    const find = (node: unknown, id: string): { props: Record<string, unknown> } | undefined => {
+      if (!node || typeof node !== "object") return;
+      const element = node as { props?: Record<string, unknown> };
+      if (element.props?.id === id) return element as { props: Record<string, unknown> };
+      const children = element.props?.children;
+      for (const child of Array.isArray(children) ? children : [children]) {
+        const found = find(child, id);
+        if (found) return found;
+      }
+    };
+
+    const monthInput = find(tree, "month")!;
+    (monthInput.props.onChange as (event: { target: { value: string } }) => void)({ target: { value: "2026-02" } });
+    hookState.cursor = 0;
+    tree = BankReconciliationClient({ ...props, canEdit: false, conflictGroups: [] });
+    const updatedMonthInput = find(tree, "month")!;
+    const cutoffInput = find(tree, "summary_cutoff_date")!;
+    expect(updatedMonthInput.props.value).toBe("2026-02");
+    expect(cutoffInput.props.min).toBe("2026-02-01");
+    expect(cutoffInput.props.max).toBe("2026-02-28");
+    expect(cutoffInput.props.value).toBe("2026-02-28");
+    expect(find(tree, "days")?.props.defaultValue).toBe(3);
+    expect(find(tree, "amount_tol")?.props.defaultValue).toBe("0.00");
+  });
+});
+
+describe("BankReconciliationClient closing balance", () => {
+  it("clears a prefetched balance when the closing date changes", () => {
+    hookState.values = [];
+    hookState.cursor = 0;
+    let tree = BankReconciliationClient({
+      ...props,
+      canEdit: true,
+      selectedAccountId: "acc-1",
+      cutoffDate: "2026-06-12",
+      summary: { ...props.summary, statementBalance: 987.65 },
+      reconciliation: { status: "open", cutoffDate: "2026-06-12", statementBalanceCents: null, reopenReason: null }
+    });
+    const find = (node: unknown, id: string): { props: Record<string, unknown> } | undefined => {
+      if (!node || typeof node !== "object") return;
+      const element = node as { props?: Record<string, unknown> };
+      if (element.props?.id === id) return element as { props: Record<string, unknown> };
+      const children = element.props?.children;
+      for (const child of Array.isArray(children) ? children : [children]) {
+        const found = find(child, id);
+        if (found) return found;
+      }
+    };
+
+    const prefetchedBalance = find(tree, "statement_balance")!;
+    expect(prefetchedBalance.props.value ?? prefetchedBalance.props.defaultValue).toBe("987.65");
+    (find(tree, "cutoff_date")?.props.onChange as (event: { target: { value: string } }) => void)({
+      target: { value: "2026-06-13" }
+    });
+    hookState.cursor = 0;
+    tree = BankReconciliationClient({
+      ...props,
+      canEdit: true,
+      selectedAccountId: "acc-1",
+      cutoffDate: "2026-06-12",
+      summary: { ...props.summary, statementBalance: 987.65 },
+      reconciliation: { status: "open", cutoffDate: "2026-06-12", statementBalanceCents: null, reopenReason: null }
+    });
+    const balanceInput = find(tree, "statement_balance")!;
+    expect(find(tree, "cutoff_date")?.props.value).toBe("2026-06-13");
+    expect(balanceInput.props.value).toBe("");
+    expect(balanceInput.props.required).not.toBe(true);
+  });
+
+  it("does not prefill a close balance from a different cutoff date", () => {
+    const html = renderToStaticMarkup(createElement(BankReconciliationClient, {
+      ...props,
+      canEdit: true,
+      conflictGroups: [],
+      selectedAccountId: "acc-1",
+      cutoffDate: "2026-06-12",
+      summary: { ...props.summary, statementBalance: 987.65 },
+      reconciliation: { status: "open", cutoffDate: "2026-06-30", statementBalanceCents: null, reopenReason: null }
+    }));
+    const closingBalanceInput = html.match(/<input\b[^>]*\bid="statement_balance"[^>]*>/)?.[0];
+    expect(closingBalanceInput).toBeDefined();
+    expect(closingBalanceInput).toMatch(/\bvalue=""/);
+    expect(closingBalanceInput).not.toMatch(/\bvalue="987\.65"/);
+  });
+
+  it("shows bank and signed difference as N/D when the bank value is unavailable", () => {
+    const html = renderToStaticMarkup(createElement(BankReconciliationClient, {
+      ...props,
+      canEdit: false,
+      conflictGroups: [],
+      summary: { ...props.summary, statementBalance: null },
+      differenceCents: null
+    }));
+    expect(html).toContain("Según extracto</p><p class=\"font-semibold\">N/D");
+    expect(html).toContain("Diferencia (extracto − libros)</p><p class=\"font-semibold\">N/D");
+  });
+
+  it("shows the signed difference in decimal currency", () => {
+    const html = renderToStaticMarkup(createElement(BankReconciliationClient, {
+      ...props,
+      canEdit: false,
+      conflictGroups: [],
+      summary: { ...props.summary, statementBalance: 1000 },
+      differenceCents: -125
+    }));
+    expect(html).toContain("Diferencia (extracto − libros)");
+    expect(html).toContain("-RD$1.25");
+  });
+
+  it.each([
+    [125, "+RD$1.25"],
+    [-125, "-RD$1.25"],
+    [0, "RD$0.00"]
+  ])("labels the difference as extract minus books and formats %i cents", (differenceCents, formattedDifference) => {
+    const html = renderToStaticMarkup(createElement(BankReconciliationClient, {
+      ...props,
+      canEdit: false,
+      conflictGroups: [],
+      summary: { ...props.summary, statementBalance: 1000 },
+      differenceCents
+    }));
+    expect(html).toContain("Diferencia (extracto − libros)");
+    expect(html).toContain(formattedDifference);
   });
 });

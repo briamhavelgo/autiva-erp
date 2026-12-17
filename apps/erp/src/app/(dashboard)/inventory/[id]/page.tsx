@@ -8,12 +8,13 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { Badge, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { fmtMoneyDecimal, fmtDate, fmtDateTime, VEHICLE_SOURCE_LABELS, VEHICLE_STATUS_LABELS } from "@/lib/format";
-import { vehicleExitReasonLabel, vehicleExitState } from "@/lib/vehicle-exits";
+import { exitWhereaboutsText, vehicleExitReasonLabel, vehicleExitState } from "@/lib/vehicle-exits";
 import { VehicleActions, ExitsTable } from "./vehicle-actions";
 import { VehiclePhotosGallery } from "./vehicle-photos-gallery";
 import { VehicleProfitabilityCard } from "./vehicle-profitability-card";
 import { VehicleTrackingCard } from "./vehicle-tracking-card";
 import { VehicleCostComponentsCard } from "./cost-components-card";
+import { costComponentDocumentProps, loadVehicleCostDocumentNcfs } from "./vehicle-cost-document-access";
 import { canEditModule, canViewModule } from "@/lib/permissions";
 
 export default async function VehicleDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -29,9 +30,9 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
 
   const canValidateFinance = canEditModule(session.profile.role, "finance");
 
-  const [{ data: costs }, { data: exits }, { data: supplier }, { data: tracking }, { data: branches }, { data: originTradeIn }, { data: costComponents }, { data: openCashBoxes }, { data: activeBankAccounts }, { data: recent606 }] = await Promise.all([
+  const [{ data: costs }, { data: exits }, { data: supplier }, { data: tracking }, { data: branches }, { data: originTradeIn }, { data: costComponents }, { data: openCashBoxes }, { data: activeBankAccounts }, { data: costTypes }, { data: workshops }] = await Promise.all([
     admin.from("vehicle_costs").select("*").eq("dealer_id", dealerId).eq("vehicle_id", id).order("date", { ascending: false }),
-    supabase.from("vehicle_exits").select("id, conduce_no, reason, customer_name, out_at, returned_at, expected_return_at, odometer_out, odometer_in, fuel_out, fuel_in, voided_at, void_reason, sale_order_id").eq("vehicle_id", id).order("out_at", { ascending: false }),
+    supabase.from("vehicle_exits").select("id, conduce_no, reason, customer_name, out_at, returned_at, expected_return_at, odometer_out, odometer_in, fuel_out, fuel_in, voided_at, void_reason, sale_order_id, driver_name, from_location, to_location, handed_over_by, received_by, return_received_by").eq("vehicle_id", id).order("out_at", { ascending: false }),
     vehicle.supplier_id ? admin.from("suppliers").select("name").eq("id", vehicle.supplier_id).eq("dealer_id", dealerId).maybeSingle() : Promise.resolve({ data: null }),
     supabase.from("vehicle_tracking_events").select("stage, occurred_at, reference, notes, cost_id").eq("vehicle_id", id).order("occurred_at"),
     supabase.from("branches").select("id, name, is_main").order("name"),
@@ -41,17 +42,30 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
       .eq("vehicle_id", id)
       .eq("status", "active")
       .maybeSingle(),
-    supabase.from("vehicle_cost_components").select("id, concept, amount, currency, base_amount, capitalization, validation_status, accounting_status, document_ref").eq("dealer_id", dealerId).eq("vehicle_id", id).order("created_at", { ascending: false }),
+    supabase.from("vehicle_cost_components").select("id, concept, amount, currency, base_amount, capitalization, validation_status, accounting_status, document_ref, supplier_tax_document_id").eq("dealer_id", dealerId).eq("vehicle_id", id).order("created_at", { ascending: false }),
     canValidateFinance
       ? supabase.from("cash_boxes").select("id, name, currency").eq("dealer_id", dealerId).eq("is_active", true).not("open_at", "is", null).is("closed_at", null).order("name")
       : Promise.resolve({ data: [] }),
     canValidateFinance
       ? supabase.from("bank_accounts").select("id, name, currency").eq("dealer_id", dealerId).eq("is_active", true).order("name")
       : Promise.resolve({ data: [] }),
-    canValidateFinance
-      ? supabase.from("supplier_tax_documents").select("id, ncf, supplier_name").eq("dealer_id", dealerId).eq("record_status", "active").order("issue_date", { ascending: false }).limit(50)
-      : Promise.resolve({ data: [] })
+    supabase
+      .from("vehicle_cost_types")
+      .select("code, name, default_capitalization, is_active")
+      .eq("dealer_id", dealerId)
+      .order("sort_order", { ascending: true })
+      .order("name", { ascending: true }),
+    supabase.from("workshops").select("id, name, kind").eq("dealer_id", dealerId).eq("is_active", true).order("name"),
   ]);
+
+  const linkedSupplierDocumentIds = [...new Set((costComponents ?? [])
+    .flatMap((component) => component.supplier_tax_document_id ? [component.supplier_tax_document_id] : []))];
+  const supplierDocumentNcfById = await loadVehicleCostDocumentNcfs(
+    supabase,
+    dealerId,
+    canValidateFinance,
+    linkedSupplierDocumentIds
+  );
 
   const costsById = new Map((costs ?? []).map((cost) => [cost.id, cost]));
   const trackingEvents = (tracking ?? []).map((event) => {
@@ -266,16 +280,21 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
               location: vehicle.location
             }}
           />
-          <VehicleActions vehicle={{ id: vehicle.id, status: vehicle.status }} />
+          <VehicleActions vehicle={{ id: vehicle.id, status: vehicle.status }} workshops={workshops ?? []} />
         </div>
 
         <div className="space-y-6">
           <VehicleCostComponentsCard
             vehicleId={vehicle.id}
             canValidate={canValidateFinance}
+            costTypes={(costTypes ?? []).map((ct) => ({
+              code: ct.code,
+              name: ct.name,
+              default_capitalization: ct.default_capitalization,
+              is_active: ct.is_active,
+            }))}
             cashBoxes={(openCashBoxes ?? []).map((b) => ({ id: b.id, name: b.name, currency: b.currency }))}
             bankAccounts={(activeBankAccounts ?? []).map((b) => ({ id: b.id, name: b.name, currency: b.currency }))}
-            taxDocuments={(recent606 ?? []).map((d) => ({ id: d.id, ncf: d.ncf, supplier_name: d.supplier_name }))}
             components={(costComponents ?? []).map((component) => ({
               id: component.id,
               concept: component.concept,
@@ -285,7 +304,8 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
               capitalization: component.capitalization,
               validation_status: component.validation_status,
               accounting_status: component.accounting_status,
-              document_ref: component.document_ref
+              document_ref: component.document_ref,
+              ...costComponentDocumentProps(canValidateFinance, component.supplier_tax_document_id, supplierDocumentNcfById)
             }))}
           />
 
@@ -375,7 +395,7 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
       {openExit ? (
         <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           <strong>Vehículo fuera del dealer{openExit.state === "overdue" ? " y atrasado" : ""}.</strong> Conduce {openExit.conduce_no}, salió el {fmtDateTime(openExit.out_at)} ({vehicleExitReasonLabel(openExit.reason)}
-          {openExit.customer_name ? ` · ${openExit.customer_name}` : ""}). Marca el conduce como devuelto cuando regrese.
+          {openExit.customer_name ? ` · ${openExit.customer_name}` : ""}). {exitWhereaboutsText(openExit)} Marca el conduce como devuelto cuando regrese.
         </div>
       ) : null}
 

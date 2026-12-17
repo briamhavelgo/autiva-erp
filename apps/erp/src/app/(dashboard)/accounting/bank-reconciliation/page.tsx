@@ -7,7 +7,9 @@ import { PageHeader } from "@/components/page-header";
 import { readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 import { suggestBankMatches, type SupportedCurrency } from "@/lib/bank-reconciliation";
 import { hasExceededRowLimit } from "@/lib/bank-reconciliation-pagination";
-import { classifyBankReconciliation, summarizeBankReconciliation } from "@/lib/bank-reconciliation-classification";
+import { classifyBankReconciliation } from "@/lib/bank-reconciliation-classification";
+import { loadBankReconciliationData } from "@/lib/bank-reconciliation-data";
+import { buildBankReconciliationSummary } from "@/lib/bank-reconciliation-summary";
 import { canEditModule, canViewModule } from "@/lib/permissions";
 import { BankReconciliationClient } from "./bank-reconciliation-client";
 
@@ -25,9 +27,9 @@ function monthRange(value: string | undefined): { month: string; from: string; t
 }
 
 function pageHref(params: Params, page: number): string {
-  const search = new URLSearchParams();
-  if (params.bank_account_id) search.set("bank_account_id", params.bank_account_id);
-  if (params.month) search.set("month", params.month);
+  const search = new URLSearchParams(
+    Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)
+  );
   search.set("page", String(page));
   return `/accounting/bank-reconciliation?${search.toString()}`;
 }
@@ -63,8 +65,11 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
   const selectedAccount = accountList.find((account) => account.id === params.bank_account_id) ?? accountList[0];
   const selectedAccountId = selectedAccount?.id ?? "";
   const candidateEnd = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 3)).toISOString().slice(0, 10);
+  const sharedDataPromise = selectedAccountId
+    ? loadBankReconciliationData({ dealerId, bankAccountId: selectedAccountId, month })
+    : Promise.resolve(null);
 
-  const [{ data: imports }, { data: lines, count: lineCount }, { data: latestStatementLine }, { data: reconciliationRow }, transactions] =
+  const [{ data: imports }, { data: lines, count: lineCount }, { data: reconciliationRow }, transactions] =
     selectedAccountId
       ? await Promise.all([
           supabase.from("bank_statement_imports")
@@ -77,10 +82,6 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
             .gte("posted_on", from).lte("posted_on", to)
             .order("posted_on", { ascending: false }).order("line_no", { ascending: false })
             .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1),
-          supabase.from("bank_statement_lines").select("balance_cents")
-            .eq("dealer_id", dealerId).eq("bank_account_id", selectedAccountId)
-            .gte("posted_on", from).lte("posted_on", to).not("balance_cents", "is", null)
-            .order("posted_on", { ascending: false }).order("line_no", { ascending: false }).limit(1).maybeSingle(),
           supabase.from("bank_reconciliations")
             .select("status, cutoff_date, statement_balance_cents, reopen_reason")
             .eq("dealer_id", dealerId).eq("bank_account_id", selectedAccountId).eq("period_month", month)
@@ -90,7 +91,19 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
             .eq("dealer_id", dealerId).eq("bank_account_id", selectedAccountId).lte("date", candidateEnd)
             .order("date").order("created_at").order("id").range(offset, end), 1000, MAX_ROWS)
         ])
-      : [{ data: [] }, { data: [], count: 0 }, { data: null }, { data: null }, []];
+      : [{ data: [] }, { data: [], count: 0 }, { data: null }, []];
+  const sharedData = await sharedDataPromise;
+  let summaryModel = null as ReturnType<typeof buildBankReconciliationSummary> | null;
+  let invalidCutoffDate = false;
+  if (sharedData) {
+    try {
+      summaryModel = buildBankReconciliationSummary(sharedData, params.cutoff_date ?? to);
+    } catch {
+      invalidCutoffDate = true;
+      summaryModel = buildBankReconciliationSummary(sharedData, to);
+    }
+  }
+  const cutoffDate = summaryModel?.cutoffDate ?? to;
 
   if (hasExceededRowLimit([transactions.length], MAX_ROWS)) {
     return (
@@ -146,11 +159,8 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
     ...bridgeMatchedIds
   ]);
   const activeTransactions = transactions.filter((tx) => tx.record_status === "active");
-  const closingBookBalance = (selectedAccount?.opening_balance_cents ?? 0)
-    + activeTransactions.filter((tx) => tx.date <= to)
-      .reduce((total, tx) => total + (tx.type === "income" ? 1 : -1) * Math.round(Number(tx.amount) * 100), 0);
-  const monthlyTransactions = activeTransactions.filter((tx) => tx.date >= from && tx.date <= to);
-  const summaryCounts = summarizeBankReconciliation(monthlyTransactions.map(({ id }) => id), classifications);
+  const monthlyConflictTransactions = activeTransactions.filter((tx) => tx.date >= from && tx.date <= to);
+  const summaryCounts = summaryModel?.counts ?? { reconciledCount: 0, inTransit: 0, conflictCount: 0 };
   const linesByTransactionId = new Map<string, typeof matchedLines>();
   for (const line of matchedLines) {
     if (!line.matched_transaction_id) continue;
@@ -158,7 +168,7 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
     group.push(line);
     linesByTransactionId.set(line.matched_transaction_id, group);
   }
-  const conflictGroups = monthlyTransactions
+  const conflictGroups = monthlyConflictTransactions
     .filter(({ id }) => classifications.get(id) === "en conflicto")
     .map((tx) => ({
       transactionId: tx.id,
@@ -202,17 +212,28 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
         <Button asChild variant="outline" size="sm"><Link href="/accounting">Volver a contabilidad</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/reports">Estados financieros y flujo de efectivo</Link></Button>
       </div>
+      {invalidCutoffDate && (
+        <p role="status" className="text-muted-foreground">
+          Fecha de corte inválida; se normalizó al fin del mes: {cutoffDate}.
+        </p>
+      )}
       <BankReconciliationClient
         accounts={accountList.map(({ id, name, currency }) => ({ id, name, currency }))}
         selectedAccountId={selectedAccountId}
         month={month}
         exportFrom={from}
         exportTo={to}
+        cutoffDate={cutoffDate}
+        differenceCents={summaryModel?.differenceCents ?? null}
+        priorInTransit={(summaryModel?.priorInTransit ?? []).map(({ id, date, type, amount, note, counterparty }) => ({ id, date, type, amount, note, counterparty }))}
         summary={{
-          closingBookBalance: closingBookBalance / 100,
+          openingBalanceCents: summaryModel?.openingBalanceCents ?? 0,
+          closingBookBalance: (summaryModel?.bookBalanceCents ?? 0) / 100,
           currentBookBalance: Number(selectedAccount?.balance ?? 0),
-          statementBalance: latestStatementLine?.balance_cents == null ? null : latestStatementLine.balance_cents / 100,
+          statementBalance: summaryModel?.statementBalanceCents == null ? null : summaryModel.statementBalanceCents / 100,
           inTransit: summaryCounts.inTransit,
+          inTransitCents: summaryModel?.inTransitCents ?? 0,
+          priorInTransitCents: summaryModel?.priorInTransitCents ?? 0,
           reconciledCount: summaryCounts.reconciledCount,
           conflictCount: summaryCounts.conflictCount,
           currency: selectedAccount?.currency ?? "DOP"

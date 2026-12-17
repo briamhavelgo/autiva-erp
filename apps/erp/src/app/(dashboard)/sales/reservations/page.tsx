@@ -6,6 +6,7 @@ import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { canEditModule } from "@/lib/permissions";
 import { santoDomingoDate } from "@/lib/time-alerts";
+import { fetchOpenExits, openExitOptionSuffix } from "@/lib/vehicle-out";
 import { RESERVABLE_VEHICLE_STATUSES, RESERVATION_RESPONSIBLE_ROLES, vehicleLabel } from "@/lib/vehicle-reservations";
 import { ReservationsClient } from "./reservations-client";
 
@@ -39,6 +40,8 @@ export default async function ReservationsPage() {
     supabase.from("sale_orders").select("vehicle_id").eq("dealer_id", dealerId).in("status", ["draft", "confirmed"]).limit(1000)
   ]);
   const vehiclesWithOpenOrder = new Set((openOrders ?? []).map((order) => order.vehicle_id));
+  // Vehículos fuera (conduce abierto): se pueden reservar, pero el selector lo indica.
+  const { byVehicle: openExits } = await fetchOpenExits(supabase, dealerId);
 
   const reservationIds = (reservations ?? []).map((reservation) => reservation.id);
   const { data: attachmentRows } = reservationIds.length
@@ -100,7 +103,7 @@ export default async function ReservationsPage() {
         customers={customers ?? []}
         vehicles={(vehicles ?? []).filter((vehicle) => !vehiclesWithOpenOrder.has(vehicle.id)).map((vehicle) => ({
           id: vehicle.id,
-          label: vehicle.status === "consigned" ? `${vehicleLabel(vehicle)} · En consignación` : vehicleLabel(vehicle)
+          label: `${vehicle.status === "consigned" ? `${vehicleLabel(vehicle)} · En consignación` : vehicleLabel(vehicle)}${openExits.has(vehicle.id) ? openExitOptionSuffix(openExits.get(vehicle.id)!) : ""}`
         }))}
         responsibles={responsibles}
         currentUserId={session.user.id}

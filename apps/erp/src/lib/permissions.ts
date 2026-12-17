@@ -25,6 +25,7 @@ export type Module =
   | "claims"
   | "finance"
   | "ncf"
+  | "compliance"
   | "branches"
   | "users"
   | "audit"
@@ -41,6 +42,8 @@ const MODULE_WRITE_ROLES: Record<Module, Role[]> = {
   claims: ["owner", "admin", "manager", "service"],
   finance: ["owner", "admin", "manager", "finance"],
   ncf: ["owner", "admin", "manager", "finance"],
+  // Panel de cumplimiento PLA/FT: lo atiende quien hace de oficial de cumplimiento. Replica la política RLS de cash_transaction_reports.
+  compliance: ["owner", "admin", "manager", "finance"],
   branches: ["owner", "admin", "manager"],
   users: ["owner", "admin"],
   audit: ["owner", "admin"],
@@ -63,6 +66,7 @@ export const MODULE_READ_ROLES: Record<Module, Role[]> = {
   claims: ["owner", "admin", "manager", "viewer", "service", "sales"],
   finance: ["owner", "admin", "manager", "viewer", "finance"],
   ncf: ["owner", "admin", "manager", "viewer", "finance"],
+  compliance: ["owner", "admin", "manager", "finance"],
   branches: ["owner", "admin", "manager", "viewer"],
   users: ["owner", "admin", "manager", "viewer"],
   audit: ["owner", "admin", "manager", "viewer"],
@@ -98,6 +102,36 @@ export function canAccessCRM(role: string | null | undefined): boolean {
 
 export function canAccessCRMForPlan(role: string | null | undefined, plan: string | null | undefined): boolean {
   return plan === "pro" && canAccessCRM(role);
+}
+
+/**
+ * Quién puede ser el oficial de cumplimiento designado: los roles que ya entran al módulo de cumplimiento. Replica la
+ * validación de `dealer_compliance_settings` en la base.
+ */
+export const COMPLIANCE_OFFICER_ROLES: Role[] = ["owner", "admin", "manager", "finance"];
+
+export function canBeComplianceOfficer(role: string | null | undefined): boolean {
+  if (!role) return false;
+  return COMPLIANCE_OFFICER_ROLES.includes(role as Role);
+}
+
+/**
+ * Casos de operaciones sospechosas: los leen el dueño y el administrador, que ejercen de oficial de cumplimiento, y el
+ * oficial que el concesionario designe (`isOfficer`, ver `compliance-officer-data.ts`). La Norma 02-2018 (art. 39)
+ * prohíbe revelar que se examina una operación por sospecha, así que ni quien la anotó la ve después. Replica la
+ * política RLS de `suspicious_operation_cases`.
+ */
+export function canReviewSuspicions(role: string | null | undefined, isOfficer = false): boolean {
+  if (role === "owner" || role === "admin") return true;
+  return isOfficer && canBeComplianceOfficer(role);
+}
+
+/** Quién puede anotar una operación inusual: los roles que atienden a los clientes. Anotar no da acceso a leerla. */
+export const SUSPICION_REPORT_ROLES: Role[] = ["owner", "admin", "manager", "sales", "finance", "service"];
+
+export function canReportSuspicion(role: string | null | undefined): boolean {
+  if (!role) return false;
+  return SUSPICION_REPORT_ROLES.includes(role as Role);
 }
 
 export function canManageUsers(role: string | null | undefined): boolean {

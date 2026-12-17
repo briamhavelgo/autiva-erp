@@ -3,7 +3,7 @@
  * fecha, tipo de operación, cliente, vehículo, observaciones, checklist de accesorios,
  * advertencia, cláusula de riesgos y dos firmas («Entregado por» y «Recibido conforme por»).
  */
-import { fuelLevelLabel, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
+import { fuelLevelLabel, isInternalMoveReason, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
 
 const DEALER_TIME_ZONE = "America/Santo_Domingo";
 
@@ -42,7 +42,7 @@ export type ConduceOperationKey = (typeof CONDUCE_OPERATIONS)[number]["key"];
  * salidas externas se imprimen como «OTROS», igual que el formulario original cuando no es una venta.
  */
 export function conduceMarkedOperation(reason: string | null | undefined, saleType?: string | null): ConduceOperationKey | null {
-  if (reason === "test_drive" || reason === "external") return "other";
+  if (reason === "test_drive" || reason === "external" || isInternalMoveReason(reason)) return "other";
   if (reason === "delivery") {
     if (saleType === "cash") return "cash";
     if (saleType === "financed") return "credit";
@@ -82,11 +82,14 @@ export interface ConduceDeliveryInfo {
 export function conduceObservations(
   reason: string | null | undefined,
   notes: string | null | undefined,
-  delivery?: ConduceDeliveryInfo | null
+  delivery?: ConduceDeliveryInfo | null,
+  conditionOut?: string | null
 ): string {
   const label = vehicleExitReasonLabel(reason);
   const text = (notes ?? "").trim();
   const parts = [text ? `${label.toUpperCase()}. ${text}` : label.toUpperCase()];
+  const condition = (conditionOut ?? "").trim();
+  if (condition) parts.push(`Condición al salir: ${condition}`);
   if (delivery) {
     parts.push(`Kilometraje al entregar: ${conduceKm(delivery.odometer_km)}. Llaves entregadas: ${delivery.keys_count}.`);
     parts.push(`Estado: ${delivery.vehicle_condition.trim()}`);
@@ -113,14 +116,54 @@ export function conduceControlLines(exit: {
   odometer_out: number | null;
   fuel_out: string | null;
   expected_return_at: string | null;
+  from_location?: string | null;
+  to_location?: string | null;
 }): ConduceControlLine[] {
+  const route: ConduceControlLine[] = [
+    { label: "Ubicación de salida", value: exit.from_location?.trim() ?? "" },
+    { label: "Destino", value: exit.to_location?.trim() ?? "" }
+  ].filter((line) => line.value !== "");
   return [
     { label: "Chofer", value: exit.driver_name?.trim() || "-" },
     { label: "Licencia", value: exit.driver_license?.trim() || "-" },
     { label: "Kilometraje de salida", value: conduceKm(exit.odometer_out) },
     { label: "Combustible de salida", value: fuelLevelLabel(exit.fuel_out) },
+    ...route,
     { label: "Regreso esperado", value: conduceDateTime(exit.expected_return_at) }
   ];
+}
+
+export interface ConduceReturnInfo {
+  returned_at: string | null;
+  /** Conduce de entrega de una venta: la entrega autorizada sella returned_at sin regreso físico. */
+  sale_order_id?: string | null;
+  odometer_out?: number | null;
+  odometer_in?: number | null;
+  fuel_in?: string | null;
+  return_received_by?: string | null;
+  return_condition?: string | null;
+  return_notes?: string | null;
+}
+
+/**
+ * Datos del regreso de un conduce devuelto; vacío si sigue abierto o si es el conduce de
+ * entrega de una venta (la autorización de la entrega cierra el conduce con returned_at).
+ */
+export function conduceReturnLines(exit: ConduceReturnInfo): ConduceControlLine[] {
+  if (!exit.returned_at || exit.sale_order_id) return [];
+  const travelled = exit.odometer_in != null && exit.odometer_out != null
+    ? ` (${new Intl.NumberFormat("es-DO").format(exit.odometer_in - exit.odometer_out)} km recorridos)`
+    : "";
+  const lines: ConduceControlLine[] = [
+    { label: "Fecha y hora de regreso", value: conduceDateTime(exit.returned_at) },
+    { label: "Kilometraje de regreso", value: `${conduceKm(exit.odometer_in)}${travelled}` },
+    { label: "Combustible de regreso", value: fuelLevelLabel(exit.fuel_in) },
+    { label: "Recibido por", value: exit.return_received_by?.trim() || "-" },
+    { label: "Condición al regresar", value: exit.return_condition?.trim() || "-" }
+  ];
+  const notes = exit.return_notes?.trim();
+  if (notes) lines.push({ label: "Notas de regreso", value: notes });
+  return lines;
 }
 
 export function conducePdfFileName(conduceNo: string): string {

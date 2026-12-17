@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { getSession } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
+import { canReceiveNotifications } from "@/lib/compliance-officer-data";
 
 export interface NotificationActionResult {
   error?: string;
@@ -11,8 +13,8 @@ export interface NotificationActionResult {
 
 export async function markNotificationsReadAction(ids?: string[]): Promise<NotificationActionResult> {
   const session = await getSession();
-  if (!session?.dealer || !session.profile.is_active || session.profile.role !== "owner") {
-    return { error: "Solo el owner puede gestionar sus notificaciones" };
+  if (!session?.dealer || !session.profile.is_active || !(await canReceiveNotifications(createSupabaseAdminClient(), session.dealer.id, session.profile.id, session.profile.role))) {
+    return { error: "Solo el owner o el oficial de cumplimiento pueden gestionar sus notificaciones" };
   }
 
   const supabase = await createSupabaseServerClient();

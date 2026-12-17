@@ -86,6 +86,9 @@ export type InvoicePdfProps = {
   customerPhone: string | null;
   currency: string;
   exchangeRate: number | null;
+  /** Fecha y fuente de la tasa congelada en la factura; nulas en facturas anteriores a esos datos. */
+  exchangeRateDate?: string | null;
+  exchangeRateSource?: string | null;
   lines: Array<{ description: string; qty: number; unitPrice: number; itbis: number; itbisRate: number; isExempt: boolean; amount: number }>;
   subtotal: number;
   itbis: number;
@@ -101,7 +104,7 @@ export type InvoicePdfProps = {
   ecf: { qrDataUrl: string; securityCode: string | null; trackId: string | null; encf: string } | null;
 };
 
-export function InvoicePdf({ dealer, title, ncfType, invoiceNo, ncf, issueDate, customerName, customerDoc, customerAddress, customerPhone, currency, exchangeRate, lines, subtotal, itbis, total, order, dueDate, paymentCondition, paymentMethod, bankOriginDestination, salesperson, notes, tradeIn, ecf }: InvoicePdfProps) {
+export function InvoicePdf({ dealer, title, ncfType, invoiceNo, ncf, issueDate, customerName, customerDoc, customerAddress, customerPhone, currency, exchangeRate, exchangeRateDate, exchangeRateSource, lines, subtotal, itbis, total, order, dueDate, paymentCondition, paymentMethod, bankOriginDestination, salesperson, notes, tradeIn, ecf }: InvoicePdfProps) {
   return (
     <Document title={`${customerName} ${invoiceNo}`} author="Autiva">
       <Page size="LETTER" style={styles.page}>
@@ -111,6 +114,9 @@ export function InvoicePdf({ dealer, title, ncfType, invoiceNo, ncf, issueDate, 
         <Text style={styles.centered}>Moneda: {formatCurrencyLabel(currency)}</Text>
         {currency === "USD" && exchangeRate && exchangeRate > 0 ? (
           <Text style={styles.centered}>Tasa fiscal: {exchangeRate.toFixed(6)} DOP/USD · Total equivalente: {money(ecfInvoiceTotalInDop(lines, currency, exchangeRate), "DOP")}</Text>
+        ) : null}
+        {currency === "USD" && exchangeRate && exchangeRate > 0 ? (
+          <Text style={styles.centered}>Fecha de la tasa: {exchangeRateDate ?? "no registrada"} · Fuente: {exchangeRateSource ?? "no registrada"}</Text>
         ) : null}
         <View style={styles.grid}>
           <View style={styles.half}>
@@ -404,6 +410,8 @@ export type TemplateMarkdownPdfProps = {
   date: string;
   markdownContent: string;
   draftLabel?: string | null;
+  /** Menos espacio entre líneas: para formularios con muchos campos que se llenan a mano. */
+  compact?: boolean;
 };
 
 export function TemplateMarkdownPdf({
@@ -412,9 +420,12 @@ export function TemplateMarkdownPdf({
   orderNo,
   date,
   markdownContent,
-  draftLabel = null
+  draftLabel = null,
+  compact = false
 }: TemplateMarkdownPdfProps) {
   const lines = markdownContent.replace(/\r\n/g, "\n").split("\n");
+  const paragraphStyle = compact ? { marginTop: 5, lineHeight: 1.3 } : { lineHeight: 1.45 };
+  const sectionStyle = compact ? { marginTop: 9 } : {};
   return (
     <Document title={`${title} ${orderNo}`} author={dealer.name || "Autiva"}>
       <Page size="LETTER" style={styles.page}>
@@ -424,7 +435,7 @@ export function TemplateMarkdownPdf({
         <View style={{ marginTop: 10 }}>
           {lines.map((rawLine, index) => {
             const line = rawLine.trim();
-            if (!line) return <View key={index} style={{ height: 5 }} />;
+            if (!line) return <View key={index} style={{ height: compact ? 2 : 5 }} />;
             if (/^[-*_]{3,}$/.test(line)) {
               return <View key={index} style={{ borderBottom: "1px solid #cbd5e1", marginVertical: 8 }} />;
             }
@@ -437,7 +448,7 @@ export function TemplateMarkdownPdf({
             }
             if (line.startsWith("## ") || line.startsWith("### ")) {
               return (
-                <Text key={index} style={styles.sectionTitle}>
+                <Text key={index} style={[styles.sectionTitle, sectionStyle]} minPresenceAhead={compact ? 60 : 0}>
                   {line.replace(/^#{2,3}\s+/, "")}
                 </Text>
               );
@@ -450,7 +461,7 @@ export function TemplateMarkdownPdf({
               );
             }
             return (
-              <Text key={index} style={[styles.paragraph, { lineHeight: 1.45 }]}>
+              <Text key={index} style={[styles.paragraph, paragraphStyle]}>
                 {renderBoldInlineText(line)}
               </Text>
             );

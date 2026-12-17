@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
+import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
+import { canReceiveNotifications } from "@/lib/compliance-officer-data";
 import { PageHeader } from "@/components/page-header";
 import { NotificationsList, type NotificationRow } from "./notifications-list";
 
@@ -8,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export default async function NotificationsPage() {
   const session = await requireActiveDealer();
-  if (session.profile.role !== "owner") redirect("/unauthorized");
+  if (!session.dealer || !(await canReceiveNotifications(createSupabaseAdminClient(), session.dealer.id, session.profile.id, session.profile.role))) redirect("/unauthorized");
 
   const supabase = await createSupabaseServerClient();
   const { data } = await supabase

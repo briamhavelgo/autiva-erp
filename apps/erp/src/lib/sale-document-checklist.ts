@@ -116,7 +116,7 @@ function modalityLabel(modality: string): string {
 function toItems(
   codes: Array<{ code: string; stages: DocumentStage[] }>,
   documents: ChecklistDocument[],
-  exceptions: AppliedChecklistException[] = []
+  exceptions: Array<AppliedChecklistException & { code: string }> = []
 ): ChecklistItem[] {
   return codes.map(({ code, stages }) => {
     const matches = documents
@@ -146,7 +146,11 @@ function toItems(
       currentVersion,
       lastReceivedAt,
       stages,
-      exceptions: exceptions.filter((exception) => exception.stage in DOCUMENT_STAGE_LABELS)
+      // Cada excepción pertenece solo a su documento; compartirla con los demás ítems ocultaba
+      // los formularios de excepción de requisitos aún pendientes (H-02 QA 2026-12-16).
+      exceptions: exceptions
+        .filter((exception) => exception.code === code && exception.stage in DOCUMENT_STAGE_LABELS)
+        .map(({ code: _code, ...exception }) => exception)
     };
   });
 }
@@ -216,7 +220,7 @@ export function buildOrderChecklists(input: {
         input.documents,
         exceptions
           .filter((exception) => codes.some((item) => item.code === exception.code && item.stages.includes(exception.stage)))
-          .map(({ id, stage, reason, actorProfileId, createdAt }) => ({ id, stage, reason, actorProfileId, createdAt }))
+          .map(({ id, stage, code, reason, actorProfileId, createdAt }) => ({ id, stage, code, reason, actorProfileId, createdAt }))
       )));
     } else {
       const literal = (SALE_DOCUMENT_LITERAL_LISTS as Record<string, { codes: string[] } | undefined>)[modality];

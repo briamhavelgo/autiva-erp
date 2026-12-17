@@ -2,10 +2,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
+import type { Database } from "@autiva/database";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
-import { fmtMoney } from "@/lib/format";
+import { fmtMoney, fmtMoneyDecimal } from "@/lib/format";
 import { ACCOUNTING_CONTROL_ROLES, reconcileAuxiliaryControls } from "@/lib/accounting-reconciliation";
+import {
+  buildInventoryGlReconciliation,
+  fetchInventoryGlLines,
+  type InventoryGlDetail
+} from "@/lib/inventory-gl-reconciliation";
 import { canViewModule } from "@/lib/permissions";
 
 const ROLE_LABELS: Record<(typeof ACCOUNTING_CONTROL_ROLES)[number], string> = {
@@ -15,6 +21,12 @@ const ROLE_LABELS: Record<(typeof ACCOUNTING_CONTROL_ROLES)[number], string> = {
   bank: "Bancos",
   inventory: "Inventario propio"
 };
+
+function isDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
 
 export default async function AccountingReconciliationPage({
   searchParams
@@ -26,7 +38,10 @@ export default async function AccountingReconciliationPage({
   if (!canViewModule(session.profile.role, "finance")) notFound();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
-  const [{ data: periods, error: periodsError }, { data: profile }] = await Promise.all([
+  const [
+    { data: periods, error: periodsError },
+    { data: profile, error: profileError }
+  ] = await Promise.all([
     supabase
       .from("accounting_periods")
       .select("id, name, starts_on, ends_on, status")
@@ -37,7 +52,13 @@ export default async function AccountingReconciliationPage({
   ]);
   const periodList = periods ?? [];
   const period = periodList.find((item) => item.id === filters.period_id) ?? periodList[0];
-  const currency = profile?.base_currency ?? "DOP";
+  const currency = profileError ? null : profile?.base_currency || null;
+  const currencyError = currency
+    ? null
+    : profileError?.message ?? "No se pudo determinar la moneda base del concesionario.";
+  const cutDate = filters.cut_date ?? period?.ends_on ?? "";
+  const fmtBaseMoney = (amountCents: bigint) =>
+    currency ? fmtMoney(Number(amountCents) / 100, currency) : "—";
 
   let rows = reconcileAuxiliaryControls({ dealerId, mappings: [], auxiliary: [], control: [] });
   let snapshotDate: string | null = null;
@@ -95,9 +116,51 @@ export default async function AccountingReconciliationPage({
     });
   }
 
-  const { data: vinGlRows, error: vinGlError } = await supabase.rpc("get_vehicle_inventory_gl_reconciliation", {
-    p_dealer_id: dealerId
-  });
+  let vinGlRows: Database["public"]["Functions"]["get_vehicle_inventory_gl_reconciliation"]["Returns"] = [];
+  let vinGlError: string | null = null;
+  try {
+    const { data, error } = await supabase.rpc("get_vehicle_inventory_gl_reconciliation", {
+      p_dealer_id: dealerId
+    });
+    if (error) throw error;
+    vinGlRows = data ?? [];
+  } catch (error) {
+    vinGlError = error instanceof Error ? error.message : "Error desconocido";
+  }
+
+  let inventoryGl: ReturnType<typeof buildInventoryGlReconciliation> | null = null;
+  let inventoryGlError: string | null = currencyError;
+  if (cutDate && currency) {
+    try {
+      if (!isDate(cutDate)) {
+        throw new Error("Fecha de corte inválida");
+      }
+      const { data: rules, error: rulesError } = await supabase.from("accounting_posting_rules")
+        .select("account_id").eq("dealer_id", dealerId).eq("role", "inventory");
+      if (rulesError) throw rulesError;
+      const accountIds = [...new Set((rules ?? []).map(({ account_id }) => account_id))];
+      const { data: accounts, error: accountsError } = accountIds.length
+        ? await supabase.from("accounting_accounts").select("id, code, name")
+          .eq("dealer_id", dealerId).in("id", accountIds)
+        : { data: [], error: null };
+      if (accountsError) throw accountsError;
+      const lines = await fetchInventoryGlLines(supabase, dealerId, cutDate);
+      inventoryGl = buildInventoryGlReconciliation(lines, accounts ?? []);
+    } catch (error) {
+      inventoryGlError = error instanceof Error ? error.message : "Error desconocido";
+    }
+  }
+
+  const inventoryMoney = (amountCents: string) =>
+    currency ? fmtMoneyDecimal(Number(BigInt(amountCents)) / 100, currency) : "—";
+  const inventoryLineLabel = (line: InventoryGlDetail) => (
+    <div key={line.journal_line_id} className="grid gap-1 border-b py-2 text-xs sm:grid-cols-[8rem_1fr_1fr_auto]">
+      <span>{line.entry_date}</span>
+      <span>{line.account_code} · {line.account_name}</span>
+      <span>{line.source_type ?? "Asiento"} · {line.source_id ?? line.entry_id} · {line.description}</span>
+      <span className="text-right">{inventoryMoney(line.amountCents)}</span>
+    </div>
+  );
 
   return (
     <div className="space-y-6">
@@ -121,7 +184,7 @@ export default async function AccountingReconciliationPage({
                 <Badge variant={period.status === "open" ? "secondary" : "default"}>{period.status === "open" ? "Abierto" : "Cerrado"}</Badge>
               </form>
               <p className="text-sm text-muted-foreground">
-                Fecha de corte: {period.ends_on} · Moneda base: {currency} · Snapshot: {snapshotDate ?? "no importado"}
+                Fecha de corte: {period.ends_on} · Moneda base: {currency ?? "no determinada"} · Snapshot: {snapshotDate ?? "no importado"}
               </p>
             </CardContent>
           </Card>
@@ -155,9 +218,9 @@ export default async function AccountingReconciliationPage({
                     return (
                       <tr key={row.role} className="border-b">
                         <td className="p-2 font-medium">{ROLE_LABELS[row.role]}</td>
-                        <td className="p-2 text-right">{fmtMoney(Number(row.controlCents) / 100, currency)}</td>
-                        <td className="p-2 text-right">{fmtMoney(Number(row.auxiliaryCents) / 100, currency)}</td>
-                        <td className="p-2 text-right">{fmtMoney(Number(row.differenceCents) / 100, currency)}</td>
+                        <td className="p-2 text-right">{fmtBaseMoney(row.controlCents)}</td>
+                        <td className="p-2 text-right">{fmtBaseMoney(row.auxiliaryCents)}</td>
+                        <td className="p-2 text-right">{fmtBaseMoney(row.differenceCents)}</td>
                         <td className="p-2"><Badge variant={row.balanced ? "default" : "destructive"}>{status}</Badge></td>
                       </tr>
                     );
@@ -176,12 +239,15 @@ export default async function AccountingReconciliationPage({
 
       <Card>
         <CardHeader>
-          <CardTitle>Conciliación de inventario por VIN vs mayor contable</CardTitle>
+          <CardTitle>Conciliación operativa actual por VIN vs mayor</CardTitle>
         </CardHeader>
-        <CardContent className="overflow-x-auto">
+        <CardContent className="space-y-3 overflow-x-auto">
+          <p className="text-sm text-muted-foreground">
+            Costos capitalizados, inventario esperado, estado y diferencia corresponden a la operación actual, no a un snapshot histórico.
+          </p>
           {vinGlError ? (
-            <p role="alert" className="text-sm text-destructive">No se pudo cargar la conciliación por VIN: {vinGlError.message}</p>
-          ) : (vinGlRows ?? []).length === 0 ? (
+            <p role="alert" className="text-sm text-destructive">No se pudo cargar la conciliación operativa actual: {vinGlError}</p>
+          ) : vinGlRows.length === 0 ? (
             <p className="text-sm text-muted-foreground">No hay vehículos propios con costos capitalizados o movimientos de inventario contable.</p>
           ) : (
             <table className="w-full text-sm">
@@ -189,15 +255,15 @@ export default async function AccountingReconciliationPage({
                 <tr className="border-b text-left">
                   <th className="p-2">Stock / VIN</th>
                   <th className="p-2">Vehículo</th>
-                  <th className="p-2">Estado</th>
-                  <th className="p-2 text-right">Costo capitalizado</th>
-                  <th className="p-2 text-right">Inventario esperado</th>
+                  <th className="p-2">Estado actual</th>
+                  <th className="p-2 text-right">Costo capitalizado actual</th>
+                  <th className="p-2 text-right">Inventario esperado actual</th>
                   <th className="p-2 text-right">Saldo contable GL</th>
-                  <th className="p-2 text-right">Diferencia</th>
+                  <th className="p-2 text-right">Diferencia actual</th>
                 </tr>
               </thead>
               <tbody>
-                {(vinGlRows ?? []).map((row) => {
+                {vinGlRows.map((row) => {
                   const diff = Number(row.variance_dop);
                   return (
                     <tr key={row.vehicle_id} className="border-b">
@@ -223,6 +289,59 @@ export default async function AccountingReconciliationPage({
               </tbody>
             </table>
           )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Saldo del mayor al corte — conciliación histórica</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-5 overflow-x-auto">
+          <form className="flex flex-wrap items-end gap-3">
+            <div className="space-y-1">
+              <label htmlFor="cut_date" className="text-sm font-medium">Fecha contable</label>
+              <input id="cut_date" name="cut_date" type="date" required defaultValue={cutDate}
+                className="h-9 rounded-md border bg-background px-2 text-sm" />
+            </div>
+            {period ? <input type="hidden" name="period_id" value={period.id} /> : null}
+            <Button type="submit" size="sm" variant="outline">Ver corte</Button>
+          </form>
+          <p className="text-sm text-muted-foreground">
+            Corte seleccionado: {cutDate || "seleccione una fecha"} · Moneda base: {currency ?? "no determinada"} · Cuentas según asignación actual al rol Inventario
+          </p>
+          {inventoryGlError ? (
+            <p role="alert" className="text-sm text-destructive">No se pudo cargar el saldo del mayor al corte: {inventoryGlError}</p>
+          ) : !cutDate ? (
+            <p className="text-sm text-muted-foreground">Seleccione una fecha de corte para cargar los saldos.</p>
+          ) : inventoryGl ? (
+            <>
+              <div className="space-y-2">
+                <h3 className="font-medium">Cuentas incluidas</h3>
+                {inventoryGl.accounts.map((account) => (
+                  <div key={account.accountId} className="flex justify-between gap-4 border-b py-1 text-sm">
+                    <span>{account.code} · {account.name}</span><span>{inventoryMoney(account.balanceCents)}</span>
+                  </div>
+                ))}
+                <div className="flex justify-between gap-4 font-semibold">
+                  <span>Total de control</span><span>{inventoryMoney(inventoryGl.totalCents)}</span>
+                </div>
+              </div>
+              {inventoryGl.vehicles.map((vehicle) => (
+                <section key={vehicle.vehicleId} className="space-y-1">
+                  <h3 className="font-medium">
+                    {vehicle.vin || "Vehículo sin VIN"}{!vehicle.vin ? ` · ID ${vehicle.vehicleId}` : ` · ${vehicle.stockNo ?? vehicle.vehicleId}`}
+                    {" · "}{inventoryMoney(vehicle.balanceCents)}
+                  </h3>
+                  {vehicle.lines.map(inventoryLineLabel)}
+                </section>
+              ))}
+              <section className="space-y-1">
+                <h3 className="font-medium">Sin vehículo · {inventoryMoney(inventoryGl.unassigned.balanceCents)}</h3>
+                {inventoryGl.unassigned.lines.map(inventoryLineLabel)}
+                {inventoryGl.unassigned.lines.length === 0 ? <p className="text-xs text-muted-foreground">Sin partidas.</p> : null}
+              </section>
+            </>
+          ) : null}
         </CardContent>
       </Card>
     </div>

@@ -41,8 +41,8 @@ El cálculo de la venta de un vehículo importado involucra la determinación de
 - **Descripción**: Tasa anual fija de derecho a circulación.
 - **Base Imponible**: Categoría fija basada en la antigüedad del vehículo (`Antigüedad = ANIO_ACTUAL - ANIO_FABRICACION`).
 - **Regla de Negocio**:
-  - Si $\text{Antigüedad} \le 5 \text{ años}$: RD$ 3,000.00
-  - Si $\text{Antigüedad} > 5 \text{ años}$: RD$ 1,500.00
+  - Si $\text{Antigüedad} \le 5 \text{ años}$: RD$ 4,000.00
+  - Si $\text{Antigüedad} > 5 \text{ años}$: RD$ 2,000.00
 - **Tratamiento Fiscal (ITBIS)**: Exento (0%). No genera ITBIS.
 
 ### 2.4. Venta del Vehículo e ITBIS
@@ -105,7 +105,7 @@ function calcularFacturaVehiculo(p: ParametrosCalculo): ResultadoFactura {
 
   // 4. Marbete DGII
   const antiguedad = p.anioActual - p.anioFabricacion;
-  const montoMarbete = antiguedad <= 5 ? 3000.00 : 1500.00;
+  const montoMarbete = antiguedad <= 5 ? 4000.00 : 2000.00;
 
   // Totales
   const totalExentoDgii = montoPrimeraPlaca + montoCo2 + montoMarbete;

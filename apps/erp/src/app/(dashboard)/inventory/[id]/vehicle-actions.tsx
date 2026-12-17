@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { addVehicleCostAction, createExitAction, deleteVehicleAction, updateVehicleStatusAction } from "../actions";
-import { ExitStateBadge, ReturnExitDialog, VoidExitDialog, formatFuel, formatKm, type ExitRow } from "@/components/vehicle-exit-dialogs";
+import { ExitMovementFields, ExitReasonFields, ExitStateBadge, ReturnExitDialog, VoidExitDialog, formatFuel, formatKm, type ExitRow, type WorkshopOption } from "@/components/vehicle-exit-dialogs";
 import { useToastAction } from "@/lib/use-toast-action";
 import { fmtDateTime, VEHICLE_STATUS_LABELS } from "@/lib/format";
-import { FUEL_LEVELS, FUEL_LEVEL_LABELS, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
+import { FUEL_LEVELS, FUEL_LEVEL_LABELS, exitHandoffLabel, exitRouteLabel, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { HelpLabel } from "@/components/help-label";
 
-export function VehicleActions({ vehicle }: { vehicle: { id: string; status: string } }) {
+export function VehicleActions({ vehicle, workshops }: { vehicle: { id: string; status: string }; workshops: WorkshopOption[] }) {
   const status = useToastAction(updateVehicleStatusAction);
   const cost = useToastAction(addVehicleCostAction);
   const exit = useToastAction(createExitAction);
@@ -102,17 +102,11 @@ export function VehicleActions({ vehicle }: { vehicle: { id: string; status: str
         <h3 className="mb-3 text-sm font-semibold">Conduce de salida</h3>
         <form action={exit.submit} className="grid gap-3 md:grid-cols-3">
           <input type="hidden" name="vehicle_id" value={vehicle.id} />
-          <div className="grid gap-2">
-             <HelpLabel help="Razón por la que el vehículo sale temporalmente del inventario, como prueba de manejo o entrega.">Motivo</HelpLabel>
-            <Select name="reason" defaultValue="test_drive">
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="test_drive">Prueba de manejo</SelectItem>
-                <SelectItem value="delivery">Entrega</SelectItem>
-                <SelectItem value="external">Externo</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          <ExitReasonFields
+            idPrefix="exit"
+            workshops={workshops}
+            helpLabel={(text) => <HelpLabel help="Razón por la que el vehículo sale temporalmente del inventario, como prueba de manejo o entrega.">{text}</HelpLabel>}
+          />
           <div className="grid gap-2">
              <HelpLabel htmlFor="exit-customer" help="Cliente que utiliza o recibe el vehículo durante la salida.">Cliente</HelpLabel>
             <Input id="exit-customer" name="customer_name" />
@@ -148,6 +142,7 @@ export function VehicleActions({ vehicle }: { vehicle: { id: string; status: str
              <HelpLabel htmlFor="exit-expected" help="Hora en que debe regresar el vehículo. Pasada esa hora el conduce se marca como atrasado.">Regreso esperado</HelpLabel>
             <Input id="exit-expected" name="expected_return_at" type="datetime-local" />
           </div>
+          <ExitMovementFields idPrefix="exit" />
           <div className="grid gap-2 md:col-span-2">
              <HelpLabel htmlFor="exit-notes" help="Información adicional sobre la salida, destino o condiciones de devolución.">Notas</HelpLabel>
             <Input id="exit-notes" name="notes" />
@@ -169,6 +164,8 @@ export function ExitsTable({ exits, vehicleId, canVoid }: { exits: ExitRow[]; ve
           <TableHead>No.</TableHead>
           <TableHead>Motivo</TableHead>
           <TableHead>Cliente</TableHead>
+          <TableHead>Ubicación</TableHead>
+          <TableHead>Entrega / recibe</TableHead>
           <TableHead>Salida</TableHead>
           <TableHead>Retorno</TableHead>
           <TableHead>Km</TableHead>
@@ -183,6 +180,8 @@ export function ExitsTable({ exits, vehicleId, canVoid }: { exits: ExitRow[]; ve
             <TableCell className="whitespace-nowrap font-medium">{e.conduce_no}</TableCell>
             <TableCell>{vehicleExitReasonLabel(e.reason)}</TableCell>
             <TableCell>{e.customer_name ?? "-"}</TableCell>
+            <TableCell>{exitRouteLabel(e.from_location, e.to_location)}</TableCell>
+            <TableCell>{exitHandoffLabel(e)}</TableCell>
             <TableCell>{fmtDateTime(e.out_at)}</TableCell>
             <TableCell>
               {e.returned_at
@@ -205,7 +204,7 @@ export function ExitsTable({ exits, vehicleId, canVoid }: { exits: ExitRow[]; ve
           </TableRow>
         ))}
         {!exits.length ? (
-          <TableRow><TableCell colSpan={9} className="text-muted-foreground">Sin conduces</TableCell></TableRow>
+          <TableRow><TableCell colSpan={11} className="text-muted-foreground">Sin conduces</TableCell></TableRow>
         ) : null}
       </TableBody>
     </Table>

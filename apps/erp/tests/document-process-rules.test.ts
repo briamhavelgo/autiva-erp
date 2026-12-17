@@ -81,7 +81,8 @@ describe("global document process rules & combined modalities", () => {
 
     const forms = GLOBAL_DOCUMENT_CATALOG.filter((d) => d.family === "formularios");
     expect(forms.map((f) => f.code)).toEqual(["conozca_cliente", "solicitud_credito"]);
-    expect(forms.every((f) => f.fulfillmentMode === "pending_content")).toBe(true);
+    expect(forms.find((f) => f.code === "conozca_cliente")).toMatchObject({ fulfillmentMode: "generable", fileName: "conozca_cliente.md", requiresSignature: true });
+    expect(forms.find((f) => f.code === "solicitud_credito")?.fulfillmentMode).toBe("pending_content");
 
     const evidences = resolveApplicableEvidences({
       process: "sale",

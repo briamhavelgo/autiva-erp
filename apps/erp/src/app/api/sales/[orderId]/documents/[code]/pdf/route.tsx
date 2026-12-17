@@ -344,6 +344,7 @@ export async function POST(
               orderNo={order.order_no}
               date={fmtDate(order.sale_date)}
               markdownContent={interpolated}
+              compact={effectiveDef.family === "formularios"}
             />
           );
         }

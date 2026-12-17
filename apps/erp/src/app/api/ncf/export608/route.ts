@@ -6,6 +6,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { canEditModule } from "@/lib/permissions";
 import { buildDgii608Text, dgii608PeriodRange, Dgii608ValidationError, type Dgii608Cancellation } from "@/lib/dgii-608";
 import { readPaginatedRows } from "@/lib/read-paginated-rows";
+import { summarizeNcfSequences } from "@/lib/dgii-ncf-sequence";
 
 export const runtime = "nodejs";
 
@@ -66,12 +67,12 @@ export async function GET(request: NextRequest) {
   }
 
   let build: ReturnType<typeof buildDgii608Text>;
+  const cancellations: Dgii608Cancellation[] = (cancelled ?? []).map((invoice) => ({
+    ncf: invoice.ncf,
+    issue_date: invoice.issue_date,
+    cancellation_type: Number(invoice.cancellation_type)
+  }));
   try {
-    const cancellations: Dgii608Cancellation[] = (cancelled ?? []).map((invoice) => ({
-      ncf: invoice.ncf,
-      issue_date: invoice.issue_date,
-      cancellation_type: Number(invoice.cancellation_type)
-    }));
     build = buildDgii608Text({ issuerDocument: issuer.issuer_document, period, cancellations });
   } catch (error) {
     if (error instanceof Dgii608ValidationError) {
@@ -88,11 +89,18 @@ export async function GET(request: NextRequest) {
   }
 
   if (previewOnly) {
+    // Los anulados tal como van en el TXT (sin los e-CF excluidos), en el mismo orden que el archivo.
+    const previewCancellations = cancellations
+      .filter((cancellation) => !cancellation.ncf.startsWith("E"))
+      .sort((left, right) => left.issue_date.localeCompare(right.issue_date) || left.ncf.localeCompare(right.ncf))
+      .map(({ ncf, issue_date, cancellation_type }) => ({ ncf, issue_date, cancellation_type }));
     return NextResponse.json({
       ready: true,
       period,
       records: recordCount,
       excluded_ecf: excludedEcf,
+      sequences: summarizeNcfSequences((cancelled ?? []).map((invoice) => invoice.ncf)),
+      cancellations: previewCancellations,
       sha256: hash,
       format_version: DGII_608_FORMAT_VERSION
     }, { headers: { "Cache-Control": "private, no-store" } });

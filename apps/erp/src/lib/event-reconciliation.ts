@@ -22,7 +22,8 @@ export const RECONCILIATION_STATUS = {
   pending: { label: "Pendiente", className: "bg-amber-100 text-amber-800" },
   amount_mismatch: { label: "Diferencia", className: "bg-red-100 text-red-800" },
   failed: { label: "Fallido", className: "bg-red-100 text-red-800" },
-  missing: { label: "Sin asiento", className: "bg-gray-100 text-gray-800" }
+  missing: { label: "Sin asiento", className: "bg-gray-100 text-gray-800" },
+  superseded: { label: "Reemplazado por factura", className: "bg-gray-100 text-gray-800" }
 } as const;
 
 export const RECONCILIATION_STATUSES = Object.keys(RECONCILIATION_STATUS) as Array<keyof typeof RECONCILIATION_STATUS>;

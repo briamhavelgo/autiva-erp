@@ -117,9 +117,9 @@ describe("finance movement accounting actions", () => {
       source: "bank:bank-1", type: "expense", amount: "20", date: "2026-12-01", counterparty_account_id: "account-1",
       document_number: "FAC-1", reference: "REF-1"
     }));
-    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1" });
     expect(mocks.serverFrom).toHaveBeenCalledWith("transactions");
-    expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", { p_transaction_id: "transaction-1", p_counterparty_account_id: null });
+    expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", { p_transaction_id: "transaction-1", p_counterparty_account_id: "account-1" });
   });
 
   it("guarda documento y referencia y no contabiliza si falta contrapartida", async () => {
@@ -127,7 +127,7 @@ describe("finance movement accounting actions", () => {
       source: "bank:bank-1", type: "expense", amount: "20", date: "2026-12-01",
       document_number: "FAC-1", reference: "REF-1"
     }));
-    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1" });
     expect(mocks.serverFrom).toHaveBeenCalledWith("transactions");
     expect(mocks.adminRpc).not.toHaveBeenCalled();
   });
@@ -137,7 +137,7 @@ describe("finance movement accounting actions", () => {
       source: "bank:bank-1", type: "expense", amount: "20", date: "2026-12-01",
       counterparty_account_id: "__none"
     }));
-    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1" });
     expect(insertedTransaction?.counterparty_account_id).toBeNull();
     expect(mocks.adminRpc).not.toHaveBeenCalled();
   });
@@ -166,6 +166,18 @@ describe("finance movement accounting actions", () => {
     expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", {
       p_transaction_id: "transaction-1", p_counterparty_account_id: "account-from-concept"
     });
+  });
+
+  it("contabiliza con la contrapartida elegida cuando el concepto no tiene cuenta", async () => {
+    selectedConcept = { ...selectedConcept!, account_id: null };
+    const result = await createTransactionAction({}, form({
+      source: "bank:bank-1", type: "expense", amount: "20", date: "2026-12-01",
+      conceptId: "concept-1", counterparty_account_id: "account-chosen"
+    }));
+
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1", posted: true });
+    expect(insertedTransaction).toMatchObject({ concept_id: "concept-1", counterparty_account_id: "account-chosen" });
+    expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", { p_transaction_id: "transaction-1", p_counterparty_account_id: "account-chosen" });
   });
 
   it("guarda el vínculo de concepto sin cuenta y no contabiliza", async () => {
@@ -217,7 +229,7 @@ describe("finance movement accounting actions", () => {
       source: "bank:bank-1", type: "expense", amount: "20"
     }));
 
-    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1" });
     expect(insertedTransaction).not.toHaveProperty("concept_id");
     expect(insertedTransaction).not.toHaveProperty("concept_name");
     expect(mocks.adminRpc).not.toHaveBeenCalled();
@@ -228,7 +240,7 @@ describe("finance movement accounting actions", () => {
       source: "bank:bank-1", type: "expense", amount: "20", conceptId: "__none"
     }));
 
-    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1" });
     expect(insertedTransaction).not.toHaveProperty("concept_id");
     expect(mocks.adminRpc).not.toHaveBeenCalled();
   });
@@ -239,9 +251,9 @@ describe("finance movement accounting actions", () => {
       conceptId: "__none", counterparty_account_id: "account-1"
     }));
 
-    expect(result).toEqual({ success: "Movimiento registrado" });
+    expect(result).toEqual({ success: "Movimiento registrado", transactionId: "transaction-1" });
     expect(insertedTransaction?.counterparty_account_id).toBe("account-1");
-    expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", { p_transaction_id: "transaction-1", p_counterparty_account_id: null });
+    expect(mocks.adminRpc).toHaveBeenCalledWith("post_manual_transaction", { p_transaction_id: "transaction-1", p_counterparty_account_id: "account-1" });
   });
 
   it("muestra la explicación conocida del error de contabilización desde un mensaje seguro", async () => {

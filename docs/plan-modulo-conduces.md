@@ -161,7 +161,7 @@ Actualizado el 2026-12-11. Las Fases 1 a 6 se construyeron en ramas apiladas, ca
 
 ### 6.2 Desviaciones respecto al plan
 1. **Se extendió `vehicle_exits`; no se creó `vehicle_conduces`.** El plan proponía una tabla nueva con migración de datos y vista de compatibilidad (Fase 2). Se agregaron columnas a la tabla existente: no hay migración a otra tabla ni doble fuente de verdad. Las filas existentes se numeran en la propia migración, por orden de salida dentro de cada dealer y año.
-2. **Sin `kind` ni `status` guardados.** Los motivos siguen siendo tres (`test_drive`, `delivery`, `external`). El estado (Fuera, Atrasado, Devuelto, Anulado, Entregado) se calcula con `vehicleExitState` a partir de las columnas: anulado si hay `voided_at`; devuelto si hay `returned_at` (entregado si además tiene `sale_order_id`); atrasado si sigue abierto y pasó `expected_return_at`; no hay enum nuevo ni cambia `vehicle_status`, como recomendaba la Fase 0.
+2. **Sin `kind` ni `status` guardados.** Los motivos son texto (`test_drive`, `delivery`, `external` y, desde el traslado interno, `workshop`, `paint` e `internal_transfer`; ver 6.6). El estado (Fuera, Atrasado, Devuelto, Anulado, Entregado) se calcula con `vehicleExitState` a partir de las columnas: anulado si hay `voided_at`; devuelto si hay `returned_at` (entregado si además tiene `sale_order_id`); atrasado si sigue abierto y pasó `expected_return_at`; no hay enum nuevo ni cambia `vehicle_status`, como recomendaba la Fase 0.
 3. **«Firmado» es una marca aparte, no un estado.** Se guarda `signed_at` y la ruta del archivo; un conduce puede estar firmado y seguir fuera. El reporte lo filtra como «Sin firma».
 4. **Triggers y Server Actions en lugar de RPCs.** Las reglas de integridad viven en triggers `vehicle_exits_guard_*` (con `EXECUTE` revocado a `public`, `anon` y `authenticated`, como exige la prueba `function_privileges`) y las mutaciones en Server Actions con `withPermission`. La única función RPC tocada es `authorize_sale_delivery`, que ahora cierra el conduce vinculado.
 5. **Una sola salida abierta con trigger, no con índice único parcial** (Fase 1). El trigger solo valida las altas nuevas, así que no falla si en producción hay salidas abiertas duplicadas.
@@ -179,7 +179,7 @@ Actualizado el 2026-12-11. Las Fases 1 a 6 se construyeron en ramas apiladas, ca
 ### 6.4 Diferido (no construido)
 - Cliente seleccionable desde `customers` (hoy es texto libre) y `customer_id`.
 - Checklist estructurado de accesorios (`vehicle_conduce_items`) y daños.
-- Sucursal de origen y destino, autorizador (`authorized_by`) y fotos.
+- Sucursal de origen y destino como catálogo (hoy son ubicaciones en texto libre, ver 6.6), autorizador (`authorized_by`) y fotos.
 - Eventos en el seguimiento del vehículo al salir y al volver.
 - Conduce del vehículo recibido (`trade-in`) y plantilla «en proceso de venta».
 - Que las plantillas legales (`conduce_vehiculo.md` y afines) muestren accesorios, llaves y kilometraje reales: requiere una versión nueva aprobada de la plantilla.
@@ -189,3 +189,71 @@ Actualizado el 2026-12-11. Las Fases 1 a 6 se construyeron en ramas apiladas, ca
 - Revisión en navegador de `/conduces` y `/reports/conduces`.
 - Aspecto del PDF impreso.
 - Subida del conduce firmado contra Storage real.
+
+### 6.6 Traslado interno a taller, pintura u otra ubicación
+Tarjeta D2 de contabilidad: un movimiento interno por VIN, sin venta, movimiento bancario ni asiento. Se construyó sobre `vehicle_exits` (migración `20261215090000_vehicle_exits_traslado_interno.sql`, pgTAP `supabase/tests/vehicle_exits_traslado_interno.test.sql`).
+
+| Paso | Qué hay |
+| :--- | :--- |
+| Motivos | «Taller» (`workshop`), «Pintura» (`paint`) y «Traslado interno» (`internal_transfer`) en el formulario, los filtros, el PDF y el reporte. La columna `reason` no tiene CHECK: el motivo se valida en la app. |
+| Salida | `from_location` (ubicación de salida), `to_location` (destino), `handed_over_by` (quién entrega), `received_by` (quién recibe) y `condition_out` (condición), todo texto libre con CHECK de longitud (200, 200, 120, 120 y 1000). Se ve en el formulario (lista de conduces y ficha del vehículo), el detalle, las tablas, el PDF y el CSV. |
+| Regreso | `return_condition` y `return_received_by`, opcionales, en el diálogo de devolución y en el detalle. |
+| Fecha y hora | La salida y el regreso aceptan fecha y hora a mano (hora del dealer, UTC-4); vacío es «ahora». No pueden estar en el futuro (5 minutos de tolerancia) ni el regreso antes de la salida: lo valida la acción y los triggers `vehicle_exits_guard_insert` y `vehicle_exits_guard_update`. |
+| Selector de vehículo | Búsqueda en el servidor (`GET /api/conduces/vehicles?q=`) por stock, VIN o fragmento, marca o modelo; devuelve 20 y marca los que ya están fuera. Sustituye el tope de 500. |
+| Tamaños de página | `/conduces` acepta 10, 20, 50 y 100, igual que `DataTable`. |
+
+Valores por defecto usados mientras el negocio no responda las preguntas 9 y 10 de la sección 5 del tablero:
+- Ubicaciones, personas y condición son texto libre; no hay catálogo de ubicaciones ni se exige que sean usuarios del sistema.
+- Lo único obligatorio es el motivo y, en taller, pintura y traslado interno, el destino. El CHECK `vehicle_exits_internal_needs_destination` se creó `NOT VALID`: solo exige el destino en filas nuevas.
+- Pregunta 11 (reservar o vender mientras está en taller o pintura): no se bloquea nada nuevo; la ficha del vehículo ya avisa «Vehículo fuera del dealer» con el destino y quién lo tiene.
+- El PDF de un movimiento interno no imprime datos de cliente ni la cláusula de riesgos del comprador; sí el origen, el destino, la condición y las firmas «Entregado por» y «Recibido conforme por» con los nombres indicados.
+
+Sin verificar: la migración y el pgTAP no se ejecutaron contra una base de datos, y no se probó el formulario ni el PDF en el navegador.
+
+### 6.7 Catálogo de talleres y vínculo con el conduce
+Pedido de Starlin (2026-12-16): para meter o sacar un vehículo de un taller el sistema debe pedir o crear el conduce que corresponda, y el módulo Taller debe poder crear talleres y mostrar qué vehículos están en cuál. Se construye por pasos; este es el **paso 1** (migración `20261229100000_workshops_catalog.sql`, pgTAP `supabase/tests/workshops.test.sql`).
+
+| Pieza | Qué hay |
+| :--- | :--- |
+| Catálogo | Tabla `workshops` por dealer: nombre (único sin importar mayúsculas), tipo (`own` propio / `external` externo), contacto, teléfono, correo, dirección, especialidad, sucursal opcional (misma empresa), notas y estado. Se desactiva, no se borra. Escriben owner, admin, manager y service; leen todos los de la empresa. |
+| Pestaña «Talleres» | En `/workshop`: lista con tipo, contacto, sucursal, vehículos adentro y estado; crear y editar en diálogo; activar o desactivar. Un taller con vehículos adentro no se puede desactivar (trigger `workshops_guard`). |
+| Conduce | `vehicle_exits.workshop_id` (FK compuesta por dealer, `on delete restrict`). Solo con motivo taller o pintura (CHECK). Una salida nueva solo puede ir a un taller activo y el taller de un conduce no se cambia (trigger `vehicle_exits_guard_workshop`). |
+| Formularios | El conduce de la lista y el de la ficha del vehículo muestran el selector «Taller» cuando el motivo es taller o pintura. Si el campo «Destino» queda vacío, se usa el nombre del taller. El taller es opcional: el destino de texto libre sigue funcionando. |
+
+Decisiones por defecto (a confirmar con el negocio; son configurables por empresa en un paso posterior): un taller externo exige conduce y uno propio lo hace opcional; el sistema crea el conduce prellenado desde la orden de reparación, pero no bloquea la orden.
+
+Pasos siguientes: (2) vista «Vehículos en talleres» con filtros por taller, tipo, motivo, estado, atrasados, mecánico, VIN o stock y fechas; (3) crear el conduce al abrir una orden de reparación, pedir el de regreso al terminarla, traslado entre talleres y devolver el vehículo a «disponible» al regresar (hoy queda en `in_repair`); (4) los demás casos de conduce (consignación, subasta, compra, devolución de venta, garantía, permuta).
+
+Verificado el 2026-12-16 en local: pgTAP completo (186 archivos, incluido `workshops.test.sql` con 21 casos), typecheck, lint y Vitest; en el navegador se creó un taller, se registró un conduce de taller con el selector (el destino se rellenó con el nombre) y se comprobó que no se puede desactivar un taller con un vehículo adentro. No se probó la ficha del vehículo con el selector ni el rol Servicio, que hoy solo ve los conduces (no crea).
+
+### 6.8 Vista «En talleres» (paso 2)
+Pestaña nueva en `/workshop` que responde «qué vehículos están en talleres y en cuál». La lógica está en `apps/erp/src/lib/workshop-vehicles.ts` (pura, con pruebas en `tests/workshop-vehicles.test.ts`).
+
+| Pieza | Qué hay |
+| :--- | :--- |
+| Qué es una fila | Un vehículo en un taller. Sale de los conduces de taller o pintura (abiertos, o devueltos en los últimos 90 días) y de las órdenes de reparación abiertas (recibida, en curso o lista). Si el vehículo tiene conduce y orden abiertos, es una sola fila con ambos. Una orden abierta sin conduce aparece como «Taller interno (sin conduce)» con la marca «Sin conduce». |
+| Estado | «Adentro», «Atrasado» (pasó la fecha de regreso esperada del conduce, o la fecha prometida de la orden si el conduce no tiene) y «Regresó». |
+| Resumen | Vehículos adentro, atrasados, listos para recoger (orden en «Lista»), sin conduce y promedio de días, más el conteo por taller. Cuenta todo lo que hay adentro, no solo lo que dejan ver los filtros. |
+| Filtros | Estado (por defecto «Adentro ahora»), taller del catálogo o «fuera del catálogo», tipo (propio o externo), motivo (taller o pintura), mecánico, con o sin conduce, fecha de entrada (desde y hasta, hora del dealer) y búsqueda por vehículo, VIN, conduce, orden, taller o mecánico. |
+| Acciones | Enlaces al vehículo y al conduce, «Marcar devuelto» (quien edita inventario) y exportar a CSV lo que se ve con los filtros. |
+
+Verificado el 2026-12-16 en local con datos de prueba: filas con conduce, con conduce y orden juntos, sin conduce y fuera del catálogo; filtros de estado y búsqueda; y «Marcar devuelto» desde la vista (los totales se actualizan). Sin probar en pantalla: exportar CSV, los filtros de tipo, motivo, mecánico y fechas (sí están cubiertos por las pruebas de `workshop-vehicles.test.ts`) y el rol Servicio.
+
+Decisiones por defecto: el historial de devueltos se limita a 90 días y a 500 conduces para no cargar de más; los filtros viven en la pantalla (no en la URL).
+
+### 6.9 Conduce automático en la orden de reparación (paso 3)
+Al abrir, terminar o entregar una orden de reparación, el sistema crea o pide el conduce que corresponde. Lógica pura en `apps/erp/src/lib/workshop-orders.ts` (pruebas en `tests/workshop-orders.test.ts`); la acción de devolver se comparte con inventario en `apps/erp/src/lib/exit-return.ts`.
+
+| Momento | Qué hace |
+| :--- | :--- |
+| Abrir orden con taller externo | Registra el conduce de salida hacia ese taller (destino, orden `RO-xxxxx` en las notas y regreso esperado opcional). |
+| Abrir orden con taller propio | Registra el conduce solo si se marca «Registrar conduce de salida hacia este taller». |
+| Abrir orden sin taller | Reparación interna: no hay conduce. |
+| Si el conduce no se puede crear | La orden se abre igual y se muestra un aviso (por ejemplo, el vehículo ya tiene un conduce abierto o está facturado). El conduce no bloquea la orden. |
+| Orden lista, entregada o cancelada | La columna «Conduce» de Órdenes ofrece «Marcar devuelto». Al entregar con el conduce aún abierto se avisa. |
+| Entregar o cancelar la última orden abierta | El vehículo vuelve al estado que tenía antes de la reparación (guardado en `repair_orders.vehicle_status_before`; «en inventario» si no se sabe). Antes quedaba en reparación para siempre. |
+| Traslado entre talleres | «Trasladar» en «En talleres»: cierra el conduce actual y abre otro hacia el nuevo taller en una sola operación (`transfer_vehicle_between_workshops`, solo `service_role`). |
+
+Los roles Servicio y Mecánico no escriben conduces por RLS, así que estas acciones se ejecutan en el servidor con cliente administrador, después de validar el permiso del módulo Taller y filtrando siempre por `dealer_id`.
+
+Verificado el 2026-12-17 en local: pgTAP completo (187 archivos, incluido `workshop_order_conduce.test.sql` con 18 casos y `function_privileges`), typecheck, lint y Vitest (`workshop-orders`, `workshop-vehicles`, `workshops` y los de conduces de inventario). **Sin probar en pantalla:** el navegador de pruebas se congeló al elegir el taller en «Nueva orden», así que los flujos completos (abrir orden con conduce, devolver desde Órdenes, trasladar, restaurar el estado del vehículo) solo están cubiertos por pruebas de lógica y de base de datos, no de punta a punta.

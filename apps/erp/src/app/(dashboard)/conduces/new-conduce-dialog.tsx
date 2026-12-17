@@ -4,9 +4,11 @@ import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger,
 import { Plus } from "lucide-react";
 import { createExitAction } from "@/app/(dashboard)/inventory/actions";
 import { FormDialog } from "@/components/form-dialog";
-import { FUEL_LEVELS, FUEL_LEVEL_LABELS, VEHICLE_EXIT_REASONS, vehicleExitReasonLabel } from "@/lib/vehicle-exits";
+import { ExitMovementFields, ExitReasonFields, type WorkshopOption } from "@/components/vehicle-exit-dialogs";
+import { VehiclePicker } from "./vehicle-picker";
+import { FUEL_LEVELS, FUEL_LEVEL_LABELS } from "@/lib/vehicle-exits";
 
-export function NewConduceDialog({ vehicleOptions }: { vehicleOptions: { id: string; label: string }[] }) {
+export function NewConduceDialog({ workshops }: { workshops: WorkshopOption[] }) {
   return (
     <FormDialog
       title="Nuevo conduce de salida"
@@ -17,28 +19,8 @@ export function NewConduceDialog({ vehicleOptions }: { vehicleOptions: { id: str
       trigger={<Button type="button" size="sm"><Plus className="mr-1 h-4 w-4" aria-hidden="true" />Nuevo conduce</Button>}
     >
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="grid gap-2 md:col-span-2">
-          <Label>Vehículo *</Label>
-          <Select name="vehicle_id" required>
-            <SelectTrigger><SelectValue placeholder={vehicleOptions.length ? "Elige un vehículo" : "No hay vehículos disponibles para salir"} /></SelectTrigger>
-            <SelectContent>
-              {vehicleOptions.map((vehicle) => (
-                <SelectItem key={vehicle.id} value={vehicle.id}>{vehicle.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="grid gap-2">
-          <Label>Motivo</Label>
-          <Select name="reason" defaultValue="test_drive">
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {VEHICLE_EXIT_REASONS.map((reason) => (
-                <SelectItem key={reason} value={reason}>{vehicleExitReasonLabel(reason)}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <VehiclePicker idPrefix="nc" />
+        <ExitReasonFields idPrefix="nc" workshops={workshops} />
         <div className="grid gap-2">
           <Label htmlFor="nc-customer">Cliente</Label>
           <Input id="nc-customer" name="customer_name" />
@@ -74,6 +56,7 @@ export function NewConduceDialog({ vehicleOptions }: { vehicleOptions: { id: str
           <Label htmlFor="nc-expected">Regreso esperado</Label>
           <Input id="nc-expected" name="expected_return_at" type="datetime-local" />
         </div>
+        <ExitMovementFields idPrefix="nc" />
         <div className="grid gap-2 md:col-span-2">
           <Label htmlFor="nc-notes">Notas</Label>
           <Input id="nc-notes" name="notes" />
