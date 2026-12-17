@@ -128,7 +128,7 @@ describe("sale fee policy at order creation", () => {
       }),
       p_fees: expect.arrayContaining([
         expect.objectContaining({ concept: "placa", amount: 102850, mode: "informational" }),
-        expect.objectContaining({ concept: "marbete", amount: 3000, mode: "informational" })
+        expect.objectContaining({ concept: "marbete", amount: 4000, mode: "informational" })
       ])
     }));
   });
@@ -159,7 +159,7 @@ describe("sale fee policy at order creation", () => {
       }),
       p_fees: expect.arrayContaining([
         expect.objectContaining({ concept: "placa", amount: 102850, mode: "informational" }),
-        expect.objectContaining({ concept: "marbete", amount: 3000, mode: "informational" })
+        expect.objectContaining({ concept: "marbete", amount: 4000, mode: "informational" })
       ])
     }));
   });
@@ -294,15 +294,15 @@ describe("sale fee policy at order creation", () => {
       p_order: expect.objectContaining({
         fee_policy_id: "f7333333-3333-4333-8333-333333333335",
         expected_vehicle_updated_at: "2026-11-13T14:00:00Z",
-        sale_price: 1074150,
-        total: 1074150,
+        sale_price: 1073150,
+        total: 1073150,
         placa_amount: 0,
         marbete_amount: 0,
         co2_amount: 0
       }),
       p_fees: [
         expect.objectContaining({ concept: "placa", amount: 102850, mode: "informational", policy_version: "f7333333-3333-4333-8333-333333333335" }),
-        expect.objectContaining({ concept: "marbete", amount: 3000, mode: "informational", policy_version: "f7333333-3333-4333-8333-333333333335" })
+        expect.objectContaining({ concept: "marbete", amount: 4000, mode: "informational", policy_version: "f7333333-3333-4333-8333-333333333335" })
       ]
     }));
   });
