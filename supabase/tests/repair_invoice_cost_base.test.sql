@@ -71,11 +71,17 @@ values
 
 update public.journal_entries set status = 'posted', posted_at = now()
 where id between 'e8111111-1111-4111-8111-111111111301' and 'e8111111-1111-4111-8111-111111111306';
-update public.journal_entries set status = 'reversed'
-where id = 'e8111111-1111-4111-8111-111111111304';
+select public.reverse_journal_entry(
+  'e8111111-1111-4111-8111-111111111304', current_date, 'Reverso de prueba'
+);
 
 -- Cerrar el período del dealer 2: hoy ya no tiene período abierto.
 update public.accounting_periods set status = 'closed' where id = 'e8111111-1111-4111-8111-111111111501';
+
+create temporary table expected_d_entries on commit drop as
+select id, status, reversal_of
+from public.journal_entries
+where source_type = 'invoice_cost' and source_id = 'e8111111-1111-4111-8111-111111111404';
 
 select is(
   public.repair_invoice_cost_base(),
@@ -145,10 +151,30 @@ select is(
   'C (ya correcto) no se toca'
 );
 
-select is(
-  (select count(*)::integer from public.journal_entries where source_id = 'e8111111-1111-4111-8111-111111111404'),
-  1,
-  'D (ya reversado) no se toca'
+select ok(
+  (select count(*) from expected_d_entries) = 2
+  and exists (
+    select 1 from expected_d_entries
+    where id = 'e8111111-1111-4111-8111-111111111304'
+      and status = 'reversed' and reversal_of is null
+  )
+  and exists (
+    select 1 from expected_d_entries
+    where reversal_of = 'e8111111-1111-4111-8111-111111111304' and status = 'posted'
+  )
+  and not exists (
+    select id, status, reversal_of from expected_d_entries
+    except
+    select id, status, reversal_of from public.journal_entries
+    where source_type = 'invoice_cost' and source_id = 'e8111111-1111-4111-8111-111111111404'
+  )
+  and not exists (
+    select id, status, reversal_of from public.journal_entries
+    where source_type = 'invoice_cost' and source_id = 'e8111111-1111-4111-8111-111111111404'
+    except
+    select id, status, reversal_of from expected_d_entries
+  ),
+  'D conserva exactamente el original reversado y su reverso posteado, sin asientos extra'
 );
 
 select is(

@@ -1,0 +1,16 @@
+\set ON_ERROR_STOP on
+
+-- QA must use a fresh disposable clone stopped immediately before this
+-- migration; do not reuse an already-migrated QA DB or the original/remote DB.
+-- Run this whole file in one psql session so the temporary snapshot survives.
+do $$
+begin
+  if to_regclass('public.dealer_accounting_settings') is not null then
+    raise exception 'Target is not pre-migration: dealer_accounting_settings already exists';
+  end if;
+end;
+$$;
+
+\ir dealer_year_close_account_backfill_before.psql
+\ir ../../migrations/20261211203919_dealer_year_close_account.sql
+\ir dealer_year_close_account_backfill_after.psql
