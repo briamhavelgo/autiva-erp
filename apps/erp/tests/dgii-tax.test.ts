@@ -1,12 +1,29 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { calcularFacturaDgii, calcularImpuestosVehiculo, calcularMarbete, calcularPrecioCompraDealer, calcularRentabilidadVehiculo } from "@/lib/dgii-tax";
 
 describe("calcularMarbete", () => {
-  it("aplica RD$4,000 hasta 5 años de antigüedad y RD$2,000 después", () => {
-    expect(calcularMarbete(2021, 2026)).toBe(4000);
-    expect(calcularMarbete(2022, 2026)).toBe(4000);
-    expect(calcularMarbete(2020, 2026)).toBe(2000);
-    expect(calcularMarbete(null, 2026)).toBe(0);
+  it("aplica el corte fijo por año de fabricación de la temporada 2026–2027", () => {
+    expect(calcularMarbete(2020)).toBe(2000);
+    expect(calcularMarbete(2021)).toBe(2000);
+    expect(calcularMarbete(2022)).toBe(4000);
+    expect(calcularMarbete(null)).toBe(0);
+  });
+
+  it.each([
+    ["2026-12-17T12:00:00-04:00", 2026, 2021, 2000],
+    ["2026-12-17T12:00:00-04:00", 2026, 2022, 4000],
+    ["2027-01-01T12:00:00-04:00", 2027, 2021, 2000],
+    ["2027-01-01T12:00:00-04:00", 2027, 2022, 4000]
+  ])("mantiene el corte en %s para el año de fabricación %i/%i", (fecha, anioActual, anioFabricacion, esperado) => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(fecha));
+      const input = { cifUsd: 10000, tasaCambio: 60, co2GPerKm: 150, anioFabricacion };
+      expect(calcularImpuestosVehiculo(input).marbete).toBe(esperado);
+      expect(calcularFacturaDgii({ ...input, anioActual, precioVenta: 1000000, moneda: "DOP" }).marbete).toBe(esperado);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -17,7 +34,7 @@ describe("calcularImpuestosVehiculo", () => {
       tasaCambio: 60.0,
       co2GPerKm: 150, // 1%
       anioFabricacion: 2022,
-      anioActual: 2026, // 4 años -> 4,000 DOP
+      anioActual: 2026,
       precioLista: 1000000,
       monedaLista: "DOP"
     });
@@ -26,7 +43,7 @@ describe("calcularImpuestosVehiculo", () => {
     expect(result.cifDop).toBe(600000);
     // Placa = 600,000 * 17% = 102,000 DOP
     expect(result.placa).toBe(102000);
-    // Marbete <= 5 años = 4,000 DOP
+    // Fabricado a partir de 2022: marbete de 4,000 DOP
     expect(result.marbete).toBe(4000);
     // CO2 (150 g/km -> 1%) = 600,000 * 1% = 6,000 DOP
     expect(result.co2).toBe(6000);
@@ -50,7 +67,7 @@ describe("calcularImpuestosVehiculo", () => {
       tasaCambio: 60.0,
       co2GPerKm: 400,
       anioFabricacion: 2018,
-      anioActual: 2026, // 8 años -> 2,000 DOP
+      anioActual: 2026,
       precioLista: 2000000,
       monedaLista: "DOP"
     });
