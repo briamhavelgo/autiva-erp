@@ -93,6 +93,9 @@ export function trainingRoleLabel(role: string): string {
 
 // ------------------------------- ajustes -------------------------------
 
+export const MIN_TRAINING_OFFICER_HOURS = 12;
+export const MIN_TRAINING_GENERAL_SESSIONS = 1;
+
 export interface TrainingSettings {
   officerMinHours: number;
   generalMinPerYear: number;
@@ -100,18 +103,27 @@ export interface TrainingSettings {
 }
 
 export function defaultTrainingSettings(): TrainingSettings {
-  return { officerMinHours: 12, generalMinPerYear: 1, staffRoles: [...DEFAULT_TRAINING_STAFF_ROLES] };
+  return { officerMinHours: MIN_TRAINING_OFFICER_HOURS, generalMinPerYear: MIN_TRAINING_GENERAL_SESSIONS, staffRoles: [...DEFAULT_TRAINING_STAFF_ROLES] };
+}
+
+/** Los ajustes guardados antes de la validación no pueden reducir el mínimo efectivo. */
+export function effectiveTrainingSettings(settings: TrainingSettings): TrainingSettings {
+  return {
+    ...settings,
+    officerMinHours: Math.max(MIN_TRAINING_OFFICER_HOURS, settings.officerMinHours),
+    generalMinPerYear: Math.max(MIN_TRAINING_GENERAL_SESSIONS, settings.generalMinPerYear)
+  };
 }
 
 /** Valida el formulario de ajustes de capacitación. */
 export function parseTrainingSettings(fields: { officerMinHours: string | null; generalMinPerYear: string | null; staffRoles: readonly string[] }): { value: TrainingSettings } | { error: string } {
   const hoursText = (fields.officerMinHours ?? "").trim().replace(",", ".");
   const hours = hoursText ? Number(hoursText) : Number.NaN;
-  if (!Number.isFinite(hours) || hours < 0 || hours > 200) return { error: "Las horas anuales del oficial deben estar entre 0 y 200" };
+  if (!Number.isFinite(hours) || hours < MIN_TRAINING_OFFICER_HOURS || hours > 200) return { error: "Las horas anuales del oficial deben estar entre 12 y 200" };
   if (Math.round(hours * 10) / 10 !== hours) return { error: "Las horas anuales del oficial admiten un solo decimal" };
   const generalText = (fields.generalMinPerYear ?? "").trim();
   const general = generalText ? Number(generalText) : Number.NaN;
-  if (!Number.isInteger(general) || general < 0 || general > 12) return { error: "Las capacitaciones generales al año deben ser un entero de 0 a 12" };
+  if (!Number.isInteger(general) || general < MIN_TRAINING_GENERAL_SESSIONS || general > 12) return { error: "Las capacitaciones generales al año deben ser un entero de 1 a 12" };
   const validRoles = new Set<string>(TRAINING_ROLE_OPTIONS.map((option) => option.value));
   const roles = [...new Set(fields.staffRoles)].filter((role) => validRoles.has(role));
   return { value: { officerMinHours: hours, generalMinPerYear: general, staffRoles: roles } };
@@ -296,8 +308,9 @@ export function computeTrainingStatus(input: TrainingStatusInput): TrainingStatu
     ? roundHours(sessions.filter((session) => session.kind === "specialized" && session.attendeeProfileIds.includes(officer.id)).reduce((sum, session) => sum + session.hours, 0))
     : 0;
 
-  const roles = new Set(input.settings.staffRoles);
-  const required = input.settings.generalMinPerYear;
+  const settings = effectiveTrainingSettings(input.settings);
+  const roles = new Set(settings.staffRoles);
+  const required = settings.generalMinPerYear;
   const staff = input.personnel
     .filter((person) => roles.has(person.role))
     .map((person): StaffTrainingRow => {
@@ -307,7 +320,7 @@ export function computeTrainingStatus(input: TrainingStatusInput): TrainingStatu
     .sort((a, b) => Number(a.ok) - Number(b.ok) || a.fullName.localeCompare(b.fullName, "es"));
   const staffCovered = staff.filter((row) => row.ok).length;
 
-  const officerOk = !officer || officerHours >= input.settings.officerMinHours;
+  const officerOk = officer !== null && officerHours >= settings.officerMinHours;
   return {
     year: input.year,
     officer: {
@@ -315,8 +328,8 @@ export function computeTrainingStatus(input: TrainingStatusInput): TrainingStatu
       profileId: officer?.id ?? null,
       fullName: officer?.fullName ?? null,
       hours: officerHours,
-      minHours: input.settings.officerMinHours,
-      ok: officer ? officerOk : false
+      minHours: settings.officerMinHours,
+      ok: officerOk
     },
     staff,
     staffCovered,
@@ -348,7 +361,9 @@ export function buildTrainingAlerts(status: TrainingStatus, today: string): Dail
   const parts: string[] = [];
   const missingStaff = status.staffTotal - status.staffCovered;
   if (missingStaff > 0) parts.push(`${missingStaff === 1 ? "1 persona del personal" : `${missingStaff} personas del personal`} sin la capacitación general`);
-  if (status.officer.designated && !status.officer.ok) {
+  if (!status.officer.designated) {
+    parts.push("no se pueden verificar las horas de capacitación especializada sin un oficial vinculado a un usuario activo");
+  } else if (!status.officer.ok) {
     parts.push(`al oficial de cumplimiento le faltan ${formatHours(Math.max(0, roundHours(status.officer.minHours - status.officer.hours)))} de capacitación especializada`);
   }
   if (parts.length === 0) return [];
@@ -357,7 +372,7 @@ export function buildTrainingAlerts(status: TrainingStatus, today: string): Dail
     {
       type: "training_year_pending",
       title: `Capacitación anual pendiente (${year})`,
-      body: `Para cerrar ${year}: ${parts.join("; ")}. Registra las capacitaciones en Cumplimiento (Norma 02-2018, art. 9); la DGII puede pedir esa constancia.`,
+      body: `Para cerrar ${year}: ${parts.join("; ")}. Revisa el estado en Cumplimiento (Norma 02-2018, art. 9).`,
       link: "/compliance/training",
       app: "erp",
       dedupe_key: `training-year:${year}:${String(month).padStart(2, "0")}`

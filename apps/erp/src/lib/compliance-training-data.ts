@@ -3,6 +3,7 @@ import { chunks } from "@/lib/chunks";
 import {
   computeTrainingStatus,
   defaultTrainingSettings,
+  effectiveTrainingSettings,
   isTrainingKind,
   isTrainingLocation,
   isTrainingModality,
@@ -49,11 +50,11 @@ export async function loadTrainingSettings(admin: AdminClient, dealerId: string)
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) return defaultTrainingSettings();
-  return {
+  return effectiveTrainingSettings({
     officerMinHours: Number(data.training_officer_min_hours),
     generalMinPerYear: data.training_general_min_per_year,
     staffRoles: data.training_staff_roles
-  };
+  });
 }
 
 /** Personal activo del concesionario. */
