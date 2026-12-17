@@ -10,6 +10,8 @@ import { fmtMoney } from "@/lib/format";
 import { canEditModule, type Role } from "@/lib/permissions";
 import { AssignMechanicForm, RepairActions, RepairItemsForm } from "./workshop-forms";
 import { createRepairOrderAction } from "./actions";
+import type { WorkshopVehicleRow } from "@/lib/workshop-vehicles";
+import { WorkshopVehiclesTab, type WorkshopFilterOption } from "./workshop-vehicles-tab";
 import { WorkshopsTab, type BranchOption, type WorkshopRow } from "./workshops-tab";
 
 export interface OrderRow {
@@ -57,6 +59,8 @@ export function WorkshopClient({
   vehicleOptions,
   workshops,
   branches,
+  workshopVehicles,
+  workshopFilterOptions,
   role
 }: {
   orders: OrderRow[];
@@ -65,6 +69,8 @@ export function WorkshopClient({
   vehicleOptions: { id: string; label: string }[];
   workshops: WorkshopRow[];
   branches: BranchOption[];
+  workshopVehicles: WorkshopVehicleRow[];
+  workshopFilterOptions: WorkshopFilterOption[];
   role: string;
 }) {
   const canEdit = canEditModule(role as Role, "workshop");
@@ -107,6 +113,7 @@ export function WorkshopClient({
     <Tabs defaultValue="orders">
       <TabsList>
         <TabsTrigger value="orders">Órdenes</TabsTrigger>
+        <TabsTrigger value="in-workshops">En talleres</TabsTrigger>
         <TabsTrigger value="items">Partidas</TabsTrigger>
         <TabsTrigger value="workshops">Talleres</TabsTrigger>
       </TabsList>
@@ -147,6 +154,10 @@ export function WorkshopClient({
             </RoleGate>
           }
         />
+      </TabsContent>
+
+      <TabsContent value="in-workshops" className="space-y-4">
+        <WorkshopVehiclesTab rows={workshopVehicles} workshops={workshopFilterOptions} mechanics={mechanics} role={role} />
       </TabsContent>
 
       <TabsContent value="items" className="space-y-4">
