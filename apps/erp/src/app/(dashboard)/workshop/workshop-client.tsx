@@ -1,6 +1,8 @@
 "use client";
 
-import { Button, Input, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
+import Link from "next/link";
+import { useState } from "react";
+import { Badge, Button, Input, Label, Select, SelectContent, SelectEmpty, SelectItem, SelectTrigger, SelectValue, Tabs, TabsContent, TabsList, TabsTrigger } from "@autiva/ui/components";
 import { Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
@@ -9,13 +11,22 @@ import { HelpLabel } from "@/components/help-label";
 import { fmtMoney } from "@/lib/format";
 import { canEditModule, type Role } from "@/lib/permissions";
 import { AssignMechanicForm, RepairActions, RepairItemsForm } from "./workshop-forms";
-import { createRepairOrderAction } from "./actions";
+import { ReturnExitDialog } from "@/components/vehicle-exit-dialogs";
+import { repairOrderNeedsConduce } from "@/lib/workshop-orders";
+import { createRepairOrderAction, returnWorkshopExitAction } from "./actions";
 import type { WorkshopVehicleRow } from "@/lib/workshop-vehicles";
 import { WorkshopVehiclesTab, type WorkshopFilterOption } from "./workshop-vehicles-tab";
+import { workshopKindLabel } from "@/lib/workshops";
 import { WorkshopsTab, type BranchOption, type WorkshopRow } from "./workshops-tab";
 
 export interface OrderRow {
   id: string;
+  vehicle_id: string;
+  /** Conduce de taller o pintura abierto del vehículo, si lo hay. */
+  exit_id: string | null;
+  conduce_no: string | null;
+  exit_out_at: string | null;
+  exit_odometer_out: number | null;
   ro_no: string;
   vehicle: string;
   vin: string | null;
@@ -50,6 +61,50 @@ function statusBadge(status: string) {
           ? "border-warning/40 bg-warning/15 text-warning"
           : "border-border bg-muted text-muted-foreground"
   }`;
+}
+
+/**
+ * Taller y conduce de la orden nueva. Un taller externo siempre lleva conduce de salida; uno propio solo si se marca
+ * la casilla; sin taller es una reparación interna. El conduce no bloquea la orden: si no se puede registrar, se avisa.
+ */
+function RepairOrderWorkshopFields({ workshops }: { workshops: WorkshopFilterOption[] }) {
+  const [selected, setSelected] = useState("none");
+  const [register, setRegister] = useState(false);
+  const workshop = workshops.find((item) => item.id === selected) ?? null;
+  const needsConduce = repairOrderNeedsConduce(workshop?.kind, register);
+  return (
+    <>
+      <div className="grid gap-2">
+        <Label htmlFor="ro-workshop">Taller</Label>
+        <Select name="workshop_id" value={selected} onValueChange={setSelected}>
+          <SelectTrigger id="ro-workshop"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">Sin taller (reparación interna)</SelectItem>
+            {workshops.map((item) => (
+              <SelectItem key={item.id} value={item.id}>{item.name} · {workshopKindLabel(item.kind)}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {workshops.length === 0 ? <p className="text-xs text-muted-foreground">Aún no hay talleres activos. Créalos en la pestaña Talleres.</p> : null}
+      </div>
+      {workshop?.kind === "own" ? (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="register_conduce" checked={register} onChange={(event) => setRegister(event.target.checked)} className="h-4 w-4" />
+          Registrar conduce de salida hacia este taller
+        </label>
+      ) : null}
+      {workshop?.kind === "external" ? (
+        <p className="text-xs text-muted-foreground">Un taller externo lleva conduce: se registrará la salida del vehículo al abrir la orden.</p>
+      ) : null}
+      {needsConduce ? (
+        <div className="grid gap-2">
+          <Label htmlFor="ro-expected">Regreso esperado</Label>
+          <Input id="ro-expected" name="expected_return_at" type="datetime-local" />
+          <p className="text-xs text-muted-foreground">Opcional. Pasada esa fecha el vehículo aparece como atrasado.</p>
+        </div>
+      ) : null}
+    </>
+  );
 }
 
 export function WorkshopClient({
@@ -96,6 +151,23 @@ export function WorkshopClient({
       sortValue: (o) => o.status,
       hideOnMobile: true,
       cell: (o) => <span className={statusBadge(o.status)}>{REPAIR_STATUS_LABELS[o.status] ?? o.status}</span>
+    },
+    {
+      key: "conduce",
+      header: "Conduce",
+      hideOnMobile: true,
+      cell: (o) => o.exit_id && o.conduce_no ? (
+        <div className="space-y-1">
+          <Link href={`/conduces/${o.exit_id}`} className="whitespace-nowrap font-medium text-primary hover:underline">{o.conduce_no}</Link>
+          {canEdit && ["ready", "delivered", "cancelled"].includes(o.status) && o.exit_out_at ? (
+            <ReturnExitDialog
+              exit={{ id: o.exit_id, conduce_no: o.conduce_no, out_at: o.exit_out_at, odometer_out: o.exit_odometer_out }}
+              vehicleId={o.vehicle_id}
+              action={returnWorkshopExitAction}
+            />
+          ) : null}
+        </div>
+      ) : <Badge variant="outline">Sin conduce</Badge>
     },
     { key: "assign", header: "Mecánico", mobileFullWidth: true, cell: (o) => canEdit ? <AssignMechanicForm orderId={o.id} mechanics={mechanics} /> : readonlyCell },
     { key: "items", header: "Partida", mobileFullWidth: true, cell: (o) => canEdit ? <RepairItemsForm orderId={o.id} /> : readonlyCell },
@@ -145,7 +217,8 @@ export function WorkshopClient({
                       </SelectContent>
                     </Select>
                   </div>
-                   <div className="grid gap-2">
+                   <RepairOrderWorkshopFields workshops={workshopFilterOptions.filter((item) => item.is_active)} />
+                  <div className="grid gap-2">
                      <HelpLabel htmlFor="ro-desc" help="Describe el problema reportado o el trabajo inicial que debe realizar el taller.">Descripción</HelpLabel>
                     <Input id="ro-desc" name="description" />
                   </div>

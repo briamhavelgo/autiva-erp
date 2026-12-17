@@ -240,3 +240,20 @@ Pestaña nueva en `/workshop` que responde «qué vehículos están en talleres 
 Verificado el 2026-12-16 en local con datos de prueba: filas con conduce, con conduce y orden juntos, sin conduce y fuera del catálogo; filtros de estado y búsqueda; y «Marcar devuelto» desde la vista (los totales se actualizan). Sin probar en pantalla: exportar CSV, los filtros de tipo, motivo, mecánico y fechas (sí están cubiertos por las pruebas de `workshop-vehicles.test.ts`) y el rol Servicio.
 
 Decisiones por defecto: el historial de devueltos se limita a 90 días y a 500 conduces para no cargar de más; los filtros viven en la pantalla (no en la URL).
+
+### 6.9 Conduce automático en la orden de reparación (paso 3)
+Al abrir, terminar o entregar una orden de reparación, el sistema crea o pide el conduce que corresponde. Lógica pura en `apps/erp/src/lib/workshop-orders.ts` (pruebas en `tests/workshop-orders.test.ts`); la acción de devolver se comparte con inventario en `apps/erp/src/lib/exit-return.ts`.
+
+| Momento | Qué hace |
+| :--- | :--- |
+| Abrir orden con taller externo | Registra el conduce de salida hacia ese taller (destino, orden `RO-xxxxx` en las notas y regreso esperado opcional). |
+| Abrir orden con taller propio | Registra el conduce solo si se marca «Registrar conduce de salida hacia este taller». |
+| Abrir orden sin taller | Reparación interna: no hay conduce. |
+| Si el conduce no se puede crear | La orden se abre igual y se muestra un aviso (por ejemplo, el vehículo ya tiene un conduce abierto o está facturado). El conduce no bloquea la orden. |
+| Orden lista, entregada o cancelada | La columna «Conduce» de Órdenes ofrece «Marcar devuelto». Al entregar con el conduce aún abierto se avisa. |
+| Entregar o cancelar la última orden abierta | El vehículo vuelve al estado que tenía antes de la reparación (guardado en `repair_orders.vehicle_status_before`; «en inventario» si no se sabe). Antes quedaba en reparación para siempre. |
+| Traslado entre talleres | «Trasladar» en «En talleres»: cierra el conduce actual y abre otro hacia el nuevo taller en una sola operación (`transfer_vehicle_between_workshops`, solo `service_role`). |
+
+Los roles Servicio y Mecánico no escriben conduces por RLS, así que estas acciones se ejecutan en el servidor con cliente administrador, después de validar el permiso del módulo Taller y filtrando siempre por `dealer_id`.
+
+Verificado el 2026-12-17 en local: pgTAP completo (187 archivos, incluido `workshop_order_conduce.test.sql` con 18 casos y `function_privileges`), typecheck, lint y Vitest (`workshop-orders`, `workshop-vehicles`, `workshops` y los de conduces de inventario). **Sin probar en pantalla:** el navegador de pruebas se congeló al elegir el taller en «Nueva orden», así que los flujos completos (abrir orden con conduce, devolver desde Órdenes, trasladar, restaurar el estado del vehículo) solo están cubiertos por pruebas de lógica y de base de datos, no de punta a punta.

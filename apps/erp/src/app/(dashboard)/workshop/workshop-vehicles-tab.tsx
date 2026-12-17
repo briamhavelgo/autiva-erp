@@ -2,9 +2,10 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Badge, Button, Card, CardContent, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
-import { Download } from "lucide-react";
+import { Badge, Button, Card, CardContent, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
+import { ArrowRightLeft, Download } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
+import { FormDialog } from "@/components/form-dialog";
 import { ReturnExitDialog } from "@/components/vehicle-exit-dialogs";
 import { toCsv } from "@/lib/csv";
 import { fmtDateTime } from "@/lib/format";
@@ -28,6 +29,7 @@ import {
   type WorkshopVehicleState
 } from "@/lib/workshop-vehicles";
 import { WORKSHOP_KIND_LABELS, workshopKindLabel, type WorkshopKind } from "@/lib/workshops";
+import { returnWorkshopExitAction, transferWorkshopAction } from "./actions";
 
 export interface WorkshopFilterOption {
   id: string;
@@ -41,6 +43,44 @@ const STATE_BADGE: Record<WorkshopVehicleState, "warning" | "destructive" | "suc
   overdue: "destructive",
   returned: "success"
 };
+
+/** Pasa el vehículo a otro taller: cierra el conduce abierto y abre uno nuevo hacia el taller elegido. */
+function TransferDialog({ row, workshops }: { row: WorkshopVehicleRow; workshops: WorkshopFilterOption[] }) {
+  const targets = workshops.filter((workshop) => workshop.is_active && workshop.id !== row.workshop_id);
+  return (
+    <FormDialog
+      title={`Trasladar ${row.vehicle_label}`}
+      description={`Cierra el conduce ${row.conduce_no} y abre uno nuevo hacia el taller que elijas. Hoy está en ${row.workshop_name}.`}
+      action={transferWorkshopAction}
+      submitLabel="Trasladar"
+      hiddenInputs={[{ name: "exit_id", value: row.exit_id ?? "" }]}
+      trigger={<Button type="button" size="sm" variant="outline"><ArrowRightLeft className="mr-1 h-4 w-4" aria-hidden="true" />Trasladar</Button>}
+    >
+      <div className="grid gap-4">
+        <div className="grid gap-2">
+          <Label htmlFor={`tr-workshop-${row.key}`}>Taller destino *</Label>
+          <Select name="workshop_id">
+            <SelectTrigger id={`tr-workshop-${row.key}`}><SelectValue placeholder="Elige un taller" /></SelectTrigger>
+            <SelectContent>
+              {targets.map((workshop) => (
+                <SelectItem key={workshop.id} value={workshop.id}>{workshop.name} · {workshopKindLabel(workshop.kind)}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {targets.length === 0 ? <p className="text-xs text-muted-foreground">No hay otro taller activo. Crea uno en la pestaña Talleres.</p> : null}
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={`tr-received-${row.key}`}>Quién lo recibe</Label>
+          <Input id={`tr-received-${row.key}`} name="received_by" maxLength={120} placeholder="Persona que recibe en el taller destino" />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={`tr-notes-${row.key}`}>Notas</Label>
+          <Input id={`tr-notes-${row.key}`} name="notes" maxLength={1000} />
+        </div>
+      </div>
+    </FormDialog>
+  );
+}
 
 function Kpi({ label, value, tone }: { label: string; value: string | number; tone?: "danger" }) {
   return (
@@ -68,7 +108,8 @@ export function WorkshopVehiclesTab({
   const set = <K extends keyof WorkshopVehicleFilters>(key: K, value: WorkshopVehicleFilters[K]) =>
     setFilters((current) => ({ ...current, [key]: value }));
 
-  const canReturn = canEditModule(role as Role, "inventory");
+  // Devolver y trasladar son del módulo Taller: quien trabaja aquí no necesita editar inventario.
+  const canMove = canEditModule(role as Role, "workshop");
   // El resumen cuenta todo lo que hay adentro, no solo lo que dejan ver los filtros.
   const kpis = useMemo(() => workshopVehicleKpis(rows), [rows]);
   const visible = useMemo(() => filterWorkshopVehicleRows(rows, filters), [rows, filters]);
@@ -139,8 +180,13 @@ export function WorkshopVehiclesTab({
     {
       key: "actions",
       header: "",
-      cell: (row) => canReturn && row.exit_id && row.conduce_no && !row.returned_at
-        ? <ReturnExitDialog exit={{ id: row.exit_id, conduce_no: row.conduce_no, out_at: row.entered_at, odometer_out: row.odometer_out }} vehicleId={row.vehicle_id} />
+      cell: (row) => canMove && row.exit_id && row.conduce_no && !row.returned_at
+        ? (
+          <div className="flex gap-2">
+            <TransferDialog row={row} workshops={workshops} />
+            <ReturnExitDialog exit={{ id: row.exit_id, conduce_no: row.conduce_no, out_at: row.entered_at, odometer_out: row.odometer_out }} vehicleId={row.vehicle_id} action={returnWorkshopExitAction} />
+          </div>
+        )
         : null
     }
   ];
