@@ -39,10 +39,10 @@ El cálculo de la venta de un vehículo importado involucra la determinación de
 
 ### 2.3. Impuesto de Circulación Vehicular (Marbete)
 - **Descripción**: Tasa anual fija de derecho a circulación.
-- **Base Imponible**: Categoría fija basada en la antigüedad del vehículo (`Antigüedad = ANIO_ACTUAL - ANIO_FABRICACION`).
-- **Regla de Negocio**:
-  - Si $\text{Antigüedad} \le 5 \text{ años}$: RD$ 4,000.00
-  - Si $\text{Antigüedad} > 5 \text{ años}$: RD$ 2,000.00
+- **Temporada 2026–2027**: [Resolución DDG-AR1-2026-00009 (DGII)](https://dgii.gov.do/noticias/Paginas/DGII-ajusta-las-tarifas-marbete-inicio-periodo-renovacion.aspx), del 29 de octubre de 2026 al 31 de enero de 2027.
+  - Fabricados hasta 2021 inclusive: RD$2,000.
+  - Fabricados desde 2022: RD$4,000.
+- El corte no cambia en enero. Actualizar la regla cuando la DGII publique la siguiente temporada; no recalcular montos guardados.
 - **Tratamiento Fiscal (ITBIS)**: Exento (0%). No genera ITBIS.
 
 ### 2.4. Venta del Vehículo e ITBIS
@@ -70,7 +70,6 @@ interface ParametrosCalculo {
   precioBaseNeto: number;
   co2GramsPerKm: number;
   anioFabricacion: number;
-  anioActual: number;
 }
 
 interface ResultadoFactura {
@@ -104,8 +103,7 @@ function calcularFacturaVehiculo(p: ParametrosCalculo): ResultadoFactura {
   const montoCo2 = valorCifDop * porcentajeCo2;
 
   // 4. Marbete DGII
-  const antiguedad = p.anioActual - p.anioFabricacion;
-  const montoMarbete = antiguedad <= 5 ? 4000.00 : 2000.00;
+  const montoMarbete = p.anioFabricacion <= 2021 ? 2000.00 : 4000.00;
 
   // Totales
   const totalExentoDgii = montoPrimeraPlaca + montoCo2 + montoMarbete;
