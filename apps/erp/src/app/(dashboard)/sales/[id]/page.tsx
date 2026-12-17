@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, HelpTooltip } from "@autiva/ui/components";
 import { ArrowLeft, FileText } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
 import {
@@ -699,7 +699,12 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       />
 
       <Card>
-        <CardHeader><CardTitle>Expediente de la venta</CardTitle></CardHeader>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-1.5">
+            Expediente de la venta
+            <HelpTooltip text="Documentos, evidencias y excepciones que respaldan esta venta. Cada requisito indica la etapa que bloquea y su estado; los bloqueos impiden confirmar, facturar o entregar." />
+          </CardTitle>
+        </CardHeader>
         <CardContent>
             <SaleDocumentsPanel
             orderId={order.id}
