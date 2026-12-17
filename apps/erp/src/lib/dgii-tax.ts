@@ -51,7 +51,7 @@ function convertCurrency(amount: number, from: "DOP" | "USD", to: "DOP" | "USD",
 
 export function calcularMarbete(anioFabricacion: number | null | undefined, anioActual = new Date().getFullYear()): number {
   return anioFabricacion
-    ? anioActual - anioFabricacion <= 5 ? 3000 : 1500
+    ? anioActual - anioFabricacion <= 5 ? 4000 : 2000
     : 0;
 }
 

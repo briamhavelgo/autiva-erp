@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { calcularFacturaDgii, calcularImpuestosVehiculo, calcularPrecioCompraDealer, calcularRentabilidadVehiculo } from "@/lib/dgii-tax";
+import { calcularFacturaDgii, calcularImpuestosVehiculo, calcularMarbete, calcularPrecioCompraDealer, calcularRentabilidadVehiculo } from "@/lib/dgii-tax";
+
+describe("calcularMarbete", () => {
+  it("aplica RD$4,000 hasta 5 años de antigüedad y RD$2,000 después", () => {
+    expect(calcularMarbete(2021, 2026)).toBe(4000);
+    expect(calcularMarbete(2022, 2026)).toBe(4000);
+    expect(calcularMarbete(2020, 2026)).toBe(2000);
+    expect(calcularMarbete(null, 2026)).toBe(0);
+  });
+});
 
 describe("calcularImpuestosVehiculo", () => {
   it("calcula correctamente los impuestos de importación en DOP", () => {
@@ -8,7 +17,7 @@ describe("calcularImpuestosVehiculo", () => {
       tasaCambio: 60.0,
       co2GPerKm: 150, // 1%
       anioFabricacion: 2022,
-      anioActual: 2026, // 4 años -> 3,000 DOP
+      anioActual: 2026, // 4 años -> 4,000 DOP
       precioLista: 1000000,
       monedaLista: "DOP"
     });
@@ -17,21 +26,21 @@ describe("calcularImpuestosVehiculo", () => {
     expect(result.cifDop).toBe(600000);
     // Placa = 600,000 * 17% = 102,000 DOP
     expect(result.placa).toBe(102000);
-    // Marbete <= 5 años = 3,000 DOP
-    expect(result.marbete).toBe(3000);
+    // Marbete <= 5 años = 4,000 DOP
+    expect(result.marbete).toBe(4000);
     // CO2 (150 g/km -> 1%) = 600,000 * 1% = 6,000 DOP
     expect(result.co2).toBe(6000);
-    // Total tasas = 102,000 + 3,000 + 6,000 = 111,000 DOP
-    expect(result.totalTasasDop).toBe(111000);
-    expect(result.totalTasasMoneda).toBe(111000);
+    // Total tasas = 102,000 + 4,000 + 6,000 = 112,000 DOP
+    expect(result.totalTasasDop).toBe(112000);
+    expect(result.totalTasasMoneda).toBe(112000);
 
-    // Precio limpio del vehículo (con ITBIS) = 1,000,000 - 111,000 = 889,000 DOP
-    expect(result.precioLimpioConItbis).toBe(889000);
-    // Base imponible sin ITBIS = 889,000 / 1.18 = 753389.83
-    expect(result.baseImponibleSinItbis).toBe(753389.83);
-    // ITBIS 18% = 753389.83 * 0.18 = 135610.17
-    expect(result.itbisVehiculo).toBe(135610.17);
-    expect(Math.round((result.baseImponibleSinItbis + result.itbisVehiculo) * 100) / 100).toBe(889000);
+    // Precio limpio del vehículo (con ITBIS) = 1,000,000 - 112,000 = 888,000 DOP
+    expect(result.precioLimpioConItbis).toBe(888000);
+    // Base imponible sin ITBIS = 888,000 / 1.18 = 752542.37
+    expect(result.baseImponibleSinItbis).toBe(752542.37);
+    // ITBIS 18% = 752542.37 * 0.18 = 135457.63
+    expect(result.itbisVehiculo).toBe(135457.63);
+    expect(Math.round((result.baseImponibleSinItbis + result.itbisVehiculo) * 100) / 100).toBe(888000);
   });
 
   it("calcula correctamente la escala de CO2 y marbete antiguo", () => {
@@ -41,14 +50,14 @@ describe("calcularImpuestosVehiculo", () => {
       tasaCambio: 60.0,
       co2GPerKm: 400,
       anioFabricacion: 2018,
-      anioActual: 2026, // 8 años -> 1,500 DOP
+      anioActual: 2026, // 8 años -> 2,000 DOP
       precioLista: 2000000,
       monedaLista: "DOP"
     });
     // CIF DOP = 1,200,000
     expect(r1.co2).toBe(36000); // 3% de 1,200,000
     expect(r1.pctCo2).toBe(0.03);
-    expect(r1.marbete).toBe(1500);
+    expect(r1.marbete).toBe(2000);
 
     // CO2 221-380 g/km -> 2%
     const r2 = calcularImpuestosVehiculo({
@@ -95,12 +104,12 @@ describe("calcularImpuestosVehiculo", () => {
       monedaLista: "USD"
     });
 
-    // Total tasas DOP = 111,000
-    expect(result.totalTasasDop).toBe(111000);
-    // Total tasas USD = 111,000 / 60 = 1,850 USD
-    expect(result.totalTasasMoneda).toBe(1850);
-    // Precio limpio USD = 25,000 - 1,850 = 23,150 USD
-    expect(result.precioLimpioConItbis).toBe(23150);
+    // Total tasas DOP = 102,000 + 4,000 + 6,000 = 112,000
+    expect(result.totalTasasDop).toBe(112000);
+    // Total tasas USD = 112,000 / 60 = 1,866.67 USD
+    expect(result.totalTasasMoneda).toBe(1866.67);
+    // Precio limpio USD = 25,000 - 1,866.67 = 23,133.33 USD
+    expect(result.precioLimpioConItbis).toBe(23133.33);
   });
 });
 
@@ -117,12 +126,12 @@ describe("calcularFacturaDgii", () => {
     });
 
     expect(factura.placa).toBe(102000);
-    expect(factura.marbete).toBe(3000);
+    expect(factura.marbete).toBe(4000);
     expect(factura.co2).toBe(6000);
     expect(factura.vehicleSubtotal).toBe(753389.83);
     expect(factura.vehicleItbis).toBe(135610.17);
-    // Total factura = 753389.83 + 135610.17 + 102000 + 3000 + 6000 = 1,000,000
-    expect(factura.totalRedondo).toBe(1000000);
+    // Total factura = 753389.83 + 135610.17 + 102000 + 4000 + 6000 = 1,001,000
+    expect(factura.totalRedondo).toBe(1001000);
   });
 
   it("usa las tasas guardadas de una compra a dealer sin recalcular por CIF", () => {
@@ -165,7 +174,7 @@ describe("calcularFacturaDgii", () => {
     expect(factura.totalRedondo).toBe(895000);
     expect(factura.feeLines).toEqual([
       { concept: "placa", amount: "102000.00", currency: "DOP", mode: "informational" },
-      { concept: "marbete", amount: "3000.00", currency: "DOP", mode: "included" },
+      { concept: "marbete", amount: "4000.00", currency: "DOP", mode: "included" },
       { concept: "co2", amount: "6000.00", currency: "DOP", mode: "additional" }
     ]);
   });
