@@ -5,6 +5,7 @@ import { Badge, Button, Input, Label, Select, SelectContent, SelectItem, SelectT
 import { returnExitAction, voidExitAction } from "@/app/(dashboard)/inventory/actions";
 import { FormDialog } from "@/components/form-dialog";
 import { isoToDealerLocal } from "@/lib/sale-delivery";
+import type { ActionResult } from "@/lib/use-toast-action";
 import { EXIT_TEXT_LIMITS, FUEL_LEVELS, FUEL_LEVEL_LABELS, VEHICLE_EXIT_REASONS, VEHICLE_EXIT_STATE_LABELS, fuelLevelLabel, vehicleExitReasonLabel, type VehicleExitState } from "@/lib/vehicle-exits";
 import { reasonUsesWorkshop, workshopKindLabel } from "@/lib/workshops";
 
@@ -134,12 +135,12 @@ export function formatFuel(out: string | null, back: string | null): string {
   return `${fuelLevelLabel(out)} → ${fuelLevelLabel(back)}`;
 }
 
-export function ReturnExitDialog({ exit, vehicleId }: { exit: Pick<ExitRow, "id" | "conduce_no" | "out_at" | "odometer_out"> & Partial<ExitRow>; vehicleId: string }) {
+export function ReturnExitDialog({ exit, vehicleId, action = returnExitAction }: { exit: Pick<ExitRow, "id" | "conduce_no" | "out_at" | "odometer_out"> & Partial<ExitRow>; vehicleId: string; action?: (prev: ActionResult, fd: FormData) => Promise<ActionResult> }) {
   return (
     <FormDialog
       title={`Devolución del conduce ${exit.conduce_no}`}
       description="Anota cómo regresa el vehículo. El kilometraje no puede ser menor que el de salida."
-      action={returnExitAction}
+      action={action}
       submitLabel="Marcar devuelto"
       hiddenInputs={[{ name: "exit_id", value: exit.id }, { name: "vehicle_id", value: vehicleId }]}
       trigger={<Button type="button" size="sm" variant="outline">Marcar devuelto</Button>}

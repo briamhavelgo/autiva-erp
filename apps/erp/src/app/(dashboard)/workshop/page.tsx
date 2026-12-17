@@ -57,6 +57,11 @@ export default async function WorkshopPage() {
       (order.repair_order_mechanics ?? []).map((link) => ({ id: link.mechanic_id, name: mechanicNames.get(link.mechanic_id) ?? "Sin nombre" }))
     ])
   );
+  // Conduce de taller o pintura abierto por vehículo, para mostrarlo y cerrarlo desde la orden.
+  const openExitByVehicle = new Map<string, NonNullable<typeof workshopExits>[number]>();
+  for (const exit of workshopExits ?? []) {
+    if (!exit.returned_at) openExitByVehicle.set(exit.vehicle_id, exit);
+  }
   const workshopVehicles = buildWorkshopVehicleRows({
     exits: workshopExits ?? [],
     orders: openOrders ?? [],
@@ -78,6 +83,11 @@ export default async function WorkshopPage() {
         role={session.profile.role}
         orders={(orders ?? []).map((o) => ({
           id: o.id,
+          vehicle_id: o.vehicle_id,
+          exit_id: openExitByVehicle.get(o.vehicle_id)?.id ?? null,
+          conduce_no: openExitByVehicle.get(o.vehicle_id)?.conduce_no ?? null,
+          exit_out_at: openExitByVehicle.get(o.vehicle_id)?.out_at ?? null,
+          exit_odometer_out: openExitByVehicle.get(o.vehicle_id)?.odometer_out ?? null,
           ro_no: o.ro_no,
           vehicle: o.vehicles ? `${o.vehicles.make} ${o.vehicles.model} ${o.vehicles.year ?? ""}` : "-",
           vin: o.vehicles?.vin ?? null,

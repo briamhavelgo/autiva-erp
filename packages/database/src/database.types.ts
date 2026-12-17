@@ -6108,6 +6108,7 @@ export type Database = {
           status: Database["public"]["Enums"]["repair_status"]
           total: number
           vehicle_id: string
+          vehicle_status_before: string | null
         }
         Insert: {
           branch_id?: string | null
@@ -6125,6 +6126,7 @@ export type Database = {
           status?: Database["public"]["Enums"]["repair_status"]
           total?: number
           vehicle_id: string
+          vehicle_status_before?: string | null
         }
         Update: {
           branch_id?: string | null
@@ -6142,6 +6144,7 @@ export type Database = {
           status?: Database["public"]["Enums"]["repair_status"]
           total?: number
           vehicle_id?: string
+          vehicle_status_before?: string | null
         }
         Relationships: [
           {
@@ -10342,6 +10345,10 @@ export type Database = {
       },
     },
     Functions: {
+      transfer_vehicle_between_workshops: {
+        Args: { p_dealer_id: string; p_exit_id: string; p_workshop_id: string; p_returned_at?: string; p_received_by?: string | null; p_notes?: string | null }
+        Returns: { new_exit_id: string; new_conduce_no: string }[]
+      }
       get_vehicle_inventory_gl_reconciliation: {
         Args: { p_dealer_id: string }
         Returns: {
