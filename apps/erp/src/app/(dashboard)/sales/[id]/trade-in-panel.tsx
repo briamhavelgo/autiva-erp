@@ -9,6 +9,7 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  HelpTooltip,
   Input,
   Label,
   Select,
@@ -179,6 +180,7 @@ export function SaleTradeInPanel({
         <CardTitle className="flex items-center gap-2 text-base">
           <ArrowLeftRight className="h-4 w-4 text-muted-foreground" />
           Permuta y vínculo de compra
+          <HelpTooltip text="Vehicule entregado como parte de pago de esta venta y su compra relacionada. Una permuta activa ajusta el monto a financiar o el efectivo y bloquea la cancelación de la orden." />
         </CardTitle>
         {activeTradeIn ? (
           <Badge variant="outline">Activa · {fmtMoney(activeTradeIn.applied_amount, orderCurrency)}</Badge>
@@ -219,14 +221,20 @@ export function SaleTradeInPanel({
 
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               <div>
-                <p className="text-xs text-muted-foreground">Titular de la unidad</p>
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  Titular de la unidad
+                  <HelpTooltip text="Cliente titular del vehículo recibido en permuta." />
+                </p>
                 <p className="font-medium">{activeTradeIn.owner?.full_name ?? "-"}</p>
                 {activeTradeIn.owner_authorization_ref ? (
                   <p className="text-xs text-muted-foreground">Autorización: {activeTradeIn.owner_authorization_ref}</p>
                 ) : null}
               </div>
               <div>
-                <p className="text-xs text-muted-foreground">Compra relacionada</p>
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  Compra relacionada
+                  <HelpTooltip text="Orden de compra y comprobante con que se adquirió el vehículo recibido." />
+                </p>
                 <p className="font-medium">
                   {activeTradeIn.purchase_order?.po_no ?? "-"}{" "}
                   <span className="text-xs font-normal text-muted-foreground">
@@ -236,7 +244,10 @@ export function SaleTradeInPanel({
                 <p className="text-xs text-muted-foreground">Comprobante: {activeTradeIn.acquisition_doc_ref}</p>
               </div>
               <div>
-                <p className="text-xs text-muted-foreground">Valoración y aplicación</p>
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  Valoración y aplicación
+                  <HelpTooltip text="Valor pactado del vehículo recibido y el monto que se aplica como parte de pago de esta orden (convertido a la moneda de la venta)." />
+                </p>
                 <p className="font-medium">
                   Pactado: {fmtMoneyDecimal(activeTradeIn.agreed_value, activeTradeIn.currency)}
                 </p>
@@ -267,8 +278,9 @@ export function SaleTradeInPanel({
               saleType === "financed" ? (
                 <form action={voidAction.submit} className="space-y-2 border-t pt-3">
                   <input type="hidden" name="order_id" value={orderId} />
-                  <Label htmlFor="void_trade_in_reason" className="text-xs">
-                    Anular permuta antes de facturar (el monto pendiente se traslada al financiamiento bancario)
+                  <Label htmlFor="void_trade_in_reason" className="flex flex-wrap items-center gap-1 text-xs">
+                    <span>Anular permuta antes de facturar (el monto pendiente se traslada al financiamiento bancario)</span>
+                    <HelpTooltip text="Anula la permuta registrada en una venta financiada. El valor que cubría la permuta se traslada al financiamiento bancario; requiere un motivo de al menos 5 caracteres." />
                   </Label>
                   <div className="flex flex-wrap gap-2">
                     <Input
@@ -312,9 +324,12 @@ export function SaleTradeInPanel({
                   <p className="text-muted-foreground">
                     Puedes recibir un vehículo como parte de pago antes de facturar. Disponible máximo: <b>{fmtMoney(maxAllowedTradeIn, orderCurrency)}</b>.
                   </p>
-                  <Button type="button" variant="outline" size="sm" onClick={() => setShowForm((v) => !v)}>
-                    {showForm ? "Cerrar formulario" : "Vincular permuta"}
-                  </Button>
+                  <div className="flex items-center gap-1">
+                    <Button type="button" variant="outline" size="sm" onClick={() => setShowForm((v) => !v)}>
+                      {showForm ? "Cerrar formulario" : "Vincular permuta"}
+                    </Button>
+                    <HelpTooltip text="Abre el formulario para registrar un vehículo recibido como parte de pago o vincular una unidad trade-in existente. Debe hacerse antes de facturar." />
+                  </div>
                 </div>
 
                 {showForm ? (
@@ -323,7 +338,10 @@ export function SaleTradeInPanel({
                     <input type="hidden" name="has_trade_in" value="on" />
 
                     <div className="grid gap-1.5">
-                      <Label>Origen de la unidad recibida *</Label>
+                      <div className="flex items-center gap-1">
+                        <Label>Origen de la unidad recibida *</Label>
+                        <HelpTooltip text="Elige si registras un vehículo nuevo en permuta o seleccionas una unidad trade-in que ya está en inventario." />
+                      </div>
                       <Select name="trade_in_mode" value={mode} onValueChange={(v) => setMode(v === "existing" ? "existing" : "new")}>
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
@@ -335,7 +353,10 @@ export function SaleTradeInPanel({
 
                     {mode === "existing" ? (
                       <div className="grid gap-1.5">
-                        <Label>Unidad en inventario (origen permuta) *</Label>
+                        <div className="flex items-center gap-1">
+                          <Label>Unidad en inventario (origen permuta) *</Label>
+                          <HelpTooltip text="Unidades con origen permuta que están libres en inventario. Al elegirla se completan sus datos y el valor de compra como referencia." />
+                        </div>
                         <Select name="trade_in_vehicle_id" value={vehicleId} onValueChange={handleExistingSelect}>
                           <SelectTrigger><SelectValue placeholder="Selecciona unidad elegible" /></SelectTrigger>
                           <SelectContent>
@@ -348,11 +369,17 @@ export function SaleTradeInPanel({
                     ) : (
                       <>
                         <div className="grid gap-1.5">
-                          <Label htmlFor="panel_trade_in_stock_no">Stock *</Label>
+                          <div className="flex items-center gap-1">
+                            <Label htmlFor="panel_trade_in_stock_no">Stock *</Label>
+                            <HelpTooltip text="Número de stock con que quedará identificado el vehículo recibido en el inventario." />
+                          </div>
                           <Input id="panel_trade_in_stock_no" name="trade_in_stock_no" value={stockNo} onChange={(e) => setStockNo(e.target.value)} required maxLength={60} />
                         </div>
                         <div className="grid gap-1.5">
-                          <Label htmlFor="panel_trade_in_vin">VIN *</Label>
+                          <div className="flex items-center gap-1">
+                            <Label htmlFor="panel_trade_in_vin">VIN *</Label>
+                            <HelpTooltip text="Número de identificación vehicular (chasis) del vehículo recibido." />
+                          </div>
                           <Input id="panel_trade_in_vin" name="trade_in_vin" value={vin} onChange={(e) => setVin(e.target.value.toUpperCase())} required minLength={5} maxLength={17} />
                         </div>
                         <div className="grid gap-1.5">
@@ -379,7 +406,10 @@ export function SaleTradeInPanel({
                     )}
 
                     <div className="grid gap-1.5">
-                      <Label>Titular *</Label>
+                      <div className="flex items-center gap-1">
+                        <Label>Titular *</Label>
+                        <HelpTooltip text="Cliente que entrega el vehículo recibido. Si es una persona distinta al comprador, se exigirá su autorización de venta." />
+                      </div>
                       <Select name="trade_in_owner_id" value={effectiveOwnerId} onValueChange={setOwnerId}>
                         <SelectTrigger><SelectValue placeholder="Selecciona titular" /></SelectTrigger>
                         <SelectContent>
@@ -394,7 +424,10 @@ export function SaleTradeInPanel({
 
                     {requiresOwnerAuth ? (
                       <div className="grid gap-1.5">
-                        <Label htmlFor="panel_trade_in_auth_ref">Autorización de venta del titular *</Label>
+                        <div className="flex items-center gap-1">
+                          <Label htmlFor="panel_trade_in_auth_ref">Autorización de venta del titular *</Label>
+                          <HelpTooltip text="Referencia del poder o autorización con que el titular autoriza la venta del vehículo recibido cuando no es el comprador." />
+                        </div>
                         <Input
                           id="panel_trade_in_auth_ref"
                           name="trade_in_authorization_ref"
@@ -409,7 +442,10 @@ export function SaleTradeInPanel({
                     ) : null}
 
                     <div className="grid gap-1.5">
-                      <Label htmlFor="panel_trade_in_acq_ref">Referencia comprobante / acto *</Label>
+                      <div className="flex items-center gap-1">
+                        <Label htmlFor="panel_trade_in_acq_ref">Referencia comprobante / acto *</Label>
+                        <HelpTooltip text="Referencia del comprobante o acto con que se documenta la recepción del vehículo (acta, contrato, etc.)." />
+                      </div>
                       <Input
                         id="panel_trade_in_acq_ref"
                         name="trade_in_acquisition_ref"
@@ -423,7 +459,10 @@ export function SaleTradeInPanel({
                     </div>
 
                     <div className="grid gap-1.5">
-                      <Label htmlFor="panel_trade_in_agreed_value">Valor acordado *</Label>
+                      <div className="flex items-center gap-1">
+                        <Label htmlFor="panel_trade_in_agreed_value">Valor acordado *</Label>
+                        <HelpTooltip text="Valor convenido del vehículo recibido en permuta. Se convierte a la moneda de la orden para aplicarlo como parte de pago." />
+                      </div>
                       <Input
                         id="panel_trade_in_agreed_value"
                         name="trade_in_agreed_value"
@@ -437,7 +476,10 @@ export function SaleTradeInPanel({
                     </div>
 
                     <div className="grid gap-1.5">
-                      <Label>Moneda de valoración *</Label>
+                      <div className="flex items-center gap-1">
+                        <Label>Moneda de valoración *</Label>
+                        <HelpTooltip text="Moneda en la que se pactó el valor del vehículo recibido. Si difiere de la moneda de la orden se usará la tasa de cambio." />
+                      </div>
                       <Select name="trade_in_currency" value={currency} onValueChange={(v) => setCurrency(v === "USD" ? "USD" : "DOP")}>
                         <SelectTrigger><SelectValue /></SelectTrigger>
                         <SelectContent>
@@ -449,7 +491,10 @@ export function SaleTradeInPanel({
 
                     {needsExchangeRate ? (
                       <div className="grid gap-1.5">
-                        <Label htmlFor="panel_trade_in_rate">Tasa de cambio USD→DOP *</Label>
+                        <div className="flex items-center gap-1">
+                          <Label htmlFor="panel_trade_in_rate">Tasa de cambio USD→DOP *</Label>
+                          <HelpTooltip text="Tasa con la que se convierte el valor acordado en USD a la moneda de la orden." />
+                        </div>
                         <Input
                           id="panel_trade_in_rate"
                           name="trade_in_exchange_rate"
@@ -467,7 +512,10 @@ export function SaleTradeInPanel({
                     )}
 
                     <div className="grid gap-1.5">
-                      <Label htmlFor="panel_trade_in_received_at">Fecha de recepción *</Label>
+                      <div className="flex items-center gap-1">
+                        <Label htmlFor="panel_trade_in_received_at">Fecha de recepción *</Label>
+                        <HelpTooltip text="Fecha en que el concesionario recibe físicamente el vehículo en permuta." />
+                      </div>
                       <Input
                         id="panel_trade_in_received_at"
                         name="trade_in_received_at"
@@ -504,12 +552,15 @@ export function SaleTradeInPanel({
                     ) : null}
 
                     <div className="md:col-span-2">
-                      <Button
-                        type="submit"
-                        disabled={registerAction.pending || exceedsMax || Boolean(conversion && !conversion.ok)}
-                      >
-                        {registerAction.pending ? "Registrando…" : "Registrar permuta"}
-                      </Button>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="submit"
+                          disabled={registerAction.pending || exceedsMax || Boolean(conversion && !conversion.ok)}
+                        >
+                          {registerAction.pending ? "Registrando…" : "Registrar permuta"}
+                        </Button>
+                        <HelpTooltip text="Registra el vehículo recibido y lo aplica como parte de pago de la orden. Debe realizarse antes de facturar." />
+                      </div>
                     </div>
                   </form>
                 ) : null}

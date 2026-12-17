@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, HelpTooltip } from "@autiva/ui/components";
 import { ArrowLeft, FileText } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
 import {
@@ -35,6 +35,12 @@ import { buildOrderChecklists, pendingByStage } from "@/lib/sale-document-checkl
 
 const FLOW = ["draft", "confirmed", "invoiced", "delivered"] as const;
 const FEE_LABELS: Record<string, string> = { placa: "Primera Placa", marbete: "Marbete", co2: "Emisiones CO2" };
+const STEP_HELP: Record<(typeof FLOW)[number], string> = {
+  draft: "Borrador: la orden reserva el vehículo y registra el cobro inicial. Para avanzar, completa y aprueba los documentos de la etapa Confirmar.",
+  confirmed: "Confirmada: la orden está confirmada. Completa y aprueba los documentos de la etapa Facturar y emite la factura NCF.",
+  invoiced: "Facturada: la factura ya tiene NCF y el vehículo queda vendido. Registra los datos de entrega y hazlos autorizar por un administrador.",
+  delivered: "Entregada: la entrega fue autorizada por un administrador; el vehículo y el conduce quedan cerrados."
+};
 
 function OrderStepper({ status }: { status: string }) {
   const idx = FLOW.indexOf(status as (typeof FLOW)[number]);
@@ -61,6 +67,7 @@ function OrderStepper({ status }: { status: string }) {
             <span className={cn("text-sm", i <= idx ? "font-medium text-foreground" : "text-muted-foreground")}>
               {ORDER_STATUS_LABELS[step]}
             </span>
+            <HelpTooltip text={STEP_HELP[step]} />
           </div>
           {i < FLOW.length - 1 ? (
             <div className={cn("mx-2 h-px w-6", i < idx ? "bg-brand" : "bg-border")} />
@@ -462,7 +469,12 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
 
       <OrderStepper status={order.status} />
 
-      <OrderActions orderId={order.id} status={order.status} ncfType={order.ncf_type} />
+      <OrderActions
+        orderId={order.id}
+        status={order.status}
+        ncfType={order.ncf_type}
+        pendingStages={documentPendingStages}
+      />
 
       <SaleDeliveryPanel
         orderId={order.id}
@@ -483,7 +495,12 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
 
       <div className="grid min-w-0 gap-6 lg:grid-cols-2 [&>*]:min-w-0">
         <Card>
-          <CardHeader><CardTitle>Detalle</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-1.5">
+              Detalle
+              <HelpTooltip text="Resumen económico y comercial de la orden: vehículo, precio, conceptos, tasa de cambio, cobros y financiamiento." />
+            </CardTitle>
+          </CardHeader>
           <CardContent className="space-y-2 text-sm">
             <p className="flex justify-between"><span className="text-muted-foreground">Vehículo</span>
               <span>{order.vehicles ? `${order.vehicles.make} ${order.vehicles.model} ${order.vehicles.year ?? ""}` : "-"}</span></p>
@@ -493,7 +510,10 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               <b>{fmtMoney(order.sale_price, order.sale_currency)}</b></p>
             {order.sale_currency === "USD" ? (
               <div className="space-y-1 rounded-lg border p-3">
-                <p className="flex justify-between"><span className="text-muted-foreground">Tasa de cambio (USD→DOP)</span>
+                <p className="flex justify-between"><span className="inline-flex items-center gap-1 text-muted-foreground">
+                  Tasa de cambio (USD→DOP)
+                  <HelpTooltip text="Tasa usada para convertir los importes en USD a DOP. Para facturar, la orden necesita la fecha y la fuente de la tasa; al facturar queda fijada." />
+                </span>
                   <b>{Number(order.exchange_rate) > 0 ? `RD$ ${Number(order.exchange_rate).toFixed(4)}` : "Sin tasa"}</b></p>
                 <p className="flex justify-between"><span className="text-muted-foreground">Fecha de la tasa</span>
                   <span>{order.exchange_rate_date ? fmtDate(order.exchange_rate_date) : "Sin registrar"}</span></p>
@@ -600,11 +620,17 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                 ) : null}
               </>
             ) : null}
-            <p className="flex justify-between"><span className="text-muted-foreground">Tipo de venta</span>
+            <p className="flex justify-between"><span className="inline-flex items-center gap-1 text-muted-foreground">
+              Tipo de venta
+              <HelpTooltip text="Indica si la venta es al contado o financiada y qué tipo de NCF le corresponde." />
+            </span>
               <span>{order.sale_type === "cash" ? "Contado" : "Financiamiento"}{order.ncf_type ? ` · NCF ${order.ncf_type}` : ""}</span></p>
             {Number(order.down_payment) > 0 ? (
               <div className="mt-3 rounded-lg border bg-muted/30 p-3">
-                <p className="font-medium">Cobro de la cuota inicial</p>
+                <p className="flex items-center gap-1 font-medium">
+                  Cobro de la cuota inicial
+                  <HelpTooltip text="Pago inicial registrado al crear la orden; muestra el método, la fecha y la caja o cuenta donde ingresó." />
+                </p>
                 {initialPayment ? (
                   <div className="mt-1 space-y-1 text-muted-foreground">
                     <p className="flex justify-between gap-3">
@@ -623,10 +649,16 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                 ) : <p className="mt-1 text-muted-foreground">No consta un cobro inicial asociado a esta orden.</p>}
               </div>
             ) : null}
-            <p className="flex justify-between"><span className="text-muted-foreground">Vendedor</span>
+            <p className="flex justify-between"><span className="inline-flex items-center gap-1 text-muted-foreground">
+              Vendedor
+              <HelpTooltip text="Vendedor asignado a la orden; se usa para calcular la comisión y para los documentos que lo requieren." />
+            </span>
               <span>{order.profiles?.full_name ?? (order.leads?.name ? `Lead: ${order.leads.name}` : "-")}</span></p>
             {originQuote ? (
-              <p className="flex justify-between"><span className="text-muted-foreground">Cotización de origen</span>
+              <p className="flex justify-between"><span className="inline-flex items-center gap-1 text-muted-foreground">
+                Cotización de origen
+                <HelpTooltip text="Cotización del CRM que dio origen a esta orden de venta." />
+              </span>
                 <a
                   className="font-mono text-xs underline underline-offset-2"
                   href={buildCrmLeadHref(process.env.NEXT_PUBLIC_CRM_URL ?? "http://localhost:3001", originQuote.lead_id)}
@@ -641,7 +673,12 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         </Card>
 
         <Card>
-          <CardHeader><CardTitle>Factura y contrato</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-1.5">
+              Factura y contrato
+              <HelpTooltip text="Factura NCF emitida para la orden y acceso al contrato de compraventa." />
+            </CardTitle>
+          </CardHeader>
           <CardContent className="space-y-3">
             {invoice ? (
               <div className="rounded-lg border p-3 text-sm">
@@ -668,7 +705,10 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             ) : null}
             {order.commissions && order.commissions.length > 0 ? (
               <div className="border-t pt-3 text-sm">
-                <p className="font-medium">Comisión vendedor</p>
+                <p className="flex items-center gap-1 font-medium">
+                  Comisión vendedor
+                  <HelpTooltip text="Comisión calculada sobre la venta según la tasa configurada; el estado indica si está pendiente o pagada." />
+                </p>
                 <p className="text-muted-foreground">{order.commissions[0]?.rate}% · {fmtMoney(order.commissions[0]?.amount ?? 0, order.sale_currency)} · {COMMISSION_STATUS_LABELS[order.commissions[0]?.status ?? ""] ?? order.commissions[0]?.status}</p>              </div>
             ) : null}
           </CardContent>
@@ -694,7 +734,12 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       />
 
       <Card>
-        <CardHeader><CardTitle>Expediente de la venta</CardTitle></CardHeader>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-1.5">
+            Expediente de la venta
+            <HelpTooltip text="Documentos, evidencias y excepciones que respaldan esta venta. Cada requisito indica la etapa que bloquea y su estado; los bloqueos impiden confirmar, facturar o entregar." />
+          </CardTitle>
+        </CardHeader>
         <CardContent>
             <SaleDocumentsPanel
             orderId={order.id}
