@@ -9,6 +9,7 @@ import { useToastAction } from "@/lib/use-toast-action";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { ImageUploader } from "@/components/image-uploader";
+import { MAX_VEHICLE_PHOTOS } from "@/lib/vehicle-photos";
 
 export function VehiclePhotosGallery({ vehicleId, photos = [] }: { vehicleId: string; photos: string[] }) {
   const [selectedPhoto, setSelectedPhoto] = useState<string | null>(photos[0] ?? null);
@@ -17,14 +18,14 @@ export function VehiclePhotosGallery({ vehicleId, photos = [] }: { vehicleId: st
   const deleteAction = useToastAction(deleteVehiclePhotoAction);
 
   const currentMain = selectedPhoto && photos.includes(selectedPhoto) ? selectedPhoto : (photos[0] ?? null);
-  const remainingSlots = 5 - photos.length;
+  const remainingSlots = MAX_VEHICLE_PHOTOS - photos.length;
 
   return (
     <Card className="overflow-hidden">
       <CardHeader className="flex flex-row items-center justify-between pb-3">
         <CardTitle className="text-base font-semibold flex items-center gap-2">
           <ImageIcon className="h-5 w-5 text-brand" />
-          Galería de Fotos ({photos.length} / 5)
+          Galería de Fotos ({photos.length} / {MAX_VEHICLE_PHOTOS})
         </CardTitle>
         {remainingSlots > 0 ? (
           <FormDialog
@@ -49,7 +50,7 @@ export function VehiclePhotosGallery({ vehicleId, photos = [] }: { vehicleId: st
           <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-10 text-center">
             <ImageIcon className="h-10 w-10 text-muted-foreground/40 mb-2" />
             <p className="text-sm font-medium text-muted-foreground">Sin fotos registradas</p>
-            <p className="text-xs text-muted-foreground/80 mt-1">Sube hasta 5 fotos para este vehículo</p>
+            <p className="text-xs text-muted-foreground/80 mt-1">Sube hasta {MAX_VEHICLE_PHOTOS} fotos para este vehículo</p>
           </div>
         ) : (
           <div className="space-y-3">

@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useState, ChangeEvent } from "react";
 import { Upload, X } from "lucide-react";
 import { HelpTooltip } from "@autiva/ui/components";
+import { MAX_VEHICLE_PHOTOS } from "@/lib/vehicle-photos";
 
 interface ImageUploaderProps {
   existingPhotos?: string[];
@@ -13,7 +14,7 @@ interface ImageUploaderProps {
 
 export function ImageUploader({
   existingPhotos = [],
-  maxPhotos = 5,
+  maxPhotos = MAX_VEHICLE_PHOTOS,
   onRemoveExisting
 }: ImageUploaderProps) {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);

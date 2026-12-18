@@ -14,6 +14,7 @@ import { exitWorkshopError } from "@/lib/workshops";
 import { EXIT_TEXT_LIMITS, cleanExitText, exitDateTimeError, exitDestinationError, exitTextLengthError, isFuelLevel, isVehicleExitReason, vehicleExitBlockReason } from "@/lib/vehicle-exits";
 import { dealerLocalToIso } from "@/lib/sale-delivery";
 import { closeVehicleExit, parseExitReturnForm } from "@/lib/exit-return";
+import { validateVehiclePhotoBatch } from "@/lib/vehicle-photos";
 
 export interface ActionResult {
   error?: string;
@@ -383,9 +384,8 @@ async function uploadVehiclePhotos(
   existingPhotos: string[] = []
 ): Promise<{ photos: string[]; error?: string }> {
   const validFiles = files.filter((f) => f && f.size > 0);
-  if (existingPhotos.length + validFiles.length > 5) {
-    return { photos: existingPhotos, error: "Excede el límite máximo de 5 fotos por vehículo." };
-  }
+  const limitError = validateVehiclePhotoBatch(existingPhotos.length, validFiles.length);
+  if (limitError) return { photos: existingPhotos, error: limitError };
 
   const uploadedUrls: string[] = [...existingPhotos];
 
