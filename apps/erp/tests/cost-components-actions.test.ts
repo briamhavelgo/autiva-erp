@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   serverFrom: vi.fn(),
   adminFrom: vi.fn(),
   adminRpc: vi.fn(),
+  adminInsert: vi.fn(),
   logAudit: vi.fn(),
   revalidatePath: vi.fn()
 }));
@@ -18,11 +19,14 @@ type Query = {
   single: () => Promise<QueryResult>;
 };
 
-function tableMock(resultFor: (operation: "select" | "insert" | "update") => QueryResult): Query {
+function tableMock(
+  resultFor: (operation: "select" | "insert" | "update") => QueryResult,
+  onInsert?: (row: unknown) => void
+): Query {
   let operation: "select" | "insert" | "update" = "select";
   const query: Query = {
     select: () => query,
-    insert: () => { operation = "insert"; return query; },
+    insert: (row?: unknown) => { operation = "insert"; onInsert?.(row); return query; },
     update: () => { operation = "update"; return query; },
     eq: () => query,
     maybeSingle: async () => resultFor(operation),
@@ -71,8 +75,42 @@ describe("vehicle cost component actions", () => {
     )));
     mocks.adminFrom.mockImplementation(() => tableMock((operation) =>
       operation === "select" ? { data: { id: "component-1" }, error: null } : { data: { id: "component-1" }, error: null }
-    ));
+    , mocks.adminInsert));
     mocks.adminRpc.mockResolvedValue({ data: { component_id: "component-1", accounting_status: "posted" }, error: null });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("rechaza una fecha de costo inválida sin insertar", async () => {
+    const result = await addVehicleCostComponentAction({}, form({
+      vehicle_id: vehicleId, concept: "freight", amount: "100", currency: "DOP",
+      capitalization: "capitalize", incurred_at: "2026-02-31"
+    }));
+    expect(result).toEqual({ error: "Fecha del costo inválida" });
+    expect(mocks.serverFrom).not.toHaveBeenCalled();
+    expect(mocks.adminInsert).not.toHaveBeenCalled();
+  });
+
+  it("registra la fecha en que se incurrió el costo", async () => {
+    const result = await addVehicleCostComponentAction({}, form({
+      vehicle_id: vehicleId, concept: "freight", amount: "100", currency: "DOP",
+      capitalization: "capitalize", incurred_at: "2026-12-10"
+    }));
+    expect(result).toEqual({ success: "Costo registrado; queda pendiente de validar" });
+    expect(mocks.adminInsert).toHaveBeenCalledWith(expect.objectContaining({ incurred_at: "2026-12-10" }));
+  });
+
+  it("usa la fecha de hoy cuando no se indica la fecha del costo", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-17T15:00:00.000Z"));
+    const result = await addVehicleCostComponentAction({}, form({
+      vehicle_id: vehicleId, concept: "freight", amount: "100", currency: "DOP",
+      capitalization: "capitalize"
+    }));
+    expect(result).toEqual({ success: "Costo registrado; queda pendiente de validar" });
+    expect(mocks.adminInsert).toHaveBeenCalledWith(expect.objectContaining({ incurred_at: "2026-12-17" }));
   });
 
   it("exige tasa cuando el costo está en USD", async () => {

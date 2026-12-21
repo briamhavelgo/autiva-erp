@@ -9,6 +9,7 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { Badge, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { fmtMoneyDecimal, fmtDate, fmtDateTime, VEHICLE_SOURCE_LABELS, VEHICLE_STATUS_LABELS } from "@/lib/format";
 import { exitWhereaboutsText, vehicleExitReasonLabel, vehicleExitState } from "@/lib/vehicle-exits";
+import { buildAccumulatedVehicleCosts, buildProjectedProfitabilityCosts, summarizeAccumulatedVehicleCosts } from "@/lib/vehicle-costs-view";
 import { VehicleActions, ExitsTable } from "./vehicle-actions";
 import { VehiclePhotosGallery } from "./vehicle-photos-gallery";
 import { VehicleProfitabilityCard } from "./vehicle-profitability-card";
@@ -42,7 +43,7 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
       .eq("vehicle_id", id)
       .eq("status", "active")
       .maybeSingle(),
-    supabase.from("vehicle_cost_components").select("id, concept, amount, currency, base_amount, capitalization, validation_status, accounting_status, document_ref, supplier_tax_document_id").eq("dealer_id", dealerId).eq("vehicle_id", id).order("created_at", { ascending: false }),
+    supabase.from("vehicle_cost_components").select("id, concept, amount, currency, base_amount, capitalization, validation_status, accounting_status, incurred_at, document_ref, notes, supplier_tax_document_id").eq("dealer_id", dealerId).eq("vehicle_id", id).order("created_at", { ascending: false }),
     canValidateFinance
       ? supabase.from("cash_boxes").select("id, name, currency").eq("dealer_id", dealerId).eq("is_active", true).not("open_at", "is", null).is("closed_at", null).order("name")
       : Promise.resolve({ data: [] }),
@@ -79,13 +80,31 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
     };
   });
 
-  const totals = (costs ?? []).reduce(
-    (acc, c) => {
-      acc[c.currency] = (acc[c.currency] ?? 0) + Number(c.amount);
-      return acc;
-    },
-    {} as Record<string, number>
-  );
+  const costTypeNameByCode = Object.fromEntries((costTypes ?? []).map((ct) => [ct.code, ct.name]));
+  const ledgerCostsForView = (costs ?? []).map((c) => ({
+    id: c.id,
+    type: c.type,
+    amount: Number(c.amount) || 0,
+    currency: c.currency,
+    date: c.date,
+    note: c.note,
+    source_type: c.source_type
+  }));
+  const costComponentsForView = (costComponents ?? []).map((component) => ({
+    id: component.id,
+    concept: component.concept,
+    amount: Number(component.amount) || 0,
+    currency: component.currency,
+    base_amount: Number(component.base_amount) || 0,
+    capitalization: component.capitalization,
+    validation_status: component.validation_status,
+    incurred_at: component.incurred_at,
+    document_ref: component.document_ref,
+    notes: component.notes ?? null
+  }));
+  const accumulatedCosts = buildAccumulatedVehicleCosts(ledgerCostsForView, costComponentsForView, costTypeNameByCode);
+  const totals = summarizeAccumulatedVehicleCosts(accumulatedCosts);
+  const profitabilityCosts = buildProjectedProfitabilityCosts(ledgerCostsForView, costComponentsForView, costTypeNameByCode);
 
   const isDealerPurchase = vehicle.source === "dealer_purchase";
   const totalTasasDop = (vehicle.placa_currency === "DOP" || !vehicle.placa_currency ? Number(vehicle.placa_amount) || 0 : 0)
@@ -304,6 +323,7 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
               capitalization: component.capitalization,
               validation_status: component.validation_status,
               accounting_status: component.accounting_status,
+              incurred_at: component.incurred_at,
               document_ref: component.document_ref,
               ...costComponentDocumentProps(canValidateFinance, component.supplier_tax_document_id, supplierDocumentNcfById)
             }))}
@@ -323,14 +343,7 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
               marbete: { amount: Number(vehicle.marbete_amount) || 0, currency: "DOP" },
               co2: { amount: Number(vehicle.co2_amount) || 0, currency: (vehicle.co2_currency || "DOP") as "DOP" | "USD" }
             }}
-            costosRegistrados={(costs ?? []).map((c) => ({
-              id: c.id,
-              amount: Number(c.amount) || 0,
-              currency: c.currency as "DOP" | "USD",
-              type: c.type,
-              source_type: c.source_type,
-              note: c.note
-            }))}
+            costosRegistrados={profitabilityCosts}
           />
 
           {/* Card de Costos directos acumulados */}
@@ -338,7 +351,7 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
             <CardHeader className="flex flex-row items-center justify-between pb-3">
               <CardTitle>Costos directos acumulados</CardTitle>
               <Badge variant="outline" className="text-xs font-normal">
-                {(costs ?? []).length} {(costs ?? []).length === 1 ? "registro" : "registros"}
+                {accumulatedCosts.length} {accumulatedCosts.length === 1 ? "registro" : "registros"}
               </Badge>
             </CardHeader>
             <CardContent>
@@ -350,23 +363,31 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {(costs ?? []).map((c) => (
-                    <TableRow key={c.id}>
+                  {accumulatedCosts.map((c) => (
+                    <TableRow key={c.id} className={c.capitalization === "exclude" ? "text-muted-foreground" : undefined}>
                       <TableCell className="py-2.5 text-xs">
                         <div className="flex items-center gap-1.5 font-medium text-foreground">
                           <span>{c.type}</span>
-                          {c.source_type && c.source_type !== "manual" ? (
+                          {c.origin === "component" ? (
+                            <span className="rounded bg-muted px-1.5 py-0.2 text-[10px] font-normal text-muted-foreground">
+                              {c.capitalization === "exclude" ? "Excluido" : c.validation_status === "validated" ? "Validado" : "Pendiente"}
+                            </span>
+                          ) : c.source_type && c.source_type !== "manual" ? (
                             <span className="rounded bg-muted px-1.5 py-0.2 text-[10px] font-normal text-muted-foreground">Auto</span>
                           ) : null}
                         </div>
-                        {c.note ? <p className="text-[11px] text-muted-foreground truncate max-w-[200px]">{c.note}</p> : null}
+                        {c.date || c.note ? (
+                          <p className="text-[11px] text-muted-foreground truncate max-w-[200px]">
+                            {[c.date ? fmtDate(c.date) : null, c.note].filter(Boolean).join(" · ")}
+                          </p>
+                        ) : null}
                       </TableCell>
                       <TableCell className="py-2.5 text-right font-medium text-sm">
                         {fmtMoneyDecimal(c.amount, c.currency)}
                       </TableCell>
                     </TableRow>
                   ))}
-                  {!costs?.length ? (
+                  {!accumulatedCosts.length ? (
                     <TableRow><TableCell colSpan={2} className="text-center py-4 text-muted-foreground text-xs">Sin costos registrados</TableCell></TableRow>
                   ) : null}
                 </TableBody>

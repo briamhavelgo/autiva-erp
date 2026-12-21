@@ -1145,8 +1145,8 @@ export async function fetchCostOfSalesReport(supabase: SupabaseClient, dealerId:
   }));
 }
 
-function eventTimestamp(value: string): string {
-  return value.length === 10 ? `${value}T00:00:00.000Z` : value;
+export function eventTimestamp(value: string): string {
+  return value.length === 10 ? `${value}T12:00:00.000Z` : value;
 }
 
 export async function fetchVehicleHistoryReport(supabase: SupabaseClient, adminSupabase: AdminSupabaseClient, dealerId: string, filters: ReportFilters): Promise<VehicleHistoryEvent[]> {
@@ -1186,7 +1186,7 @@ export async function fetchVehicleHistoryReport(supabase: SupabaseClient, adminS
       .order("id", { ascending: true })
       .range(from, to)),
     readReportRows((from, to) => adminSupabase.from("vehicle_cost_components")
-      .select("id, concept, amount, currency, capitalization, validation_status, document_ref, notes, source_type, source_id, created_by, created_at, validated_at, validated_by")
+      .select("id, concept, amount, currency, capitalization, validation_status, incurred_at, document_ref, notes, source_type, source_id, created_by, created_at, validated_at, validated_by")
       .eq("dealer_id", dealerId)
       .eq("vehicle_id", vehicle.id)
       .order("created_at", { ascending: true })
@@ -1512,7 +1512,7 @@ export async function fetchVehicleHistoryReport(supabase: SupabaseClient, adminS
       const reference = component.document_ref ?? `${component.concept} · ${component.id.slice(0, 8)}`;
       const rows: VehicleHistoryEvent[] = [{
         id: `cost-component:${component.id}`,
-        occurred_at: eventTimestamp(component.created_at),
+        occurred_at: eventTimestamp(component.incurred_at),
         type: `Componente de costo · ${component.concept}`,
         reference,
         description: [component.capitalization, component.notes].filter(Boolean).join(" · ") || null,
