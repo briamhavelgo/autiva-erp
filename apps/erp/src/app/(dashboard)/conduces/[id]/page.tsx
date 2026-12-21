@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
@@ -6,7 +7,6 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@autiva
 import { PageHeader } from "@/components/page-header";
 import { ExitStateBadge, ReturnExitDialog, VoidExitDialog } from "@/components/vehicle-exit-dialogs";
 import { fmtDateTime } from "@/lib/format";
-import { canEditModule, canViewModule } from "@/lib/permissions";
 import { fuelLevelLabel, vehicleExitReasonLabel, vehicleExitState } from "@/lib/vehicle-exits";
 import { ExitEvidencesCard } from "../exit-evidences-card";
 import { SignedConduceDialog } from "../signed-conduce-dialog";
@@ -23,7 +23,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 export default async function ConduceDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "inventory")) notFound();
+  const permissions = await getPermissions();
+  if (!permissions.has("inventory.view")) notFound();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 
@@ -37,7 +38,7 @@ export default async function ConduceDetailPage({ params }: { params: Promise<{ 
 
   const state = vehicleExitState(exit);
   const vehicle = exit.vehicles;
-  const canEdit = canEditModule(session.profile.role, "inventory");
+  const canEdit = permissions.has("inventory.exits");
   const canVoid = ["owner", "admin", "manager"].includes(session.profile.role);
 
   const [creator, voider, signer, saleOrder] = await Promise.all([

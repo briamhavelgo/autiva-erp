@@ -1,16 +1,17 @@
 import { randomUUID } from "node:crypto";
+import { getPermissions } from "@/lib/user-permissions";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
 import { JournalEntryPanel } from "@/components/accounting/journal-entry-panel";
-import { canViewModule } from "@/lib/permissions";
 import { groupReceiptPayments } from "@/lib/receivable-receipt-lines";
 import { ReceivableDetail } from "./receivable-detail";
 
 export default async function ReceivableDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const supabase = await createSupabaseServerClient();
 
   const { data: receivable } = await supabase
@@ -41,7 +42,7 @@ export default async function ReceivableDetailPage({ params }: { params: Promise
       .select("id, name, currency, is_active")
       .order("name")
   ]);
-  const journalPayments = canViewModule(session.profile.role, "finance")
+  const journalPayments = permissions.has("finance.view")
     ? await supabase.from("payments").select("id")
       .eq("receivable_id", id).eq("dealer_id", session.profile.dealer_id!).then(({ data }) => data ?? [])
     : [];

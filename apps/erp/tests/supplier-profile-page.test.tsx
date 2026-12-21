@@ -26,7 +26,11 @@ vi.mock("@/components/status-badge", () => ({
   StatusBadge: ({ value, labels }: { value: string; labels: Record<string, string> }) => labels[value]
 }));
 vi.mock("../src/app/(dashboard)/finance/suppliers/supplier-profile-dialog", () => ({ SupplierProfileDialog: () => null }));
-vi.mock("@/lib/permissions", () => ({ canEditModule: () => false }));
+vi.mock("@/lib/user-permissions", async () => {
+  const { resolvePermissions } = await import("@/lib/effective-permissions");
+  // Solo lectura: el perfil del proveedor no ofrece acciones de escritura en estas pruebas.
+  return { getPermissions: async () => new Set([...resolvePermissions(mocks.role)].filter((key) => key.endsWith(".view"))) };
+});
 
 import SupplierProfilePage from "../src/app/(dashboard)/finance/suppliers/[id]/page";
 

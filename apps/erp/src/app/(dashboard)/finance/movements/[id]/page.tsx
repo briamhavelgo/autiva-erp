@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { getPermissions } from "@/lib/user-permissions";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
@@ -13,7 +14,6 @@ import {
   summarizeMovementOrigin,
   type MovementOriginRow
 } from "@/lib/movement-origin";
-import { canEditModule, canViewModule } from "@/lib/permissions";
 import { TransactionAttachmentsPanel } from "@/components/transaction-attachments-panel";
 
 const KIND_LABELS: Record<string, string> = {
@@ -30,7 +30,8 @@ export default async function FinanceMovementDetailPage({
 }) {
   const { id } = await params;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) notFound();
+  const permissions = await getPermissions();
+  if (!permissions.has("finance.view")) notFound();
 
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
@@ -315,7 +316,7 @@ export default async function FinanceMovementDetailPage({
       <TransactionAttachmentsPanel
         transactionId={movement.id}
         attachments={attachments ?? []}
-        canEdit={canEditModule(session.profile.role, "finance")}
+        canEdit={permissions.has("finance.transactions")}
       />
     </div>
   );

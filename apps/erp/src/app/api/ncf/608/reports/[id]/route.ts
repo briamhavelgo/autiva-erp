@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { getPermissions } from "@/lib/user-permissions";
 import { getSession, logAudit, requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
-import { canEditModule } from "@/lib/permissions";
 import { logDeniedDgii606Download } from "@/lib/dgii-606-download-audit";
 
 export const runtime = "nodejs";
@@ -12,6 +12,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const receipt = request.nextUrl.searchParams.get("kind") === "receipt";
   const entity = receipt ? "dgii_608_receipt" : "dgii_608_report_file";
   const session = await getSession();
+  const permissions = await getPermissions();
   if (!session || !session.dealer || session.dealer.status === "suspended" || !session.profile.is_active) {
     await logDeniedDgii606Download({
       dealerId: session?.profile?.dealer_id ?? null,
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return requireActiveDealer().then(() => NextResponse.json({ error: "Sin concesionario activo." }, { status: 401, headers: { "Cache-Control": "private, no-store" } }));
   }
   const dealerId = session.dealer.id;
-  if (!canEditModule(session.profile.role, "ncf")) {
+  if (!permissions.has("ncf.dgii_reports")) {
     await logDeniedDgii606Download({ dealerId, actorId: session.user.id, entity, entityId: id, reason: "missing_permission" });
     return NextResponse.json({ error: "No tienes permiso para descargar el expediente 608." }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }

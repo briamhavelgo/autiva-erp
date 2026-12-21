@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   invoices: [] as Array<{ id: string; ncf: string; issue_date: string; cancellation_type: number | null }>
 }));
 
+vi.mock("@/lib/user-permissions", async () => (await import("./helpers/session-permissions")).sessionPermissionsModule());
 vi.mock("@autiva/auth", () => ({ requireActiveDealer: mocks.requireActiveDealer, logAudit: vi.fn() }));
 vi.mock("@autiva/database", () => ({
   createSupabaseServerClient: mocks.createSupabaseServerClient,

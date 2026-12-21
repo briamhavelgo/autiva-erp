@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { getPermissions } from "@/lib/user-permissions";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
@@ -17,7 +18,6 @@ import { extractDocxText, extractTemplateVariables } from "@/lib/document-templa
 import { fmtDate } from "@/lib/format";
 import { financingLegLabel } from "@/lib/financing-legs";
 import { chargeModeLabel } from "@/lib/closing-charges";
-import { canEditModule, canViewModule } from "@/lib/permissions";
 import {
   findMissingTemplateVariables,
   formatMissingVariablesGuidance,
@@ -40,7 +40,8 @@ export async function GET(
 ) {
   const { orderId, code } = await context.params;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "sales")) {
+  const permissions = await getPermissions();
+  if (!permissions.has("sales.view")) {
     return new Response("No autorizado", { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }
 
@@ -100,7 +101,8 @@ export async function POST(
 ) {
   const { orderId, code } = await context.params;
   const session = await requireActiveDealer();
-  if (!canEditModule(session.profile.role, "sales")) {
+  const permissions = await getPermissions();
+  if (!permissions.has("sales.documents")) {
     return new Response("Sin permisos para emitir nuevos documentos.", { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }
   const dealerId = session.profile.dealer_id!;

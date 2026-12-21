@@ -31,7 +31,7 @@ export type Module =
   | "audit"
   | "settings";
 
-const MODULE_WRITE_ROLES: Record<Module, Role[]> = {
+export const MODULE_WRITE_ROLES: Record<Module, Role[]> = {
   inventory: ["owner", "admin", "manager", "sales"],
   purchases: ["owner", "admin", "manager", "sales"],
   sales: ["owner", "admin", "manager", "sales"],

@@ -1,15 +1,16 @@
 import { renderToBuffer } from "@react-pdf/renderer";
+import { getPermissions } from "@/lib/user-permissions";
 import * as XLSX from "xlsx";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { canViewModule } from "@/lib/permissions";
 import { buildLedger, openingBalance } from "@/lib/journal-ledger";
 import { fetchGeneralLedgerAllAccounts, fetchLedgerData, type GeneralLedgerAccountBlock } from "@/lib/journal-query";
 import { buildLedgerCsv, buildLedgerXlsx, LedgerExportPdf } from "@/lib/journal-ledger-export";
 
 export async function GET(request: Request) {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) {
+  const permissions = await getPermissions();
+  if (!permissions.has("accounting.view")) {
     return new Response("No autorizado", { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }
   const dealerId = session.profile.dealer_id!;

@@ -26,7 +26,7 @@ function isValidIsoDate(value: string) {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-export const addVehicleCostComponentAction = withPermission("inventory", async (formData: FormData, dealerId: string, userId: string) => {
+export const addVehicleCostComponentAction = withPermission("inventory.costs", async (formData: FormData, dealerId: string, userId: string) => {
   const vehicleId = String(formData.get("vehicle_id") ?? "");
   const concept = String(formData.get("concept") ?? "");
   const amount = Number(formData.get("amount") ?? 0);
@@ -100,7 +100,7 @@ export const addVehicleCostComponentAction = withPermission("inventory", async (
   return { success: "Costo registrado; queda pendiente de validar" };
 });
 
-export const listEligibleVehicleCostSupplierDocumentsAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const listEligibleVehicleCostSupplierDocumentsAction = withPermission("finance.profitability", async (formData: FormData, dealerId: string) => {
   const componentId = String(formData.get("component_id") ?? "").trim();
   if (!UUID_PATTERN.test(componentId)) return { error: "Componente de costo inválido" };
 
@@ -112,7 +112,7 @@ export const listEligibleVehicleCostSupplierDocumentsAction = withPermission("fi
   return { options: data ?? [] };
 });
 
-export const validateVehicleCostComponentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const validateVehicleCostComponentAction = withPermission("finance.profitability", async (formData: FormData, dealerId: string, userId: string) => {
   const componentId = String(formData.get("component_id") ?? "");
   const vehicleId = String(formData.get("vehicle_id") ?? "");
   const mode = String(formData.get("settlement_mode") ?? "accounts_payable");
@@ -161,7 +161,7 @@ export const validateVehicleCostComponentAction = withPermission("finance", asyn
   };
 });
 
-export const resolveVehicleCostSupplierDocumentLinkAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const resolveVehicleCostSupplierDocumentLinkAction = withPermission("finance.profitability", async (formData: FormData, dealerId: string, userId: string) => {
   const componentId = String(formData.get("component_id") ?? "").trim();
   const vehicleId = String(formData.get("vehicle_id") ?? "").trim();
   const expectedSupplierTaxDocumentId = String(formData.get("expected_supplier_tax_document_id") ?? "").trim();
@@ -197,7 +197,7 @@ export const resolveVehicleCostSupplierDocumentLinkAction = withPermission("fina
   return { success: "V?nculo desligado y costo devuelto a pendiente" };
 });
 
-export const addProfitabilityAdjustmentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const addProfitabilityAdjustmentAction = withPermission("finance.profitability", async (formData: FormData, dealerId: string, userId: string) => {
   const profitabilityId = String(formData.get("profitability_id") ?? "");
   const amount = Number(formData.get("amount") ?? 0);
   const reason = String(formData.get("reason") ?? "").trim();

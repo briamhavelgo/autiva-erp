@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Button, Input, Label } from "@autiva/ui/components";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
-import { RoleGate } from "@/components/role-gate";
+import { Can } from "@/components/permissions-context";
 import { StatusBadge } from "@/components/status-badge";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import {
@@ -119,9 +119,9 @@ const creditNoteColumns = (role: string, payables: AdvancePayableOption[], today
       <div className="flex flex-wrap items-center gap-1">
         <Button asChild size="sm" variant="ghost"><Link href={`/finance/expenses/${n.id}`}>Ver</Link></Button>
         {n.status !== "voided" && n.available > 0 ? (
-          <RoleGate role={role} module="finance">
+          <Can permission="finance.supplier_payments">
             <ApplyCreditNoteDialog key={`${n.id}:${n.applied}`} note={n} payables={payables} today={today} />
-          </RoleGate>
+          </Can>
         ) : null}
       </div>
     )

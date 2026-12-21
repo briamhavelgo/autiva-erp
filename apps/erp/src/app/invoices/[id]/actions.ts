@@ -35,7 +35,7 @@ function adjustmentErrorMessage(error: { code?: string; message: string }): stri
 
 type AdjustmentActionResult = ActionResult & { adjustmentId?: string; encf?: string };
 
-export const retryEcfTransmissionAction = withPermission("sales", async (formData, dealerId) => {
+export const retryEcfTransmissionAction = withPermission("sales.invoice", async (formData, dealerId) => {
   const invoiceId = String(formData.get("invoice_id"));
   if (!(await assertOwnInvoice(invoiceId, dealerId))) return { error: "Factura no encontrada" };
 
@@ -60,7 +60,7 @@ export const retryEcfTransmissionAction = withPermission("sales", async (formDat
   return { success: `e-CF enviado a la DGII; aceptación pendiente (trackId ${result.trackId}).` };
 });
 
-export const refreshEcfStatusAction = withPermission("sales", async (formData, dealerId) => {
+export const refreshEcfStatusAction = withPermission("sales.invoice", async (formData, dealerId) => {
   const invoiceId = String(formData.get("invoice_id"));
   if (!(await assertOwnInvoice(invoiceId, dealerId))) return { error: "Factura no encontrada" };
 
@@ -70,7 +70,7 @@ export const refreshEcfStatusAction = withPermission("sales", async (formData, d
   return { success: `Estado actualizado: ${result.status}` };
 });
 
-export const createEcfAdjustmentAction = withPermission("ncf", async (formData, dealerId, userId): Promise<AdjustmentActionResult> => {
+export const createEcfAdjustmentAction = withPermission("ncf.ecf_adjustments", async (formData, dealerId, userId): Promise<AdjustmentActionResult> => {
   const invoiceId = String(formData.get("invoice_id") ?? "");
   const ecfType = String(formData.get("ecf_type") ?? "");
   const modificationCode = String(formData.get("modification_code") ?? "");
@@ -144,7 +144,7 @@ export const createEcfAdjustmentAction = withPermission("ncf", async (formData, 
   };
 });
 
-export const transmitEcfAdjustmentAction = withPermission("ncf", async (formData, dealerId) => {
+export const transmitEcfAdjustmentAction = withPermission("ncf.ecf_adjustments", async (formData, dealerId) => {
   const adjustmentId = String(formData.get("adjustment_id") ?? "");
   if (!adjustmentId) return { error: "Nota no encontrada" };
   const supabase = await createSupabaseServerClient();
@@ -172,7 +172,7 @@ export const transmitEcfAdjustmentAction = withPermission("ncf", async (formData
   return { success: `Nota ${adjustment.encf ?? ""} aceptada por la DGII y contabilizada en la CxC.` };
 });
 
-export const refreshEcfAdjustmentAction = withPermission("ncf", async (formData, dealerId) => {
+export const refreshEcfAdjustmentAction = withPermission("ncf.ecf_adjustments", async (formData, dealerId) => {
   const adjustmentId = String(formData.get("adjustment_id") ?? "");
   if (!adjustmentId) return { error: "Nota no encontrada" };
   const supabase = await createSupabaseServerClient();
@@ -193,7 +193,7 @@ export const refreshEcfAdjustmentAction = withPermission("ncf", async (formData,
   return { success: `Estado de la nota actualizado: ${result.status}` };
 });
 
-export const cancelInvoiceAction = withPermission("ncf", async (formData, dealerId, userId) => {
+export const cancelInvoiceAction = withPermission("ncf.cancel_invoice", async (formData, dealerId, userId) => {
   const invoiceId = String(formData.get("invoice_id"));
   const cancellationType = Number(formData.get("cancellation_type"));
   const notes = typeof formData.get("notes") === "string" ? String(formData.get("notes")).trim() : "";

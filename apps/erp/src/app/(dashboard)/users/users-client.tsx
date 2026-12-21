@@ -23,6 +23,7 @@ import { HelpLabel } from "@/components/help-label";
 import { StatusBadge } from "@/components/status-badge";
 import { ROLE_LABELS, ROLES } from "@/lib/permissions";
 import { UserRowActions } from "./user-row-actions";
+import { UserPermissionsDialog } from "./user-permissions-dialog";
 import { InvitationRowActions } from "./invitation-row-actions";
 import { inviteUserAction } from "./actions";
 
@@ -78,12 +79,20 @@ export function UsersClient({
   invitations,
   canManage,
   currentUserId,
+  currentUserRole,
+  canManagePermissions = false,
+  overridesByUser = {},
+  actorPermissions = [],
   landingUrl
 }: {
   users: UserRow[];
   invitations: InvitationRow[];
   canManage: boolean;
   currentUserId: string;
+  currentUserRole?: string;
+  canManagePermissions?: boolean;
+  overridesByUser?: Record<string, Record<string, boolean>>;
+  actorPermissions?: readonly string[];
   landingUrl: string;
 }) {
   const userColumns: Column<UserRow>[] = [
@@ -108,7 +117,15 @@ export function UsersClient({
       key: "role",
       header: "Rol",
       sortValue: (u) => u.role,
-      cell: (u) => <StatusBadge value={u.role} labels={ROLE_LABELS} variants={ROLE_VARIANTS} fallback="outline" />
+      cell: (u) => {
+        const adjusted = Object.keys(overridesByUser[u.id] ?? {}).length;
+        return (
+          <div className="space-y-0.5">
+            <StatusBadge value={u.role} labels={ROLE_LABELS} variants={ROLE_VARIANTS} fallback="outline" />
+            {adjusted > 0 ? <p className="text-xs text-muted-foreground">{adjusted} {adjusted === 1 ? "ajuste" : "ajustes"} de permisos</p> : null}
+          </div>
+        );
+      }
     },
     {
       key: "is_active",
@@ -122,6 +139,26 @@ export function UsersClient({
       sortValue: (u) => u.created_at,
       cell: (u) => new Date(u.created_at).toLocaleDateString("es-DO", { dateStyle: "medium" })
     },
+    ...(canManagePermissions
+      ? [{
+          key: "permissions",
+          header: "Permisos",
+          cell: (u: UserRow) => {
+            if (u.role === "owner") return <span className="text-sm text-muted-foreground">Todos (owner)</span>;
+            if (u.id === currentUserId) return <span className="text-sm text-muted-foreground">No editable (eres tú)</span>;
+            if (u.role === "admin" && currentUserRole !== "owner") {
+              return <span className="text-sm text-muted-foreground">Solo el owner</span>;
+            }
+            return (
+              <UserPermissionsDialog
+                user={{ id: u.id, full_name: u.full_name, role: u.role }}
+                overrides={overridesByUser[u.id] ?? {}}
+                actorPermissions={actorPermissions}
+              />
+            );
+          }
+        }]
+      : []),
     ...(canManage
       ? [{
           key: "actions",

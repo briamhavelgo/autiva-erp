@@ -36,7 +36,7 @@ function optionalAccountId(formData: FormData, field: string) {
   return value && value !== "__none" ? value : null;
 }
 
-export const createBankAccountAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const createBankAccountAction = withPermission("finance.bank_accounts", async (formData: FormData, dealerId: string) => {
   const bankName = String(formData.get("bank_name") ?? "");
   if (bankName.trim().length < 2) return { error: "Banco requerido" };
   const accountType = String(formData.get("account_type") ?? "checking");
@@ -70,7 +70,7 @@ export const createBankAccountAction = withPermission("finance", async (formData
   return { success: "Cuenta bancaria creada" };
 });
 
-export const updateBankAccountAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const updateBankAccountAction = withPermission("finance.bank_accounts", async (formData: FormData, dealerId: string) => {
   const accountId = String(formData.get("account_id") ?? "");
   const bankName = String(formData.get("bank_name") ?? "").trim();
   const accountType = String(formData.get("account_type") ?? "checking");
@@ -100,7 +100,7 @@ export const updateBankAccountAction = withPermission("finance", async (formData
   return { success: "Cuenta bancaria actualizada" };
 });
 
-export const createTransactionAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const createTransactionAction = withPermission("finance.transactions", async (formData: FormData, dealerId: string, userId: string) => {
   const source = parseTransactionSource(String(formData.get("source") ?? ""));
   if (!source) return { error: "Selecciona la cuenta o caja del movimiento" };
   const type = String(formData.get("type") ?? "");
@@ -297,7 +297,7 @@ export const createTransactionAction = withPermission("finance", async (formData
     : { success: "Movimiento registrado", transactionId: data.id };
 });
 
-export const createCashBoxAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const createCashBoxAction = withPermission("finance.cash_boxes", async (formData: FormData, dealerId: string, userId: string) => {
   const name = String(formData.get("name") ?? "").trim();
   if (name.length < 2) return { error: "Nombre de caja requerido" };
   const balance = Number(formData.get("balance") ?? 0);
@@ -342,7 +342,7 @@ export const createCashBoxAction = withPermission("finance", async (formData: Fo
   return { success: "Caja creada y abierta" };
 });
 
-export const openCashBoxAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const openCashBoxAction = withPermission("finance.cash_boxes", async (formData: FormData, dealerId: string, userId: string) => {
   const cashBoxId = String(formData.get("cash_box_id") ?? "");
   if (!cashBoxId) return { error: "Caja requerida" };
   const adminSupabase = createSupabaseAdminClient();
@@ -358,7 +358,7 @@ export const openCashBoxAction = withPermission("finance", async (formData: Form
   return { success: "Caja abierta" };
 });
 
-export const closeCashBoxAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const closeCashBoxAction = withPermission("finance.cash_boxes", async (formData: FormData, dealerId: string, userId: string) => {
   const cashBoxId = String(formData.get("cash_box_id") ?? "");
   const counted = Number(formData.get("counted_balance") ?? -1);
   if (!cashBoxId) return { error: "Caja requerida" };
@@ -391,7 +391,7 @@ export const closeCashBoxAction = withPermission("finance", async (formData: For
   return { success: `Arqueo guardado; ajuste pendiente por falta de cuenta de ajuste o período abierto (${diffLabel})` };
 });
 
-export const updateCashBoxAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const updateCashBoxAction = withPermission("finance.cash_boxes", async (formData: FormData, dealerId: string) => {
   const cashBoxId = String(formData.get("cash_box_id") ?? "");
   const name = String(formData.get("name") ?? "").trim();
   const branchIdRaw = String(formData.get("branch_id") ?? "").trim();
@@ -432,7 +432,7 @@ export const updateCashBoxAction = withPermission("finance", async (formData: Fo
   return { success: "Caja actualizada" };
 });
 
-export const toggleCashBoxActiveAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const toggleCashBoxActiveAction = withPermission("finance.cash_boxes", async (formData: FormData, dealerId: string) => {
   const cashBoxId = String(formData.get("cash_box_id") ?? "");
   const isActive = String(formData.get("is_active") ?? "") === "true";
   if (!cashBoxId) return { error: "Caja requerida" };
@@ -459,7 +459,7 @@ export const toggleCashBoxActiveAction = withPermission("finance", async (formDa
   return { success: isActive ? "Caja activada" : "Caja desactivada" };
 });
 
-export const voidTransactionAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const voidTransactionAction = withPermission("finance.transactions", async (formData: FormData, dealerId: string, userId: string) => {
   const transactionId = String(formData.get("transaction_id") ?? "");
   if (!transactionId) return { error: "Movimiento requerido" };
 
@@ -492,7 +492,7 @@ export const voidTransactionAction = withPermission("finance", async (formData: 
   return { success: "Movimiento anulado" };
 });
 
-export const deliverCheckAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const deliverCheckAction = withPermission("finance.supplier_payments", async (formData: FormData, dealerId: string, userId: string) => {
   const transactionId = String(formData.get("transaction_id") ?? "").trim();
   if (!transactionId) return { error: "Cheque requerido" };
 
@@ -509,7 +509,7 @@ export const deliverCheckAction = withPermission("finance", async (formData: For
   return { success: "Cheque marcado como entregado" };
 });
 
-export const transferFundsAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const transferFundsAction = withPermission("finance.cash_boxes", async (formData: FormData, dealerId: string, userId: string) => {
   const from = parseTransactionSource(String(formData.get("from") ?? ""));
   const to = parseTransactionSource(String(formData.get("to") ?? ""));
   const amount = Number(formData.get("amount") ?? 0);
@@ -544,7 +544,7 @@ export const transferFundsAction = withPermission("finance", async (formData: Fo
   return { success: "Transferencia registrada" };
 });
 
-export const postTransactionAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const postTransactionAction = withPermission("finance.transactions", async (formData: FormData, dealerId: string) => {
   const transactionId = String(formData.get("transaction_id") ?? "").trim();
   const counterpartyAccountId = optionalAccountId(formData, "counterparty_account_id");
   if (!transactionId) return { error: "Movimiento requerido" };
@@ -591,7 +591,7 @@ export const postTransactionAction = withPermission("finance", async (formData: 
   return { success: "Movimiento contabilizado" };
 });
 
-export const voidTransferAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const voidTransferAction = withPermission("finance.cash_boxes", async (formData: FormData, dealerId: string, userId: string) => {
   const groupId = String(formData.get("transfer_group_id") ?? "").trim();
   const reason = String(formData.get("reason") ?? "").trim();
   if (!groupId) return { error: "Transferencia requerida" };
@@ -610,7 +610,7 @@ export const voidTransferAction = withPermission("finance", async (formData: For
   return { success: "Transferencia anulada" };
 });
 
-export const createPayableAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const createPayableAction = withPermission("finance.payables", async (formData: FormData, dealerId: string) => {
   const description = String(formData.get("description") ?? "").trim();
   const amount = Number(formData.get("amount") ?? 0);
   const supplierId = String(formData.get("supplier_id") ?? "").trim() || null;
@@ -658,7 +658,7 @@ const payableEditSchema = z.object({
   supplier_id: z.string().uuid().nullable()
 });
 
-export const updatePayableAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const updatePayableAction = withPermission("finance.payables", async (formData: FormData, dealerId: string, userId: string) => {
   const rawSupplier = String(formData.get("supplier_id") ?? "").trim();
   const parsed = payableEditSchema.safeParse({
     payable_id: String(formData.get("payable_id") ?? ""),
@@ -688,7 +688,7 @@ export const updatePayableAction = withPermission("finance", async (formData: Fo
   return { success: "Cuenta por pagar actualizada" };
 });
 
-export const cancelPayableAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const cancelPayableAction = withPermission("finance.payables", async (formData: FormData, dealerId: string, userId: string) => {
   const payableId = String(formData.get("payable_id") ?? "").trim();
   const reason = String(formData.get("reason") ?? "").trim();
   if (!z.string().uuid().safeParse(payableId).success) return { error: "Cuenta por pagar requerida" };
@@ -708,7 +708,7 @@ export const cancelPayableAction = withPermission("finance", async (formData: Fo
 });
 
 
-export const registerSupplierPayablePaymentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const registerSupplierPayablePaymentAction = withPermission("finance.supplier_payments", async (formData: FormData, dealerId: string, userId: string) => {
   const raw: Record<string, string> = {};
   for (const [key, value] of formData.entries()) if (typeof value === "string") raw[key] = value;
 
@@ -769,7 +769,7 @@ export const registerSupplierPayablePaymentAction = withPermission("finance", as
 
 // Anula un pago a proveedor, con o sin factura 606: devuelve el saldo a la cuenta por pagar, anula el movimiento del banco o
 // de la caja (el dinero vuelve) y reversa el asiento.
-export const voidSupplierPaymentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const voidSupplierPaymentAction = withPermission("finance.supplier_payments", async (formData: FormData, dealerId: string, userId: string) => {
   const paymentId = String(formData.get("payment_id") ?? "").trim();
   const reason = String(formData.get("reason") ?? "").trim();
   if (!z.string().uuid().safeParse(paymentId).success) return { error: "Pago no encontrado" };
@@ -793,7 +793,7 @@ export const voidSupplierPaymentAction = withPermission("finance", async (formDa
 
 // Paga varias facturas de un proveedor con un solo pago: un pago por factura (con sus retenciones y 606) y un solo
 // movimiento del banco o la caja por el total. Todo o nada; reintentar el mismo envío no duplica nada.
-export const registerSupplierBatchPaymentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const registerSupplierBatchPaymentAction = withPermission("finance.supplier_payments", async (formData: FormData, dealerId: string, userId: string) => {
   const raw: Record<string, string> = {};
   for (const [key, value] of formData.entries()) if (typeof value === "string") raw[key] = value;
 
@@ -866,7 +866,7 @@ export const registerSupplierBatchPaymentAction = withPermission("finance", asyn
 });
 
 // La fila se consulta con RLS y también se restringe al actor que la creó; ausencia no confirma que el intento falló.
-export const getSupplierBatchAttemptStatusAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const getSupplierBatchAttemptStatusAction = withPermission("finance.supplier_payments", async (formData: FormData, dealerId: string, userId: string) => {
   const batchId = String(formData.get("batch_id") ?? "").trim();
   if (!z.string().uuid().safeParse(batchId).success) return { error: "No se pudo comprobar el intento pendiente" };
 
@@ -884,7 +884,7 @@ export const getSupplierBatchAttemptStatusAction = withPermission("finance", asy
 
 // Anula el pago completo de varias facturas: devuelve el saldo a cada cuenta por pagar, el dinero al banco o a la caja
 // (una sola vez) y reversa los asientos.
-export const voidSupplierBatchAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const voidSupplierBatchAction = withPermission("finance.supplier_payments", async (formData: FormData, dealerId: string, userId: string) => {
   const batchId = String(formData.get("batch_id") ?? "").trim();
   const reason = String(formData.get("reason") ?? "").trim();
   if (!z.string().uuid().safeParse(batchId).success) return { error: "Pago no encontrado" };
@@ -927,7 +927,7 @@ const receiptSchema = z.object({
 
 // Registra un recibo: una o varias formas de pago (efectivo, transferencia, cheque…) aplicadas a una misma cuota en
 // una sola operación. Si una línea falla no se guarda ninguna.
-export const registerReceiptAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const registerReceiptAction = withPermission("finance.receipts", async (formData: FormData, dealerId: string, userId: string) => {
   const readText = (name: string) => {
     const value = formData.get(name);
     return typeof value === "string" ? value.trim() : "";
@@ -1071,7 +1071,7 @@ export const registerReceiptAction = withPermission("finance", async (formData: 
 
 // Anula un cobro de una cuenta por cobrar: devuelve el saldo a la cuota, anula el movimiento del banco o de la caja
 // (el dinero sale) y reversa el asiento. Solo los cobros que registran su cuota se pueden anular.
-export const voidReceiptAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const voidReceiptAction = withPermission("finance.void_receipts", async (formData: FormData, dealerId: string, userId: string) => {
   const receiptId = String(formData.get("receipt_id") ?? "").trim();
   const paymentId = String(formData.get("payment_id") ?? "").trim();
   const receivableId = String(formData.get("receivable_id") ?? "").trim();
@@ -1104,7 +1104,7 @@ export const voidReceiptAction = withPermission("finance", async (formData: Form
   };
 });
 
-export const payCommissionAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const payCommissionAction = withPermission("finance.commissions", async (formData: FormData, dealerId: string, userId: string) => {
   const parsed = parseCommissionPayment(formData, todayInDealerZone());
   if (!parsed.ok) return { error: parsed.error };
   const p = parsed.payment;
@@ -1137,7 +1137,7 @@ export const payCommissionAction = withPermission("finance", async (formData: Fo
   return { success: "Comisión pagada y contabilizada" };
 });
 
-export const voidCommissionPaymentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const voidCommissionPaymentAction = withPermission("finance.commissions", async (formData: FormData, dealerId: string, userId: string) => {
   const commissionId = String(formData.get("commission_id") ?? "").trim();
   const reason = String(formData.get("reason") ?? "").trim();
   const reversalCashBoxId = String(formData.get("reversal_cash_box_id") ?? "").trim() || null;
@@ -1168,7 +1168,7 @@ export const voidCommissionPaymentAction = withPermission("finance", async (form
 });
 
 // Entrega un anticipo a un proveedor: sale de un banco o de una caja y queda como saldo a su favor.
-export const registerSupplierAdvanceAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const registerSupplierAdvanceAction = withPermission("finance.supplier_payments", async (formData: FormData, dealerId: string, userId: string) => {
   const raw: Record<string, string> = {};
   for (const [key, value] of formData.entries()) if (typeof value === "string") raw[key] = value;
   const parsed = parseSupplierAdvance(raw);
@@ -1204,7 +1204,7 @@ export const registerSupplierAdvanceAction = withPermission("finance", async (fo
 });
 
 // Aplica un anticipo a una cuenta por pagar del mismo proveedor y moneda. No mueve dinero: baja el saldo de la cuenta.
-export const applySupplierAdvanceAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const applySupplierAdvanceAction = withPermission("finance.supplier_payments", async (formData: FormData, dealerId: string, userId: string) => {
   const raw: Record<string, string> = {};
   for (const [key, value] of formData.entries()) if (typeof value === "string") raw[key] = value;
   const parsed = parseAdvanceApplication(raw);
@@ -1237,7 +1237,7 @@ export const applySupplierAdvanceAction = withPermission("finance", async (formD
 });
 
 // Anula un anticipo sin aplicaciones activas: el dinero vuelve al banco o a la caja y se reversa el asiento.
-export const voidSupplierAdvanceAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const voidSupplierAdvanceAction = withPermission("finance.supplier_payments", async (formData: FormData, dealerId: string, userId: string) => {
   const advanceId = String(formData.get("advance_id") ?? "").trim();
   const reason = String(formData.get("reason") ?? "").trim();
   if (!z.string().uuid().safeParse(advanceId).success) return { error: "Anticipo no encontrado" };
@@ -1259,7 +1259,7 @@ export const voidSupplierAdvanceAction = withPermission("finance", async (formDa
 
 // Aplica una nota de crédito de proveedor a una cuenta por pagar del mismo proveedor y moneda. No mueve dinero ni genera
 // asiento propio: el asiento ya se hizo al registrar la nota; aquí solo baja el saldo de la cuenta por pagar.
-export const applySupplierCreditNoteAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const applySupplierCreditNoteAction = withPermission("finance.supplier_payments", async (formData: FormData, dealerId: string, userId: string) => {
   const raw: Record<string, string> = {};
   for (const [key, value] of formData.entries()) if (typeof value === "string") raw[key] = value;
   const parsed = parseCreditNoteApplication(raw);

@@ -11,7 +11,7 @@ import type { ActionResult } from "@/lib/use-toast-action";
 
 // Edita la ficha fiscal y de pago de un proveedor. Los datos bancarios van en su propia tabla, que solo leen y escriben los
 // roles con acceso a finanzas (la base lo impone con RLS).
-export const updateSupplierProfileAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string): Promise<ActionResult> => {
+export const updateSupplierProfileAction = withPermission("finance.suppliers", async (formData: FormData, dealerId: string, userId: string): Promise<ActionResult> => {
   const raw: Record<string, string> = {};
   for (const [key, value] of formData.entries()) if (typeof value === "string") raw[key] = value;
 

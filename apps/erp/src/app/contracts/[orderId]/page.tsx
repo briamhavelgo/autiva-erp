@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { requireActiveDealer } from "@autiva/auth";
@@ -7,7 +8,6 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { DownloadPdfButton, PrintButton } from "@/components/print-button";
 import { fmtMoney, fmtDate } from "@/lib/format";
 import { financingLegLabel } from "@/lib/financing-legs";
-import { canViewModule } from "@/lib/permissions";
 import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { createSupabaseArtifactStore } from "@/lib/sale-document-artifacts";
 
@@ -105,7 +105,8 @@ function contractHtml(input: {
 export default async function ContractPage({ params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = await params;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "sales")) notFound();
+  const permissions = await getPermissions();
+  if (!permissions.has("sales.view")) notFound();
   const supabase = await createSupabaseServerClient();
 
   const { data: order } = await supabase
@@ -124,7 +125,7 @@ export default async function ContractPage({ params }: { params: Promise<{ order
   if (!dealer) notFound();
   const approvedTemplate = await createSupabaseArtifactStore(createSupabaseAdminClient()).findApprovedTemplateVersion(dealerId, "contrato_venta_vehiculo");
   if (!approvedTemplate) {
-    const canConfigureDocs = canViewModule(session.profile.role, "settings");
+    const canConfigureDocs = permissions.has("settings.view");
     return (
       <main className="min-h-screen bg-muted/40 p-6" aria-label="Contrato no disponible">
         <div className="mx-auto max-w-2xl rounded-lg border bg-card p-6 text-sm">

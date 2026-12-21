@@ -5,7 +5,7 @@ import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
 import { NewAccountingAccountDialog, type QuickAccountingAccount } from "@/components/new-accounting-account-dialog";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@autiva/ui/components";
-import { canEditModule } from "@/lib/permissions";
+import { useCan } from "@/components/permissions-context";
 import {
   activateSuggestedConceptsAction,
   createTransactionConceptAction,
@@ -204,7 +204,6 @@ function ProposeAccountDialog({
 }
 
 export function TransactionConceptsClient({
-  role,
   currentProfileId = "",
   concepts,
   accounts,
@@ -213,7 +212,6 @@ export function TransactionConceptsClient({
   profiles = [],
   isApprover = false
 }: {
-  role: string;
   currentProfileId?: string;
   concepts: TransactionConcept[];
   accounts: AccountOption[];
@@ -222,8 +220,8 @@ export function TransactionConceptsClient({
   profiles?: DealerProfileOption[];
   isApprover?: boolean;
 }) {
-  const canEdit = canEditModule(role, "finance");
-  const canDesignate = role === "owner" || role === "admin";
+  const canEdit = useCan("finance.transactions");
+  const canDesignate = useCan("users.manage");
   const accountLabelById = new Map(accounts.map((account) => [account.id, `${account.code} · ${account.name}`]));
   const conceptById = new Map(concepts.map((concept) => [concept.id, concept]));
   const profileNameById = new Map(profiles.map((profile) => [profile.id, profile.full_name || "Usuario"]));

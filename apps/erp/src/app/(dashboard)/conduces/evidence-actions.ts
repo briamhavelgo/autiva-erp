@@ -26,7 +26,7 @@ async function removeObjects(paths: string[]) {
  * bucket privado y se registra en `vehicle_exit_evidences`; si algo falla se borran los archivos ya subidos.
  * Las fotos de regreso solo se aceptan cuando el vehículo ya regresó, y un conduce anulado no admite fotos.
  */
-export const uploadExitEvidencesAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+export const uploadExitEvidencesAction = withPermission("inventory.exits", async (formData: FormData, dealerId: string) => {
   const exitId = String(formData.get("exit_id") ?? "");
   if (!z.uuid().safeParse(exitId).success) return { error: "Conduce inválido" };
   const phase = String(formData.get("phase") ?? "");

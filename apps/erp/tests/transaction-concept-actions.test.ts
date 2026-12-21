@@ -36,6 +36,7 @@ function query(table: string, result: Result) {
 vi.mock("@autiva/database", () => ({
   createSupabaseServerClient: async () => ({ from: mocks.from, rpc: mocks.rpc })
 }));
+vi.mock("@/lib/user-permissions", async () => (await import("./helpers/session-permissions")).sessionPermissionsModule());
 vi.mock("@autiva/auth", () => ({
   logAudit: mocks.logAudit,
   requireActiveDealer: mocks.requireActiveDealer

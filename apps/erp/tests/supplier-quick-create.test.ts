@@ -153,8 +153,8 @@ describe("quickSupplierErrorMessage", () => {
 });
 
 describe("createSupplierQuickAction", () => {
-  it("se protege con el módulo de finanzas", () => {
-    expect((createSupplierQuickAction as unknown as { module: string }).module).toBe("finance");
+  it("se protege con el permiso finance.suppliers", () => {
+    expect((createSupplierQuickAction as unknown as { module: string }).module).toBe("finance.suppliers");
   });
 
   it("crea el proveedor con el documento sin guiones y devuelve el proveedor", async () => {

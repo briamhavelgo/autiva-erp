@@ -15,7 +15,7 @@ import {
 // Crea un proveedor sin salir del formulario que lo necesita (nueva cuenta por pagar, factura de gasto 606).
 // Editar o eliminar proveedores sigue en Compras. Solo finanzas y los roles de Finanzas llegan a estas pantallas;
 // ventas sigue creándolos desde Compras con `createSupplierAction`.
-export const createSupplierQuickAction = withPermission("finance", async (formData, dealerId): Promise<QuickSupplierResult> => {
+export const createSupplierQuickAction = withPermission("finance.suppliers", async (formData, dealerId): Promise<QuickSupplierResult> => {
   const parsed = parseQuickSupplier({
     name: formData.get("name") ?? "",
     document_type: formData.get("document_type") ?? "",

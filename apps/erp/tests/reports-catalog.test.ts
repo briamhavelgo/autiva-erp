@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { OPERATIONAL_REPORTS } from "@/lib/operational-reports";
+import { resolvePermissions } from "@/lib/effective-permissions";
 import {
   REPORTS_CATALOG,
   canViewAnyReport,
@@ -32,26 +33,41 @@ describe("reports catalog", () => {
     }
   });
 
-  it("filters visible reports and categories by role", () => {
-    expect(canViewAnyReport(null)).toBe(false);
-    expect(canViewAnyReport("owner")).toBe(true);
-    expect(getVisibleReports("owner")).toHaveLength(REPORTS_CATALOG.length);
+  it("filters visible reports and categories by permissions", () => {
+    expect(canViewAnyReport(resolvePermissions(null))).toBe(false);
+    expect(canViewAnyReport(resolvePermissions("owner"))).toBe(true);
+    expect(getVisibleReports(resolvePermissions("owner"))).toHaveLength(REPORTS_CATALOG.length);
 
-    const salesReports = getVisibleReports("sales").map((r) => r.id);
+    const salesReports = getVisibleReports(resolvePermissions("sales")).map((r) => r.id);
     expect(salesReports).toContain("sales");
     expect(salesReports).toContain("inventory");
     expect(salesReports).toContain("consignments");
     expect(salesReports).not.toContain("profitability");
     expect(salesReports).not.toContain("receivables");
 
-    const mechanicCategories = getVisibleReportCategories("mechanic");
+    const mechanicCategories = getVisibleReportCategories(resolvePermissions("mechanic"));
     expect(mechanicCategories).toHaveLength(1);
     expect(mechanicCategories[0]?.id).toBe("inventory");
     expect(mechanicCategories[0]?.reports.map((r) => r.id)).toEqual(["inventory", "conduces"]);
 
-    const financeReports = getVisibleReports("finance").map((r) => r.id);
+    const financeReports = getVisibleReports(resolvePermissions("finance")).map((r) => r.id);
     expect(financeReports).toContain("receivables");
     expect(financeReports).toContain("profitability");
     expect(financeReports).not.toContain("sales");
+  });
+});
+
+describe("reports catalog with per-user permissions", () => {
+  it("hides the finance reports of a user whose finance view was removed", () => {
+    const permissions = resolvePermissions("finance", { "finance.view": false });
+    expect(getVisibleReports(permissions)).toHaveLength(0);
+    expect(canViewAnyReport(permissions)).toBe(false);
+  });
+
+  it("shows receivables to a user granted finance without losing sales reports", () => {
+    const permissions = resolvePermissions("sales", { "finance.view": true });
+    const ids = getVisibleReports(permissions).map((r) => r.id);
+    expect(ids).toContain("receivables");
+    expect(ids).toContain("sales");
   });
 });

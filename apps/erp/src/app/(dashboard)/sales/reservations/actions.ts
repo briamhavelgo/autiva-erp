@@ -6,7 +6,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { currentDealerId, logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
-import { canEditModule } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import { santoDomingoDate } from "@/lib/time-alerts";
 import { claimAttachmentPath, safeClaimFileName, validateClaimAttachment, validateClaimAttachmentMetadata } from "@/lib/claim-attachments";
 import {
@@ -52,7 +52,7 @@ async function customerBelongsToDealer(customerId: string | null, dealerId: stri
   return Boolean(data);
 }
 
-export const createAlliedDealerAction = withPermission("sales", async (formData, dealerId): Promise<ActionResult> => {
+export const createAlliedDealerAction = withPermission("sales.allied_dealers", async (formData, dealerId): Promise<ActionResult> => {
   const parsed = parseAlliedDealer(formData);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   if (!(await customerBelongsToDealer(parsed.data.customer_id, dealerId))) return { error: "El cliente no existe en este concesionario" };
@@ -71,7 +71,7 @@ export const createAlliedDealerAction = withPermission("sales", async (formData,
   return { success: "Dealer aliado registrado" };
 });
 
-export const updateAlliedDealerAction = withPermission("sales", async (formData, dealerId): Promise<ActionResult> => {
+export const updateAlliedDealerAction = withPermission("sales.allied_dealers", async (formData, dealerId): Promise<ActionResult> => {
   const alliedDealerId = formText(formData, "allied_dealer_id");
   if (!z.uuid().safeParse(alliedDealerId).success) return { error: "Dealer aliado inválido" };
   const parsed = parseAlliedDealer(formData);
@@ -102,7 +102,7 @@ export const updateAlliedDealerAction = withPermission("sales", async (formData,
 // ---------------------------------------------------------------------------------------------
 // Reservas: la base valida disponibilidad, doble reserva y permisos dentro de cada RPC.
 // ---------------------------------------------------------------------------------------------
-export const createReservationAction = withPermission("sales", async (formData, dealerId): Promise<ActionResult> => {
+export const createReservationAction = withPermission("sales.reservations", async (formData, dealerId): Promise<ActionResult> => {
   const parsed = reservationSchema.safeParse({
     vehicle_id: formText(formData, "vehicle_id"),
     allied_dealer_id: formText(formData, "allied_dealer_id"),
@@ -139,7 +139,7 @@ export const createReservationAction = withPermission("sales", async (formData, 
   return openExit ? { success: "Reserva registrada", warning: openExitNotice(openExit) } : { success: "Reserva registrada" };
 });
 
-export const extendReservationAction = withPermission("sales", async (formData, dealerId): Promise<ActionResult> => {
+export const extendReservationAction = withPermission("sales.reservations", async (formData, dealerId): Promise<ActionResult> => {
   const parsed = extendReservationSchema.safeParse({
     reservation_id: formText(formData, "reservation_id"),
     expires_on: formText(formData, "expires_on")
@@ -163,7 +163,7 @@ export const extendReservationAction = withPermission("sales", async (formData, 
   return { success: "Vencimiento actualizado" };
 });
 
-export const cancelReservationAction = withPermission("sales", async (formData, dealerId): Promise<ActionResult> => {
+export const cancelReservationAction = withPermission("sales.reservations", async (formData, dealerId): Promise<ActionResult> => {
   const parsed = cancelReservationSchema.safeParse({
     reservation_id: formText(formData, "reservation_id"),
     reason: formText(formData, "reason")
@@ -232,7 +232,7 @@ async function reservationWriterContext(): Promise<{ error: string } | { dealerI
         : "El concesionario está en configuración; el owner debe completarla."
     };
   }
-  if (!canEditModule(profile.role, "sales")) return { error: "Acceso denegado. No tienes permisos para este módulo." };
+  if (!(await getPermissions()).has("sales.reservations")) return { error: "Acceso denegado. No tienes permisos para este módulo." };
   return { dealerId };
 }
 

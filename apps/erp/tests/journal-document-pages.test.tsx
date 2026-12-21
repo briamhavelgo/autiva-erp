@@ -11,7 +11,10 @@ const { dealerMock, serverMock, panelMock, notFoundMock, canViewFinanceMock } = 
 
 vi.mock("@autiva/auth", () => ({ requireActiveDealer: dealerMock }));
 vi.mock("@autiva/database", () => ({ createSupabaseServerClient: serverMock, decryptPii: (value: string) => value }));
-vi.mock("@/lib/permissions", () => ({ canViewModule: canViewFinanceMock, canEditModule: () => false }));
+vi.mock("@/lib/user-permissions", async () => {
+  const { PERMISSION_KEYS } = await import("@/lib/permission-catalog");
+  return { getPermissions: async () => new Set<string>(canViewFinanceMock() ? PERMISSION_KEYS : []) };
+});
 vi.mock("@/components/accounting/journal-entry-panel", () => ({ JournalEntryPanel: panelMock }));
 vi.mock("next/navigation", () => ({ notFound: notFoundMock }));
 vi.mock("next/image", () => ({ default: () => null }));

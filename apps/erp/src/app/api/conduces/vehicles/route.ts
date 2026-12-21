@@ -1,6 +1,6 @@
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { canEditModule } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import { EXIT_BLOCKED_STATUSES } from "@/lib/vehicle-exits";
 import { VEHICLE_SEARCH_LIMIT, cleanVehicleSearch, toExitVehicleOptions } from "@/lib/vehicle-exit-search";
 
@@ -14,7 +14,7 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
  */
 export async function GET(request: Request) {
   const session = await requireActiveDealer();
-  if (!canEditModule(session.profile.role, "inventory")) {
+  if (!(await getPermissions()).has("inventory.exits")) {
     return Response.json({ error: "No autorizado" }, { status: 403, headers: NO_STORE });
   }
   const dealerId = session.profile.dealer_id!;

@@ -1,9 +1,9 @@
 import React from "react";
+import { getPermissions } from "@/lib/user-permissions";
 import { Document, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import * as XLSX from "xlsx";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { canViewModule } from "@/lib/permissions";
 import { buildBankReconciliationExportData, toBankReconciliationCsv } from "@/lib/bank-reconciliation-export";
 import { loadBankReconciliationData } from "@/lib/bank-reconciliation-data";
 import { buildBankReconciliationSummary } from "@/lib/bank-reconciliation-summary";
@@ -41,7 +41,8 @@ const monetarySummaryLabels = new Set([
 
 export async function GET(request: Request) {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) {
+  const permissions = await getPermissions();
+  if (!permissions.has("finance.view")) {
     return new Response("No autorizado", { status: 403, headers: privateHeaders });
   }
 

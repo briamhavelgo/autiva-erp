@@ -1,11 +1,11 @@
 import { renderToBuffer } from "@react-pdf/renderer";
+import { getPermissions } from "@/lib/user-permissions";
 import QRCode from "qrcode";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { InvoicePdf } from "@/lib/pdf-documents";
 import { documentFileName } from "@/lib/document-file-name";
 import { fmtDate, formatCedula, formatRnc } from "@/lib/format";
-import { canViewModule } from "@/lib/permissions";
 import { NCF_DESCRIPTORS, resolveCustomer, resolveIssuer } from "@/lib/fiscal-document";
 import { exchangeRateSourceLabel, resolveInvoiceExchangeRate } from "@/lib/exchange-rate-meta";
 
@@ -14,7 +14,8 @@ export const runtime = "nodejs";
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "ncf") && !canViewModule(session.profile.role, "sales")) {
+  const permissions = await getPermissions();
+  if (!permissions.has("ncf.view") && !permissions.has("sales.view")) {
     return new Response("No autorizado", { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }
   const supabase = await createSupabaseServerClient();

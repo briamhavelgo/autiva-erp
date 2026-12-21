@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { StatusBadge } from "@/components/status-badge";
-import { RoleGate } from "@/components/role-gate";
+import { Can } from "@/components/permissions-context";
 import { fmtMoney, fmtDate, ORDER_STATUS_LABELS, ORDER_STATUS_VARIANTS } from "@/lib/format";
 
 export interface OrderRow {
@@ -84,7 +84,7 @@ const columns: Column<OrderRow>[] = [
   }
 ];
 
-export function SalesTable({ data, role, totalCount }: { data: OrderRow[]; role: string; totalCount?: number }) {
+export function SalesTable({ data, totalCount }: { data: OrderRow[]; totalCount?: number }) {
   return (
     <DataTable
       data={data}
@@ -97,14 +97,14 @@ export function SalesTable({ data, role, totalCount }: { data: OrderRow[]; role:
       serverPagination={true}
       totalServerCount={totalCount ?? 0}
       toolbar={
-        <RoleGate role={role} module="sales">
+        <Can permission="sales.create">
           <Button asChild>
             <Link href="/sales/new">
               <Plus />
               Nueva orden
             </Link>
           </Button>
-        </RoleGate>
+        </Can>
       }
     />
   );

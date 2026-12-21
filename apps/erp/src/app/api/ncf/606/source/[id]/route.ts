@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { getPermissions } from "@/lib/user-permissions";
 import { getSession, logAudit } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { canEditModule } from "@/lib/permissions";
 import { logDeniedDgii606Download } from "@/lib/dgii-606-download-audit";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await getSession();
+  const permissions = await getPermissions();
   if (!session || !session.dealer || session.dealer.status === "suspended" || !session.profile.is_active) {
     await logDeniedDgii606Download({
       dealerId: session?.profile?.dealer_id ?? null,
@@ -21,7 +22,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.redirect(target, { headers: { "Cache-Control": "private, no-store" } });
   }
   const dealerId = session.dealer.id;
-  if (!canEditModule(session.profile.role, "ncf")) {
+  if (!permissions.has("ncf.supplier_tax_documents")) {
     await logDeniedDgii606Download({ dealerId, actorId: session.user.id, entity: "supplier_tax_document_source", entityId: id, reason: "missing_permission" });
     return NextResponse.json({ error: "No tienes permiso para ver el soporte fiscal." }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }

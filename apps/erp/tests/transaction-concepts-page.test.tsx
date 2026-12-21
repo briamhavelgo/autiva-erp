@@ -2,6 +2,12 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/user-permissions", async () => (await import("./helpers/session-permissions")).sessionPermissionsModule());
+import { PermissionsProvider } from "@/components/permissions-context";
+import { resolvePermissions } from "@/lib/effective-permissions";
+
+const withRole = (role: string, node: ReactNode) => createElement(PermissionsProvider, { permissions: [...resolvePermissions(role)], children: node });
+
 const { requireActiveDealerMock, createSupabaseServerClientMock } = vi.hoisted(() => ({
   requireActiveDealerMock: vi.fn(),
   createSupabaseServerClientMock: vi.fn()
@@ -58,8 +64,7 @@ describe("TransactionConceptsClient", () => {
   });
 
   it("offers inline account creation and proposal when no account candidates exist", () => {
-    const html = renderToStaticMarkup(createElement(TransactionConceptsClient, {
-      role: "owner",
+    const html = renderToStaticMarkup(withRole("owner", createElement(TransactionConceptsClient, {
       concepts: [{
         id: "concept-empty",
         name: "Comisiones varias",
@@ -69,7 +74,7 @@ describe("TransactionConceptsClient", () => {
         is_active: true
       }],
       accounts: []
-    }));
+    })));
 
     expect(html).toContain("Proponer cuenta");
     expect(html).toContain("No hay cuentas candidatas. Crea una para proponerla.");
@@ -78,8 +83,7 @@ describe("TransactionConceptsClient", () => {
   });
 
   it("shows the catalog to finance viewers without write actions unless designated approver", () => {
-    const html = renderToStaticMarkup(createElement(TransactionConceptsClient, {
-      role: "viewer",
+    const html = renderToStaticMarkup(withRole("viewer", createElement(TransactionConceptsClient, {
       currentProfileId: "viewer-1",
       concepts: [{
         id: "concept-1",
@@ -100,7 +104,7 @@ describe("TransactionConceptsClient", () => {
       approvers: [],
       profiles: [{ id: "finance-1", full_name: "Ana Finanzas", role: "finance", is_active: true }],
       isApprover: false
-    }));
+    })));
 
     expect(html).toContain("Venta de vehículo");
     expect(html).toContain("Banco Popular");
@@ -113,8 +117,7 @@ describe("TransactionConceptsClient", () => {
   });
 
   it("shows Revisar to designated viewer approver and Contador designado to owner", () => {
-    const html = renderToStaticMarkup(createElement(TransactionConceptsClient, {
-      role: "owner",
+    const html = renderToStaticMarkup(withRole("owner", createElement(TransactionConceptsClient, {
       currentProfileId: "owner-1",
       concepts: [{
         id: "concept-1",
@@ -138,7 +141,7 @@ describe("TransactionConceptsClient", () => {
         { id: "finance-1", full_name: "Ana Finanzas", role: "finance", is_active: true }
       ],
       isApprover: true
-    }));
+    })));
 
     expect(html).toContain("Revisar");
     expect(html).toContain("Cargar conceptos sugeridos");

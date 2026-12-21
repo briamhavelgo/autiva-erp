@@ -6,7 +6,7 @@ import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
 import { HelpLabel } from "@/components/help-label";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { RoleGate } from "@/components/role-gate";
+import { Can } from "@/components/permissions-context";
 import { fmtDate } from "@/lib/format";
 import { useToastAction } from "@/lib/use-toast-action";
 import { createBranchAction, createDocumentAction, createSopAction, deleteDocumentAction, updateBranchAction, updateSopAction } from "./actions";
@@ -95,7 +95,7 @@ function SopFields({ sop }: { sop?: SopRow }) {
   );
 }
 
-const branchColumns = (role: string): Column<BranchRow>[] => [
+const branchColumns = (): Column<BranchRow>[] => [
   { key: "name", header: "Nombre", sortValue: (b) => b.name, cell: (b) => <span className="font-medium">{b.name}</span> },
   { key: "address", header: "Dirección", cell: (b) => <span className="text-muted-foreground">{b.address || "-"}</span> },
   { key: "phone", header: "Contacto", cell: (b) => <span className="text-muted-foreground">{b.phone || "-"}</span> },
@@ -104,7 +104,7 @@ const branchColumns = (role: string): Column<BranchRow>[] => [
     header: "",
     className: "text-right",
     cell: (b) => (
-      <RoleGate role={role} module="branches">
+      <Can permission="branches.edit">
         <FormDialog
           title="Editar oficina"
           action={updateBranchAction}
@@ -114,12 +114,12 @@ const branchColumns = (role: string): Column<BranchRow>[] => [
         >
           <BranchFields branch={b} />
         </FormDialog>
-      </RoleGate>
+      </Can>
     )
   }
 ];
 
-const sopColumns = (role: string): Column<SopRow>[] => [
+const sopColumns = (): Column<SopRow>[] => [
   { key: "title", header: "Título", sortValue: (s) => s.title, cell: (s) => <span className="font-medium">{s.title}</span> },
   { key: "category", header: "Categoría", sortValue: (s) => s.category ?? "", cell: (s) => <span className="capitalize">{s.category}</span> },
   { key: "created_at", header: "Creado", cell: (s) => <span className="text-xs">{fmtDate(s.created_at)}</span> },
@@ -129,7 +129,7 @@ const sopColumns = (role: string): Column<SopRow>[] => [
     header: "",
     className: "text-right",
     cell: (s) => (
-      <RoleGate role={role} module="branches">
+      <Can permission="branches.sops">
         <FormDialog
           title="Editar SOP"
           action={updateSopAction}
@@ -139,12 +139,12 @@ const sopColumns = (role: string): Column<SopRow>[] => [
         >
           <SopFields sop={s} />
         </FormDialog>
-      </RoleGate>
+      </Can>
     )
   }
 ];
 
-function DocumentActions({ doc, role }: { doc: DocumentRow; role: string }) {
+function DocumentActions({ doc }: { doc: DocumentRow }) {
   const deleteAction = useToastAction(deleteDocumentAction);
 
   return (
@@ -156,7 +156,7 @@ function DocumentActions({ doc, role }: { doc: DocumentRow; role: string }) {
           </a>
         </Button>
       ) : null}
-      <RoleGate role={role} module="branches">
+      <Can permission="branches.documents">
         <ConfirmDialog
           title="¿Eliminar documento?"
           description={`Esta acción eliminará el archivo "${doc.name}" permanentemente.`}
@@ -170,7 +170,7 @@ function DocumentActions({ doc, role }: { doc: DocumentRow; role: string }) {
             </Button>
           }
         />
-      </RoleGate>
+      </Can>
     </div>
   );
 }
@@ -178,13 +178,11 @@ function DocumentActions({ doc, role }: { doc: DocumentRow; role: string }) {
 export function BranchesClient({
   branches,
   sops,
-  documents,
-  role
+  documents
 }: {
   branches: BranchRow[];
   sops: SopRow[];
   documents: DocumentRow[];
-  role: string;
 }) {
   const docColumns: Column<DocumentRow>[] = [
     {
@@ -206,7 +204,7 @@ export function BranchesClient({
       key: "actions",
       header: "",
       className: "text-right",
-      cell: (d) => <DocumentActions doc={d} role={role} />
+      cell: (d) => <DocumentActions doc={d} />
     }
   ];
 
@@ -221,12 +219,12 @@ export function BranchesClient({
       <TabsContent value="branches" className="space-y-4">
         <DataTable
           data={branches}
-          columns={branchColumns(role)}
+          columns={branchColumns()}
           searchKeys={["name", "address"]}
           emptyTitle="Sin oficinas"
           pageSize={10}
           toolbar={
-            <RoleGate role={role} module="branches">
+            <Can permission="branches.edit">
               <FormDialog
                 title="Nueva oficina"
                 action={createBranchAction}
@@ -235,7 +233,7 @@ export function BranchesClient({
               >
                 <BranchFields />
               </FormDialog>
-            </RoleGate>
+            </Can>
           }
         />
       </TabsContent>
@@ -243,12 +241,12 @@ export function BranchesClient({
       <TabsContent value="sops" className="space-y-4">
         <DataTable
           data={sops}
-          columns={sopColumns(role)}
+          columns={sopColumns()}
           searchKeys={["title", "category"]}
           emptyTitle="Sin SOPs"
           pageSize={10}
           toolbar={
-            <RoleGate role={role} module="branches">
+            <Can permission="branches.sops">
               <FormDialog
                 title="Nuevo SOP"
                 description="Procedimiento operativo estándar."
@@ -258,7 +256,7 @@ export function BranchesClient({
               >
                 <SopFields />
               </FormDialog>
-            </RoleGate>
+            </Can>
           }
         />
       </TabsContent>
@@ -271,7 +269,7 @@ export function BranchesClient({
           emptyTitle="Sin documentos"
           pageSize={10}
           toolbar={
-            <RoleGate role={role} module="branches">
+            <Can permission="branches.documents">
               <FormDialog
                 title="Subir documento"
                 action={createDocumentAction}
@@ -309,7 +307,7 @@ export function BranchesClient({
                   </div>
                 </div>
               </FormDialog>
-            </RoleGate>
+            </Can>
           }
         />
       </TabsContent>

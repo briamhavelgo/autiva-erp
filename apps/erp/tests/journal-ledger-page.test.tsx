@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/user-permissions", async () => (await import("./helpers/session-permissions")).sessionPermissionsModule());
+
 const { requireActiveDealerMock, createSupabaseServerClientMock, notFoundMock } = vi.hoisted(() => ({
   requireActiveDealerMock: vi.fn(),
   createSupabaseServerClientMock: vi.fn(),

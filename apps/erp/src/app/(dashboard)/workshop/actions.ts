@@ -70,7 +70,7 @@ async function registerWorkshopConduce(input: {
   return { conduceNo: created.conduce_no, reason: null };
 }
 
-export const createRepairOrderAction = withPermission("workshop", async (formData: FormData, dealerId: string) => {
+export const createRepairOrderAction = withPermission("workshop.create_order", async (formData: FormData, dealerId: string) => {
   const parsed = parseRepairOrderForm(Object.fromEntries(formData));
   if (!parsed.ok) return { error: parsed.error };
   const form = parsed.value;
@@ -147,7 +147,7 @@ export const createRepairOrderAction = withPermission("workshop", async (formDat
   return { success: message, ...(warning ? { warning } : {}) };
 });
 
-export const addRepairItemAction = withPermission("workshop", async (formData: FormData, dealerId: string) => {
+export const addRepairItemAction = withPermission("workshop.items", async (formData: FormData, dealerId: string) => {
   const orderId = String(formData.get("order_id") ?? "");
   const description = String(formData.get("description") ?? "").trim();
   const unitPrice = Math.max(0, Number(formData.get("cost") ?? 0));
@@ -192,7 +192,7 @@ export const addRepairItemAction = withPermission("workshop", async (formData: F
   return { success: "Partida agregada" };
 });
 
-export const assignMechanicAction = withPermission("workshop", async (formData: FormData, dealerId: string) => {
+export const assignMechanicAction = withPermission("workshop.assign_mechanic", async (formData: FormData, dealerId: string) => {
   const orderId = String(formData.get("order_id") ?? "");
   const mechanicId = String(formData.get("mechanic_id") ?? "");
   if (!orderId || !mechanicId) return { error: "Orden y mecánico requeridos" };
@@ -206,7 +206,7 @@ export const assignMechanicAction = withPermission("workshop", async (formData: 
   return { success: "Mecánico asignado" };
 });
 
-export const setRepairStatusAction = withPermission("workshop", async (formData: FormData, dealerId: string) => {
+export const setRepairStatusAction = withPermission("workshop.status", async (formData: FormData, dealerId: string) => {
   const orderId = String(formData.get("order_id") ?? "");
   const status = String(formData.get("status") ?? "") as "received" | "in_progress" | "ready" | "delivered" | "cancelled";
   if (!orderId) return { error: "Orden requerida" };
@@ -263,7 +263,7 @@ export const setRepairStatusAction = withPermission("workshop", async (formData:
 });
 
 /** Registra el regreso de un conduce de taller o pintura desde el módulo Taller (quien trabaja aquí no edita inventario). */
-export const returnWorkshopExitAction = withPermission("workshop", async (formData: FormData, dealerId: string) => {
+export const returnWorkshopExitAction = withPermission("workshop.status", async (formData: FormData, dealerId: string) => {
   const parsed = parseExitReturnForm(formData);
   if (!parsed.ok) return { error: parsed.error };
   const closeError = await closeVehicleExit(createSupabaseAdminClient(), dealerId, parsed.value, { onlyReasons: ["workshop", "paint"] });
@@ -276,7 +276,7 @@ export const returnWorkshopExitAction = withPermission("workshop", async (formDa
 });
 
 /** Pasa un vehículo de un taller a otro: cierra el conduce abierto y abre uno nuevo, en una sola transacción. */
-export const transferWorkshopAction = withPermission("workshop", async (formData: FormData, dealerId: string) => {
+export const transferWorkshopAction = withPermission("workshop.status", async (formData: FormData, dealerId: string) => {
   const parsed = parseTransferForm(Object.fromEntries(formData));
   if (!parsed.ok) return { error: parsed.error };
   const { exitId, workshopId, receivedBy, notes } = parsed.value;
@@ -306,7 +306,7 @@ function workshopDbError(error: { code?: string; message: string }): string {
   return error.message;
 }
 
-export const createWorkshopAction = withPermission("workshop", async (formData: FormData, dealerId: string, userId: string) => {
+export const createWorkshopAction = withPermission("workshop.manage_workshops", async (formData: FormData, dealerId: string, userId: string) => {
   const parsed = parseWorkshopForm(Object.fromEntries(formData));
   if (!parsed.ok) return { error: parsed.error };
   const w = parsed.value;
@@ -335,7 +335,7 @@ export const createWorkshopAction = withPermission("workshop", async (formData: 
   return { success: "Taller creado" };
 }, CATALOG_OPTIONS);
 
-export const updateWorkshopAction = withPermission("workshop", async (formData: FormData, dealerId: string) => {
+export const updateWorkshopAction = withPermission("workshop.manage_workshops", async (formData: FormData, dealerId: string) => {
   const workshopId = String(formData.get("workshop_id") ?? "");
   if (!workshopId) return { error: "Taller requerido" };
   const parsed = parseWorkshopForm(Object.fromEntries(formData));
@@ -367,7 +367,7 @@ export const updateWorkshopAction = withPermission("workshop", async (formData: 
   return { success: "Taller actualizado" };
 }, CATALOG_OPTIONS);
 
-export const setWorkshopActiveAction = withPermission("workshop", async (formData: FormData, dealerId: string) => {
+export const setWorkshopActiveAction = withPermission("workshop.manage_workshops", async (formData: FormData, dealerId: string) => {
   const workshopId = String(formData.get("workshop_id") ?? "");
   const active = String(formData.get("active") ?? "") === "true";
   if (!workshopId) return { error: "Taller requerido" };

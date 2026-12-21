@@ -2,6 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/user-permissions", async () => (await import("./helpers/session-permissions")).sessionPermissionsModule());
+
 const { activeDealerMock, serverClientMock } = vi.hoisted(() => ({
   activeDealerMock: vi.fn(),
   serverClientMock: vi.fn()
@@ -19,7 +21,6 @@ vi.mock("@/components/data-table", () => ({
     ))))
 }));
 vi.mock("@/components/form-dialog", () => ({ FormDialog: () => null }));
-vi.mock("@/components/role-gate", () => ({ RoleGate: ({ children }: { children: unknown }) => children }));
 vi.mock("@/lib/templates/excel-generator", () => ({ triggerDownload: vi.fn() }));
 vi.mock("@/app/(dashboard)/impuestos/606/actions", () => ({ recordSupplierTax606ReportAction: vi.fn(), voidSupplierTaxDocumentAction: vi.fn(), voidSupplierTaxPaymentAction: vi.fn() }));
 
@@ -41,7 +42,7 @@ describe("navegación contable de documentos", () => {
     const html = renderToStaticMarkup(createElement(Ncf606Client, {
       documents: [{ id: "supplier-document-606", ncf: "B0100000001", kind: "invoice", modified_ncf: null, supplier_name: "Proveedor", issue_date: "2026-01-01", currency: "DOP", total: 100, ecf_status: "", record_status: "active", source_mime: "application/pdf", exchange_rate: 1 }],
       payments: [{ id: "fiscal-payment-row", document_id: "supplier-document-606", payment_id: "payment-1", paid_at: "2026-01-02", amount_paid: 100, currency: "DOP", itbis_retained: 0, isr_retained: 0, record_status: "active", void_reason: null }],
-      reports: [], role: "finance", listPeriod: "", listNotice: null
+      reports: [], listPeriod: "", listNotice: null
     }));
     expect(html).toContain('href="/finance/expenses/supplier-document-606"');
     expect(html).not.toContain('href="/finance/expenses/fiscal-payment-row"');

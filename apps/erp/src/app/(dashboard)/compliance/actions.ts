@@ -18,7 +18,7 @@ function field(formData: FormData, name: string): string | null {
   return typeof value === "string" ? value : null;
 }
 
-export const saveCashReportAction = withPermission("compliance", async (formData: FormData, dealerId: string, userId: string) => {
+export const saveCashReportAction = withPermission("compliance.cash_reports", async (formData: FormData, dealerId: string, userId: string) => {
   const orderId = z.uuid().safeParse(field(formData, "sale_order_id"));
   if (!orderId.success) return { error: "Operación inválida" };
 
@@ -78,7 +78,7 @@ export const saveCashReportAction = withPermission("compliance", async (formData
  * Devuelve a «pendiente» una operación marcada como no reportable. Pide el motivo y deja en el historial lo que decía
  * el análisis y por qué se reabrió (Norma 02-2018, art. 33). Un reporte enviado no se reabre: se corrige.
  */
-export const reopenCashReportAction = withPermission("compliance", async (formData: FormData, dealerId: string, userId: string) => {
+export const reopenCashReportAction = withPermission("compliance.cash_reports", async (formData: FormData, dealerId: string, userId: string) => {
   const orderId = z.uuid().safeParse(field(formData, "sale_order_id"));
   if (!orderId.success) return { error: "Operación inválida" };
   const parsedReason = parseReopenReason(field(formData, "reason"));

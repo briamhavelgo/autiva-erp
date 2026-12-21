@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canAccessPath } from "@/lib/module-access-path";
+import { canAccessPath, canAccessPathForUser, requiredViewPermissions } from "@/lib/module-access-path";
 
 describe("canAccessPath", () => {
   it("bloquea módulos no permitidos para el rol", () => {
@@ -84,5 +84,72 @@ describe("canAccessPath", () => {
     expect(canAccessPath("finance", "/users/invitations")).toBe(false);
     expect(canAccessPath("sales", "/settings-backup")).toBe(true);
     expect(canAccessPath("sales", "/dashboard")).toBe(true);
+  });
+});
+
+describe("requiredViewPermissions", () => {
+  it("las rutas bajo /accounting dependen de Contabilidad, salvo las que pertenecen a Finanzas", () => {
+    expect(requiredViewPermissions("/accounting")).toEqual(["accounting.view"]);
+    expect(requiredViewPermissions("/accounting/journal")).toEqual(["accounting.view"]);
+    expect(requiredViewPermissions("/accounting/ledger/123")).toEqual(["accounting.view"]);
+    for (const path of ["/accounting/petty-cash", "/accounting/bank-reconciliation", "/accounting/concepts"]) {
+      expect(requiredViewPermissions(path)).toEqual(["finance.view"]);
+    }
+  });
+
+  it("las rutas fuera de los módulos no exigen permiso", () => {
+    expect(requiredViewPermissions("/")).toBeNull();
+    expect(requiredViewPermissions("/unauthorized")).toBeNull();
+    expect(requiredViewPermissions("/salesperson")).toBeNull();
+  });
+});
+
+describe("canAccessPathForUser", () => {
+  const rpcClient = (impl: (key: string) => { data: unknown; error: { code?: string | null } | null }) => {
+    const calls: string[] = [];
+    return {
+      calls,
+      client: {
+        rpc: async (_fn: "has_permission", args: { p_permission: string }) => {
+          calls.push(args.p_permission);
+          return impl(args.p_permission);
+        }
+      }
+    };
+  };
+
+  it("deja pasar sin consultar la base de datos las rutas que no son de un módulo", async () => {
+    const { client, calls } = rpcClient(() => ({ data: false, error: null }));
+    await expect(canAccessPathForUser("viewer", "/unauthorized", client)).resolves.toBe(true);
+    expect(calls).toEqual([]);
+  });
+
+  it("respeta el ajuste del usuario por encima del rol, en ambos sentidos", async () => {
+    const granted = rpcClient((key) => ({ data: key === "accounting.view", error: null }));
+    // Un rol sin Contabilidad por defecto, al que se le concedió: entra.
+    await expect(canAccessPathForUser("sales", "/accounting/journal", granted.client)).resolves.toBe(true);
+    // Un rol con Finanzas por defecto, al que se le quitó: no entra.
+    const revoked = rpcClient(() => ({ data: false, error: null }));
+    await expect(canAccessPathForUser("finance", "/finance", revoked.client)).resolves.toBe(false);
+  });
+
+  it("en rutas con varias opciones basta con una (factura: comprobantes fiscales o ventas)", async () => {
+    const { client, calls } = rpcClient((key) => ({ data: key === "sales.view", error: null }));
+    await expect(canAccessPathForUser("sales", "/invoices/abc", client)).resolves.toBe(true);
+    expect(calls).toEqual(["ncf.view", "sales.view"]);
+  });
+
+  it("si has_permission aún no existe, decide el rol por defecto", async () => {
+    const missing = { data: null, error: { code: "PGRST202" } };
+    const finance = rpcClient(() => missing);
+    await expect(canAccessPathForUser("finance", "/finance", finance.client)).resolves.toBe(true);
+    const viewerNoAccounting = rpcClient(() => ({ data: null, error: { code: "42883" } }));
+    await expect(canAccessPathForUser("viewer", "/users", viewerNoAccounting.client)).resolves.toBe(canAccessPath("viewer", "/users"));
+    await expect(canAccessPathForUser("sales", "/accounting", rpcClient(() => missing).client)).resolves.toBe(false);
+  });
+
+  it("cualquier otro error de la base de datos niega el acceso", async () => {
+    const { client } = rpcClient(() => ({ data: null, error: { code: "XX000" } }));
+    await expect(canAccessPathForUser("owner", "/sales", client)).resolves.toBe(false);
   });
 });

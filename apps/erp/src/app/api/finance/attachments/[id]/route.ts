@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession, logAudit } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { canViewModule } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import { FINANCE_ATTACHMENTS_BUCKET } from "@/lib/transaction-attachments";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -11,7 +11,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const session = await getSession();
-  if (!session?.profile.dealer_id || !canViewModule(session.profile.role, "finance")) {
+  if (!session?.profile.dealer_id || !(await getPermissions()).has("finance.view")) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
 

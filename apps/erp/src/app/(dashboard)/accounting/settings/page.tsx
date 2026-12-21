@@ -1,14 +1,15 @@
 import { notFound } from "next/navigation";
+import { getPermissions } from "@/lib/user-permissions";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
-import { canEditModule, canViewModule } from "@/lib/permissions";
 import { loadYearCloseResultAccountOptions } from "@/lib/accounting-year-close-options";
 import { AccountingProfileForm, type AccountingProfile } from "./profile-form";
 
 export default async function AccountingSettingsPage() {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) notFound();
+  const permissions = await getPermissions();
+  if (!permissions.has("accounting.view")) notFound();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 
@@ -63,7 +64,7 @@ export default async function AccountingSettingsPage() {
         resultAccountId={setting?.default_result_account_id ?? null}
         canEdit={["owner", "admin"].includes(role)}
         canApprove={["owner", "admin"].includes(role)}
-        canEditYearCloseAccount={canEditModule(role, "finance")}
+        canEditYearCloseAccount={permissions.has("accounting.year_close")}
       />
     </div>
   );

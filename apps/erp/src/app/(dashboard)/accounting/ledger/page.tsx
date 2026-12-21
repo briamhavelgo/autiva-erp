@@ -1,11 +1,11 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { fmtDate, fmtMoneyDecimal } from "@/lib/format";
-import { canViewModule } from "@/lib/permissions";
 import { buildLedger, fromCents, normalSide, openingBalance, sourceLink, sourceTypeLabel, type Ledger, type LedgerRow, type ResolvedSource } from "@/lib/journal-ledger";
 import { fetchGeneralLedgerAllAccounts, fetchLedgerData, resolveSources, sourceKey, type GeneralLedgerAccountBlock } from "@/lib/journal-query";
 
@@ -23,7 +23,8 @@ function href(base: string, params: Record<string, string | undefined>, override
 export default async function LedgerPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const params = await searchParams;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) notFound();
+  const permissions = await getPermissions();
+  if (!permissions.has("accounting.view")) notFound();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 

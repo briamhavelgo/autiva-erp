@@ -1,6 +1,6 @@
 import { requireActiveDealer } from "@autiva/auth";
+import { getPermissions } from "@/lib/user-permissions";
 import { createSupabaseServerClient } from "@autiva/database";
-import { canViewModule } from "@/lib/permissions";
 import {
   filterEventReconciliationRows,
   toEventReconciliationCsv,
@@ -8,8 +8,9 @@ import {
 } from "@/lib/event-reconciliation";
 
 export async function GET(request: Request) {
-  const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) {
+  await requireActiveDealer();
+  const permissions = await getPermissions();
+  if (!permissions.has("accounting.view")) {
     return new Response("No autorizado", { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }
   const url = new URL(request.url);

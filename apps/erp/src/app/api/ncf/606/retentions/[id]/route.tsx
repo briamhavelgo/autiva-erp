@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
+import { getPermissions } from "@/lib/user-permissions";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { getSession, logAudit } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { NextResponse, type NextRequest } from "next/server";
-import { canEditModule } from "@/lib/permissions";
 import { documentFileName } from "@/lib/document-file-name";
 import { validateDocument } from "@/lib/document-validation";
 import { logDeniedDgii606Download } from "@/lib/dgii-606-download-audit";
@@ -69,6 +69,7 @@ function downloadResponse(bytes: Uint8Array, filename: string) {
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await getSession();
+  const permissions = await getPermissions();
   if (!session || !session.dealer || session.dealer.status === "suspended" || !session.profile.is_active) {
     await logDeniedDgii606Download({
       dealerId: session?.profile?.dealer_id ?? null,
@@ -84,7 +85,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }
 
   const dealerId = session.dealer.id;
-  if (!canEditModule(session.profile.role, "ncf")) {
+  if (!permissions.has("ncf.supplier_tax_documents")) {
     await logDeniedDgii606Download({ dealerId, actorId: session.user.id, entity: ENTITY, entityId: id, reason: "missing_permission" });
     return NextResponse.json({ error: "No tienes permiso para descargar constancias de retención." }, { status: 403, headers: noStoreHeaders });
   }

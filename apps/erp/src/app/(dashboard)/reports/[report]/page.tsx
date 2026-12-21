@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { getPermissions } from "@/lib/user-permissions";
+import { viewKeyOf } from "@/lib/permission-catalog";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
@@ -6,7 +8,6 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
-import { canViewModule } from "@/lib/permissions";
 import { CONSIGNMENT_STATUS_LABELS, fmtDate, fmtDateTime, fmtMoney, ORDER_STATUS_LABELS, VEHICLE_STATUS_LABELS } from "@/lib/format";
 import {
   dealerReservationSummaryItems, fetchAllianceFilterOptions, fetchDealerReservationsReport, fetchReferralsReport,
@@ -96,12 +97,13 @@ export default async function OperationalReportPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const { report: segment } = await params;
   if (!Object.hasOwn(OPERATIONAL_REPORTS, segment)) notFound();
 
   const report = segment as OperationalReport;
   const config = OPERATIONAL_REPORTS[report];
-  if (!canViewModule(session.profile.role, config.module)) notFound();
+  if (!permissions.has(viewKeyOf(config.module))) notFound();
 
   const filters = parseReportFilters(await searchParams);
   const exportHref = buildReportExportHref(`/api/reports/${report}`, filters);

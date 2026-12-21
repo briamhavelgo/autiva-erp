@@ -1,5 +1,5 @@
 import { createSupabaseServerClient } from "@autiva/database";
-import { canEditModule } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import { canRemoveCustomerAttachments, canViewCustomerAttachments } from "@/lib/customer-attachments";
 import { CustomerAttachmentsPanel } from "./customer-attachments-panel";
 
@@ -17,6 +17,7 @@ export async function CustomerAttachmentsSection({
   readOnly?: boolean;
 }) {
   if (!canViewCustomerAttachments(role)) return null;
+  const permissions = await getPermissions();
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase
     .from("customer_attachments")
@@ -33,7 +34,7 @@ export async function CustomerAttachmentsSection({
       attachments={rows.filter((row) => row.removed_at === null)}
       // Los retirados se conservan 10 años: solo los ve quien puede retirar documentos.
       removed={canRemoveCustomerAttachments(role) ? rows.filter((row) => row.removed_at !== null).map((row) => ({ ...row, removed_at: row.removed_at as string })) : []}
-      canUpload={!readOnly && canEditModule(role, "customers")}
+      canUpload={!readOnly && permissions.has("customers.edit")}
       canRemove={canRemove}
       manageHref={readOnly ? `/customers/${customerId}` : undefined}
     />

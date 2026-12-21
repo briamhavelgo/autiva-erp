@@ -1,9 +1,9 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { redirect } from "next/navigation";
-import { canEditModule } from "@/lib/permissions";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@autiva/ui/components";
 import { fmtMoney } from "@/lib/format";
@@ -29,9 +29,10 @@ async function readPeriodDocuments(supabase: Awaited<ReturnType<typeof createSup
 
 export default async function Ncf606Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const dealerId = session.dealer?.id;
   if (!dealerId) redirect("/setup");
-  if (!canEditModule(session.profile.role, "ncf")) redirect("/unauthorized");
+  if (!permissions.has("ncf.supplier_tax_documents")) redirect("/unauthorized");
   const supabase = await createSupabaseServerClient();
   const listPeriod = parseListPeriod((await searchParams).period);
 
@@ -107,7 +108,6 @@ export default async function Ncf606Page({ searchParams }: { searchParams: Promi
         </section>
       ) : null}
       <Ncf606Client
-        role={session.profile.role}
         listPeriod={listPeriod?.period ?? ""}
         listNotice={listPeriod ? null : recentListNotice(documents.length, totalDocuments)}
         documents={documents.map((document) => ({

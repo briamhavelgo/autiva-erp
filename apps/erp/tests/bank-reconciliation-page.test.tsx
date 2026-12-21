@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   clientProps: vi.fn()
 }));
 
+vi.mock("@/lib/user-permissions", async () => (await import("./helpers/session-permissions")).sessionPermissionsModule());
 vi.mock("@autiva/auth", () => ({ requireActiveDealer: mocks.requireActiveDealer }));
 vi.mock("@autiva/database", () => ({ createSupabaseServerClient: mocks.createSupabaseServerClient }));
 vi.mock("@/components/page-header", () => ({ PageHeader: () => null }));

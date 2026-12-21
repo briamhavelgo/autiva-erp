@@ -1,10 +1,10 @@
 "use server";
 
 import { z } from "zod";
+import { getPermissions } from "@/lib/user-permissions";
 import { revalidatePath } from "next/cache";
 import { logAudit, requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { canViewModule } from "@/lib/permissions";
 import { withPermission } from "@/lib/server-action";
 import type { ActionResult } from "@/lib/use-toast-action";
 import { SUGGESTED_TRANSACTION_CONCEPTS } from "./suggested-concepts";
@@ -36,7 +36,7 @@ function revalidateCatalog() {
   revalidatePath("/finance");
 }
 
-export const createTransactionConceptAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const createTransactionConceptAction = withPermission("finance.transactions", async (formData: FormData, dealerId: string) => {
   const parsed = parseConcept(formData);
   if (!parsed.data) return { error: parsed.error };
 
@@ -62,7 +62,7 @@ export const createTransactionConceptAction = withPermission("finance", async (f
   return { success: "Concepto creado", concept: { id: data.id, name: data.name } };
 });
 
-export const updateTransactionConceptAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const updateTransactionConceptAction = withPermission("finance.transactions", async (formData: FormData, dealerId: string) => {
   const conceptId = String(formData.get("concept_id") ?? "").trim();
   if (!UUID_PATTERN.test(conceptId)) return { error: "Concepto inválido" };
   const parsed = parseConcept(formData, true);
@@ -92,7 +92,7 @@ export const updateTransactionConceptAction = withPermission("finance", async (f
   return { success: parsed.data.isActive ? "Concepto actualizado" : "Concepto desactivado" };
 });
 
-export const activateSuggestedConceptsAction = withPermission("finance", async (_formData: FormData, dealerId: string): Promise<ActionResult> => {
+export const activateSuggestedConceptsAction = withPermission("finance.transactions", async (_formData: FormData, dealerId: string): Promise<ActionResult> => {
   const supabase = await createSupabaseServerClient();
   const { data: existing, error: existingError } = await supabase
     .from("transaction_concepts")
@@ -137,7 +137,7 @@ export const activateSuggestedConceptsAction = withPermission("finance", async (
 });
 
 export const proposeTransactionConceptAccountAction = withPermission(
-  "finance",
+  "finance.transactions",
   async (formData: FormData, dealerId: string): Promise<ActionResult> => {
     const conceptId = String(formData.get("concept_id") ?? "").trim();
     const accountId = String(formData.get("account_id") ?? "").trim();
@@ -171,7 +171,8 @@ export async function decideTransactionConceptAccountAction(
   formData: FormData
 ): Promise<ActionResult> {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance") || !session.profile.dealer_id) {
+  const permissions = await getPermissions();
+  if (!permissions.has("finance.view") || !session.profile.dealer_id) {
     return { error: "Acceso denegado. No tienes permisos para este módulo." };
   }
 
@@ -201,7 +202,7 @@ export async function decideTransactionConceptAccountAction(
 }
 
 export const designateConceptApproverAction = withPermission(
-  "users",
+  "users.manage",
   async (formData: FormData, dealerId: string, userId: string): Promise<ActionResult> => {
     const profileId = String(formData.get("profile_id") ?? "").trim();
     if (!UUID_PATTERN.test(profileId)) return { error: "Usuario inválido" };
@@ -236,7 +237,7 @@ export const designateConceptApproverAction = withPermission(
 );
 
 export const revokeConceptApproverAction = withPermission(
-  "users",
+  "users.manage",
   async (formData: FormData, dealerId: string): Promise<ActionResult> => {
     const profileId = String(formData.get("profile_id") ?? "").trim();
     if (!UUID_PATTERN.test(profileId)) return { error: "Usuario inválido" };

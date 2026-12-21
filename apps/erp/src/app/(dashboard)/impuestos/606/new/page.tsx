@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
+import { getPermissions } from "@/lib/user-permissions";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
-import { canEditModule } from "@/lib/permissions";
 import { PageHeader } from "@/components/page-header";
 import {
   buildVehiclePurchasePrefill,
@@ -15,9 +15,10 @@ const VEHICLE_PURCHASE_SELECT = "id, po_no, supplier_id, dealer_invoice_no, subt
 
 export default async function NewSupplierTaxDocumentPage({ searchParams }: { searchParams: Promise<{ purchase_order?: string }> }) {
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const dealerId = session.dealer?.id;
   if (!dealerId) redirect("/setup");
-  if (!canEditModule(session.profile.role, "ncf")) redirect("/unauthorized");
+  if (!permissions.has("ncf.supplier_tax_documents")) redirect("/unauthorized");
   const { purchase_order: prefillOrderId } = await searchParams;
   const supabase = await createSupabaseServerClient();
 

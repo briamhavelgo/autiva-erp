@@ -6,7 +6,7 @@ import { getSession, logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { validateDocumentFile } from "@/lib/document-files";
 
-export const createBranchAction = withPermission("branches", async (formData: FormData, dealerId: string) => {
+export const createBranchAction = withPermission("branches.edit", async (formData: FormData, dealerId: string) => {
   const name = String(formData.get("name") ?? "").trim();
   if (name.length < 2) return { error: "Nombre requerido" };
 
@@ -27,7 +27,7 @@ export const createBranchAction = withPermission("branches", async (formData: Fo
   return { success: "Oficina creada" };
 });
 
-export const updateBranchAction = withPermission("branches", async (formData: FormData, dealerId: string) => {
+export const updateBranchAction = withPermission("branches.edit", async (formData: FormData, dealerId: string) => {
   const branchId = String(formData.get("branch_id") ?? "");
   const name = String(formData.get("name") ?? "").trim();
   if (!branchId) return { error: "Oficina no encontrada" };
@@ -51,7 +51,7 @@ export const updateBranchAction = withPermission("branches", async (formData: Fo
   return { success: "Oficina actualizada" };
 });
 
-export const createSopAction = withPermission("branches", async (formData: FormData, dealerId: string) => {
+export const createSopAction = withPermission("branches.sops", async (formData: FormData, dealerId: string) => {
   const title = String(formData.get("title") ?? "").trim();
   if (title.length < 2) return { error: "Título requerido" };
 
@@ -73,7 +73,7 @@ export const createSopAction = withPermission("branches", async (formData: FormD
   return { success: "SOP guardado" };
 });
 
-export const updateSopAction = withPermission("branches", async (formData: FormData, dealerId: string, userId: string) => {
+export const updateSopAction = withPermission("branches.sops", async (formData: FormData, dealerId: string, userId: string) => {
   const sopId = String(formData.get("sop_id") ?? "");
   const title = String(formData.get("title") ?? "").trim();
   if (!sopId) return { error: "SOP no encontrado" };
@@ -98,7 +98,7 @@ export const updateSopAction = withPermission("branches", async (formData: FormD
   return { success: "SOP actualizado" };
 });
 
-export const createDocumentAction = withPermission("branches", async (formData: FormData, dealerId: string) => {
+export const createDocumentAction = withPermission("branches.documents", async (formData: FormData, dealerId: string) => {
   const name = String(formData.get("title") ?? "").trim();
   if (name.length < 2) return { error: "Título requerido" };
 
@@ -153,7 +153,7 @@ export const createDocumentAction = withPermission("branches", async (formData: 
   return { success: "Documento registrado" };
 });
 
-export const deleteDocumentAction = withPermission("branches", async (formData: FormData, dealerId: string) => {
+export const deleteDocumentAction = withPermission("branches.documents", async (formData: FormData, dealerId: string) => {
   const docId = String(formData.get("document_id") ?? "");
   if (!docId) return { error: "ID de documento requerido" };
 

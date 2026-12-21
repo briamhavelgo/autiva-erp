@@ -104,7 +104,7 @@ async function ensureDealerOverrideTemplate(
   return { id: created.id };
 }
 
-export const createDocumentTemplateAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+export const createDocumentTemplateAction = withPermission("settings.document_templates", async (formData: FormData, dealerId: string, userId: string) => {
   const code = String(formData.get("code") ?? "").trim();
   const name = String(formData.get("name") ?? "").trim();
   const documentType = String(formData.get("document_type") ?? "").trim();
@@ -151,7 +151,7 @@ export const createDocumentTemplateAction = withPermission("settings", async (fo
   return { success: scope === "global" ? "Plantilla global creada" : "Plantilla creada" };
 });
 
-export const uploadDocumentTemplateVersionAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+export const uploadDocumentTemplateVersionAction = withPermission("settings.document_templates", async (formData: FormData, dealerId: string, userId: string) => {
   const templateId = String(formData.get("template_id") ?? "");
   const file = formData.get("file") as File | null;
   const changeNote = String(formData.get("change_note") ?? "").trim() || null;
@@ -271,7 +271,7 @@ export const uploadDocumentTemplateVersionAction = withPermission("settings", as
   return { success: `Versión v${versionNo} cargada en borrador` };
 });
 
-export const approveDocumentTemplateVersionAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+export const approveDocumentTemplateVersionAction = withPermission("settings.document_templates", async (formData: FormData, dealerId: string, userId: string) => {
   const versionId = String(formData.get("version_id") ?? "");
   const effectiveFrom = String(formData.get("effective_from") ?? "");
   if (!versionId) return { error: "Versión no encontrada" };
@@ -312,7 +312,7 @@ export const approveDocumentTemplateVersionAction = withPermission("settings", a
 });
 
 /** Carga y aprueba el catálogo base de plantillas globales (solo SuperAdmin; se puede repetir). */
-export const loadGlobalTemplateCatalogAction = withPermission("settings", async (_formData: FormData, dealerId: string, userId: string) => {
+export const loadGlobalTemplateCatalogAction = withPermission("settings.document_templates", async (_formData: FormData, dealerId: string, userId: string) => {
   const isSuperadmin = await checkIsSuperadmin();
   if (!isSuperadmin) return { error: "Solo el SuperAdmin puede cargar el catálogo global." };
 
@@ -346,7 +346,7 @@ export const loadGlobalTemplateCatalogAction = withPermission("settings", async 
   };
 });
 
-export const retireGlobalTemplateVersionAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+export const retireGlobalTemplateVersionAction = withPermission("settings.document_templates", async (formData: FormData, dealerId: string, userId: string) => {
   const versionId = String(formData.get("version_id") ?? "").trim();
   if (!versionId) return { error: "Versión no encontrada" };
   const isSuperadmin = await checkIsSuperadmin();
@@ -364,7 +364,7 @@ export const retireGlobalTemplateVersionAction = withPermission("settings", asyn
   return { success: "Versión global retirada" };
 });
 
-export const updateDocumentTemplateAssignmentAction = withPermission("settings", async (formData: FormData, dealerId: string) => {
+export const updateDocumentTemplateAssignmentAction = withPermission("settings.document_templates", async (formData: FormData, dealerId: string) => {
   const templateId = String(formData.get("template_id") ?? "").trim();
   const code = String(formData.get("code") ?? "").trim();
   const name = String(formData.get("name") ?? "").trim();
@@ -408,7 +408,7 @@ export const updateDocumentTemplateAssignmentAction = withPermission("settings",
   return { success: "Asignación de plantilla actualizada" };
 });
 
-export const saveDocumentTemplateDraftFromEditorAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+export const saveDocumentTemplateDraftFromEditorAction = withPermission("settings.document_templates", async (formData: FormData, dealerId: string, userId: string) => {
   const templateId = String(formData.get("template_id") ?? "").trim();
   const content = String(formData.get("content") ?? "");
   const changeNote = String(formData.get("change_note") ?? "").trim() || "Edición desde estudio inteligente";
@@ -514,7 +514,7 @@ export const saveDocumentTemplateDraftFromEditorAction = withPermission("setting
   return { success: `Versión v${versionNo} guardada desde el editor (${requiredVariables.length} variables)` };
 });
 
-export const getTemplateVersionContentAction = withPermission("settings", async (formData: FormData, dealerId: string) => {
+export const getTemplateVersionContentAction = withPermission("settings.document_templates", async (formData: FormData, dealerId: string) => {
   const versionId = String(formData.get("version_id") ?? "").trim();
   if (!versionId) return { error: "Versión no encontrada" };
 
@@ -543,7 +543,7 @@ export const getTemplateVersionContentAction = withPermission("settings", async 
   return { success: "Contenido cargado", content: text };
 });
 
-export const customizeGlobalTemplateForDealerAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+export const customizeGlobalTemplateForDealerAction = withPermission("settings.document_templates", async (formData: FormData, dealerId: string, userId: string) => {
   const globalTemplateId = String(formData.get("template_id") ?? "").trim();
   if (!globalTemplateId) return { error: "Plantilla global no encontrada" };
 
@@ -671,7 +671,7 @@ export const customizeGlobalTemplateForDealerAction = withPermission("settings",
   redirect(`/settings/documents/${newLocal.id}/edit`);
 });
 
-export const retireDealerTemplateOverrideAction = withPermission("settings", async (formData: FormData, dealerId: string) => {
+export const retireDealerTemplateOverrideAction = withPermission("settings.document_templates", async (formData: FormData, dealerId: string) => {
   const templateId = String(formData.get("template_id") ?? "").trim();
   if (!templateId) return { error: "Plantilla no encontrada" };
 

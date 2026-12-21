@@ -6,19 +6,23 @@ import { usePathname } from "next/navigation";
 import {
   Car, ShoppingCart, BadgeDollarSign, Users, Wrench, Wallet, BookOpenCheck,
   FileText, Files, Building2, ShieldCheck, LayoutDashboard, Target, Settings,
-  ClipboardList, ShieldAlert, Truck, ChevronsLeft, ChevronsRight, Landmark, BarChart3, Package, Receipt, type LucideIcon
+  ClipboardList, ShieldAlert, Truck, ChevronsLeft, ChevronsRight, Landmark, BarChart3, Package, Receipt, PiggyBank, Banknote, type LucideIcon
 } from "lucide-react";
 import { cn } from "@autiva/ui/lib/utils";
 import { Button, Sheet, SheetContent, SheetTitle } from "@autiva/ui/components";
-import { canViewModule, canAccessCRMForPlan, type Module } from "@/lib/permissions";
+import { canAccessCRMForPlan } from "@/lib/permissions";
+import type { PermissionKey } from "@/lib/permission-catalog";
+import { usePermissions } from "@/components/permissions-context";
 import { canViewAnyReport } from "@/lib/reports-catalog";
 
 interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
-  module?: Module;
-  canView?: (role: string | null | undefined) => boolean;
+  permission?: PermissionKey;
+  /** Rutas más específicas que tienen su propia entrada: no marcan esta como activa. */
+  exclude?: string[];
+  canView?: (permissions: ReadonlySet<string>) => boolean;
 }
 
 const NAV: { section: string; items: NavItem[] }[] = [
@@ -29,24 +33,26 @@ const NAV: { section: string; items: NavItem[] }[] = [
   {
     section: "Operaciones",
     items: [
-      { href: "/inventory", label: "Inventario", icon: Car, module: "inventory" },
-      { href: "/conduces", label: "Conduces", icon: Truck, module: "inventory" },
-      { href: "/purchases", label: "Compras y subastas", icon: ShoppingCart, module: "purchases" },
-      { href: "/sales", label: "Ventas", icon: BadgeDollarSign, module: "sales" },
-      { href: "/customers", label: "Clientes", icon: Users, module: "customers" },
-      { href: "/claims", label: "Reclamaciones", icon: ClipboardList, module: "claims" },
-      { href: "/workshop", label: "Taller", icon: Wrench, module: "workshop" },
-      { href: "/warehouse", label: "Almacén de piezas", icon: Package, module: "warehouse" }
+      { href: "/inventory", label: "Inventario", icon: Car, permission: "inventory.view" },
+      { href: "/conduces", label: "Conduces", icon: Truck, permission: "inventory.view" },
+      { href: "/purchases", label: "Compras y subastas", icon: ShoppingCart, permission: "purchases.view" },
+      { href: "/sales", label: "Ventas", icon: BadgeDollarSign, permission: "sales.view" },
+      { href: "/customers", label: "Clientes", icon: Users, permission: "customers.view" },
+      { href: "/claims", label: "Reclamaciones", icon: ClipboardList, permission: "claims.view" },
+      { href: "/workshop", label: "Taller", icon: Wrench, permission: "workshop.view" },
+      { href: "/warehouse", label: "Almacén de piezas", icon: Package, permission: "warehouse.view" }
     ]
   },
   {
     section: "Administración",
     items: [
-      { href: "/finance", label: "Finanzas", icon: Wallet, module: "finance" },
-      { href: "/accounting", label: "Contabilidad", icon: Landmark, module: "finance" },
-      { href: "/facturacion", label: "Facturación", icon: Receipt, module: "ncf" },
-      { href: "/impuestos", label: "Impuestos", icon: FileText, module: "ncf" },
-      { href: "/compliance", label: "Cumplimiento", icon: ShieldAlert, module: "compliance" }
+      { href: "/finance", label: "Finanzas", icon: Wallet, permission: "finance.view" },
+      { href: "/accounting", label: "Contabilidad", icon: Landmark, permission: "accounting.view", exclude: ["/accounting/petty-cash", "/accounting/bank-reconciliation"] },
+      { href: "/accounting/petty-cash", label: "Caja chica", icon: PiggyBank, permission: "finance.view" },
+      { href: "/accounting/bank-reconciliation", label: "Conciliación bancaria", icon: Banknote, permission: "finance.view" },
+      { href: "/facturacion", label: "Facturación", icon: Receipt, permission: "ncf.view" },
+      { href: "/impuestos", label: "Impuestos", icon: FileText, permission: "ncf.view" },
+      { href: "/compliance", label: "Cumplimiento", icon: ShieldAlert, permission: "compliance.view" }
     ]
   },
   {
@@ -56,11 +62,11 @@ const NAV: { section: string; items: NavItem[] }[] = [
   {
     section: "Organización",
     items: [
-      { href: "/branches", label: "Oficinas y SOP", icon: Building2, module: "branches" },
-      { href: "/users", label: "Usuarios y roles", icon: ShieldCheck, module: "users" },
-      { href: "/audit", label: "Auditoría", icon: BookOpenCheck, module: "audit" },
-      { href: "/settings/documents", label: "Plantillas documentales", icon: Files, module: "settings" },
-      { href: "/settings", label: "Configuración", icon: Settings, module: "settings" }
+      { href: "/branches", label: "Oficinas y SOP", icon: Building2, permission: "branches.view" },
+      { href: "/users", label: "Usuarios y roles", icon: ShieldCheck, permission: "users.view" },
+      { href: "/audit", label: "Auditoría", icon: BookOpenCheck, permission: "audit.view" },
+      { href: "/settings/documents", label: "Plantillas documentales", icon: Files, permission: "settings.view" },
+      { href: "/settings", label: "Configuración", icon: Settings, permission: "settings.view" }
     ]
   }
 ];
@@ -78,6 +84,7 @@ interface SidebarProps {
 
 function SidebarNav({ plan, role, collapsed, onMobileClose }: { plan?: string; role?: string | null; collapsed: boolean; onMobileClose: () => void }) {
   const pathname = usePathname();
+  const permissions = usePermissions();
 
   return (
     <nav className="flex-1 space-y-4 overflow-y-auto p-3 scrollbar-none">
@@ -102,7 +109,7 @@ function SidebarNav({ plan, role, collapsed, onMobileClose }: { plan?: string; r
       ) : null}
       {NAV.map((group) => {
         const visibleItems = group.items.filter((item) =>
-          item.canView ? item.canView(role) : !item.module || canViewModule(role, item.module)
+          item.canView ? item.canView(permissions) : !item.permission || permissions.has(item.permission)
         );
         if (visibleItems.length === 0) return null;
 
@@ -117,7 +124,7 @@ function SidebarNav({ plan, role, collapsed, onMobileClose }: { plan?: string; r
               {visibleItems.map((item) => {
                 const active = item.href === "/settings"
                   ? pathname === "/settings"
-                  : pathname === item.href || pathname.startsWith(item.href + "/");
+                  : (pathname === item.href || pathname.startsWith(item.href + "/")) && !item.exclude?.some((p) => pathname === p || pathname.startsWith(p + "/"));
                 return (
                   <Link
                     key={item.href}

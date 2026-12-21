@@ -5,15 +5,16 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
-import { canEditModule, canViewModule } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import { VehicleCostTypesClient } from "./vehicle-cost-types-client";
 
 export default async function VehicleCostTypesPage() {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) notFound();
+  const permissions = await getPermissions();
+  if (!permissions.has("accounting.view")) notFound();
 
   const dealerId = session.profile.dealer_id!;
-  const canEdit = canEditModule(session.profile.role, "finance");
+  const canEdit = permissions.has("accounting.catalog");
   const supabase = await createSupabaseServerClient();
 
   const { data: types } = await supabase

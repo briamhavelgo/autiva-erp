@@ -2,13 +2,13 @@ import { redirect } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
-import { canEditModule } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import { readPaginatedRows } from "@/lib/read-paginated-rows";
 import {
   MOVEMENT_SELECT, applyMovementFilters, hasActiveMovementFilters, lastMovementPage, movementFiltersHref, movementPageRange,
   parseMovementFilters
 } from "@/lib/warehouse-movement-filters";
-import { PARTS_MAX_ROWS, PART_VIN_CHANGE_ROLES, WAREHOUSE_MANAGER_ROLES } from "@/lib/warehouse-parts";
+import { PARTS_MAX_ROWS } from "@/lib/warehouse-parts";
 import { WarehouseClient } from "./warehouse-client";
 
 export default async function WarehousePage({
@@ -20,7 +20,7 @@ export default async function WarehousePage({
   const dealerId = session.dealer?.id;
   if (!dealerId) redirect("/setup");
   const supabase = await createSupabaseServerClient();
-  const role = session.profile.role;
+  const permissions = await getPermissions();
   // Los filtros del historial viven en la URL: `part` abre el historial de una pieza y el resto lo acota.
   const filters = parseMovementFilters(await searchParams);
   const movementRange = movementPageRange(filters);
@@ -96,9 +96,13 @@ export default async function WarehousePage({
         movementUsers={users}
         partFilter={filters.partId ? { id: filters.partId, name: filteredPartName ?? "Pieza" } : null}
         initialTab={filters.partId || filters.page > 1 || hasActiveMovementFilters(filters) ? "movements" : "stock"}
-        canEdit={canEditModule(role, "warehouse")}
-        canManageWarehouses={(WAREHOUSE_MANAGER_ROLES as readonly string[]).includes(role)}
-        canChangeVin={(PART_VIN_CHANGE_ROLES as readonly string[]).includes(role)}
+        canManageWarehouses={permissions.has("warehouse.manage_warehouses")}
+        canRegisterPart={permissions.has("warehouse.create")}
+        canEditPart={permissions.has("warehouse.edit")}
+        canEnter={permissions.has("warehouse.entry")}
+        canExit={permissions.has("warehouse.exit")}
+        canAssignVin={permissions.has("warehouse.assign_vin")}
+        canChangeVin={permissions.has("warehouse.reassign_vin")}
       />
     </div>
   );

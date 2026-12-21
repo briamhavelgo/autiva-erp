@@ -124,7 +124,7 @@ async function customerExists(dealerId: string, customerId: string): Promise<boo
   return Boolean(data);
 }
 
-export const saveKycProfileAction = withPermission("customers", async (formData: FormData, dealerId: string, userId: string) => {
+export const saveKycProfileAction = withPermission("customers.kyc", async (formData: FormData, dealerId: string, userId: string) => {
   const parsed = profileSchema.safeParse({
     customer_id: formData.get("customer_id"),
     nationality: text(formData, "nationality"),
@@ -236,7 +236,7 @@ const personSchema = z.object({
   notes: optionalText(300, "Notas")
 });
 
-export const addRelatedPersonAction = withPermission("customers", async (formData: FormData, dealerId: string, userId: string) => {
+export const addRelatedPersonAction = withPermission("customers.kyc", async (formData: FormData, dealerId: string, userId: string) => {
   const pctText = text(formData, "ownership_pct");
   const parsed = personSchema.safeParse({
     customer_id: formData.get("customer_id"),
@@ -310,7 +310,7 @@ export const addRelatedPersonAction = withPermission("customers", async (formDat
  * Quita a una persona de la ficha sin borrarla (Norma 02-2018, art. 33): el registro de quién era representante o
  * beneficiario final se conserva 10 años con la fecha, el responsable y el motivo del retiro.
  */
-export const removeRelatedPersonAction = withPermission("customers", async (formData: FormData, dealerId: string, userId: string) => {
+export const removeRelatedPersonAction = withPermission("customers.kyc", async (formData: FormData, dealerId: string, userId: string) => {
   const personId = z.uuid().safeParse(formData.get("person_id"));
   if (!personId.success) return { error: "Persona inválida" };
   const parsedReason = parseRemovalReason(formData.get("reason"));
@@ -418,7 +418,7 @@ export const overrideRiskAction = withPermission(
 );
 
 /** Marca la ficha como revisada hoy y fija la próxima revisión (art. 27: cada año si es habitual, cada dos si es ocasional). */
-export const markKycReviewedAction = withPermission("customers", async (formData: FormData, dealerId: string, userId: string) => {
+export const markKycReviewedAction = withPermission("customers.kyc", async (formData: FormData, dealerId: string, userId: string) => {
   const customerId = z.uuid().safeParse(formData.get("customer_id"));
   if (!customerId.success) return { error: "Cliente inválido" };
   const supabase = await createSupabaseServerClient();

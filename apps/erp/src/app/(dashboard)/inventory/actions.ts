@@ -409,7 +409,7 @@ async function uploadVehiclePhotos(
   return { photos: uploadedUrls };
 }
 
-export const createVehicleAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+export const createVehicleAction = withPermission("inventory.create", async (formData: FormData, dealerId: string) => {
   const parsed = vehicleSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
@@ -524,7 +524,7 @@ export const createVehicleAction = withPermission("inventory", async (formData: 
   redirect(`/inventory/${data.id}`);
 });
 
-export const updateVehicleAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+export const updateVehicleAction = withPermission("inventory.edit", async (formData: FormData, dealerId: string) => {
   const vehicleId = String(formData.get("vehicle_id") ?? "");
   if (!vehicleId) return { error: "Vehículo requerido" };
   const parsed = vehicleSchema.safeParse(Object.fromEntries(formData));
@@ -619,7 +619,7 @@ export const updateVehicleAction = withPermission("inventory", async (formData: 
   return { success: "Vehículo actualizado" };
 });
 
-export const uploadVehiclePhotosAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+export const uploadVehiclePhotosAction = withPermission("inventory.photos", async (formData: FormData, dealerId: string) => {
   const vehicleId = String(formData.get("vehicle_id") ?? "");
   if (!vehicleId) return { error: "Vehículo requerido" };
 
@@ -653,7 +653,7 @@ export const uploadVehiclePhotosAction = withPermission("inventory", async (form
   return { success: "Fotos agregadas" };
 });
 
-export const deleteVehiclePhotoAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+export const deleteVehiclePhotoAction = withPermission("inventory.photos", async (formData: FormData, dealerId: string) => {
   const vehicleId = String(formData.get("vehicle_id") ?? "");
   const photoUrl = String(formData.get("photo_url") ?? "");
   if (!vehicleId || !photoUrl) return { error: "Datos requeridos" };
@@ -689,7 +689,7 @@ export const deleteVehiclePhotoAction = withPermission("inventory", async (formD
   return { success: "Foto eliminada" };
 });
 
-export const deleteVehicleAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+export const deleteVehicleAction = withPermission("inventory.delete", async (formData: FormData, dealerId: string) => {
   const vehicleId = String(formData.get("vehicle_id") ?? "");
   if (!vehicleId) return { error: "Vehículo requerido" };
   const supabase = await createSupabaseServerClient();
@@ -723,7 +723,7 @@ export const deleteVehicleAction = withPermission("inventory", async (formData: 
   redirect("/inventory");
 });
 
-export const deleteVehicleCostAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+export const deleteVehicleCostAction = withPermission("inventory.costs", async (formData: FormData, dealerId: string) => {
   const costId = String(formData.get("cost_id") ?? "");
   const vehicleId = String(formData.get("vehicle_id") ?? "");
   if (!costId || !vehicleId) return { error: "ID de costo y vehículo requeridos" };
@@ -766,7 +766,7 @@ const exitSchema = z.object({
   condition_out: z.string().optional()
 });
 
-export const createExitAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+export const createExitAction = withPermission("inventory.exits", async (formData: FormData, dealerId: string) => {
   const parsed = exitSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
@@ -866,7 +866,7 @@ export const createExitAction = withPermission("inventory", async (formData: For
   return { success: `Conduce ${created.conduce_no} registrado` };
 });
 
-export const returnExitAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+export const returnExitAction = withPermission("inventory.exits", async (formData: FormData, dealerId: string) => {
   const parsed = parseExitReturnForm(formData);
   if (!parsed.ok) return { error: parsed.error };
   const { exitId, vehicleId, odometerIn, returnReceivedBy } = parsed.value;
@@ -882,7 +882,7 @@ export const returnExitAction = withPermission("inventory", async (formData: For
 });
 
 // Anular un conduce lo deja fuera de las salidas abiertas pero conserva el registro (no se borra).
-export const voidExitAction = withPermission("inventory", async (formData: FormData, dealerId: string, userId: string) => {
+export const voidExitAction = withPermission("inventory.void_exit", async (formData: FormData, dealerId: string, userId: string) => {
   const exitId = String(formData.get("exit_id") ?? "");
   const vehicleId = String(formData.get("vehicle_id") ?? "");
   const reason = String(formData.get("reason") ?? "").trim();
@@ -906,9 +906,9 @@ export const voidExitAction = withPermission("inventory", async (formData: FormD
   revalidatePath("/conduces");
   revalidatePath(`/conduces/${exitId}`);
   return { success: "Conduce anulado" };
-}, { roles: ["owner", "admin", "manager"] });
+});
 
-export const updateVehicleStatusAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+export const updateVehicleStatusAction = withPermission("inventory.status", async (formData: FormData, dealerId: string) => {
   const vehicleId = String(formData.get("vehicle_id"));
   const status = String(formData.get("status")) as VehicleStatus;
   const supabase = await createSupabaseServerClient();
@@ -950,7 +950,7 @@ const trackingActionSchema = z.object({
  * "ready_for_sale" deja el precio de lista. El costo opcional se guarda en
  * vehicle_costs y el evento apunta a esa fila.
  */
-export const recordVehicleTrackingStageAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+export const recordVehicleTrackingStageAction = withPermission("inventory.tracking", async (formData: FormData, dealerId: string) => {
   const parsed = trackingActionSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const d = parsed.data;
@@ -1092,7 +1092,7 @@ export const recordVehicleTrackingStageAction = withPermission("inventory", asyn
   return { success: `Etapa "${VEHICLE_TRACKING_LABELS[stage]}" registrada` };
 });
 
-export const importVehiclesAction = withPermission("inventory", async (formData: FormData, dealerId: string) => {
+export const importVehiclesAction = withPermission("inventory.import", async (formData: FormData, dealerId: string) => {
   const rawPayload = formData.get("payload");
   if (!rawPayload) return { error: "No se proporcionaron datos de importación." };
 
@@ -1437,7 +1437,7 @@ export async function createQuickSupplierAction(
   };
 }
 
-export const updateVehicleListPriceAction = withPermission("inventory", async (formData: FormData, dealerId: string): Promise<ActionResult> => {
+export const updateVehicleListPriceAction = withPermission("inventory.price", async (formData: FormData, dealerId: string): Promise<ActionResult> => {
   const vehicleId = String(formData.get("vehicle_id") ?? "").trim();
   const listPriceRaw = formData.get("list_price");
   const listCurrencyRaw = String(formData.get("list_currency") ?? "DOP").toUpperCase();

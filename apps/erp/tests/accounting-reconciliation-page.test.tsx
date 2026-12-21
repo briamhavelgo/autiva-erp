@@ -16,9 +16,9 @@ const { mocks } = vi.hoisted(() => ({
   }
 }));
 
+vi.mock("@/lib/user-permissions", async () => (await import("./helpers/session-permissions")).sessionPermissionsModule());
 vi.mock("@autiva/auth", () => ({ requireActiveDealer: mocks.requireActiveDealer }));
 vi.mock("@autiva/database", () => ({ createSupabaseServerClient: mocks.createSupabaseServerClient }));
-vi.mock("@/lib/permissions", () => ({ canViewModule: () => true }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("notFound"); } }));
 vi.mock("@/components/page-header", () => ({ PageHeader: () => null }));
 vi.mock("@autiva/ui/components", () => {

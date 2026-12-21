@@ -1,15 +1,16 @@
 import { requireActiveDealer } from "@autiva/auth";
+import { getPermissions } from "@/lib/user-permissions";
 import { createSupabaseServerClient } from "@autiva/database";
 import { redirect } from "next/navigation";
-import { canEditModule } from "@/lib/permissions";
 import { PageHeader } from "@/components/page-header";
 import { Sales607Client } from "./607-client";
 
 export default async function Ncf607Page() {
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const dealerId = session.dealer?.id;
   if (!dealerId) redirect("/setup");
-  if (!canEditModule(session.profile.role, "ncf")) redirect("/unauthorized");
+  if (!permissions.has("ncf.sales_report")) redirect("/unauthorized");
   const supabase = await createSupabaseServerClient();
 
   const { data: reports, error: reportsError } = await supabase.from("sales_tax_607_reports")

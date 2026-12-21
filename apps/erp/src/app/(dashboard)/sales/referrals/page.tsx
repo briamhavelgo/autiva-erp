@@ -1,11 +1,11 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { redirect } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { ORDER_STATUS_LABELS } from "@/lib/format";
-import { canEditModule } from "@/lib/permissions";
 import { REFERRAL_RESPONSIBLE_ROLES } from "@/lib/referrals";
 import { santoDomingoDate } from "@/lib/time-alerts";
 import { RESERVATION_STATUS_LABELS, vehicleLabel } from "@/lib/vehicle-reservations";
@@ -13,6 +13,7 @@ import { ReferralsClient } from "./referrals-client";
 
 export default async function ReferralsPage() {
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const dealerId = session.dealer?.id;
   if (!dealerId) redirect("/setup");
   const supabase = await createSupabaseServerClient();
@@ -125,7 +126,7 @@ export default async function ReferralsPage() {
         reservations={[...reservationLabels].map(([id, label]) => ({ id, label, referralId: referralByReservation.get(id) ?? null }))}
         orders={[...orderLabels].map(([id, label]) => ({ id, label, referralId: referralByOrder.get(id) ?? null }))}
         currentUserId={session.user.id}
-        canEdit={canEditModule(session.profile.role, "sales")}
+        canEdit={permissions.has("sales.referrals")}
         today={santoDomingoDate()}
       />
     </div>

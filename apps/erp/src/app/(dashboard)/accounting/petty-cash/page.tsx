@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
+import { getPermissions } from "@/lib/user-permissions";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { JournalEntryPanel } from "@/components/accounting/journal-entry-panel";
 import { PageHeader } from "@/components/page-header";
-import { canEditModule, canViewModule } from "@/lib/permissions";
 import { PettyCashClient } from "./petty-cash-client";
 
 export default async function PettyCashPage({
@@ -14,9 +14,10 @@ export default async function PettyCashPage({
 }) {
   const params = await searchParams;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) notFound();
+  const permissions = await getPermissions();
+  if (!permissions.has("finance.view")) notFound();
 
-  const canEdit = canEditModule(session.profile.role, "finance");
+  const canEdit = permissions.has("finance.petty_cash");
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 

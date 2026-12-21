@@ -44,7 +44,7 @@ function parseReferral(formData: FormData) {
   });
 }
 
-export const createReferralAction = withPermission("sales", async (formData, dealerId): Promise<ActionResult> => {
+export const createReferralAction = withPermission("sales.referrals", async (formData, dealerId): Promise<ActionResult> => {
   const parsed = parseReferral(formData);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   const dateError = referralDateError(parsed.data.referral_date, santoDomingoDate());
@@ -75,7 +75,7 @@ export const createReferralAction = withPermission("sales", async (formData, dea
   return { success: "Referido registrado" };
 });
 
-export const updateReferralAction = withPermission("sales", async (formData, dealerId): Promise<ActionResult> => {
+export const updateReferralAction = withPermission("sales.referrals", async (formData, dealerId): Promise<ActionResult> => {
   const referralId = formText(formData, "referral_id");
   if (!z.uuid().safeParse(referralId).success) return { error: "Referido inválido" };
   const parsed = parseReferral(formData);
@@ -119,7 +119,7 @@ export const updateReferralAction = withPermission("sales", async (formData, dea
 
 // Relaciona el referido con la reserva o la venta que generó. La base fija el estado ("Con reserva" / "Con venta") y
 // garantiza que cada operación cuente para un solo referido.
-export const linkReferralOperationAction = withPermission("sales", async (formData, dealerId): Promise<ActionResult> => {
+export const linkReferralOperationAction = withPermission("sales.referrals", async (formData, dealerId): Promise<ActionResult> => {
   const parsed = referralLinkSchema.safeParse({
     referral_id: formText(formData, "referral_id"),
     reservation_id: optionalUuid(formText(formData, "reservation_id")),

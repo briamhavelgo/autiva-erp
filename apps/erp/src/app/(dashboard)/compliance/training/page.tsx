@@ -5,7 +5,7 @@ import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Table
 import { PageHeader } from "@/components/page-header";
 import { fmtDate } from "@/lib/format";
 import { todayInSantoDomingo } from "@/lib/kyc";
-import { canEditModule, canViewModule } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import {
   TRAINING_FIRST_YEAR,
   TRAINING_KIND_LABELS,
@@ -82,8 +82,9 @@ export default async function TrainingPage({ searchParams }: { searchParams: Pro
   const today = todayInSantoDomingo();
   const currentYear = Number(today.slice(0, 4));
   const year = parseYear((await searchParams).anio, currentYear);
-  const canEdit = canEditModule(role, "compliance");
-  const canOpenSettings = canViewModule(role, "settings");
+  const permissions = await getPermissions();
+  const canEdit = permissions.has("compliance.training");
+  const canOpenSettings = permissions.has("settings.view");
 
   const admin = createSupabaseAdminClient();
   const { settings, records, personnel, status } = await loadTrainingOverview(admin, dealerId, year);

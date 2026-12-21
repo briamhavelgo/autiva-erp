@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
+import { getPermissions } from "@/lib/user-permissions";
 import { NextResponse, type NextRequest } from "next/server";
 import { requireActiveDealer, logAudit } from "@autiva/auth";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { createSupabaseServerClient } from "@autiva/database";
-import { canEditModule } from "@/lib/permissions";
 import { buildDgii609Text, Dgii609ValidationError, type Dgii609Payment } from "@/lib/dgii-609";
 import { readPaginatedRows } from "@/lib/read-paginated-rows";
 
@@ -34,9 +34,10 @@ type ForeignPaymentRecord = {
 
 export async function GET(request: NextRequest) {
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const dealerId = session.dealer?.id;
   if (!dealerId) return NextResponse.json({ error: "Sin concesionario activo." }, { status: 401, headers: { "Cache-Control": "private, no-store" } });
-  if (!canEditModule(session.profile.role, "ncf")) {
+  if (!permissions.has("ncf.foreign_payments")) {
     return NextResponse.json({ error: "No tienes permiso para exportar el 609." }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }
 

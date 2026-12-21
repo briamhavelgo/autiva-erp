@@ -1,10 +1,11 @@
 import { requireActiveDealer } from "@autiva/auth";
+import { getPermissions } from "@/lib/user-permissions";
 import { redirect } from "next/navigation";
-import { canViewModule } from "@/lib/permissions";
 
 export default async function PurchasesLayout({ children }: { children: React.ReactNode }) {
-  const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "purchases")) {
+  await requireActiveDealer();
+  const permissions = await getPermissions();
+  if (!permissions.has("purchases.view")) {
     redirect("/");
   }
   return <>{children}</>;

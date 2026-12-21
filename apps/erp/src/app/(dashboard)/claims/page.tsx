@@ -1,10 +1,10 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { redirect } from "next/navigation";
 import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
-import { canEditModule } from "@/lib/permissions";
 import { santoDomingoDate } from "@/lib/time-alerts";
 import { CLAIM_ASSIGNEE_ROLES, canDecideWarranty } from "@/lib/claims";
 import { ClaimsClient } from "./claims-client";
@@ -13,6 +13,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 
 export default async function ClaimsPage({ searchParams }: { searchParams: Promise<{ customer?: string; new?: string }> }) {
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const dealerId = session.dealer?.id;
   if (!dealerId) redirect("/setup");
   const params = await searchParams;
@@ -101,7 +102,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
         assignees={(assigneeRows ?? []).map((person) => ({ id: person.id, full_name: person.full_name || "Usuario" }))}
         currentUserId={session.user.id}
         canDecideWarranty={canDecideWarranty(session.profile.role)}
-        canEdit={canEditModule(session.profile.role, "claims")}
+        canEdit={permissions.has("claims.create")}
         initialCustomerId={customerFilter}
         openNew={params.new === "1"}
         today={santoDomingoDate()}
