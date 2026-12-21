@@ -17,7 +17,7 @@ vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 
 import { provisionAction } from "@/app/admin/actions";
 import { updateDealerAction } from "@/app/admin/dealers/actions";
-import { assignUserAction, toggleSuperadminAction } from "@/app/admin/users/actions";
+import { assignUserAction, deleteUserAction, toggleSuperadminAction } from "@/app/admin/users/actions";
 
 const userId = "11111111-1111-4111-8111-111111111111";
 const dealerId = "22222222-2222-4222-8222-222222222222";
@@ -91,6 +91,23 @@ describe("SuperAdmin actions", () => {
     await expect(toggleSuperadminAction({}, form({ user_id: userId, active: "on" })))
       .resolves.toEqual({ success: "Superadmin concedido" });
     expect(mocks.rpc).toHaveBeenCalledWith("admin_toggle_superadmin", { p_uid: userId, p_active: true });
+  });
+
+  it("elimina usuarios solo mediante el RPC de superadmin", async () => {
+    await expect(deleteUserAction({}, form({ user_id: userId }))).resolves.toEqual({ success: "Usuario eliminado" });
+    expect(mocks.rpc).toHaveBeenCalledWith("admin_delete_user", { p_uid: userId });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin/users");
+  });
+
+  it("propaga la denegación al eliminar un usuario sin ser superadmin", async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: "superadmin required" } });
+    await expect(deleteUserAction({}, form({ user_id: userId }))).resolves.toEqual({ error: "superadmin required" });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("rechaza un identificador de usuario inválido al eliminar", async () => {
+    await expect(deleteUserAction({}, form({ user_id: "no-es-uuid" }))).resolves.toEqual({ error: "Usuario inválido" });
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
   it("propaga la denegación de asignación de usuario cross-tenant", async () => {
