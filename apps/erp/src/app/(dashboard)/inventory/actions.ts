@@ -974,6 +974,9 @@ export const recordVehicleTrackingStageAction = withPermission("inventory", asyn
     if (!d.cif_usd || !d.cif_exchange_rate) {
       return { error: "Indica el CIF en USD y la tasa del Banco Central para registrar la aduana." };
     }
+    if (d.co2_g_km === undefined) {
+      return { error: "Selecciona la escala de emisiones CO2." };
+    }
   }
   if (stage === "arrival" && await isForeignBranch(supabase, dealerId, d.branch_id)) {
     return { error: "Sucursal no válida" };
@@ -1038,7 +1041,7 @@ export const recordVehicleTrackingStageAction = withPermission("inventory", asyn
     patch.cif_issued_at = occurredAt;
     patch.cif_usd = d.cif_usd;
     patch.cif_exchange_rate = d.cif_exchange_rate;
-    patch.co2_g_km = d.co2_g_km ?? null;
+    patch.co2_g_km = d.co2_g_km;
     patch.placa_amount = impuestos.placa;
     patch.placa_currency = "DOP";
     patch.marbete_amount = impuestos.marbete;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useTransition, type FormEvent } from "react";
 import type { VehicleTrackingStage } from "@autiva/database";
 import {
   Button,
@@ -26,6 +26,8 @@ import { fmtDate, fmtMoneyDecimal } from "@/lib/format";
 import { HelpLabel } from "@/components/help-label";
 import { RoleGate } from "@/components/role-gate";
 import { nextTrackingStage, stagesForSource, VEHICLE_TRACKING_LABELS } from "@/lib/vehicle-tracking";
+import { CO2_OPTIONS, getCo2OptionValue } from "@/lib/dgii-tax";
+import { submitFormInTransition } from "@/lib/form-submit";
 
 export interface TrackingEvent {
   stage: VehicleTrackingStage;
@@ -59,6 +61,14 @@ export function VehicleTrackingCard({
   };
 }) {
   const { state, submit, pending } = useToastAction(recordVehicleTrackingStageAction);
+  const [, startTransition] = useTransition();
+  // Se envía con onSubmit y no con <form action>: React 19 reinicia el form al completar la acción
+  // y el stage volvía a "Embarque / tránsito", perdiendo los campos de Aduana/CIF si el servidor rechazaba el envío.
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const formData = new FormData(event.currentTarget, submitter instanceof HTMLElement ? submitter : null);
+    submitFormInTransition(event, formData, submit, startTransition);
+  };
   const [open, setOpen] = useState(false);
   const done = useMemo(() => new Map(events.map((e) => [e.stage, e])), [events]);
   const stages = useMemo(() => stagesForSource(source), [source]);
@@ -96,7 +106,7 @@ export function VehicleTrackingCard({
                   Cada etapa guarda su fecha, referencia, notas y un costo opcional. Registrar una etapa existente la corrige.
                 </DialogDescription>
               </DialogHeader>
-              <form action={submit} className="space-y-4">
+              <form onSubmit={handleSubmit} className="space-y-4">
                 <input type="hidden" name="vehicle_id" value={vehicleId} />
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="grid gap-2">
@@ -117,18 +127,30 @@ export function VehicleTrackingCard({
                 </div>
 
                 {stage === "customs" ? (
-                  <div className="grid gap-4 rounded-lg border bg-muted/30 p-3 sm:grid-cols-3">
-                    <div className="grid gap-2">
+                  <div className="grid gap-4 rounded-lg border bg-muted/30 p-3 sm:grid-cols-2">
+                    <div className="grid min-w-0 gap-2">
                       <HelpLabel htmlFor="tracking-cif" help="Valor aduanal CIF en USD. Al guardarlo se calculan placa y CO2.">CIF (USD)</HelpLabel>
                       <Input id="tracking-cif" name="cif_usd" type="number" min={0} step="0.01" defaultValue={defaults.cifUsd ?? ""} required />
                     </div>
-                    <div className="grid gap-2">
+                    <div className="grid min-w-0 gap-2">
                       <HelpLabel htmlFor="tracking-rate" help="Tasa del Banco Central para la fecha del CIF (día hábil anterior).">Tasa BC</HelpLabel>
                       <Input id="tracking-rate" name="cif_exchange_rate" type="number" min={0.01} step="0.0001" defaultValue={defaults.rate ?? ""} required />
                     </div>
-                    <div className="grid gap-2">
-                      <HelpLabel htmlFor="tracking-co2" help="Emisión de CO2 en g/km.">CO2 (g/km)</HelpLabel>
-                      <Input id="tracking-co2" name="co2_g_km" type="number" min={0} defaultValue={defaults.co2 ?? ""} />
+                    <div className="grid min-w-0 gap-2 sm:col-span-2">
+                      <HelpLabel htmlFor="tracking-co2" help="Rango de emisiones del vehículo en gramos de CO2 por kilómetro. Selecciona el valor según la marca, modelo y motor; determina el porcentaje del impuesto por emisiones.">Emisiones de CO2 *</HelpLabel>
+                      <Select
+                        name="co2_g_km"
+                        defaultValue={defaults.co2 != null ? getCo2OptionValue(defaults.co2) : undefined}
+                      >
+                        <SelectTrigger id="tracking-co2" className="min-w-0"><SelectValue placeholder="Selecciona escala de emisiones CO2" /></SelectTrigger>
+                        <SelectContent>
+                          {CO2_OPTIONS.map((opt) => (
+                            <SelectItem key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                   </div>
                 ) : null}
