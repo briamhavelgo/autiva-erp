@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { fmtDate, fmtMoney } from "@/lib/format";
+import { HelpLabel } from "@/components/help-label";
 import { useToastAction, type ActionResult } from "@/lib/use-toast-action";
 import {
   addVehicleCostComponentAction,
@@ -35,6 +36,17 @@ const CAPITALIZATION_LABELS: Record<string, string> = {
   expense: "Gasto",
   exclude: "Excluir"
 };
+
+const DEFAULT_CAPITALIZATION_HELP = "Suma al valor del vehículo en inventario y al costo real al facturar.";
+const CAPITALIZATION_HELP: Record<string, string> = {
+  capitalize: DEFAULT_CAPITALIZATION_HELP,
+  expense: "Se reconoce como gasto del período; no incrementa el valor del vehículo.",
+  exclude: "No genera asiento ni impacta el margen; al validar exige motivo."
+};
+
+export function capitalizationHelpText(value: string) {
+  return CAPITALIZATION_HELP[value] ?? DEFAULT_CAPITALIZATION_HELP;
+}
 
 const ACCOUNTING_STATUS_LABELS: Record<string, string> = {
   pending: "Sin asiento",
@@ -414,7 +426,7 @@ export function VehicleCostComponentsCard({
         <form action={add.submit} className="grid gap-2 sm:grid-cols-2">
           <input type="hidden" name="vehicle_id" value={vehicleId} />
           <div className="space-y-1">
-            <Label htmlFor={`cost-concept-${vehicleId}`}>Concepto</Label>
+            <HelpLabel htmlFor={`cost-concept-${vehicleId}`} help="Tipo de costo directo del vehículo: compra, flete, seguro, aduana, etc. Viene del catálogo de tipos de costo.">Concepto</HelpLabel>
             <Select
               name="concept"
               value={selectedConcept}
@@ -433,24 +445,27 @@ export function VehicleCostComponentsCard({
             </Select>
           </div>
           <div className="space-y-1">
-            <Label htmlFor={`cost-capitalization-${vehicleId}`}>Clasificación</Label>
+            <HelpLabel htmlFor={`cost-capitalization-${vehicleId}`} help="Decide cómo afecta el costo: Capitalizar suma al valor del vehículo en inventario; Gasto va a costo de ventas sin valorizar el vehículo; Excluir queda como registro auditable, sin asiento ni impacto en margen.">Clasificación</HelpLabel>
             <Select
               name="capitalization"
               value={selectedCapitalization}
               onValueChange={setSelectedCapitalization}
             >
-              <SelectTrigger id={`cost-capitalization-${vehicleId}`}><SelectValue /></SelectTrigger>
+              <SelectTrigger id={`cost-capitalization-${vehicleId}`} aria-describedby={`cost-capitalization-help-${vehicleId}`}><SelectValue /></SelectTrigger>
               <SelectContent>
                 {Object.entries(CAPITALIZATION_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
               </SelectContent>
             </Select>
+            <p id={`cost-capitalization-help-${vehicleId}`} className="text-[11px] text-muted-foreground">
+              {capitalizationHelpText(selectedCapitalization)}
+            </p>
           </div>
           <div className="space-y-1">
-            <Label htmlFor={`cost-amount-${vehicleId}`}>Importe</Label>
+            <HelpLabel htmlFor={`cost-amount-${vehicleId}`} help="Valor del costo en la moneda seleccionada.">Importe</HelpLabel>
             <Input id={`cost-amount-${vehicleId}`} name="amount" type="number" min="0.01" step="0.01" required />
           </div>
           <div className="space-y-1">
-            <Label htmlFor={`cost-currency-${vehicleId}`}>Moneda</Label>
+            <HelpLabel htmlFor={`cost-currency-${vehicleId}`} help="Moneda en la que se registra el costo. En USD se exige la tasa del día.">Moneda</HelpLabel>
             <Select name="currency" defaultValue="DOP">
               <SelectTrigger id={`cost-currency-${vehicleId}`}><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -460,15 +475,15 @@ export function VehicleCostComponentsCard({
             </Select>
           </div>
           <div className="space-y-1">
-            <Label htmlFor={`cost-incurred-at-${vehicleId}`}>Fecha</Label>
+            <HelpLabel htmlFor={`cost-incurred-at-${vehicleId}`} help="Fecha en que se incurrió el costo. Por defecto es hoy.">Fecha</HelpLabel>
             <Input id={`cost-incurred-at-${vehicleId}`} name="incurred_at" type="date" defaultValue={new Date().toISOString().slice(0, 10)} />
           </div>
           <div className="space-y-1">
-            <Label htmlFor={`cost-rate-${vehicleId}`}>Tasa (solo USD)</Label>
+            <HelpLabel htmlFor={`cost-rate-${vehicleId}`} help="Tasa de cambio DOP por USD con la que se calcula la base en pesos.">Tasa (solo USD)</HelpLabel>
             <Input id={`cost-rate-${vehicleId}`} name="exchange_rate" type="number" min="0.000001" step="0.000001" />
           </div>
           <div className="space-y-1">
-            <Label htmlFor={`cost-document-${vehicleId}`}>Documento</Label>
+            <HelpLabel htmlFor={`cost-document-${vehicleId}`} help="Referencia del soporte del costo: factura, BL o comprobante.">Documento</HelpLabel>
             <Input id={`cost-document-${vehicleId}`} name="document_ref" placeholder="Factura, BL, comprobante" />
           </div>
           <div className="sm:col-span-2">

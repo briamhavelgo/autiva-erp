@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@autiva/ui/components";
 
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -256,7 +257,7 @@ describe("selector de facturas 606 para costos de vehículo", () => {
       validation_status: string;
       accounting_status: string;
       capitalization: string;
-    }> = {}) => renderToStaticMarkup(createElement(VehicleCostComponentsCard, {
+    }> = {}) => renderToStaticMarkup(createElement(TooltipProvider, null, createElement(VehicleCostComponentsCard, {
       vehicleId: "d9222222-2222-4222-8222-000000000101",
       canValidate: true,
       components: [{
@@ -274,7 +275,7 @@ describe("selector de facturas 606 para costos de vehículo", () => {
         supplier_tax_document_ncf: null,
         ...overrides
       }]
-    }));
+    })));
 
     for (const state of [
       { validation_status: "validated" },
