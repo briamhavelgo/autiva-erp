@@ -6,6 +6,7 @@ import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import type { Database } from "@autiva/database/types";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
+import { revalidateVehicle } from "@/lib/vehicle-revalidation";
 
 const CAPITALIZATIONS = ["capitalize", "expense", "exclude"] as const;
 const CURRENCIES = ["DOP", "USD"] as const;
@@ -95,7 +96,7 @@ export const addVehicleCostComponentAction = withPermission("inventory.costs", a
     meta: { vehicle_id: vehicleId, concept, base_amount: baseAmount, validation_status: "pending", incurred_at: incurredAt },
     dealerId
   });
-  revalidatePath(`/inventory/${vehicleId}`);
+  revalidateVehicle(vehicleId);
   revalidatePath("/reports/profitability");
   return { success: "Costo registrado; queda pendiente de validar" };
 });
@@ -149,7 +150,7 @@ export const validateVehicleCostComponentAction = withPermission("finance.profit
   });
   if (error || !data) return { error: error?.message ?? "No se pudo validar el costo" };
 
-  revalidatePath(`/inventory/${vehicleId}`);
+  revalidateVehicle(vehicleId);
   revalidatePath("/reports/profitability");
   revalidatePath("/accounting");
   return {
@@ -191,7 +192,7 @@ export const resolveVehicleCostSupplierDocumentLinkAction = withPermission("fina
   }
   if (!data) return { error: "No se pudo resolver el vínculo del costo" };
 
-  revalidatePath(`/inventory/${vehicleId}`);
+  revalidateVehicle(vehicleId);
   revalidatePath("/reports/profitability");
   revalidatePath("/accounting");
   return { success: "V?nculo desligado y costo devuelto a pendiente" };

@@ -31,12 +31,21 @@ export interface FacturaDgii {
   marbete: number;
   co2: number;
   vehicleSubtotal: number;  // precio del vehículo SIN ITBIS
-  vehicleItbis: number;    // = vehicleSubtotal × 0.18
+  vehicleItbis: number;    // ITBIS 18% redondeado; vehicleSubtotal = precioVenta − vehicleItbis
   totalRedondo: number;    // = vehicleSubtotal + vehicleItbis + placa + marbete + co2
   feeLines: VehicleFee[];
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Separa el ITBIS de un importe que ya lo incluye sin perder centavos:
+ * el ITBIS es el 18% del valor exacto sin ITBIS y la base es el residuo.
+ */
+function splitItbisIncluded(total: number): { subtotal: number; itbis: number } {
+  const itbis = round2((total * 0.18) / 1.18);
+  return { subtotal: round2(total - itbis), itbis };
+}
 
 function feeAmount(amount: number | null | undefined): string {
   if (amount == null) return "0.00";
@@ -107,9 +116,8 @@ export function calcularFacturaDgii(p: FacturaDgiiInput): FacturaDgii {
   const co2SC = amountByConcept.get("co2") ?? 0;
   const feesSC = Number(resolvedFees.additionalTotal);
 
-  // precioVenta ya incluye ITBIS; extraer el precio sin ITBIS y el ITBIS del vehículo.
-  const precioVehiculo = round2(p.precioVenta / 1.18);
-  const vehicleItbis = round2(precioVehiculo * 0.18);
+  // precioVenta ya incluye ITBIS; extraer la base sin ITBIS y el ITBIS del vehículo.
+  const { subtotal: precioVehiculo, itbis: vehicleItbis } = splitItbisIncluded(p.precioVenta);
 
   // subtotal = precio del vehículo sin ITBIS + tasas (exentas)
   const subtotalFactura = round2(precioVehiculo + feesSC);
@@ -207,8 +215,7 @@ export function calcularPrecioCompraDealer(p: CompraDealerInput): CompraDealerRe
 
   // Al precio total se le restan marbete, co2 y placa (ya incluidos) para obtener el precio neto con ITBIS
   const precioLimpioConItbis = round2(Math.max(0, baseBruta - tasasEnMonedaCompra));
-  const baseImponibleSinItbis = round2(precioLimpioConItbis / 1.18);
-  const itbisVehiculo = round2(baseImponibleSinItbis * 0.18);
+  const { subtotal: baseImponibleSinItbis, itbis: itbisVehiculo } = splitItbisIncluded(precioLimpioConItbis);
 
   return {
     tasasEnMonedaCompra,
@@ -239,8 +246,7 @@ export function calcularImpuestosVehiculo(p: VehiculoImpuestosInput): VehiculoIm
 
   const precioLista = p.precioLista ?? 0;
   const precioLimpioConItbis = precioLista > 0 ? Math.max(0, round2(precioLista - totalTasasMoneda)) : 0;
-  const baseImponibleSinItbis = round2(precioLimpioConItbis / 1.18);
-  const itbisVehiculo = round2(baseImponibleSinItbis * 0.18);
+  const { subtotal: baseImponibleSinItbis, itbis: itbisVehiculo } = splitItbisIncluded(precioLimpioConItbis);
 
   return {
     cifDop,
@@ -318,8 +324,9 @@ export function calcularRentabilidadVehiculo(p: RentabilidadVehiculoInput): Rent
 
   if (precioListaBruto > 0) {
     precioVentaLimpioConItbis = Math.max(0, round2(precioListaBruto - totalTasas));
-    ventaSinItbis = round2(precioVentaLimpioConItbis / 1.18);
-    itbisVenta = round2(ventaSinItbis * 0.18);
+    const split = splitItbisIncluded(precioVentaLimpioConItbis);
+    ventaSinItbis = split.subtotal;
+    itbisVenta = split.itbis;
   }
 
   // Compra / Costo de Adquisición
@@ -331,8 +338,9 @@ export function calcularRentabilidadVehiculo(p: RentabilidadVehiculoInput): Rent
 
   if (isDealerPurchase) {
     costoCompraLimpioConItbis = Math.max(0, round2(costoCompraBruto - totalTasas));
-    compraSinItbis = round2(costoCompraLimpioConItbis / 1.18);
-    itbisCompra = round2(compraSinItbis * 0.18);
+    const split = splitItbisIncluded(costoCompraLimpioConItbis);
+    compraSinItbis = split.subtotal;
+    itbisCompra = split.itbis;
   } else {
     // Importación o compra FOB/exterior: no tiene ITBIS dominicano de origen
     costoCompraLimpioConItbis = costoCompraBruto;

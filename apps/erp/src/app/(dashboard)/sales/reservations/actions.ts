@@ -6,6 +6,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { currentDealerId, logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
+import { revalidateVehicle } from "@/lib/vehicle-revalidation";
 import { getPermissions } from "@/lib/user-permissions";
 import { santoDomingoDate } from "@/lib/time-alerts";
 import { claimAttachmentPath, safeClaimFileName, validateClaimAttachment, validateClaimAttachmentMetadata } from "@/lib/claim-attachments";
@@ -26,9 +27,10 @@ function optionalUuid(value: string): string | null {
   return value && value !== "none" ? value : null;
 }
 
-function revalidateReservations() {
+function revalidateReservations(vehicleId?: string) {
   revalidatePath("/sales/reservations");
-  revalidatePath("/inventory");
+  if (vehicleId) revalidateVehicle(vehicleId);
+  else revalidatePath("/inventory");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -132,7 +134,7 @@ export const createReservationAction = withPermission("sales.reservations", asyn
     },
     dealerId
   });
-  revalidateReservations();
+  revalidateReservations(parsed.data.vehicle_id);
   // Aviso, no bloqueo: un vehículo con conduce abierto (taller, prueba de manejo...) se puede reservar.
   const { byVehicle } = await fetchOpenExits(supabase, dealerId, [parsed.data.vehicle_id]);
   const openExit = byVehicle.get(parsed.data.vehicle_id);
@@ -149,6 +151,12 @@ export const extendReservationAction = withPermission("sales.reservations", asyn
   if (dateError) return { error: dateError };
 
   const supabase = await createSupabaseServerClient();
+  const { data: reservation } = await supabase
+    .from("vehicle_reservations")
+    .select("vehicle_id")
+    .eq("id", parsed.data.reservation_id)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
   const { error } = await supabase.rpc("extend_vehicle_reservation", {
     p_reservation_id: parsed.data.reservation_id,
     p_expires_on: parsed.data.expires_on
@@ -159,7 +167,7 @@ export const extendReservationAction = withPermission("sales.reservations", asyn
     action: "update", entity: "vehicle_reservation", entityId: parsed.data.reservation_id,
     meta: { event: "extended", expires_on: parsed.data.expires_on }, dealerId
   });
-  revalidateReservations();
+  revalidateReservations(reservation?.vehicle_id);
   return { success: "Vencimiento actualizado" };
 });
 
@@ -171,6 +179,12 @@ export const cancelReservationAction = withPermission("sales.reservations", asyn
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
 
   const supabase = await createSupabaseServerClient();
+  const { data: reservation } = await supabase
+    .from("vehicle_reservations")
+    .select("vehicle_id")
+    .eq("id", parsed.data.reservation_id)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
   const { error } = await supabase.rpc("cancel_vehicle_reservation", {
     p_reservation_id: parsed.data.reservation_id,
     p_reason: parsed.data.reason
@@ -181,7 +195,7 @@ export const cancelReservationAction = withPermission("sales.reservations", asyn
     action: "status_change", entity: "vehicle_reservation", entityId: parsed.data.reservation_id,
     meta: { status: "cancelled", reason: parsed.data.reason }, dealerId
   });
-  revalidateReservations();
+  revalidateReservations(reservation?.vehicle_id);
   return { success: "Reserva cancelada; la unidad quedó liberada" };
 });
 
