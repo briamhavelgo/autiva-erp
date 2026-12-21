@@ -407,7 +407,7 @@ export function VehicleCostComponentsCard({
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-xs text-muted-foreground">
-          Un costo sin validar queda como <b>pendiente de validar</b> y no produce margen definitivo.
+          Un costo sin validar queda como <b>pendiente de validar</b> y no produce margen definitivo, pero sí se incluye en el beneficio proyectado y en los costos directos acumulados.
         </p>
         <p className="text-sm">Costo validado capitalizado: <b>{fmtMoney(validatedTotal, "DOP")}</b></p>
 
