@@ -723,6 +723,36 @@ export const deleteVehicleAction = withPermission("inventory.delete", async (for
   redirect("/inventory");
 });
 
+const costSchema = z.object({
+  vehicle_id: z.string().min(1),
+  type: z.string().min(1, "Tipo requerido"),
+  amount: z.coerce.number().min(0.01, "Monto inválido"),
+  currency: z.enum(["DOP", "USD"]).default("DOP"),
+  date: z.string().optional(),
+  note: z.string().optional()
+});
+
+export const addVehicleCostAction = withPermission("inventory.costs", async (formData: FormData, dealerId: string) => {
+  const parsed = costSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.from("vehicle_costs").insert({
+    dealer_id: dealerId,
+    vehicle_id: parsed.data.vehicle_id,
+    source_type: "manual",
+    type: parsed.data.type,
+    amount: parsed.data.amount,
+    currency: parsed.data.currency as Currency,
+    date: parsed.data.date || new Date().toISOString().slice(0, 10),
+    note: toNullable(parsed.data.note)
+  });
+  if (error) return { error: error.message };
+  await logAudit({ action: "create", entity: "vehicle_cost", entityId: parsed.data.vehicle_id, dealerId });
+  revalidatePath(`/inventory/${parsed.data.vehicle_id}`);
+  return { success: "Costo registrado" };
+});
+
 export const deleteVehicleCostAction = withPermission("inventory.costs", async (formData: FormData, dealerId: string) => {
   const costId = String(formData.get("cost_id") ?? "");
   const vehicleId = String(formData.get("vehicle_id") ?? "");
