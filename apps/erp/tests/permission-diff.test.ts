@@ -62,5 +62,6 @@ describe("plantillas de permisos", () => {
     for (const forbidden of ["inventory.create", "inventory.edit", "inventory.price", "inventory.costs"]) expect(keys.has(forbidden)).toBe(false);
     expect(keys.has("inventory.view")).toBe(true);
     expect(keys.has("inventory.tracking")).toBe(true);
+    expect(keys.has("sales.confirm")).toBe(false);
   });
 });
