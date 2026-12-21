@@ -17,7 +17,7 @@ El catálogo vive en `apps/erp/src/lib/permission-catalog.ts`; la sección «Cat
 
 ## Base de datos
 
-Migraciones: `20261218120000_permisos_granulares.sql` (modelo), `20261218140000_permisos_rls_nucleo.sql` (RLS y RPC de Ventas, Clientes, Inventario, Finanzas, Contabilidad y Almacén) y `20261218160000_permisos_rls_fase2.sql` (Compras, Taller, Reclamaciones, Facturación, Oficinas, Auditoría y Configuración).
+Migraciones: `20261218120000_permisos_granulares.sql` (modelo), `20261231090000_permisos_rls_nucleo.sql` (RLS y RPC de Ventas, Clientes, Inventario, Finanzas, Contabilidad y Almacén) y `20261231100000_permisos_rls_fase2.sql` (Compras, Taller, Reclamaciones, Facturación, Oficinas, Auditoría y Configuración).
 
 | Objeto | Para qué |
 |---|---|
@@ -64,6 +64,8 @@ Estas piezas no se migran porque son decisiones de autorización del negocio o p
 - **Acuerdos de venta:** `can_manage_sale_agreement`, `enforce_sale_agreement_integrity` y `cancel_agreements_of_cancelled_order` (owner/admin/manager).
 - **Historial de servicio:** `get_service_claim_orders` y `get_service_customer_sales_history`, pensadas solo para el rol `service`.
 - **CRM** (`leads*`, `dealer_lead_stages`, `notifications`): además del rol exige plan `pro` vigente y acceso CRM.
+- **Casos de operaciones sospechosas** (`suspicious_operation_cases`): confidenciales, solo owner/admin.
+- **Adjuntos de clientes:** ver y quitar archivos (`canViewCustomerAttachments`, `canRemoveCustomerAttachments`) sigue el rol; subirlos usa `customers.edit`.
 
 En estas piezas un ajuste puede restringir la interfaz, pero conceder más de lo que el rol permite no basta: la base de datos sigue exigiendo el rol. `has_role` sigue existiendo para ellas.
 
@@ -174,6 +176,7 @@ Reglas de uso:
 | `customers.delete` | Eliminar cliente | owner, admin, manager, sales, finance |
 | `customers.import` | Importar clientes | owner, admin, manager, sales, finance |
 | `customers.verify_documents` | Verificar documentos del cliente | owner, admin, manager, sales, finance |
+| `customers.kyc` | Ficha KYC y personas relacionadas | owner, admin, manager, sales, finance |
 
 ### Compras y subastas (`purchases`)
 
@@ -205,6 +208,7 @@ Reglas de uso:
 | `workshop.items` | Agregar piezas y mano de obra | owner, admin, manager, service, mechanic |
 | `workshop.assign_mechanic` | Asignar mecánico | owner, admin, manager, service, mechanic |
 | `workshop.status` | Cambiar estado de la reparación | owner, admin, manager, service, mechanic |
+| `workshop.manage_workshops` | Administrar el catálogo de talleres | owner, admin, manager, service |
 
 ### Almacén de piezas (`warehouse`)
 
@@ -272,6 +276,15 @@ Reglas de uso:
 | `ncf.dgii_reports` | Estado de reportes DGII | owner, admin, manager, finance |
 | `ncf.series` | Series fiscales | owner, admin |
 
+### Cumplimiento (`compliance`)
+
+| Clave | Qué permite | Roles por defecto |
+|---|---|---|
+| `compliance.view` | Ver cumplimiento | owner, admin, manager, finance |
+| `compliance.cash_reports` | Reportes de transacciones en efectivo | owner, admin, manager, finance |
+| `compliance.training` | Capacitaciones de cumplimiento | owner, admin, manager, finance |
+| `compliance.ros` | Registro de operaciones sospechosas | owner, admin, manager, finance |
+
 ### Oficinas y SOP (`branches`)
 
 | Clave | Qué permite | Roles por defecto |
@@ -306,4 +319,5 @@ Reglas de uso:
 | `settings.fee_policies` | Políticas de comisiones y cargos de venta | owner, admin |
 | `settings.alerts` | Alertas | owner, admin |
 | `settings.document_templates` | Plantillas documentales | owner, admin |
+| `settings.compliance` | Cumplimiento: oficial, feriados y capacitación | owner, admin |
 <!-- END catalogo -->

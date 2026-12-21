@@ -10,6 +10,7 @@ const { requireActiveDealerMock, createSupabaseServerClientMock, loadBankReconci
   loadBankReconciliationDataMock: vi.fn()
 }));
 
+vi.mock("@/lib/user-permissions", async () => (await import("./helpers/session-permissions")).sessionPermissionsModule());
 vi.mock("@autiva/auth", () => ({ requireActiveDealer: requireActiveDealerMock }));
 vi.mock("@autiva/database", () => ({ createSupabaseServerClient: createSupabaseServerClientMock }));
 vi.mock("@/lib/bank-reconciliation-data", () => ({ loadBankReconciliationData: loadBankReconciliationDataMock }));

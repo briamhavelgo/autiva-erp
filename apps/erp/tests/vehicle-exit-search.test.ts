@@ -21,6 +21,7 @@ function table(name: string) {
   return chain;
 }
 
+vi.mock("@/lib/user-permissions", async () => (await import("./helpers/session-permissions")).sessionPermissionsModule());
 vi.mock("@autiva/auth", () => ({
   requireActiveDealer: async () => ({ profile: { role: mocks.role, dealer_id: "d1" } })
 }));

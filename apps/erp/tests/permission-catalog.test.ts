@@ -34,6 +34,7 @@ const CORE_MODULES: Module[] = [
   "claims",
   "finance",
   "ncf",
+  "compliance",
   "branches",
   "users",
   "audit",

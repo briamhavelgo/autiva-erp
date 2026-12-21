@@ -56,7 +56,7 @@ describe("selector de facturas 606 para costos de vehículo", () => {
   it("carga opciones mediante RPC para el dealer autorizado y componente solicitado", async () => {
     mocks.rpc.mockResolvedValue({ data: [eligibleDocument], error: null });
     expect(costActions.listEligibleVehicleCostSupplierDocumentsAction).toBeTypeOf("function");
-    expect(mocks.withPermission).toHaveBeenCalledWith("finance", expect.any(Function));
+    expect(mocks.withPermission).toHaveBeenCalledWith("finance.profitability", expect.any(Function));
     const form = new FormData();
     form.set("component_id", "d9222222-2222-4222-8222-000000000101");
     const action = costActions.listEligibleVehicleCostSupplierDocumentsAction as unknown as (
@@ -117,7 +117,7 @@ describe("selector de facturas 606 para costos de vehículo", () => {
     ) => Promise<unknown>;
     expect(await action({}, form)).toEqual({ success: "Vínculo guardado con evidencia posteada" });
 
-    expect(mocks.withPermission).toHaveBeenCalledWith("finance", expect.any(Function));
+    expect(mocks.withPermission).toHaveBeenCalledWith("finance.profitability", expect.any(Function));
     expect(mocks.rpc).toHaveBeenCalledWith("decide_vehicle_cost_component", expect.objectContaining({
       p_dealer_id: "dealer-authorized",
       p_actor_id: "actor-authorized",
