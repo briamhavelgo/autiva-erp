@@ -12,6 +12,7 @@ import { OPEN_REPAIR_STATUSES } from "@/lib/workshop-vehicles";
 import { closeVehicleExit, parseExitReturnForm } from "@/lib/exit-return";
 import { isClosingRepairStatus, parseRepairOrderForm, parseTransferForm, repairOrderNeedsConduce, restoredVehicleStatus, shouldRestoreVehicleStatus, vehicleStatusBeforeRepair } from "@/lib/workshop-orders";
 import { syncRepairOrderCost } from "@/lib/vehicle-costs-sync";
+import { revalidateVehicle } from "@/lib/vehicle-revalidation";
 
 /**
  * Conduce de salida que nace de una orden de reparación. Lo escribe el servidor con el cliente de servicio porque
@@ -142,7 +143,7 @@ export const createRepairOrderAction = withPermission("workshop.create_order", a
     }
   }
   revalidatePath("/workshop");
-  revalidatePath("/inventory");
+  revalidateVehicle(vehicle.id);
   revalidatePath("/conduces");
   return { success: message, ...(warning ? { warning } : {}) };
 });
@@ -159,6 +160,12 @@ export const addRepairItemAction = withPermission("workshop.items", async (formD
   if (!orderId || !description) return { error: "Orden y descripción requeridos" };
 
   const supabase = await createSupabaseServerClient();
+  const { data: order } = await supabase
+    .from("repair_orders")
+    .select("vehicle_id")
+    .eq("id", orderId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
   const { error } = await supabase.from("repair_order_items").insert({
     dealer_id: dealerId,
     repair_order_id: orderId,
@@ -188,7 +195,8 @@ export const addRepairItemAction = withPermission("workshop.items", async (formD
 
   await syncRepairOrderCost(createSupabaseAdminClient(), dealerId, orderId);
   revalidatePath("/workshop");
-  revalidatePath("/inventory");
+  if (order?.vehicle_id) revalidateVehicle(order.vehicle_id);
+  else revalidatePath("/inventory");
   return { success: "Partida agregada" };
 });
 
@@ -258,7 +266,8 @@ export const setRepairStatusAction = withPermission("workshop.status", async (fo
     }
   }
   revalidatePath("/workshop");
-  revalidatePath("/inventory");
+  if (order?.vehicle_id) revalidateVehicle(order.vehicle_id);
+  else revalidatePath("/inventory");
   return { success: "Estado actualizado", ...(warning ? { warning } : {}) };
 });
 
@@ -271,7 +280,7 @@ export const returnWorkshopExitAction = withPermission("workshop.status", async 
   await logAudit({ action: "update", entity: "vehicle_exit", entityId: parsed.value.exitId, meta: { returned: true, vehicle_id: parsed.value.vehicleId, odometer_in: parsed.value.odometerIn, source: "workshop" }, dealerId });
   revalidatePath("/workshop");
   revalidatePath("/conduces");
-  revalidatePath(`/inventory/${parsed.value.vehicleId}`);
+  revalidateVehicle(parsed.value.vehicleId);
   return { success: "Vehículo devuelto" };
 });
 
@@ -281,7 +290,14 @@ export const transferWorkshopAction = withPermission("workshop.status", async (f
   if (!parsed.ok) return { error: parsed.error };
   const { exitId, workshopId, receivedBy, notes } = parsed.value;
 
-  const { data, error } = await createSupabaseAdminClient().rpc("transfer_vehicle_between_workshops", {
+  const admin = createSupabaseAdminClient();
+  const { data: exit } = await admin
+    .from("vehicle_exits")
+    .select("vehicle_id")
+    .eq("id", exitId)
+    .eq("dealer_id", dealerId)
+    .maybeSingle();
+  const { data, error } = await admin.rpc("transfer_vehicle_between_workshops", {
     p_dealer_id: dealerId,
     p_exit_id: exitId,
     p_workshop_id: workshopId,
@@ -293,6 +309,7 @@ export const transferWorkshopAction = withPermission("workshop.status", async (f
   await logAudit({ action: "update", entity: "vehicle_exit", entityId: exitId, meta: { transferred_to_workshop: workshopId, new_conduce_no: created?.new_conduce_no ?? null }, dealerId });
   revalidatePath("/workshop");
   revalidatePath("/conduces");
+  if (exit?.vehicle_id) revalidateVehicle(exit.vehicle_id);
   return { success: created ? `Vehículo trasladado. Conduce ${created.new_conduce_no} registrado` : "Vehículo trasladado" };
 });
 

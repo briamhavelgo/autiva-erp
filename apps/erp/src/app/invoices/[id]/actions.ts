@@ -5,6 +5,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
+import { revalidateVehicle } from "@/lib/vehicle-revalidation";
 import { refreshEcfStatus, transmitEcfInvoice } from "@/lib/ecf-transmission";
 import { refreshEcfAdjustmentStatus, transmitEcfAdjustment } from "@/lib/ecf-adjustment-transmission";
 import { buildAdjustmentIdempotencyKey, validateEcfAdjustment } from "@/lib/ecf-lifecycle";
@@ -203,9 +204,19 @@ export const cancelInvoiceAction = withPermission("ncf.cancel_invoice", async (f
   }
 
   const supabase = await createSupabaseServerClient();
-  const { data: invoice } = await supabase.from("invoices").select("id, ncf, status").eq("id", invoiceId).eq("dealer_id", dealerId).maybeSingle();
+  const { data: invoice } = await supabase.from("invoices").select("id, ncf, status, order_id").eq("id", invoiceId).eq("dealer_id", dealerId).maybeSingle();
   if (!invoice) return { error: "Factura no encontrada" };
   if (invoice.status === "cancelled") return { error: "La factura ya esta anulada" };
+  let vehicleId: string | null = null;
+  if (invoice.order_id) {
+    const { data: order } = await supabase
+      .from("sale_orders")
+      .select("vehicle_id")
+      .eq("id", invoice.order_id)
+      .eq("dealer_id", dealerId)
+      .maybeSingle();
+    vehicleId = order?.vehicle_id ?? null;
+  }
 
   const isEcf = invoice.ncf.startsWith("E");
   if (isEcf) {
@@ -243,6 +254,8 @@ export const cancelInvoiceAction = withPermission("ncf.cancel_invoice", async (f
   revalidatePath(`/invoices/${invoiceId}`);
   if (!isEcf) revalidatePath("/impuestos/608");
   revalidatePath("/sales");
+  if (vehicleId) revalidateVehicle(vehicleId);
+  else revalidatePath("/inventory");
   return {
     success: isEcf
       ? `e-NCF ${invoice.ncf} anulado por ANECF; la solicitud y respuesta quedaron archivadas.`

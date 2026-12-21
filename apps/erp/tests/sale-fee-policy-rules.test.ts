@@ -52,7 +52,7 @@ describe("sale fee policy v2 origin rules", () => {
 
     expect(SALE_FEE_POLICY_DRAFT_RULES.schema_version).toBe(1);
     expect(rules.rules.additional.currently_blocked).toBe(true);
-    expect(rules.rules.imported.proposal).toBe("informational");
+    expect(rules.rules.imported.proposal).toBe("additional");
     expect(rules.rules.local.proposal).toBe("no_automatic_charge");
     expect(rules.rules.dealer_purchase.proposal).toBe("included");
     expect(rules.effective).toBe(false);

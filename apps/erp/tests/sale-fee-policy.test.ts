@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   serverFrom: vi.fn(),
   adminFrom: vi.fn(),
+  revalidatePath: vi.fn(),
   vehicle: null as unknown,
   activePolicy: null as unknown,
   purchaseItems: [] as unknown[],
@@ -45,7 +46,7 @@ vi.mock("@/lib/server-action", () => ({
 vi.mock("next/navigation", () => ({
   redirect: () => { throw Object.assign(new Error("redirect"), { digest: "NEXT_REDIRECT" }); }
 }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/lib/ecf-transmission", () => ({ transmitEcfInvoice: vi.fn() }));
 vi.mock("@/lib/document-verification", () => ({ verifyCustomerDocuments: vi.fn() }));
 vi.mock("@/lib/fiscal-document", () => ({ missingIssuerFields: vi.fn() }));
@@ -99,7 +100,7 @@ describe("sale fee policy at order creation", () => {
     mocks.rpc.mockResolvedValue({ data: "f7333333-3333-4333-8333-333333333334", error: null });
   });
 
-  it("recalcula tasas derivadas en el servidor y deja los cargos informativos por defecto", async () => {
+  it("recalcula las tasas en el servidor y las cobra como líneas exentas para importados", async () => {
     const formData = new FormData();
     for (const [key, value] of Object.entries({
       customer_id: "f7333333-3333-4333-8333-333333333332",
@@ -121,19 +122,42 @@ describe("sale fee policy at order creation", () => {
 
     expect(mocks.rpc).toHaveBeenCalledWith("create_sale_order_with_initial_payment_and_fees", expect.objectContaining({
       p_order: expect.objectContaining({
-        placa_amount: 0,
-        marbete_amount: 0,
+        sale_price: 1073150,
+        subtotal: 1016299.15,
+        itbis: 163700.85,
+        placa_amount: 102850,
+        marbete_amount: 4000,
         co2_amount: 0,
         total: 1180000
       }),
-      p_fees: expect.arrayContaining([
-        expect.objectContaining({ concept: "placa", amount: 102850, mode: "informational" }),
-        expect.objectContaining({ concept: "marbete", amount: 4000, mode: "informational" })
-      ])
+      p_fees: [
+        expect.objectContaining({ concept: "placa", amount: 102850, mode: "additional" }),
+        expect.objectContaining({ concept: "marbete", amount: 4000, mode: "additional" })
+      ]
     }));
   });
 
-  it("persiste un cargo informativo y lo excluye del total cobrable", async () => {
+  it("crear la orden refresca el detalle del vehículo y la lista de inventario", async () => {
+    const formData = new FormData();
+    for (const [key, value] of Object.entries({
+      customer_id: "f7333333-3333-4333-8333-333333333332",
+      vehicle_id: "f7333333-3333-4333-8333-333333333333",
+      sale_price: "1180000",
+      sale_currency: "DOP",
+      tasa_cambio: "60.5",
+      sale_type: "financed",
+      down_payment: "0",
+      dealer_financed_amount: "0",
+      term_months: "12"
+    })) formData.set(key, value);
+
+    await expect(createSaleOrderAction({}, formData)).rejects.toMatchObject({ digest: "NEXT_REDIRECT" });
+
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/inventory/f7333333-3333-4333-8333-333333333333");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/inventory");
+  });
+
+  it("ignora los modos de cargo enviados por el cliente y cobra las tasas DGII del importado", async () => {
     const formData = new FormData();
     for (const [key, value] of Object.entries({
       customer_id: "f7333333-3333-4333-8333-333333333332",
@@ -142,6 +166,8 @@ describe("sale fee policy at order creation", () => {
       sale_currency: "DOP",
       tasa_cambio: "60.5",
       fee_mode_placa: "informational",
+      fee_mode_marbete: "included",
+      fee_mode_co2: "additional",
       sale_type: "financed",
       down_payment: "0",
       dealer_financed_amount: "0",
@@ -153,14 +179,16 @@ describe("sale fee policy at order creation", () => {
 
     expect(mocks.rpc).toHaveBeenCalledWith("create_sale_order_with_initial_payment_and_fees", expect.objectContaining({
       p_order: expect.objectContaining({
-        placa_amount: 0,
-        marbete_amount: 0,
+        sale_price: 1073150,
+        placa_amount: 102850,
+        marbete_amount: 4000,
+        co2_amount: 0,
         total: 1180000
       }),
-      p_fees: expect.arrayContaining([
-        expect.objectContaining({ concept: "placa", amount: 102850, mode: "informational" }),
-        expect.objectContaining({ concept: "marbete", amount: 4000, mode: "informational" })
-      ])
+      p_fees: [
+        expect.objectContaining({ concept: "placa", amount: 102850, mode: "additional" }),
+        expect.objectContaining({ concept: "marbete", amount: 4000, mode: "additional" })
+      ]
     }));
   });
 
@@ -261,18 +289,29 @@ describe("sale fee policy at order creation", () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it("rechaza cargos adicionales hasta que exista autorización de Finanzas", async () => {
-    const result = await createSaleOrderAction({}, baseForm({ fee_mode_placa: "additional" }));
+  it("no agrega cargos automáticos a orígenes locales sin política activa", async () => {
+    mocks.vehicle = { ...(mocks.vehicle as Record<string, unknown>), source: "trade_in" };
 
-    expect(result).toEqual({ error: "Los cargos adicionales requieren autorización de Finanzas." });
-    expect(mocks.rpc).not.toHaveBeenCalled();
-  });
+    const action = createSaleOrderAction({}, baseForm({
+      sale_type: "financed",
+      down_payment: "0",
+      dealer_financed_amount: "0",
+      term_months: "12",
+      list_price: "1180000",
+      sale_price: "1"
+    }));
 
-  it("requiere soporte y precio pactado antes de marcar cargos como incluidos", async () => {
-    const result = await createSaleOrderAction({}, baseForm({ fee_mode_placa: "included" }));
-
-    expect(result).toEqual({ error: "Los cargos incluidos requieren soporte de compra y precio pactado." });
-    expect(mocks.rpc).not.toHaveBeenCalled();
+    await expect(action).rejects.toMatchObject({ digest: "NEXT_REDIRECT" });
+    expect(mocks.rpc).toHaveBeenCalledWith("create_sale_order_with_initial_payment_and_fees", expect.objectContaining({
+      p_order: expect.objectContaining({
+        sale_price: 1180000,
+        placa_amount: 0,
+        marbete_amount: 0,
+        co2_amount: 0,
+        total: 1180000
+      }),
+      p_fees: []
+    }));
   });
 
   it("forces imported modes and recalculates from the submitted list price, ignoring fee-mode tampering", async () => {
@@ -295,14 +334,16 @@ describe("sale fee policy at order creation", () => {
         fee_policy_id: "f7333333-3333-4333-8333-333333333335",
         expected_vehicle_updated_at: "2026-11-13T14:00:00Z",
         sale_price: 1073150,
-        total: 1073150,
-        placa_amount: 0,
-        marbete_amount: 0,
+        subtotal: 1016299.15,
+        itbis: 163700.85,
+        total: 1180000,
+        placa_amount: 102850,
+        marbete_amount: 4000,
         co2_amount: 0
       }),
       p_fees: [
-        expect.objectContaining({ concept: "placa", amount: 102850, mode: "informational", policy_version: "f7333333-3333-4333-8333-333333333335" }),
-        expect.objectContaining({ concept: "marbete", amount: 4000, mode: "informational", policy_version: "f7333333-3333-4333-8333-333333333335" })
+        expect.objectContaining({ concept: "placa", amount: 102850, mode: "additional", policy_version: "f7333333-3333-4333-8333-333333333335" }),
+        expect.objectContaining({ concept: "marbete", amount: 4000, mode: "additional", policy_version: "f7333333-3333-4333-8333-333333333335" })
       ]
     }));
   });

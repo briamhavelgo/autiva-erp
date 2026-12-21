@@ -272,7 +272,7 @@ select lives_ok(
         "effective":false,
         "origin_rules":{"purchase":"imported"},
         "rules":{
-          "imported":{"proposal":"informational"},
+          "imported":{"proposal":"additional"},
           "local":{"proposal":"no_automatic_charge"},
           "dealer_purchase":{"proposal":"included","requirements":["supporting_evidence","agreed_price"]},
           "additional":{"proposal":"additional","requirements":["reason","finance_approval"],"currently_blocked":true}
@@ -300,10 +300,10 @@ select lives_ok(
       'order_no', 'OV-HANDOFF-POLICY-1',
       'customer_id', 'f6111111-1111-4111-8111-111111111201',
       'vehicle_id', 'f6111111-1111-4111-8111-111111111304',
-      'sale_price', 700000,
+      'sale_price', 697000,
       'sale_currency', 'DOP',
-      'subtotal', 593220.34,
-      'itbis', 106779.66,
+      'subtotal', 593677.97,
+      'itbis', 106322.03,
       'total', 700000,
       'down_payment', 0,
       'financed_amount', 700000,
@@ -313,7 +313,7 @@ select lives_ok(
       'term_months', 0,
       'interest_rate', 0,
       'placa_amount', 0,
-      'marbete_amount', 0,
+      'marbete_amount', 3000,
       'co2_amount', 0,
       'sale_date', current_date,
       'sale_type', 'financed',
@@ -324,7 +324,7 @@ select lives_ok(
     null, null, null, null,
     'f6111111-1111-4111-8111-111111111100',
     'f6111111-1111-4111-8111-111111111405',
-    '[{"concept":"marbete","amount":3000,"currency":"DOP","mode":"informational","base_amount":3000,"exchange_rate":null,"policy_version":"client-tampered","sort_order":1}]'::jsonb
+    '[{"concept":"marbete","amount":3000,"currency":"DOP","mode":"additional","base_amount":3000,"exchange_rate":null,"policy_version":"client-tampered","sort_order":1}]'::jsonb
   )$$,
   'CRM handoff accepts a matching active policy version and quote'
 );
@@ -335,7 +335,7 @@ select results_eq(
     where o.order_no = 'OV-HANDOFF-POLICY-1'$$,
   $$select
       (select version_id::text from pg_temp.handoff_fee_policy_state where key = 'v1'),
-      'informational'::text,
+      'additional'::text,
       3000.00::numeric$$,
   'CRM handoff snapshots the active version and server-approved fee mode'
 );
@@ -366,10 +366,10 @@ select throws_ok(
       'order_no', 'OV-HANDOFF-POLICY-STALE',
       'customer_id', 'f6111111-1111-4111-8111-111111111201',
       'vehicle_id', 'f6111111-1111-4111-8111-111111111305',
-      'sale_price', 710000,
+      'sale_price', 707000,
       'sale_currency', 'DOP',
-      'subtotal', 601694.92,
-      'itbis', 108305.08,
+      'subtotal', 602152.54,
+      'itbis', 107847.46,
       'total', 710000,
       'down_payment', 0,
       'financed_amount', 710000,
@@ -379,7 +379,7 @@ select throws_ok(
       'term_months', 0,
       'interest_rate', 0,
       'placa_amount', 0,
-      'marbete_amount', 0,
+      'marbete_amount', 3000,
       'co2_amount', 0,
       'sale_date', current_date,
       'sale_type', 'financed',
@@ -390,7 +390,7 @@ select throws_ok(
     null, null, null, null,
     'f6111111-1111-4111-8111-111111111100',
     'f6111111-1111-4111-8111-111111111406',
-    '[{"concept":"marbete","amount":3000,"currency":"DOP","mode":"informational","base_amount":3000,"exchange_rate":null,"policy_version":"client-tampered","sort_order":1}]'::jsonb
+    '[{"concept":"marbete","amount":3000,"currency":"DOP","mode":"additional","base_amount":3000,"exchange_rate":null,"policy_version":"client-tampered","sort_order":1}]'::jsonb
   )$$,
   '40001', null,
   'CRM handoff rejects a version that became stale before order creation'

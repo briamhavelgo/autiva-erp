@@ -9,6 +9,7 @@ import { currentDealerId, logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
 import { calcularImpuestosVehiculo, calcularPrecioCompraDealer } from "@/lib/dgii-tax";
 import { syncVehicleBaseCosts } from "@/lib/vehicle-costs-sync";
+import { revalidateVehicle } from "@/lib/vehicle-revalidation";
 import { statusForStage, stagesForSource, VEHICLE_TRACKING_LABELS } from "@/lib/vehicle-tracking";
 import { exitWorkshopError } from "@/lib/workshops";
 import { EXIT_TEXT_LIMITS, cleanExitText, exitDateTimeError, exitDestinationError, exitTextLengthError, isFuelLevel, isVehicleExitReason, vehicleExitBlockReason } from "@/lib/vehicle-exits";
@@ -518,7 +519,7 @@ export const createVehicleAction = withPermission("inventory.create", async (for
     date: d.acquired_at
   });
   await logAudit({ action: "create", entity: "vehicle", entityId: data.id, dealerId });
-  revalidatePath("/inventory");
+  revalidateVehicle(data.id);
   revalidatePath("/purchases");
   if (!costSync.success) return { error: `Vehículo ${stockNo} creado, pero sus costos no se sincronizaron: ${costSync.error}` };
   redirect(`/inventory/${data.id}`);
@@ -612,11 +613,10 @@ export const updateVehicleAction = withPermission("inventory.edit", async (formD
     date: d.acquired_at
   });
   await logAudit({ action: "update", entity: "vehicle", entityId: vehicleId, dealerId });
-  revalidatePath(`/inventory/${vehicleId}`);
-  revalidatePath("/inventory");
+  revalidateVehicle(vehicleId);
   revalidatePath("/purchases");
   if (!costSync.success) return { error: `Vehículo actualizado, pero sus costos no se sincronizaron: ${costSync.error}` };
-  return { success: "Vehículo actualizado" };
+  redirect(`/inventory/${vehicleId}`);
 });
 
 export const uploadVehiclePhotosAction = withPermission("inventory.photos", async (formData: FormData, dealerId: string) => {
@@ -648,8 +648,7 @@ export const uploadVehiclePhotosAction = withPermission("inventory.photos", asyn
   if (updateError) return { error: updateError.message };
 
   await logAudit({ action: "update", entity: "vehicle", entityId: vehicleId, meta: { photoCount: uploadResult.photos.length }, dealerId });
-  revalidatePath(`/inventory/${vehicleId}`);
-  revalidatePath("/inventory");
+  revalidateVehicle(vehicleId);
   return { success: "Fotos agregadas" };
 });
 
@@ -684,8 +683,7 @@ export const deleteVehiclePhotoAction = withPermission("inventory.photos", async
   if (updateError) return { error: updateError.message };
 
   await logAudit({ action: "update", entity: "vehicle", entityId: vehicleId, meta: { deletedPhoto: photoUrl }, dealerId });
-  revalidatePath(`/inventory/${vehicleId}`);
-  revalidatePath("/inventory");
+  revalidateVehicle(vehicleId);
   return { success: "Foto eliminada" };
 });
 
@@ -749,7 +747,7 @@ export const addVehicleCostAction = withPermission("inventory.costs", async (for
   });
   if (error) return { error: error.message };
   await logAudit({ action: "create", entity: "vehicle_cost", entityId: parsed.data.vehicle_id, dealerId });
-  revalidatePath(`/inventory/${parsed.data.vehicle_id}`);
+  revalidateVehicle(parsed.data.vehicle_id);
   return { success: "Costo registrado" };
 });
 
@@ -767,7 +765,7 @@ export const deleteVehicleCostAction = withPermission("inventory.costs", async (
 
   if (error) return { error: error.message };
   await logAudit({ action: "delete", entity: "vehicle_cost", entityId: costId, dealerId });
-  revalidatePath(`/inventory/${vehicleId}`);
+  revalidateVehicle(vehicleId);
   return { success: "Costo eliminado" };
 });
 
@@ -891,7 +889,7 @@ export const createExitAction = withPermission("inventory.exits", async (formDat
   }).select("id, conduce_no").single();
   if (error) return { error: error.message };
   await logAudit({ action: "create", entity: "vehicle_exit", entityId: created.id, meta: { vehicle_id: vehicle.id, reason, conduce_no: created.conduce_no, from_location: fromLocation, to_location: toLocation, workshop_id: workshop?.id ?? null }, dealerId });
-  revalidatePath(`/inventory/${vehicle.id}`);
+  revalidateVehicle(vehicle.id);
   revalidatePath("/conduces");
   return { success: `Conduce ${created.conduce_no} registrado` };
 });
@@ -905,7 +903,7 @@ export const returnExitAction = withPermission("inventory.exits", async (formDat
   const closeError = await closeVehicleExit(supabase, dealerId, parsed.value);
   if (closeError) return { error: closeError };
   await logAudit({ action: "update", entity: "vehicle_exit", entityId: exitId, meta: { returned: true, vehicle_id: vehicleId, odometer_in: odometerIn, return_received_by: returnReceivedBy }, dealerId });
-  revalidatePath(`/inventory/${vehicleId}`);
+  revalidateVehicle(vehicleId);
   revalidatePath("/conduces");
   revalidatePath(`/conduces/${exitId}`);
   return { success: "Vehículo devuelto" };
@@ -932,7 +930,7 @@ export const voidExitAction = withPermission("inventory.void_exit", async (formD
   if (error) return { error: error.message };
   if (!voided) return { error: "El conduce no existe o ya está anulado." };
   await logAudit({ action: "update", entity: "vehicle_exit", entityId: exitId, meta: { to: "voided", reason, vehicle_id: voided.vehicle_id }, dealerId });
-  revalidatePath(`/inventory/${vehicleId || voided.vehicle_id}`);
+  revalidateVehicle(vehicleId || voided.vehicle_id);
   revalidatePath("/conduces");
   revalidatePath(`/conduces/${exitId}`);
   return { success: "Conduce anulado" };
@@ -952,7 +950,7 @@ export const updateVehicleStatusAction = withPermission("inventory.status", asyn
     .eq("dealer_id", dealerId);
   if (error) return { error: error.message };
   await logAudit({ action: "update", entity: "vehicle", entityId: vehicleId, meta: { status }, dealerId });
-  revalidatePath(`/inventory/${vehicleId}`);
+  revalidateVehicle(vehicleId);
   return { success: `Estado actualizado a ${status}` };
 });
 
@@ -1117,8 +1115,7 @@ export const recordVehicleTrackingStageAction = withPermission("inventory.tracki
   }
 
   await logAudit({ action: "update", entity: "vehicle", entityId: vehicle.id, meta: { tracking_stage: stage, occurred_at: occurredAt }, dealerId });
-  revalidatePath(`/inventory/${vehicle.id}`);
-  revalidatePath("/inventory");
+  revalidateVehicle(vehicle.id);
   return { success: `Etapa "${VEHICLE_TRACKING_LABELS[stage]}" registrada` };
 });
 
@@ -1413,6 +1410,7 @@ export const importVehiclesAction = withPermission("inventory.import", async (fo
   });
 
   revalidatePath("/inventory");
+  revalidatePath("/inventory/[id]", "page");
   revalidatePath("/purchases");
 
   const summaryMsg = `Importación completada: ${created} creados, ${updated} actualizados, ${skipped} omitidos${failed > 0 ? `, ${failed} fallidos` : ""}.`;
@@ -1504,8 +1502,7 @@ export const updateVehicleListPriceAction = withPermission("inventory.price", as
     meta: { action_type: "update_list_price", list_price: listPrice, list_currency: listCurrency }
   });
 
-  revalidatePath(`/inventory/${vehicleId}`);
-  revalidatePath("/inventory");
+  revalidateVehicle(vehicleId);
 
   return { success: "Precio de lista actualizado correctamente" };
 });

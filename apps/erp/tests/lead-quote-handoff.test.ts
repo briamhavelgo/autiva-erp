@@ -86,6 +86,7 @@ describe("validateLeadQuoteHandoff", () => {
   it("derives the ERP vehicle price from the accepted live list price and current taxes", () => {
     expect(salePriceFromListPrice(850000, "import", 25000)).toBe(825000);
     expect(salePriceFromListPrice(850000, "dealer_purchase", 25000)).toBe(850000);
+    expect(salePriceFromListPrice(850000, "trade_in", 25000)).toBe(850000);
     expect(salePriceFromListPrice(10000, "import", 25000)).toBe(0);
   });
 

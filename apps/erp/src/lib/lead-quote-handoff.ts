@@ -1,4 +1,4 @@
-import type { SaleFeeOriginClass } from "./sale-fee-policy-draft";
+import { resolveSaleFeeChargeMode, type SaleFeeOriginClass } from "./sale-fee-policy-draft";
 
 type HandoffInput = {
   dealerId: string;
@@ -82,12 +82,11 @@ export function salePriceFromListPrice(
   totalTaxes: number,
   policyOrigin?: SaleFeeOriginClass
 ): number {
-  return policyOrigin === "local" || policyOrigin === "dealer_purchase" || (!policyOrigin && source === "dealer_purchase")
-    ? listPrice
-    : Math.max(0, Math.round((listPrice - totalTaxes) * 100) / 100);
+  if (resolveSaleFeeChargeMode(source, policyOrigin) !== "additional") return listPrice;
+  return Math.max(0, Math.round((listPrice - totalTaxes) * 100) / 100);
 }
 
 export function vehiclePriceBreakdown(salePrice: number): { subtotal: number; itbis: number } {
-  const subtotal = Math.round((salePrice / 1.18) * 100) / 100;
-  return { subtotal, itbis: Math.round((subtotal * 0.18) * 100) / 100 };
+  const itbis = Math.round(((salePrice * 0.18) / 1.18) * 100) / 100;
+  return { subtotal: Math.round((salePrice - itbis) * 100) / 100, itbis };
 }
