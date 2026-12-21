@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
-import { fmtMoney } from "@/lib/format";
+import { fmtDate, fmtMoney } from "@/lib/format";
 import { useToastAction, type ActionResult } from "@/lib/use-toast-action";
 import {
   addVehicleCostComponentAction,
@@ -53,6 +53,7 @@ interface CostComponent {
   capitalization: string;
   validation_status: string;
   accounting_status: string;
+  incurred_at: string;
   document_ref: string | null;
   supplier_tax_document_id: string | null;
   supplier_tax_document_ncf: string | null;
@@ -238,7 +239,7 @@ function ComponentRow({
         <div>
           <p className="font-medium">{conceptLabels[component.concept] ?? component.concept} · {fmtMoney(component.amount, component.currency)}</p>
           <p className="text-muted-foreground">
-            Base {fmtMoney(component.base_amount, "DOP")} · {CAPITALIZATION_LABELS[component.capitalization] ?? component.capitalization}
+            <time dateTime={component.incurred_at}>{fmtDate(component.incurred_at)}</time> · Base {fmtMoney(component.base_amount, "DOP")} · {CAPITALIZATION_LABELS[component.capitalization] ?? component.capitalization}
             {component.document_ref ? ` · ${component.document_ref}` : ""}
           </p>
         </div>
@@ -457,6 +458,10 @@ export function VehicleCostComponentsCard({
                 <SelectItem value="USD">USD</SelectItem>
               </SelectContent>
             </Select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`cost-incurred-at-${vehicleId}`}>Fecha</Label>
+            <Input id={`cost-incurred-at-${vehicleId}`} name="incurred_at" type="date" defaultValue={new Date().toISOString().slice(0, 10)} />
           </div>
           <div className="space-y-1">
             <Label htmlFor={`cost-rate-${vehicleId}`}>Tasa (solo USD)</Label>

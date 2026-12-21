@@ -42,7 +42,7 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
       .eq("vehicle_id", id)
       .eq("status", "active")
       .maybeSingle(),
-    supabase.from("vehicle_cost_components").select("id, concept, amount, currency, base_amount, capitalization, validation_status, accounting_status, document_ref, supplier_tax_document_id").eq("dealer_id", dealerId).eq("vehicle_id", id).order("created_at", { ascending: false }),
+    supabase.from("vehicle_cost_components").select("id, concept, amount, currency, base_amount, capitalization, validation_status, accounting_status, incurred_at, document_ref, notes, supplier_tax_document_id").eq("dealer_id", dealerId).eq("vehicle_id", id).order("created_at", { ascending: false }),
     canValidateFinance
       ? supabase.from("cash_boxes").select("id, name, currency").eq("dealer_id", dealerId).eq("is_active", true).not("open_at", "is", null).is("closed_at", null).order("name")
       : Promise.resolve({ data: [] }),
@@ -304,6 +304,7 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
               capitalization: component.capitalization,
               validation_status: component.validation_status,
               accounting_status: component.accounting_status,
+              incurred_at: component.incurred_at,
               document_ref: component.document_ref,
               ...costComponentDocumentProps(canValidateFinance, component.supplier_tax_document_id, supplierDocumentNcfById)
             }))}

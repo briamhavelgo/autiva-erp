@@ -268,6 +268,7 @@ describe("selector de facturas 606 para costos de vehículo", () => {
         capitalization: "capitalize",
         validation_status: "pending",
         accounting_status: "pending",
+        incurred_at: "2026-12-10",
         document_ref: null,
         supplier_tax_document_id: null,
         supplier_tax_document_ncf: null,

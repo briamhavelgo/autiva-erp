@@ -30,6 +30,7 @@ function renderCost(
         capitalization,
         validation_status: "pending",
         accounting_status: "pending",
+        incurred_at: "2026-12-10",
         document_ref: null,
         supplier_tax_document_id: supplierTaxDocumentId,
         supplier_tax_document_ncf: supplierTaxDocumentNcf
@@ -39,6 +40,14 @@ function renderCost(
 }
 
 describe("VehicleCostComponentsCard", () => {
+  it("pide y muestra la fecha en que se incurrió el costo", () => {
+    const html = renderCost(100);
+
+    expect(html).toContain('name="incurred_at"');
+    expect(html).toContain('type="date"');
+    expect(html).toContain('dateTime="2026-12-10"');
+  });
+
   it("requires a decision reason for a non-positive cost base", () => {
     const html = renderCost(0);
 
@@ -85,6 +94,7 @@ describe("VehicleCostComponentsCard", () => {
           capitalization: "capitalize",
           validation_status: "validated",
           accounting_status: "already_posted",
+          incurred_at: "2026-12-10",
           document_ref: null,
           supplier_tax_document_id: "d9222222-2222-4222-8222-000000000103",
           supplier_tax_document_ncf: null

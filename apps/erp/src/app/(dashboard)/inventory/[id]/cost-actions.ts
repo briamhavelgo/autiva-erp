@@ -10,12 +10,20 @@ import { withPermission } from "@/lib/server-action";
 const CAPITALIZATIONS = ["capitalize", "expense", "exclude"] as const;
 const CURRENCIES = ["DOP", "USD"] as const;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export type EligibleVehicleCostSupplierDocument =
   Database["public"]["Functions"]["list_eligible_vehicle_cost_supplier_documents"]["Returns"][number];
 
 function round2(value: number) {
   return Math.round(value * 100) / 100;
+}
+
+function isValidIsoDate(value: string) {
+  if (!ISO_DATE_PATTERN.test(value)) return false;
+  const [year = NaN, month = NaN, day = NaN] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
 export const addVehicleCostComponentAction = withPermission("inventory", async (formData: FormData, dealerId: string, userId: string) => {
@@ -27,6 +35,8 @@ export const addVehicleCostComponentAction = withPermission("inventory", async (
   const capitalization = String(formData.get("capitalization") ?? "capitalize");
   const documentRef = String(formData.get("document_ref") ?? "").trim() || null;
   const notes = String(formData.get("notes") ?? "").trim() || null;
+  const incurredAtRaw = String(formData.get("incurred_at") ?? "").trim();
+  const incurredAt = incurredAtRaw || new Date().toISOString().slice(0, 10);
 
   if (!vehicleId) return { error: "Vehículo no encontrado" };
   if (!concept.trim()) return { error: "Concepto de costo inválido" };
@@ -34,6 +44,7 @@ export const addVehicleCostComponentAction = withPermission("inventory", async (
   if (!CURRENCIES.includes(currency as (typeof CURRENCIES)[number])) return { error: "Moneda inválida" };
   if (!CAPITALIZATIONS.includes(capitalization as (typeof CAPITALIZATIONS)[number])) return { error: "Clasificación inválida" };
   if (currency === "USD" && (!Number.isFinite(exchangeRate) || exchangeRate <= 0)) return { error: "Tasa de cambio requerida" };
+  if (!isValidIsoDate(incurredAt)) return { error: "Fecha del costo inválida" };
 
   const supabase = await createSupabaseServerClient();
   const { data: vehicle } = await supabase
@@ -68,6 +79,7 @@ export const addVehicleCostComponentAction = withPermission("inventory", async (
       capitalization,
       validation_status: "pending",
       policy_version: "c05-draft-v1",
+      incurred_at: incurredAt,
       document_ref: documentRef,
       notes,
       created_by: userId
@@ -80,7 +92,7 @@ export const addVehicleCostComponentAction = withPermission("inventory", async (
     action: "create",
     entity: "vehicle_cost_component",
     entityId: data.id,
-    meta: { vehicle_id: vehicleId, concept, base_amount: baseAmount, validation_status: "pending" },
+    meta: { vehicle_id: vehicleId, concept, base_amount: baseAmount, validation_status: "pending", incurred_at: incurredAt },
     dealerId
   });
   revalidatePath(`/inventory/${vehicleId}`);

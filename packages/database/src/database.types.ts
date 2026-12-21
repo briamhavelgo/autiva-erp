@@ -9289,6 +9289,7 @@ export type Database = {
           document_ref: string | null
           exchange_rate: number | null
           id: string
+          incurred_at: string
           journal_entry_id: string | null
           notes: string | null
           payment_channel: string | null
@@ -9316,6 +9317,7 @@ export type Database = {
           document_ref?: string | null
           exchange_rate?: number | null
           id?: string
+          incurred_at?: string
           journal_entry_id?: string | null
           notes?: string | null
           payment_channel?: string | null
@@ -9343,6 +9345,7 @@ export type Database = {
           document_ref?: string | null
           exchange_rate?: number | null
           id?: string
+          incurred_at?: string
           journal_entry_id?: string | null
           notes?: string | null
           payment_channel?: string | null
