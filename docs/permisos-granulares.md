@@ -28,7 +28,7 @@ Migraciones: `20261218120000_permisos_granulares.sql` (modelo), `20261231090000_
 | `my_permissions()` | Lista de claves efectivas del usuario actual; el ERP la carga una vez por solicitud. |
 | `admin_set_user_permissions(uuid, grants[], revokes[], resets[])` | Único camino para cambiar ajustes. |
 | `has_module_write(modulo)` | Verdadero si el usuario tiene cualquier permiso del módulo distinto de `view`. |
-| `has_any_write()` | Verdadero si el usuario tiene algún permiso que no sea `.view`. Sustituye a `not has_role('viewer')` en la bitácora, facturas y series fiscales. |
+| `has_any_write()` | Verdadero si el usuario tiene algún permiso que no sea `.view`. Sustituye a `not has_role('viewer')` en la bitácora. |
 | `system_posting()` | Bandera interna para asientos automáticos (ver más abajo). |
 
 Reglas de `admin_set_user_permissions`:
@@ -46,7 +46,8 @@ Las políticas RLS no saben qué pantalla escribe en una tabla, así que no pued
 - **Lectura:** `has_permission('<modulo>.view')` (o un OR de varios módulos cuando otro módulo lee la tabla).
 - **Escritura:** `has_module_write('<modulo>')`, es decir, cualquier permiso de escritura del módulo.
 - **Clave exacta** donde la tabla corresponde a una sola función: `vehicles` DELETE → `inventory.delete`, `customers` DELETE → `customers.delete`, `warehouses` INSERT/UPDATE → `warehouse.manage_warehouses`, `transaction_concept_approvers` INSERT/UPDATE → `users.manage`, `branches` → `branches.edit`, `sops` → `branches.sops`, `documents` → `branches.documents`, `b17_sequences` y `ecf_sequences` → `ncf.series` (y `settings.ecf` en `ecf_sequences`), `ecf_contingency_authorizations` → `settings.ecf`, `dealer_financial_entities` → `settings.financial_entities` (y `sales.financing_entities` para entidades de financiamiento), `audit_logs` SELECT → `audit.view`, y los reportes 606/607/609 y el saldo IT-1 → `ncf.supplier_tax_documents`, `ncf.sales_report`, `ncf.foreign_payments` y `ncf.it1_opening`.
-- **Bitácora, facturas y series fiscales (escritura):** hoy las deja pasar a cualquier rol menos `viewer`; se conserva con `has_any_write()` para no cambiar el comportamiento. Es más laxo de lo ideal y conviene acotarlo a `ncf` y `sales` en una revisión aparte.
+- **Bitácora (escritura):** la deja pasar a quien tenga algún permiso que no sea de lectura (`has_any_write()`), porque toda acción con escritura debe poder dejar rastro.
+- **Facturas y series fiscales (escritura):** `ncf_sequences` exige `ncf.series`. `invoices` e `invoice_lines` no admiten escritura directa de usuarios (solo superadmin). Además, `authenticated` no tiene INSERT/UPDATE/DELETE sobre estas tablas: emitir y anular pasan por funciones `security definer` que exigen `sales.invoice` y `ncf.cancel_invoice`.
 - **RPC:** cada función exige su clave exacta (reservas → `sales.reservations`, periodos → `accounting.periods`, piezas de almacén → `warehouse.create/entry/exit/assign_vin/reassign_vin`, `save_ecf_policy` → `settings.ecf`, `update_ncf_sequence` → `ncf.series`, `record_followup_attempt` → `claims.followup`, etc.).
 
 La clave exacta de cada botón la aplican las Server Actions con `withPermission`. Quien llame a la API de Supabase directamente solo queda limitado al nivel de módulo.
