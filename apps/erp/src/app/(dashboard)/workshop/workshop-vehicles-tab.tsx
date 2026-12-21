@@ -9,7 +9,6 @@ import { FormDialog } from "@/components/form-dialog";
 import { ReturnExitDialog } from "@/components/vehicle-exit-dialogs";
 import { toCsv } from "@/lib/csv";
 import { fmtDateTime } from "@/lib/format";
-import { canEditModule, type Role } from "@/lib/permissions";
 import { triggerDownload } from "@/lib/templates/excel-generator";
 import { vehicleExitReasonLabel } from "@/lib/vehicle-exits";
 import {
