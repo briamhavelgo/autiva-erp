@@ -6,13 +6,12 @@ import { Button, Checkbox, HelpTooltip, Input, Label, Select, SelectContent, Sel
 import type { EcfReadinessWarning } from "@/lib/ecf-readiness";
 import { createSaleOrderAction, getCustomerDocAction, type ActionResult } from "../actions";
 import { formatCedula, fmtMoney, fmtMoneyDecimal } from "@/lib/format";
-import { calcularFacturaDgii, calcularImpuestosVehiculo } from "@/lib/dgii-tax";
-import { saleTypeFromQuotePaymentForm } from "@/lib/lead-quote-handoff";
+import { calcularFacturaDgii } from "@/lib/dgii-tax";
+import { salePriceFromListPrice, saleTypeFromQuotePaymentForm, vehiclePriceBreakdown } from "@/lib/lead-quote-handoff";
 import { buildFinancingPortion, splitSaleFinancing } from "@/lib/sale-financing";
 import { computeClosingCharge, type ChargeBasis, type ChargeBeneficiary, type ChargeMode, type ChargeTaxTreatment } from "@/lib/closing-charges";
 import { convertTradeInToSaleCurrency } from "@/lib/sale-trade-in";
-import { salePriceFromListPrice } from "@/lib/lead-quote-handoff";
-import { resolveSaleFeeOrigin, type SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
+import { resolveSaleFeeChargeMode, resolveSaleFeeOrigin, type SaleFeeOriginClass } from "@/lib/sale-fee-policy-draft";
 import { HelpLabel } from "@/components/help-label";
 import { REFERENCE_LINKS } from "@/lib/reference-links";
 import { useQuickCreate } from "@/lib/use-quick-create";
@@ -46,6 +45,7 @@ interface VehicleOption {
   label: string;
   /** Aviso si el vehículo está fuera (conduce abierto); no impide la venta. */
   out_notice?: string | null;
+  status?: string;
   source: string;
   cif_usd: number | null;
   cif_exchange_rate?: number | null;
@@ -187,6 +187,13 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities:
     : null;
   const hasValidPolicyOrigin = policyOrigin === "imported" || policyOrigin === "local" || policyOrigin === "dealer_purchase";
   const policyPreviewBlocked = saleFeePolicyReadError || (hasActiveSaleFeePolicy && (!vehicle || !hasValidPolicyOrigin));
+  const feeChargeMode = !vehicle || policyPreviewBlocked
+    ? "none"
+    : hasActiveSaleFeePolicy
+      ? resolveSaleFeeChargeMode(vehicle.source, policyOrigin)
+      : vehicle.status === "consigned"
+        ? "none"
+        : resolveSaleFeeChargeMode(vehicle.source, null);
 
   const handleCustomerChange = (nextCustomerId: string) => {
     if (!nextCustomerId) return;
@@ -282,17 +289,14 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities:
 
   // Cálculo de tasas del vehículo (en moneda de venta)
   const taxes = useMemo(() => {
-    if (!vehicle || saleFeePolicyReadError || (hasActiveSaleFeePolicy && (!hasValidPolicyOrigin || policyOrigin === "local"))) {
+    if (!vehicle || saleFeePolicyReadError || feeChargeMode === "none") {
       return { placa: 0, marbete: 0, co2: 0, totalTasas: 0 };
     }
 
     const cur = saleCurrency as "DOP" | "USD";
     const tasa = tasaCambio || (vehicle.cif_exchange_rate ?? 0);
-    const isDealerPurchase = hasActiveSaleFeePolicy
-      ? policyOrigin === "dealer_purchase"
-      : vehicle.source === "dealer_purchase";
 
-    if (isDealerPurchase) {
+    if (feeChargeMode === "included") {
       if (!(tasa > 0) && [vehicle.placa_currency || "DOP", "DOP", vehicle.co2_currency || "DOP"].some((currency) => currency !== cur)) {
         return { placa: 0, marbete: 0, co2: 0, totalTasas: 0 };
       }
@@ -313,37 +317,22 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities:
       return { placa: calc.placa, marbete: calc.marbete, co2: calc.co2, totalTasas: Math.round((calc.placa + calc.marbete + calc.co2) * 100) / 100 };
     }
 
-    // Si el vehículo ya tiene los impuestos precalculados en DOP
-    let placaDop = vehicle.placa_amount ?? 0;
-    let marbeteDop = vehicle.marbete_amount ?? 0;
-    let co2Dop = vehicle.co2_amount ?? 0;
-
-    if (!placaDop && !marbeteDop && !co2Dop && (vehicle.cif_usd || vehicle.year)) {
-      const calc = calcularImpuestosVehiculo({
-        cifUsd: vehicle.cif_usd,
-        tasaCambio: tasa,
-        co2GPerKm: vehicle.co2_g_km,
-        anioFabricacion: vehicle.year,
-        monedaLista: "DOP"
-      });
-      placaDop = calc.placa;
-      marbeteDop = calc.marbete;
-      co2Dop = calc.co2;
+    // Importados: mismas tasas que recalcula el servidor desde CIF, CO2 y año.
+    if (cur === "USD" && !(tasa > 0)) {
+      return { placa: 0, marbete: 0, co2: 0, totalTasas: 0 };
     }
-
-    if (cur === "USD" && tasa > 0) {
-      const placa = Math.round((placaDop / tasa) * 100) / 100;
-      const marbete = Math.round((marbeteDop / tasa) * 100) / 100;
-      const co2 = Math.round((co2Dop / tasa) * 100) / 100;
-      return { placa, marbete, co2, totalTasas: Math.round((placa + marbete + co2) * 100) / 100 };
-    }
-
-    const totalTasas = Math.round((placaDop + marbeteDop + co2Dop) * 100) / 100;
-    return { placa: placaDop, marbete: marbeteDop, co2: co2Dop, totalTasas };
-  }, [vehicle, saleCurrency, tasaCambio, saleFeePolicyReadError, hasActiveSaleFeePolicy, hasValidPolicyOrigin, policyOrigin]);
-
-  const additionalTaxes = 0;
-  const nonAdditionalTaxes = taxes.totalTasas;
+    const calc = calcularFacturaDgii({
+      cifUsd: vehicle.cif_usd,
+      tasaCambio: tasa,
+      co2GPerKm: vehicle.co2_g_km,
+      anioFabricacion: vehicle.year,
+      anioActual: new Date().getFullYear(),
+      precioVenta: 0,
+      moneda: cur,
+      feeModes: { placa: "additional", marbete: "additional", co2: "additional" }
+    });
+    return { placa: calc.placa, marbete: calc.marbete, co2: calc.co2, totalTasas: Math.round((calc.placa + calc.marbete + calc.co2) * 100) / 100 };
+  }, [vehicle, saleCurrency, tasaCambio, saleFeePolicyReadError, feeChargeMode]);
 
   const requiresExchangeRate = Boolean(
     (vehicle && (
@@ -355,21 +344,16 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities:
     || (hasTradeIn && tradeInCurrency !== saleCurrency)
   );
 
-  // En importados se quitan las tasas del precio público; en compras a dealer ya se guardó limpio.
+  // En importados las tasas exentas se cobran aparte: vehículo = lista − tasas y total = lista.
   const precioVentaLimpio = policyPreviewBlocked
     ? 0
     : salePriceFromListPrice(listPrice, vehicle?.source ?? "", taxes.totalTasas, hasActiveSaleFeePolicy ? policyOrigin ?? undefined : undefined);
-  const baseImponible = Math.round((precioVentaLimpio / 1.18) * 100) / 100;
-  const itbisVehiculo = Math.round((baseImponible * 0.18) * 100) / 100;
+  const { subtotal: baseImponible, itbis: itbisVehiculo } = vehiclePriceBreakdown(precioVentaLimpio);
 
-  // Financiamiento: inicial + permuta + banco + dealer = total (la factura no cambia).
+  const additionalTaxes = feeChargeMode === "additional" ? taxes.totalTasas : 0;
   const totalVenta = policyPreviewBlocked
     ? 0
-    : hasActiveSaleFeePolicy
-      ? precioVentaLimpio
-      : Math.round((vehicle?.source === "dealer_purchase"
-        ? listPrice + additionalTaxes
-        : listPrice - nonAdditionalTaxes) * 100) / 100;
+    : Math.round((precioVentaLimpio + additionalTaxes) * 100) / 100;
   const tradeInConversion = useMemo(() => {
     if (!hasTradeIn || tradeInAgreedValue <= 0) return null;
     return convertTradeInToSaleCurrency({
@@ -488,7 +472,7 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities:
   const selectedBank = banks.find((entity) => entity.id === originBankId);
   const bankName = originBankId === "custom" ? customBank.trim() : selectedBank?.name ?? "";
   const hasDestructiveEcfWarning = ecfWarnings.some((warning) => warning.tone === "destructive");
-  const feeModeLabel = hasActiveSaleFeePolicy && policyOrigin === "dealer_purchase" ? "Incluido" : "Informativo";
+  const feeModeLabel = feeChargeMode === "included" ? "Incluido" : feeChargeMode === "additional" ? "Cobrable" : "Informativo";
 
   return (
     <>
@@ -1468,8 +1452,10 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities:
         <h4 className="font-semibold">Resumen de Facturación e Impuestos DGII</h4>
         <p className="text-xs text-muted-foreground">
           {feeModeLabel === "Incluido"
-            ? "Los conceptos aplicables quedan incluidos en el precio pactado y requieren soporte activo de compra."
-            : "Los cargos adicionales siguen bloqueados y los cargos informativos no aumentan el total cobrable."}
+            ? "Las tasas aplicables quedan incluidas en el precio pactado y requieren soporte activo de compra."
+            : feeModeLabel === "Cobrable"
+              ? "Las tasas DGII se cobran como conceptos exentos de ITBIS; el total de la venta es el precio de lista."
+              : "Este vehículo no genera cargos automáticos de tasas."}
         </p>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           <div className="flex items-center justify-between gap-2 border-b pb-1 sm:border-0 sm:pb-0">
@@ -1508,8 +1494,8 @@ export function OrderForm({ customers, vehicles, salespeople, financingEntities:
             {fmtMoney(totalVenta, cur)}
           </span>
         </div>
-        {nonAdditionalTaxes > 0 && feeModeLabel !== "Incluido" ? (
-          <p className="text-xs text-muted-foreground">Los cargos marcados como informativos no suman al total cobrable.</p>
+        {feeModeLabel === "Incluido" && taxes.totalTasas > 0 ? (
+          <p className="text-xs text-muted-foreground">Las tasas mostradas ya están incluidas en el precio pactado; no se suman otra vez.</p>
         ) : null}
         {isFinanced || split.tradeInAmount > 0 ? (
           <p className="text-xs text-muted-foreground">

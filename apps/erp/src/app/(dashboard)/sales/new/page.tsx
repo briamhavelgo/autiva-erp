@@ -233,6 +233,7 @@ export default async function NewOrderPage({
            id: v.id,
            label: `${reservedFor.has(v.id) ? `${saleVehicleLabel(v)} · Reservada para ${reservedFor.get(v.id)}` : saleVehicleLabel(v)}${openExits.has(v.id) ? openExitOptionSuffix(openExits.get(v.id)!) : ""}`,
            out_notice: openExits.has(v.id) ? openExitNotice(openExits.get(v.id)!) : null,
+           status: v.status,
            source: v.source,
            cif_usd: v.cif_usd,
           cif_exchange_rate: v.cif_exchange_rate,

@@ -173,6 +173,39 @@ describe("calcularFacturaDgii", () => {
     expect(factura.totalRedondo).toBe(1042000);
   });
 
+  it("cobra las tasas DGII de un importado como líneas exentas y el total cuadra con el precio de lista", () => {
+    const input = {
+      cifUsd: 12000,
+      tasaCambio: 62.2227,
+      co2GPerKm: 150,
+      anioFabricacion: 2023,
+      anioActual: 2026,
+      precioLista: 1250000,
+      monedaLista: "DOP" as const
+    };
+    const impuestos = calcularImpuestosVehiculo(input);
+    expect(impuestos.placa).toBe(126934.31);
+    expect(impuestos.marbete).toBe(4000);
+    expect(impuestos.co2).toBe(7466.72);
+    expect(impuestos.totalTasasDop).toBe(138401.03);
+    expect(impuestos.precioLimpioConItbis).toBe(1111598.97);
+    expect(impuestos.baseImponibleSinItbis).toBe(942033.03);
+    expect(impuestos.itbisVehiculo).toBe(169565.94);
+
+    const factura = calcularFacturaDgii({
+      ...input,
+      precioVenta: impuestos.precioLimpioConItbis,
+      moneda: "DOP",
+      feeModes: { placa: "additional", marbete: "additional", co2: "additional" }
+    });
+    expect(factura.placa).toBe(126934.31);
+    expect(factura.marbete).toBe(4000);
+    expect(factura.co2).toBe(7466.72);
+    expect(factura.vehicleSubtotal).toBe(942033.03);
+    expect(factura.vehicleItbis).toBe(169565.94);
+    expect(factura.totalRedondo).toBe(1250000);
+  });
+
   it("respeta cargos informativos e incluidos sin sumarlos al total", () => {
     const factura = calcularFacturaDgii({
       cifUsd: 10000,

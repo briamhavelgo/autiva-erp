@@ -7,6 +7,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
+import { revalidateVehicle } from "@/lib/vehicle-revalidation";
 import { claimAttachmentPath, validateClaimAttachment } from "@/lib/claim-attachments";
 import { vehicleExitBlockReason } from "@/lib/vehicle-exits";
 
@@ -71,7 +72,7 @@ export const uploadSignedConduceAction = withPermission("inventory.exits", async
   });
   revalidatePath("/conduces");
   revalidatePath(`/conduces/${exitId}`);
-  revalidatePath(`/inventory/${exit.vehicle_id}`);
+  revalidateVehicle(exit.vehicle_id);
   return { success: exit.signed_file_path ? "Conduce firmado reemplazado" : "Conduce firmado adjuntado" };
 });
 
@@ -142,6 +143,6 @@ export const createSaleDeliveryConduceAction = withPermission("sales.delivery", 
   });
   revalidatePath(`/sales/${orderId}`);
   revalidatePath("/conduces");
-  revalidatePath(`/inventory/${vehicle.id}`);
+  revalidateVehicle(vehicle.id);
   return { success: `Conduce ${created.conduce_no} creado` };
 });

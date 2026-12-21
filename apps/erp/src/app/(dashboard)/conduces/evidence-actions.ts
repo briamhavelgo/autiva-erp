@@ -7,6 +7,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
+import { revalidateVehicle } from "@/lib/vehicle-revalidation";
 import {
   EXIT_EVIDENCE_BUCKET, EXIT_EVIDENCE_PHASE_LABELS, exitEvidencePath, isExitEvidencePhase, validateExitEvidenceBatch,
   type ExitEvidenceFile
@@ -99,6 +100,6 @@ export const uploadExitEvidencesAction = withPermission("inventory.exits", async
     dealerId
   });
   revalidatePath(`/conduces/${exitId}`);
-  revalidatePath(`/inventory/${exit.vehicle_id}`);
+  revalidateVehicle(exit.vehicle_id);
   return { success: `${uploaded.length === 1 ? "Foto agregada" : `${uploaded.length} fotos agregadas`} (${EXIT_EVIDENCE_PHASE_LABELS[phase].toLowerCase()})` };
 });

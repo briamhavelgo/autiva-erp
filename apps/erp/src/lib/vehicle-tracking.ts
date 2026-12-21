@@ -85,3 +85,38 @@ export function latestTrackingStage(done: readonly VehicleTrackingStage[]): Vehi
   }
   return null;
 }
+
+export interface TrackingStageEventValues {
+  occurred_at: string;
+  reference: string | null;
+  notes: string | null;
+  cost: { amount: number; currency: string; type: string } | null;
+}
+
+export interface TrackingStageFormValues {
+  occurred_at: string;
+  reference: string;
+  notes: string;
+  cost_amount: string;
+  cost_currency: "DOP" | "USD";
+  cost_concept: string;
+}
+
+/**
+ * Valores iniciales del formulario de una etapa: al corregir una etapa existente
+ * precarga lo guardado (fecha, referencia, notas y costo) para no borrar datos al
+ * guardar; una etapa nueva arranca con la fecha de hoy y los campos vacíos.
+ */
+export function trackingStageFormValues(
+  event: TrackingStageEventValues | null | undefined,
+  today: string
+): TrackingStageFormValues {
+  return {
+    occurred_at: event ? event.occurred_at.slice(0, 10) : today,
+    reference: event?.reference ?? "",
+    notes: event?.notes ?? "",
+    cost_amount: event?.cost ? String(event.cost.amount) : "",
+    cost_currency: event?.cost?.currency === "USD" ? "USD" : "DOP",
+    cost_concept: event?.cost?.type ?? ""
+  };
+}

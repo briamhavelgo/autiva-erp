@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const openExitRows: unknown[] = [];
+const revalidate = vi.hoisted(() => ({ revalidatePath: vi.fn() }));
 
 vi.mock("@/lib/server-action", () => ({
   withPermission: (_module: string, action: (formData: FormData, dealerId: string, userId: string) => unknown) =>
     (_prev: unknown, formData: FormData) => action(formData, "dealer-1", "user-1")
 }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: revalidate.revalidatePath }));
 vi.mock("@autiva/auth", () => ({ logAudit: vi.fn(), currentDealerId: vi.fn() }));
 vi.mock("@autiva/database/supabase-admin", () => ({ createSupabaseAdminClient: vi.fn() }));
 vi.mock("@autiva/database", () => ({
@@ -32,7 +33,10 @@ function reservationForm(): FormData {
 }
 
 describe("createReservationAction: aviso de vehículo fuera", () => {
-  beforeEach(() => { openExitRows.length = 0; });
+  beforeEach(() => {
+    openExitRows.length = 0;
+    vi.clearAllMocks();
+  });
 
   it("reserva sin aviso si el vehículo no tiene conduce abierto", async () => {
     const result = await createReservationAction({}, reservationForm());
@@ -49,5 +53,12 @@ describe("createReservationAction: aviso de vehículo fuera", () => {
     expect(result.success).toBe("Reserva registrada");
     expect(result.warning).toContain("CD-2026-0007");
     expect(result.warning).toContain("Taller Central");
+  });
+
+  it("refresca el detalle del vehículo reservado y la lista de inventario", async () => {
+    await createReservationAction({}, reservationForm());
+
+    expect(revalidate.revalidatePath).toHaveBeenCalledWith(`/inventory/${vehicleId}`);
+    expect(revalidate.revalidatePath).toHaveBeenCalledWith("/inventory");
   });
 });
