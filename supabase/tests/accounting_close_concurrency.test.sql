@@ -63,6 +63,8 @@ union all select dealer_id, income_entry_id, income_id, 0, 1000, 'DOP'::public.c
 union all select dealer_id, expense_entry_id, expense_id, 800, 0, 'DOP'::public.currency, 800, 0 from cc_ids
 union all select dealer_id, expense_entry_id, cash_id, 0, 800, 'DOP'::public.currency, 0, 800 from cc_ids;
 
+-- Estas pruebas contabilizan como servicio: sin claim de rol se exige accounting.post.
+select set_config('request.jwt.claims', '{"role":"service_role"}', false);
 select public.post_journal_entry(income_entry_id)
 from cc_ids;
 select public.post_journal_entry(expense_entry_id)

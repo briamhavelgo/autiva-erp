@@ -71,6 +71,8 @@ values
 
 update public.journal_entries set status = 'posted', posted_at = now()
 where id between 'e8111111-1111-4111-8111-111111111301' and 'e8111111-1111-4111-8111-111111111306';
+-- Estas pruebas contabilizan como servicio: sin claim de rol se exige accounting.post.
+select set_config('request.jwt.claims', '{"role":"service_role"}', false);
 select public.reverse_journal_entry(
   'e8111111-1111-4111-8111-111111111304', current_date, 'Reverso de prueba'
 );

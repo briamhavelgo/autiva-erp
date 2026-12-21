@@ -79,6 +79,13 @@ alter policy "tenant_update" on public."bank_accounts"
   using ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('finance'))) OR is_superadmin()))
   with check ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('finance'))) OR is_superadmin()));
 
+alter policy "bank_charge_type_accounts_select" on public."bank_charge_type_accounts"
+  using ((((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_permission('finance.view'))) OR ( SELECT is_superadmin() AS is_superadmin)));
+
+alter policy "bank_charge_type_accounts_write" on public."bank_charge_type_accounts"
+  using (((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_module_write('finance'))))
+  with check (((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_module_write('finance'))));
+
 alter policy "bank_reconciliations_read" on public."bank_reconciliations"
   using ((is_superadmin() OR ((dealer_id = current_dealer_id()) AND (select public.has_permission('finance.view')))));
 
@@ -139,6 +146,18 @@ alter policy "tenant_update" on public."cost_centers"
   using ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('accounting'))) OR is_superadmin()))
   with check ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('accounting'))) OR is_superadmin()));
 
+alter policy "customer_attachments_select" on public."customer_attachments"
+  using (((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_module_write('customers'))));
+
+alter policy "customer_kyc_profiles_select" on public."customer_kyc_profiles"
+  using (((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_module_write('customers'))));
+
+alter policy "customer_kyc_versions_select" on public."customer_kyc_versions"
+  using (((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_module_write('customers'))));
+
+alter policy "customer_related_persons_select" on public."customer_related_persons"
+  using (((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_module_write('customers'))));
+
 alter policy "tenant_delete" on public."customers"
   using ((((dealer_id = current_dealer_id()) AND (select public.has_permission('customers.delete'))) OR is_superadmin()));
 
@@ -151,6 +170,9 @@ alter policy "tenant_select" on public."customers"
 alter policy "tenant_update" on public."customers"
   using ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('customers'))) OR is_superadmin()))
   with check ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('customers'))) OR is_superadmin()));
+
+alter policy "dealer_compliance_settings_select" on public."dealer_compliance_settings"
+  using (((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_module_write('customers'))));
 
 alter policy "journal_entries_select" on public."journal_entries"
   using ((((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_permission('accounting.view'))) OR ( SELECT is_superadmin() AS is_superadmin)));
@@ -288,14 +310,14 @@ alter policy "supplier_bank_accounts_insert" on public."supplier_bank_accounts"
   with check ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('finance'))) OR is_superadmin()));
 
 alter policy "supplier_bank_accounts_select" on public."supplier_bank_accounts"
-  using ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('finance'))) OR is_superadmin()));
+  using ((((dealer_id = current_dealer_id()) AND (select public.has_permission('compliance.view'))) OR is_superadmin()));
 
 alter policy "supplier_bank_accounts_update" on public."supplier_bank_accounts"
   using ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('finance'))) OR is_superadmin()))
   with check ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('finance'))) OR is_superadmin()));
 
 alter policy "supplier_payment_batches_select" on public."supplier_payment_batches"
-  using ((((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_module_write('finance'))) OR ( SELECT is_superadmin() AS is_superadmin)));
+  using ((((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_permission('compliance.view'))) OR ( SELECT is_superadmin() AS is_superadmin)));
 
 alter policy "tenant_delete" on public."suppliers"
   using ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('inventory'))) OR is_superadmin()));
@@ -309,6 +331,15 @@ alter policy "tenant_select" on public."suppliers"
 alter policy "tenant_update" on public."suppliers"
   using ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('finance') or public.has_module_write('inventory'))) OR is_superadmin()))
   with check ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('finance') or public.has_module_write('inventory'))) OR is_superadmin()));
+
+alter policy "transaction_attachments_delete" on public."transaction_attachments"
+  using (((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_permission('finance.transactions'))));
+
+alter policy "transaction_attachments_insert" on public."transaction_attachments"
+  with check (((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_permission('finance.transactions'))));
+
+alter policy "transaction_attachments_select" on public."transaction_attachments"
+  using ((((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_permission('finance.view'))) OR ( SELECT is_superadmin() AS is_superadmin)));
 
 alter policy "transaction_concept_approvers_insert" on public."transaction_concept_approvers"
   with check (((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_permission('users.manage'))));
@@ -346,6 +377,13 @@ alter policy "tenant_update" on public."transactions"
   using ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('finance'))) OR is_superadmin()))
   with check ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('finance'))) OR is_superadmin()));
 
+alter policy "vehicle_cost_types_insert" on public."vehicle_cost_types"
+  with check (((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_permission('accounting.catalog'))));
+
+alter policy "vehicle_cost_types_update" on public."vehicle_cost_types"
+  using (((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_permission('accounting.catalog'))))
+  with check (((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_permission('accounting.catalog'))));
+
 alter policy "tenant_delete" on public."vehicle_costs"
   using ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('inventory'))) OR is_superadmin()));
 
@@ -358,6 +396,12 @@ alter policy "tenant_select" on public."vehicle_costs"
 alter policy "tenant_update" on public."vehicle_costs"
   using ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('inventory'))) OR is_superadmin()))
   with check ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('inventory'))) OR is_superadmin()));
+
+alter policy "vehicle_exit_evidences_insert" on public."vehicle_exit_evidences"
+  with check (((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_permission('inventory.exits')) AND (uploaded_by = ( SELECT auth.uid() AS uid))));
+
+alter policy "vehicle_exit_evidences_select" on public."vehicle_exit_evidences"
+  using (((dealer_id = ( SELECT current_dealer_id() AS current_dealer_id)) AND (select public.has_permission('inventory.view'))));
 
 alter policy "tenant_delete" on public."vehicle_exits"
   using ((((dealer_id = current_dealer_id()) AND (select public.has_module_write('inventory'))) OR is_superadmin()));
@@ -602,37 +646,34 @@ CREATE OR REPLACE FUNCTION public.close_accounting_period(p_period_id uuid, p_re
  SET search_path TO ''
 AS $function$
 declare
+  v_dealer_id uuid;
   v_period public.accounting_periods%rowtype;
   v_import_id uuid;
   v_role text;
   v_auxiliary numeric;
   v_control numeric;
 begin
-  select * into v_period
-  from public.accounting_periods
-  where id = p_period_id
-  for update;
-  if not found then
-    raise exception 'Período no encontrado.' using errcode = '22023';
+  select dealer_id into v_dealer_id from public.accounting_periods where id = p_period_id;
+  if not found then raise exception 'Período no encontrado.' using errcode = '22023'; end if;
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(v_dealer_id::text || ':posting', 0)
+  );
+  select * into v_period from public.accounting_periods where id = p_period_id for update;
+  if not found or v_period.dealer_id is distinct from v_dealer_id then
+    raise exception 'Período no encontrado o concesionario modificado.' using errcode = '22023';
   end if;
-
-  if auth.role() <> 'service_role' then
-    if not public.has_permission('accounting.periods')
-      or v_period.dealer_id is distinct from public.current_dealer_id()
-    then
-      raise exception 'No tienes permisos para cerrar períodos.' using errcode = '42501';
-    end if;
+  if auth.role() <> 'service_role' and (
+    not public.has_permission('accounting.periods')
+    or v_period.dealer_id is distinct from public.current_dealer_id()
+  ) then
+    raise exception 'No tienes permisos para cerrar períodos.' using errcode = '42501';
   end if;
-
   if v_period.status <> 'open' then
     raise exception 'Solo un período abierto se puede cerrar.' using errcode = '23514';
   end if;
   if coalesce(btrim(p_reason), '') = '' then
     raise exception 'El motivo de cierre es obligatorio.' using errcode = '22023';
   end if;
-
-  perform pg_advisory_xact_lock(hashtextextended(v_period.dealer_id::text || ':posting', 0));
-
   if not public.has_active_accounting_profile(v_period.dealer_id) then
     raise exception 'El dealer no tiene perfil contable activo.' using errcode = '23514';
   end if;
@@ -642,17 +683,17 @@ begin
       and e.entry_date <= v_period.ends_on
       and e.status = 'draft'
   ) then
-    raise exception 'Hay asientos en borrador hasta la fecha de corte; contabilízalos o cancélalos antes de cerrar.' using errcode = '23514';
+    raise exception 'Hay asientos en borrador hasta la fecha de corte; contabilízalos o cancélalos antes de cerrar.'
+      using errcode = '23514';
   end if;
   if exists (
     select 1 from public.accounting_event_outbox e
     where e.dealer_id = v_period.dealer_id
       and e.entry_date <= v_period.ends_on
-      and e.status <> 'processed'
+      and e.status in ('pending', 'failed')
   ) then
     raise exception 'Hay eventos contables pendientes o fallidos hasta la fecha de corte.' using errcode = '23514';
   end if;
-
   select i.id into v_import_id
   from public.accounting_auxiliary_imports i
   where i.dealer_id = v_period.dealer_id
@@ -664,23 +705,21 @@ begin
   if not found then
     raise exception 'Falta importar los auxiliares al corte exacto del período.' using errcode = '23514';
   end if;
-
   if exists (
     select 1
     from public.accounting_posting_rules r
-    join public.accounting_accounts a
-      on a.dealer_id = r.dealer_id and a.id = r.account_id
+    join public.accounting_accounts a on a.dealer_id = r.dealer_id and a.id = r.account_id
     where r.dealer_id = v_period.dealer_id
       and r.role in ('accounts_receivable', 'accounts_payable', 'cash', 'bank', 'inventory')
       and (
         not a.is_active or not a.is_postable
-        or a.type <> case when r.role = 'accounts_payable' then 'liability'::public.accounting_account_type
-                          else 'asset'::public.accounting_account_type end
+        or a.type <> case when r.role = 'accounts_payable'
+          then 'liability'::public.accounting_account_type
+          else 'asset'::public.accounting_account_type end
       )
   ) then
     raise exception 'Una cuenta de control está inactiva, no es imputable o tiene tipo incompatible.' using errcode = '23514';
   end if;
-
   if exists (
     select r.account_id
     from public.accounting_posting_rules r
@@ -691,7 +730,6 @@ begin
   ) then
     raise exception 'Una cuenta de control no puede representar varios auxiliares.' using errcode = '23514';
   end if;
-
   foreach v_role in array array['accounts_receivable', 'accounts_payable', 'cash', 'bank', 'inventory'] loop
     if not exists (
       select 1 from public.accounting_posting_rules r
@@ -699,11 +737,9 @@ begin
     ) then
       raise exception 'Falta asignar una cuenta de control para el rol %.', v_role using errcode = '23514';
     end if;
-
     select coalesce(sum(l.base_amount), 0) into v_auxiliary
     from public.accounting_auxiliary_import_lines l
     where l.dealer_id = v_period.dealer_id and l.import_id = v_import_id and l.role = v_role;
-
     select coalesce(sum(l.base_debit - l.base_credit), 0) into v_control
     from public.journal_lines l
     join public.journal_entries e on e.dealer_id = l.dealer_id and e.id = l.entry_id
@@ -714,25 +750,18 @@ begin
         select distinct r.account_id from public.accounting_posting_rules r
         where r.dealer_id = v_period.dealer_id and r.role = v_role
       );
-
-    if v_role = 'accounts_payable' then
-      v_control := -v_control;
-    end if;
+    if v_role = 'accounts_payable' then v_control := -v_control; end if;
     if round(v_control, 2) <> round(v_auxiliary, 2) then
       raise exception 'Conciliación fallida para %: auxiliar %, control % (tolerancia 0).',
         v_role, v_auxiliary, v_control using errcode = '23514';
     end if;
   end loop;
-
   update public.accounting_periods
   set status = 'closed', closed_at = now(), closed_by = auth.uid(), close_reason = btrim(p_reason)
-  where id = p_period_id;
-
+  where id = p_period_id and dealer_id = v_dealer_id;
   insert into public.audit_logs (dealer_id, actor_id, action, entity, entity_id, meta)
-  values (
-    v_period.dealer_id, auth.uid(), 'update', 'accounting_period', p_period_id::text,
-    jsonb_build_object('event', 'close', 'reason', btrim(p_reason), 'auxiliary_import_id', v_import_id)
-  );
+  values (v_dealer_id, auth.uid(), 'update', 'accounting_period', p_period_id::text,
+    jsonb_build_object('event', 'close', 'reason', btrim(p_reason), 'auxiliary_import_id', v_import_id));
 end;
 $function$;
 
@@ -743,40 +772,36 @@ CREATE OR REPLACE FUNCTION public.reopen_accounting_period(p_period_id uuid, p_r
  SET search_path TO ''
 AS $function$
 declare
+  v_dealer_id uuid;
   v_period public.accounting_periods%rowtype;
 begin
-  select * into v_period
-  from public.accounting_periods
-  where id = p_period_id
-  for update;
-  if not found then
-    raise exception 'Período no encontrado.' using errcode = '22023';
+  select dealer_id into v_dealer_id from public.accounting_periods where id = p_period_id;
+  if not found then raise exception 'Período no encontrado.' using errcode = '22023'; end if;
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(v_dealer_id::text || ':posting', 0)
+  );
+  select * into v_period from public.accounting_periods where id = p_period_id for update;
+  if not found or v_period.dealer_id is distinct from v_dealer_id then
+    raise exception 'Período no encontrado o concesionario modificado.' using errcode = '22023';
   end if;
-
-  if auth.role() <> 'service_role' then
-    if not public.has_permission('accounting.periods')
-      or v_period.dealer_id is distinct from public.current_dealer_id()
-    then
-      raise exception 'No tienes permisos para reabrir períodos.' using errcode = '42501';
-    end if;
+  if auth.role() <> 'service_role' and (
+    not public.has_permission('accounting.periods')
+    or v_period.dealer_id is distinct from public.current_dealer_id()
+  ) then
+    raise exception 'No tienes permisos para reabrir períodos.' using errcode = '42501';
   end if;
-
   if v_period.status <> 'closed' then
     raise exception 'Solo un período cerrado se puede reabrir.' using errcode = '23514';
   end if;
   if coalesce(btrim(p_reason), '') = '' then
     raise exception 'El motivo de reapertura es obligatorio.' using errcode = '22023';
   end if;
-
   update public.accounting_periods
   set status = 'open', closed_at = null, closed_by = null, reopen_reason = btrim(p_reason)
-  where id = p_period_id;
-
+  where id = p_period_id and dealer_id = v_dealer_id;
   insert into public.audit_logs (dealer_id, actor_id, action, entity, entity_id, meta)
-  values (
-    v_period.dealer_id, auth.uid(), 'update', 'accounting_period', p_period_id::text,
-    jsonb_build_object('event', 'reopen', 'reason', btrim(p_reason))
-  );
+  values (v_dealer_id, auth.uid(), 'update', 'accounting_period', p_period_id::text,
+    jsonb_build_object('event', 'reopen', 'reason', btrim(p_reason)));
 end;
 $function$;
 
@@ -859,12 +884,18 @@ CREATE OR REPLACE FUNCTION public.update_journal_entry_draft(p_entry_id uuid, p_
  SET search_path TO ''
 AS $function$
 declare
+  v_dealer_id uuid;
   v_entry public.journal_entries%rowtype;
   v_date date;
 begin
+  select dealer_id into v_dealer_id from public.journal_entries where id = p_entry_id;
+  if not found then raise exception 'Asiento no encontrado.' using errcode = '22023'; end if;
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(v_dealer_id::text || ':posting', 0)
+  );
   select * into v_entry from public.journal_entries where id = p_entry_id for update;
-  if not found then
-    raise exception 'Asiento no encontrado.' using errcode = '22023';
+  if not found or v_entry.dealer_id is distinct from v_dealer_id then
+    raise exception 'Asiento no encontrado o concesionario modificado.' using errcode = '22023';
   end if;
   if auth.role() <> 'service_role' and (
     not public.has_permission('accounting.journal')
@@ -885,7 +916,7 @@ begin
   v_date := (p_entry->>'entry_date')::date;
   if not exists (
     select 1 from public.accounting_periods p
-    where p.dealer_id = v_entry.dealer_id and p.status = 'open'
+    where p.dealer_id = v_dealer_id and p.status = 'open'
       and p.starts_on <= v_date and p.ends_on >= v_date
   ) then
     raise exception 'No hay un período abierto para la fecha del asiento.' using errcode = '23514';
@@ -896,21 +927,19 @@ begin
       description = btrim(p_entry->>'description'),
       reason = nullif(btrim(p_entry->>'reason'), ''),
       document_number = nullif(btrim(p_entry->>'document_number'), '')
-  where id = p_entry_id and dealer_id = v_entry.dealer_id;
-
-  delete from public.journal_lines where entry_id = p_entry_id and dealer_id = v_entry.dealer_id;
+  where id = p_entry_id and dealer_id = v_dealer_id;
+  delete from public.journal_lines where entry_id = p_entry_id and dealer_id = v_dealer_id;
   insert into public.journal_lines (
     dealer_id, entry_id, account_id, debit, credit, currency,
     base_debit, base_credit, exchange_rate, memo
   )
-  select v_entry.dealer_id, p_entry_id, (l->>'account_id')::uuid,
+  select v_dealer_id, p_entry_id, (l->>'account_id')::uuid,
     coalesce((l->>'debit')::numeric, 0), coalesce((l->>'credit')::numeric, 0),
     coalesce(nullif(l->>'currency', ''), 'DOP')::public.currency,
     coalesce(nullif(l->>'base_debit', '')::numeric, coalesce((l->>'debit')::numeric, 0)),
     coalesce(nullif(l->>'base_credit', '')::numeric, coalesce((l->>'credit')::numeric, 0)),
     nullif(l->>'exchange_rate', '')::numeric, nullif(l->>'memo', '')
   from jsonb_array_elements(p_lines) l;
-
   return p_entry_id;
 end;
 $function$;
@@ -922,11 +951,17 @@ CREATE OR REPLACE FUNCTION public.delete_journal_entry_draft(p_entry_id uuid)
  SET search_path TO ''
 AS $function$
 declare
+  v_dealer_id uuid;
   v_entry public.journal_entries%rowtype;
 begin
+  select dealer_id into v_dealer_id from public.journal_entries where id = p_entry_id;
+  if not found then raise exception 'Asiento no encontrado.' using errcode = '22023'; end if;
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(v_dealer_id::text || ':posting', 0)
+  );
   select * into v_entry from public.journal_entries where id = p_entry_id for update;
-  if not found then
-    raise exception 'Asiento no encontrado.' using errcode = '22023';
+  if not found or v_entry.dealer_id is distinct from v_dealer_id then
+    raise exception 'Asiento no encontrado o concesionario modificado.' using errcode = '22023';
   end if;
   if auth.role() <> 'service_role' and (
     not public.has_permission('accounting.journal')
@@ -937,8 +972,7 @@ begin
   if v_entry.status <> 'draft' then
     raise exception 'Solo se puede eliminar un asiento en borrador.' using errcode = '23514';
   end if;
-
-  delete from public.journal_entries where id = p_entry_id and dealer_id = v_entry.dealer_id;
+  delete from public.journal_entries where id = p_entry_id and dealer_id = v_dealer_id;
   return p_entry_id;
 end;
 $function$;
@@ -951,30 +985,30 @@ CREATE OR REPLACE FUNCTION public.post_journal_entry(p_entry_id uuid)
 AS $function$
 declare
   v_entry public.journal_entries%rowtype;
-  v_debit numeric := 0;
-  v_credit numeric := 0;
-  v_base_debit numeric := 0;
-  v_base_credit numeric := 0;
-  v_line_count integer := 0;
+  v_dealer_id uuid;
+  v_debit numeric;
+  v_credit numeric;
+  v_base_debit numeric;
+  v_base_credit numeric;
+  v_line_count integer;
 begin
-  select * into v_entry
-  from public.journal_entries
-  where id = p_entry_id
-  for update;
-  if not found then
-    raise exception 'Asiento no encontrado.' using errcode = '22023';
+  select dealer_id into v_dealer_id from public.journal_entries where id = p_entry_id;
+  if not found then raise exception 'Asiento no encontrado.' using errcode = '22023'; end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(v_dealer_id::text || ':posting', 0)
+  );
+  select * into v_entry from public.journal_entries where id = p_entry_id for update;
+  if not found or v_entry.dealer_id is distinct from v_dealer_id then
+    raise exception 'Asiento no encontrado o concesionario modificado.' using errcode = '22023';
   end if;
 
-  perform pg_advisory_xact_lock(hashtextextended(v_entry.dealer_id::text || ':posting', 0));
-
-  if auth.role() <> 'service_role' then
-    if not (public.has_permission('accounting.post') or public.system_posting())
-      or v_entry.dealer_id is distinct from public.current_dealer_id()
-    then
-      raise exception 'No tienes permisos para contabilizar este asiento.' using errcode = '42501';
-    end if;
+  if auth.role() <> 'service_role' and (
+    not (public.has_permission('accounting.post') or public.system_posting())
+    or v_entry.dealer_id is distinct from public.current_dealer_id()
+  ) then
+    raise exception 'No tienes permisos para contabilizar este asiento.' using errcode = '42501';
   end if;
-
   if v_entry.status <> 'draft' then
     raise exception 'Solo un asiento en borrador se puede contabilizar.' using errcode = '23514';
   end if;
@@ -983,41 +1017,17 @@ begin
     coalesce(sum(base_debit), 0), coalesce(sum(base_credit), 0)
   into v_line_count, v_debit, v_credit, v_base_debit, v_base_credit
   from public.journal_lines
-  where entry_id = p_entry_id and dealer_id = v_entry.dealer_id;
-
+  where entry_id = p_entry_id and dealer_id = v_dealer_id;
   if v_line_count < 2
     or (coalesce(v_entry.source_type, '') <> 'opening_import' and v_debit <> v_credit)
-    or v_debit <= 0
-    or v_base_debit <> v_base_credit
-    or v_base_debit <= 0
+    or v_debit <= 0 or v_base_debit <> v_base_credit or v_base_debit <= 0
   then
     raise exception 'El asiento debe estar balanceado y tener importes positivos.' using errcode = '23514';
   end if;
 
-  if exists (
-    select 1
-    from public.journal_lines l
-    join public.accounting_accounts a on a.id = l.account_id and a.dealer_id = l.dealer_id
-    where l.entry_id = p_entry_id and l.dealer_id = v_entry.dealer_id
-      and (not a.is_active or not a.is_postable or exists (
-        select 1 from public.accounting_accounts child
-        where child.parent_id = a.id and child.dealer_id = a.dealer_id
-      ))
-  ) then
-    raise exception 'El asiento usa una cuenta inactiva, no imputable o con hijos.' using errcode = '23514';
-  end if;
-
-  if not exists (
-    select 1 from public.accounting_periods p
-    where p.dealer_id = v_entry.dealer_id and p.status = 'open'
-      and p.starts_on <= v_entry.entry_date and p.ends_on >= v_entry.entry_date
-  ) then
-    raise exception 'No hay un período abierto para la fecha del asiento.' using errcode = '23514';
-  end if;
-
   update public.journal_entries
   set status = 'posted', posted_at = now(), posted_by = auth.uid()
-  where id = p_entry_id;
+  where id = p_entry_id and dealer_id = v_dealer_id;
   return p_entry_id;
 end;
 $function$;
@@ -1029,77 +1039,94 @@ CREATE OR REPLACE FUNCTION public.reverse_journal_entry(p_entry_id uuid, p_date 
  SET search_path TO ''
 AS $function$
 declare
+  v_dealer_id uuid;
   v_original public.journal_entries%rowtype;
   v_reversal_id uuid;
 begin
-  select * into v_original
-  from public.journal_entries
-  where id = p_entry_id
-  for update;
-  if not found then
-    raise exception 'Asiento no encontrado.' using errcode = '22023';
-  end if;
+  select dealer_id into v_dealer_id from public.journal_entries where id = p_entry_id;
+  if not found then raise exception 'Asiento no encontrado.' using errcode = '22023'; end if;
 
-  if auth.role() <> 'service_role' then
-    if not (public.has_permission('accounting.post') or public.system_posting())
-      or v_original.dealer_id is distinct from public.current_dealer_id()
-    then
-      raise exception 'No tienes permisos para reversar este asiento.' using errcode = '42501';
-    end if;
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(v_dealer_id::text || ':posting', 0)
+  );
+  select * into v_original from public.journal_entries where id = p_entry_id for update;
+  if not found or v_original.dealer_id is distinct from v_dealer_id then
+    raise exception 'Asiento no encontrado o concesionario modificado.' using errcode = '22023';
   end if;
-
+  if auth.role() <> 'service_role' and (
+    not (public.has_permission('accounting.post') or public.system_posting())
+    or v_original.dealer_id is distinct from public.current_dealer_id()
+  ) then
+    raise exception 'No tienes permisos para reversar este asiento.' using errcode = '42501';
+  end if;
   if coalesce(auth.role(), '') <> 'service_role'
     and v_original.source_type in ('manual_transaction', 'transaction_transfer')
   then
     raise exception 'El asiento de un movimiento de Finanzas solo se reversa al anular su movimiento.'
       using errcode = '42501';
   end if;
-
+  if coalesce(auth.role(), '') <> 'service_role'
+    and v_original.source_type in ('petty_cash_disbursement', 'petty_cash_replenishment')
+  then
+    raise exception 'Los asientos de caja chica no se reversan desde el libro diario.'
+      using errcode = '42501';
+  end if;
+  if coalesce(auth.role(), '') <> 'service_role'
+    and v_original.source_type = 'supplier_tax_payment'
+    and exists (
+      select 1
+      from public.supplier_tax_document_payments fiscal
+      join public.payments payment
+        on payment.id = fiscal.payment_id and payment.dealer_id = fiscal.dealer_id
+      join public.transactions transaction_row
+        on transaction_row.id = payment.transaction_id and transaction_row.dealer_id = payment.dealer_id
+      join public.petty_cash_boxes petty
+        on petty.cash_box_id = transaction_row.cash_box_id and petty.dealer_id = transaction_row.dealer_id
+      join public.petty_cash_disbursements disbursement
+        on disbursement.payable_id = payment.payable_id
+       and disbursement.dealer_id = petty.dealer_id
+      join public.payables payable
+        on payable.id = disbursement.payable_id and payable.dealer_id = disbursement.dealer_id
+       and payable.supplier_tax_document_id = fiscal.document_id
+      where fiscal.id = v_original.source_id
+        and fiscal.dealer_id = v_original.dealer_id
+    )
+  then
+    raise exception 'Este pago 606 se anula desde la operacion de pago al proveedor.'
+      using errcode = '23514';
+  end if;
   if v_original.status <> 'posted' then
     raise exception 'Solo un asiento contabilizado y no reversado se puede reversar.' using errcode = '23514';
   end if;
   if p_date is null or coalesce(btrim(p_reason), '') = '' then
     raise exception 'La fecha y el motivo del reverso son obligatorios.' using errcode = '22023';
   end if;
-  if not exists (
-    select 1
-    from public.accounting_periods p
-    where p.dealer_id = v_original.dealer_id
-      and p.status = 'open'
-      and p.starts_on <= p_date
-      and p.ends_on >= p_date
-  ) then
-    raise exception 'No hay un período abierto para la fecha del reverso.' using errcode = '23514';
-  end if;
 
   insert into public.journal_entries (
     dealer_id, entry_date, description, reason, source_type, source_id,
     reversal_of, created_by, sale_order_id, invoice_id, vehicle_id, customer_id
   ) values (
-    v_original.dealer_id, p_date, 'Reverso: ' || v_original.description,
-    nullif(btrim(p_reason), ''),
-    v_original.source_type, v_original.source_id, p_entry_id, auth.uid(),
-    v_original.sale_order_id, v_original.invoice_id, v_original.vehicle_id, v_original.customer_id
+    v_dealer_id, p_date, 'Reverso: ' || v_original.description,
+    nullif(btrim(p_reason), ''), v_original.source_type, v_original.source_id,
+    p_entry_id, auth.uid(), v_original.sale_order_id, v_original.invoice_id,
+    v_original.vehicle_id, v_original.customer_id
   ) returning id into v_reversal_id;
 
   insert into public.journal_lines (
     dealer_id, entry_id, account_id, debit, credit, currency,
     base_debit, base_credit, exchange_rate, memo
   )
-  select
-    dealer_id, v_reversal_id, account_id, credit, debit, currency,
+  select dealer_id, v_reversal_id, account_id, credit, debit, currency,
     base_credit, base_debit, exchange_rate, memo
   from public.journal_lines
-  where entry_id = p_entry_id and dealer_id = v_original.dealer_id;
+  where entry_id = p_entry_id and dealer_id = v_dealer_id;
 
   update public.journal_entries
   set status = 'posted', posted_at = now(), posted_by = auth.uid()
-  where id = v_reversal_id;
-
+  where id = v_reversal_id and dealer_id = v_dealer_id;
   update public.journal_entries
   set status = 'reversed'
-  where id = p_entry_id;
-
+  where id = p_entry_id and dealer_id = v_dealer_id;
   return v_reversal_id;
 end;
 $function$;
@@ -1257,6 +1284,13 @@ begin
             and live.reversal_of is null
             and live.status = 'posted'
         )
+        or exists (
+          select 1 from public.accounting_event_outbox superseded
+          where superseded.dealer_id = i.dealer_id
+            and superseded.source_type = 'invoice_revenue'
+            and superseded.source_id = i.id
+            and superseded.status = 'superseded'
+        )
       )
       and (p_from is null or i.issue_date >= p_from)
       and (p_to is null or i.issue_date <= p_to)
@@ -1293,9 +1327,65 @@ begin
             and live.reversal_of is null
             and live.status = 'posted'
         )
+        or exists (
+          select 1 from public.accounting_event_outbox superseded
+          where superseded.dealer_id = sp.dealer_id
+            and superseded.source_type = 'invoice_cost'
+            and superseded.source_id = sp.invoice_id
+            and superseded.status = 'superseded'
+        )
       )
       and (p_from is null or sp.recognized_at >= p_from)
       and (p_to is null or sp.recognized_at <= p_to)
+
+    union all
+
+    select
+      'Costo de vehículo'::text as event_scope,
+      'vehicle_cost_component'::text as source_type,
+      c.id as source_id,
+      coalesce(nullif(c.document_ref, ''), o.description) as document_no,
+      o.entry_date as event_date,
+      o.currency,
+      c.amount as expected_amount,
+      coalesce(o.vehicle_id, c.vehicle_id) as vehicle_id,
+      o.customer_id,
+      o.invoice_id
+    from public.accounting_event_outbox o
+    join public.vehicle_cost_components c
+      on c.dealer_id = o.dealer_id and c.id = o.source_id
+    where o.dealer_id = v_dealer
+      and o.source_type = 'vehicle_cost_component'
+      and o.event_type = case c.capitalization
+        when 'capitalize' then 'vehicle_cost_capitalized'
+        when 'expense' then 'vehicle_cost_expensed'
+      end
+      and (p_from is null or o.entry_date >= p_from)
+      and (p_to is null or o.entry_date <= p_to)
+
+    union all
+
+    select
+      'Ajuste COGS de vehículo'::text as event_scope,
+      'vehicle_cost_cogs_adjustment'::text as source_type,
+      c.id as source_id,
+      coalesce(i.invoice_no, nullif(c.document_ref, ''), o.description) as document_no,
+      o.entry_date as event_date,
+      o.currency,
+      c.base_amount as expected_amount,
+      coalesce(o.vehicle_id, c.vehicle_id) as vehicle_id,
+      o.customer_id,
+      o.invoice_id
+    from public.accounting_event_outbox o
+    join public.vehicle_cost_components c
+      on c.dealer_id = o.dealer_id and c.id = o.source_id
+    left join public.invoices i
+      on i.id = o.invoice_id and i.dealer_id = o.dealer_id
+    where o.dealer_id = v_dealer
+      and o.source_type = 'vehicle_cost_cogs_adjustment'
+      and o.event_type = 'cost_of_sale'
+      and (p_from is null or o.entry_date >= p_from)
+      and (p_to is null or o.entry_date <= p_to)
 
     union all
 
@@ -1348,7 +1438,7 @@ begin
         and o.source_type = ops.source_type
         and o.source_id = ops.source_id
       order by
-        case o.status when 'failed' then 0 when 'pending' then 1 else 2 end,
+        case o.status when 'failed' then 0 when 'pending' then 1 when 'superseded' then 2 else 3 end,
         o.created_at desc
       limit 1
     ) ob on true
@@ -1387,6 +1477,7 @@ begin
       when m.journal_entry_id is not null then 'amount_mismatch'
       when m.outbox_status = 'failed' then 'failed'
       when m.outbox_status = 'pending' then 'pending'
+      when m.outbox_status = 'superseded' then 'superseded'
       else 'missing'
     end as reconciliation_status
   from matched m
@@ -1826,6 +1917,7 @@ CREATE OR REPLACE FUNCTION public.post_manual_transaction(p_transaction_id uuid,
 AS $function$
 declare
   v_transaction public.transactions%rowtype;
+  v_dealer_id uuid;
   v_account_id uuid;
   v_entry_id uuid;
   v_rate numeric;
@@ -1837,12 +1929,28 @@ begin
   if auth.role() <> 'service_role' then
     raise exception 'Only the server finance flow may post manual transactions' using errcode = '42501';
   end if;
+
+  select t.dealer_id into v_dealer_id
+  from public.transactions t
+  where t.id = p_transaction_id;
+  if not found then
+    raise exception 'El movimiento no existe' using errcode = 'P0002';
+  end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(v_dealer_id::text || ':posting', 0)
+  );
+
   select * into v_transaction
   from public.transactions t
   where t.id = p_transaction_id
   for update;
   if not found then
     raise exception 'El movimiento no existe' using errcode = 'P0002';
+  end if;
+  if v_transaction.dealer_id is distinct from v_dealer_id then
+    raise exception 'El movimiento cambió de dealer durante la contabilización; reintenta la operación'
+      using errcode = '40001';
   end if;
 
   select e.id into v_entry_id
