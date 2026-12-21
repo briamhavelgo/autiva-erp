@@ -6,7 +6,7 @@ import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger,
 import { Download, Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
-import { RoleGate } from "@/components/role-gate";
+import { Can } from "@/components/permissions-context";
 import { StatusBadge } from "@/components/status-badge";
 import { BANK_DOCUMENT_KIND_LABELS, BANK_DOCUMENT_STATUS_LABELS, type BankDocumentKind, type BankDocumentStatus } from "@/lib/bank-documents";
 import type { BankDocumentRow } from "@/lib/bank-documents-server";
@@ -43,7 +43,6 @@ function DeliverCheckButton({ transactionId, number }: { transactionId: string; 
 }
 
 export function DocumentsClient({
-  role,
   rows,
   truncated,
   accounts,
@@ -55,7 +54,6 @@ export function DocumentsClient({
   filters,
   exportHref
 }: {
-  role: string;
   rows: BankDocumentRow[];
   truncated: boolean;
   accounts: BankAccountOption[];
@@ -137,7 +135,7 @@ export function DocumentsClient({
           <Button asChild size="sm" variant="ghost">
             <Link href={`/finance/movements/${d.id}`}>Ver</Link>
           </Button>
-          <RoleGate role={role} module="finance">
+          <Can anyOf={["finance.supplier_payments", "finance.transactions"]}>
             <BankDocumentDialog
               kind={d.kind}
               title={`Clonar ${BANK_DOCUMENT_KIND_LABELS[d.kind].toLowerCase()}`}
@@ -165,7 +163,7 @@ export function DocumentsClient({
                 ? <span className="text-xs text-muted-foreground" title="Este documento nació de un pago a proveedor: anula el pago desde la cuenta por pagar.">Se anula desde el pago</span>
                 : <VoidTransactionButton transactionId={d.id} />
             ) : null}
-          </RoleGate>
+          </Can>
         </div>
       )
     }
@@ -219,7 +217,7 @@ export function DocumentsClient({
 
   return (
     <div className="space-y-4">
-      <RoleGate role={role} module="finance">
+      <Can permission="finance.transactions">
         <div className="flex flex-wrap gap-2">
           <BankDocumentDialog
             kind="check"
@@ -244,7 +242,7 @@ export function DocumentsClient({
             suppliers={suppliers}
           />
         </div>
-      </RoleGate>
+      </Can>
       {truncated ? (
         <p className="text-sm text-warning">Se muestran los primeros resultados. Acota con los filtros para ver el resto.</p>
       ) : null}

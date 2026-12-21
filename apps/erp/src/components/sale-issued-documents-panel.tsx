@@ -1,8 +1,8 @@
 import { requireActiveDealer } from "@autiva/auth";
+import { getPermissions } from "@/lib/user-permissions";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { fmtDate } from "@/lib/format";
-import { canViewModule } from "@/lib/permissions";
 import { createSupabaseArtifactStore } from "@/lib/sale-document-artifacts";
 import { SALE_DOCUMENT_LABELS } from "@/lib/sale-document-requirements";
 import { SaleDocumentEmitButton } from "@/components/sale-document-emit-button";
@@ -19,7 +19,8 @@ const ISSUED_DOCUMENTS = [
  */
 export async function SaleIssuedDocumentsPanel({ orderId }: { orderId: string }) {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "sales")) return null;
+  const permissions = await getPermissions();
+  if (!permissions.has("sales.view")) return null;
   const dealerId = session.profile.dealer_id!;
   const store = createSupabaseArtifactStore(createSupabaseAdminClient());
 

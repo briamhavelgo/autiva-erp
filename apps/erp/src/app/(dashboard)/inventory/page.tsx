@@ -1,16 +1,17 @@
 import { redirect } from "next/navigation";
+import { getPermissions } from "@/lib/user-permissions";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, type VehicleTrackingStage } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { PageHeader } from "@/components/page-header";
 import { latestTrackingStage } from "@/lib/vehicle-tracking";
 import { exitDestinationLabel, exitResponsibleLabel, fetchOpenExits, isOpenExitOverdue } from "@/lib/vehicle-out";
-import { canViewModule } from "@/lib/permissions";
 import { InventoryTable } from "./inventory-table";
 export default async function InventoryPage(props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const searchParams = await props.searchParams;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "inventory")) redirect("/unauthorized");
+  const permissions = await getPermissions();
+  if (!permissions.has("inventory.view")) redirect("/unauthorized");
   const supabase = await createSupabaseServerClient();
   const admin = createSupabaseAdminClient();
 
@@ -82,7 +83,7 @@ export default async function InventoryPage(props: { searchParams: Promise<Recor
   return (
     <div>
       <PageHeader title="Inventario" description="Vehículos, ficha técnica, costos y trazabilidad" />
-      <InventoryTable data={rows as never} role={session.profile.role} totalCount={count ?? 0} status={status} onlyOut={onlyOut} outCount={openExits.size} />
+      <InventoryTable data={rows as never} totalCount={count ?? 0} status={status} onlyOut={onlyOut} outCount={openExits.size} />
     </div>
   );
 }

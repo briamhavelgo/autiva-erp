@@ -49,7 +49,7 @@ async function profileNames(admin: AdminClient, dealerId: string, ids: readonly 
   return ids.every((id) => names.has(id)) ? names : null;
 }
 
-export const registerTrainingAction = withPermission("compliance", async (formData: FormData, dealerId: string, userId: string) => {
+export const registerTrainingAction = withPermission("compliance.training", async (formData: FormData, dealerId: string, userId: string) => {
   const parsed = parseTrainingInput(trainingFields(formData), todayInSantoDomingo());
   if ("error" in parsed) return { error: parsed.error };
   const input = parsed.value;
@@ -104,7 +104,7 @@ export const registerTrainingAction = withPermission("compliance", async (formDa
 });
 
 /** Agrega asistentes que faltaron a una capacitación vigente. No se quita a nadie: para corregirla se quita y se registra de nuevo. */
-export const addTrainingAttendeesAction = withPermission("compliance", async (formData: FormData, dealerId: string, userId: string) => {
+export const addTrainingAttendeesAction = withPermission("compliance.training", async (formData: FormData, dealerId: string, userId: string) => {
   const trainingId = z.uuid().safeParse(field(formData, "training_id"));
   if (!trainingId.success) return { error: "Capacitación inválida" };
   const profileIds = [...new Set(strings(formData, "attendee_profile_id").map((id) => id.toLowerCase()))];
@@ -148,7 +148,7 @@ export const addTrainingAttendeesAction = withPermission("compliance", async (fo
   return { success: "Asistentes agregados" };
 });
 
-export const removeTrainingAction = withPermission("compliance", async (formData: FormData, dealerId: string, userId: string) => {
+export const removeTrainingAction = withPermission("compliance.training", async (formData: FormData, dealerId: string, userId: string) => {
   const trainingId = z.uuid().safeParse(field(formData, "training_id"));
   if (!trainingId.success) return { error: "Capacitación inválida" };
   const reason = parseTrainingRemovalReason(field(formData, "reason"));

@@ -1,15 +1,16 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { getPermissions } from "@/lib/user-permissions";
 import { getSession } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { canViewModule } from "@/lib/permissions";
 import { fetchProfitabilityReport, toProfitabilityCsv } from "@/lib/profitability-report";
 
 export async function GET(request: NextRequest) {
   const session = await getSession();
+  const permissions = await getPermissions();
   if (!session || !session.dealer || session.dealer.status === "suspended" || !session.profile.is_active) {
     return NextResponse.json({ error: "Sesión no válida." }, { status: 401, headers: { "Cache-Control": "private, no-store" } });
   }
-  if (!canViewModule(session.profile.role, "finance")) {
+  if (!permissions.has("finance.view")) {
     return NextResponse.json({ error: "No tienes permiso para exportar este reporte." }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }
 

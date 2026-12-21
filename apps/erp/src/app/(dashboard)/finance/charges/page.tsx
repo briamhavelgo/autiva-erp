@@ -5,7 +5,7 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
-import { canEditModule, canViewModule } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import { BankChargesClient } from "./charges-client";
 
 export default async function BankChargesPage({
@@ -14,11 +14,12 @@ export default async function BankChargesPage({
   searchParams: Promise<{ month?: string; account?: string; type?: string }>;
 }) {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) notFound();
+  const permissions = await getPermissions();
+  if (!permissions.has("finance.view")) notFound();
 
   const params = await searchParams;
   const dealerId = session.profile.dealer_id!;
-  const canEdit = canEditModule(session.profile.role, "finance");
+  const canEdit = permissions.has("finance.transactions");
   const month = /^\d{4}-\d{2}$/.test(params.month ?? "")
     ? params.month!
     : new Date().toISOString().slice(0, 7);

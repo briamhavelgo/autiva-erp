@@ -8,7 +8,7 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Table, TableBo
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { fmtDate, fmtMoney } from "@/lib/format";
-import { canEditModule } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import { groupSupplierPayments, prepareSupplierPaymentHistory, supplierBatchDocumentIds, supplierPaymentHistoryIsPartial, type SupplierPaymentView } from "@/lib/supplier-payment-batch";
 import {
   PAYABLE_STATUS_LABELS,
@@ -60,6 +60,7 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
 export default async function SupplierProfilePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const dealerId = session.profile.dealer_id!;
   const role = session.profile.role;
   const supabase = await createSupabaseServerClient();
@@ -130,7 +131,7 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
   if (linkedDocumentsResult.error) throw new Error("No se pudieron cargar los documentos fiscales vinculados a las cuentas por pagar.");
   const batchTaxDocuments = [...(documentsResult.data ?? []), ...(linkedDocumentsResult.data ?? [])];
 
-  const canPay = canEditModule(role, "finance");
+  const canPay = permissions.has("finance.supplier_payments");
   const payableIds = (payablesResult.data ?? []).map((payable) => payable.id);
   const [paymentsResult, banksResult, boxesResult] = await Promise.all([
     payableIds.length
@@ -211,7 +212,7 @@ export default async function SupplierProfilePage({ params }: { params: Promise<
       <Card>
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
           <CardTitle className="flex items-center gap-2">Ficha <Badge variant={supplier.is_active ? "success" : "outline"}>{supplier.is_active ? "Activo" : "Inactivo"}</Badge></CardTitle>
-          {canEditModule(role, "finance") ? (
+          {permissions.has("finance.suppliers") ? (
             <SupplierProfileDialog
               canSeeBank={canSeeBank}
               bank={bank ? { bankName: bank.bank_name, accountNumber: bank.account_number, accountType: bank.account_type } : null}

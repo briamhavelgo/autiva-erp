@@ -1,15 +1,16 @@
 import { requireActiveDealer } from "@autiva/auth";
+import { getPermissions } from "@/lib/user-permissions";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { NCF_DESCRIPTORS, resolveCustomer, resolveIssuer } from "@/lib/fiscal-document";
 import { validateFiscalInvoice } from "@/lib/fiscal-accounting-validation";
-import { canViewModule } from "@/lib/permissions";
 
 export const runtime = "nodejs";
 
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "ncf") && !canViewModule(session.profile.role, "sales")) {
+  const permissions = await getPermissions();
+  if (!permissions.has("ncf.view") && !permissions.has("sales.view")) {
     return Response.json({ error: "Factura no encontrada" }, { status: 404, headers: { "Cache-Control": "private, no-store" } });
   }
   const supabase = await createSupabaseServerClient();

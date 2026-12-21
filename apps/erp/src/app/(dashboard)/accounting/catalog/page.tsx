@@ -1,10 +1,10 @@
 import { notFound } from "next/navigation";
+import { getPermissions } from "@/lib/user-permissions";
 import Link from "next/link";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
-import { canEditModule, canViewModule } from "@/lib/permissions";
 import {
   buildCatalogRows,
   catalogGroupLabel,
@@ -18,8 +18,9 @@ export default async function AccountingCatalogPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) notFound();
-  const canEdit = canEditModule(session.profile.role, "finance");
+  const permissions = await getPermissions();
+  if (!permissions.has("accounting.view")) notFound();
+  const canEdit = permissions.has("accounting.catalog");
   const status = parseCatalogStatus((await searchParams).status);
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();

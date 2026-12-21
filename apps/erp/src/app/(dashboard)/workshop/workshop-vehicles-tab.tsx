@@ -97,19 +97,17 @@ export function WorkshopVehiclesTab({
   rows,
   workshops,
   mechanics,
-  role
+  canMove
 }: {
   rows: WorkshopVehicleRow[];
   workshops: WorkshopFilterOption[];
   mechanics: { id: string; full_name: string | null }[];
-  role: string;
+  canMove: boolean;
 }) {
   const [filters, setFilters] = useState<WorkshopVehicleFilters>(DEFAULT_WORKSHOP_VEHICLE_FILTERS);
   const set = <K extends keyof WorkshopVehicleFilters>(key: K, value: WorkshopVehicleFilters[K]) =>
     setFilters((current) => ({ ...current, [key]: value }));
 
-  // Devolver y trasladar son del módulo Taller: quien trabaja aquí no necesita editar inventario.
-  const canMove = canEditModule(role as Role, "workshop");
   // El resumen cuenta todo lo que hay adentro, no solo lo que dejan ver los filtros.
   const kpis = useMemo(() => workshopVehicleKpis(rows), [rows]);
   const visible = useMemo(() => filterWorkshopVehicleRows(rows, filters), [rows, filters]);

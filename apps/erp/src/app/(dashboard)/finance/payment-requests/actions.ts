@@ -59,7 +59,7 @@ export async function updatePaymentApprovalPolicyAction(
   return { success: "Política de solicitudes de pago actualizada" };
 }
 
-export const createPaymentRequestAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const createPaymentRequestAction = withPermission("finance.payment_requests", async (formData: FormData, dealerId: string, userId: string) => {
   const requestType = String(formData.get("request_type") ?? "").trim();
   const bankAccountId = String(formData.get("bank_account_id") ?? "").trim();
   const amount = Number(formData.get("amount") ?? 0);
@@ -133,7 +133,7 @@ export const createPaymentRequestAction = withPermission("finance", async (formD
   return { success: "Solicitud de pago registrada" };
 });
 
-export const validatePaymentRequestAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const validatePaymentRequestAction = withPermission("finance.validate_payment_requests", async (formData: FormData, dealerId: string, userId: string) => {
   const requestId = String(formData.get("request_id") ?? "").trim();
   if (!UUID_RE.test(requestId)) return { error: "Solicitud inválida" };
 
@@ -226,7 +226,7 @@ export async function batchApprovePaymentRequestsAction(
   return { success: `${data ?? ids.length} solicitudes aprobadas` };
 }
 
-export const cancelPaymentRequestAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const cancelPaymentRequestAction = withPermission("finance.payment_requests", async (formData: FormData, dealerId: string, userId: string) => {
   const requestId = String(formData.get("request_id") ?? "").trim();
   const reason = String(formData.get("reason") ?? "").trim();
   if (!UUID_RE.test(requestId)) return { error: "Solicitud inválida" };
@@ -247,7 +247,7 @@ export const cancelPaymentRequestAction = withPermission("finance", async (formD
   return { success: "Solicitud cancelada" };
 });
 
-export const executePaymentRequestAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const executePaymentRequestAction = withPermission("finance.execute_payment_requests", async (formData: FormData, dealerId: string, userId: string) => {
   const requestId = String(formData.get("request_id") ?? "").trim();
   const method = String(formData.get("method") ?? "").trim();
   const paymentDate = String(formData.get("payment_date") ?? "").trim() || new Date().toISOString().slice(0, 10);

@@ -18,7 +18,7 @@ type InstitutionAction = (prev: FinancingInstitutionResult, formData: FormData) 
 
 // Agrega una financiera al catálogo desde el formulario de venta. Renombrarla, desactivarla o eliminarla sigue siendo
 // de propietario y administración, en Configuración.
-export const createFinancingInstitutionAction = withPermission("sales", async (formData, dealerId): Promise<FinancingInstitutionResult> => {
+export const createFinancingInstitutionAction = withPermission("sales.financing_entities", async (formData, dealerId): Promise<FinancingInstitutionResult> => {
   const parsed = parseFinancingInstitution({ name: formData.get("name") ?? "", rnc: formData.get("rnc") ?? "" });
   if (!parsed.ok) return { error: parsed.error };
 
@@ -58,7 +58,7 @@ export const createFinancingInstitutionAction = withPermission("sales", async (f
 
 // Reactiva una financiera desactivada del catálogo. El RPC solo cambia `is_active` y solo en el concesionario de quien
 // llama; el nombre y el RNC siguen siendo de propietario y administración, en Configuración.
-export const reactivateFinancingInstitutionAction = withPermission("sales", async (formData, dealerId): Promise<FinancingInstitutionResult> => {
+export const reactivateFinancingInstitutionAction = withPermission("sales.financing_entities", async (formData, dealerId): Promise<FinancingInstitutionResult> => {
   const id = z.string().uuid().safeParse(formData.get("id"));
   if (!id.success) return { error: "Financiera inválida" };
 

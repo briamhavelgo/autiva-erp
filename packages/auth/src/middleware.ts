@@ -1,6 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createSupabaseMiddlewareClient } from "@autiva/database/supabase-middleware";
 
+/** Lo que el middleware pone a disposición de un guard asíncrono (p. ej. para consultar permisos por usuario). */
+export interface AuthMiddlewareContext {
+  supabase: ReturnType<typeof createSupabaseMiddlewareClient>;
+}
+
 export interface AuthMiddlewareOptions {
   /** Rutas accesibles sin sesión (p. ej. /login, /setup, /suspended). */
   publicPaths?: string[];
@@ -12,7 +17,7 @@ export interface AuthMiddlewareOptions {
   /** URL absoluta a donde redirigir si el plan no califica (p. ej. ERP). */
   planRedirectUrl?: string;
   /** Guard de rol por ruta. Se evalúa antes de renderizar; false -> accessDeniedPath. */
-  canAccess?: (role: string, pathname: string) => boolean;
+  canAccess?: (role: string, pathname: string, context: AuthMiddlewareContext) => boolean | Promise<boolean>;
   accessDeniedPath?: string;
 }
 
@@ -134,7 +139,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       }
     }
 
-    if (!isPublic && !isDealerOptional && profile?.role && options.canAccess && !options.canAccess(profile.role, pathname)) {
+    if (!isPublic && !isDealerOptional && profile?.role && options.canAccess && !(await options.canAccess(profile.role, pathname, { supabase }))) {
       const url = req.nextUrl.clone();
       url.pathname = accessDeniedPath;
       url.search = "";

@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { getPermissions } from "@/lib/user-permissions";
 import { notFound } from "next/navigation";
 import QRCode from "qrcode";
 import { requireActiveDealer } from "@autiva/auth";
@@ -9,7 +10,6 @@ import { CANCELLATION_TYPE_LABELS } from "@/lib/dgii-608-types";
 import { ecfInvoiceTotalInDop } from "@/lib/ecf";
 import { NCF_DESCRIPTORS, resolveCustomer, resolveIssuer } from "@/lib/fiscal-document";
 import { exchangeRateSourceLabel, resolveInvoiceExchangeRate } from "@/lib/exchange-rate-meta";
-import { canEditModule, canViewModule } from "@/lib/permissions";
 import { AdjustmentsPanel } from "./adjustments-panel";
 import { CancelInvoiceDialog } from "./cancel-invoice";
 import { EcfActions } from "./ecf-panel";
@@ -30,7 +30,8 @@ export const metadata = { title: "Factura" };
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "ncf") && !canViewModule(session.profile.role, "sales")) notFound();
+  const permissions = await getPermissions();
+  if (!permissions.has("ncf.view") && !permissions.has("sales.view")) notFound();
   const supabase = await createSupabaseServerClient();
 
   const { data: invoice } = await supabase
@@ -144,7 +145,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const canCreateAdjustment = invoice.status !== "cancelled" &&
     /^E3[12]\d{10}$/.test(invoice.ncf) &&
     acceptedByDgii &&
-    canEditModule(session.profile.role, "ncf");
+    permissions.has("ncf.ecf_adjustments");
   // ANECF is allowed only before any DGII submission or while finishing an accepted local operation.
   const hasUntouchedEcfTransmission = Boolean(transmission &&
     ["pending", "signed", "not_sent", "error"].includes(transmission.status) &&
@@ -157,7 +158,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const anecfMayResume = ecfAnnulment?.status === "prepared" || ecfAnnulment?.status === "accepted";
   const canCancelEcfInvoice = isEcf && invoice.status !== "cancelled" &&
     /^E(31|32)\d{10}$/.test(invoice.ncf) &&
-    canEditModule(session.profile.role, "ncf") &&
+    permissions.has("ncf.cancel_invoice") &&
     !adjustmentList.some((adjustment) => adjustment.status !== "cancelled") &&
     (anecfMayResume || (!ecfAnnulment && hasUntouchedEcfTransmission)) &&
     (anecfMayResume || hasUntouchedRfceTransmission);
@@ -201,7 +202,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           <p className="text-sm text-muted-foreground print:hidden">Vista previa de la factura — la PII se descifra solo para esta visualización.</p>
           <div className="flex flex-wrap items-center gap-2">
             <EcfActions invoiceId={id} transmission={transmissionView} rfceTransmission={rfceTransmission ?? null} />
-            {(!isEcf || canCancelEcfInvoice) && invoice.status !== "cancelled" && canEditModule(session.profile.role, "ncf") ? <CancelInvoiceDialog invoiceId={id} ncf={invoice.ncf} /> : null}
+            {(!isEcf || canCancelEcfInvoice) && invoice.status !== "cancelled" && permissions.has("ncf.cancel_invoice") ? <CancelInvoiceDialog invoiceId={id} ncf={invoice.ncf} /> : null}
             <PrintButton />
             <DownloadPdfButton href={`/api/invoices/${id}/pdf`} />
           </div>

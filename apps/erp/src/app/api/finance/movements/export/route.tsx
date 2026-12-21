@@ -1,7 +1,7 @@
 import * as XLSX from "xlsx";
+import { getPermissions } from "@/lib/user-permissions";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { canViewModule } from "@/lib/permissions";
 import { classifyBankReconciliation } from "@/lib/bank-reconciliation-classification";
 import { readPaginatedRows, splitIntoChunks } from "@/lib/read-paginated-rows";
 import {
@@ -27,7 +27,8 @@ function privateResponse(body: BodyInit | null, init: ResponseInit = {}): Respon
 
 export async function GET(request: Request) {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) return privateResponse("No autorizado", { status: 403 });
+  const permissions = await getPermissions();
+  if (!permissions.has("finance.view")) return privateResponse("No autorizado", { status: 403 });
 
   const params = new URL(request.url).searchParams;
   const accountId = params.get("bank_account_id");

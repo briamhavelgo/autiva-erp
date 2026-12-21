@@ -49,7 +49,7 @@ async function verifyFileContent(file: File, mime: string): Promise<boolean> {
   return false;
 }
 
-export const recordDgiiReportStatusAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
+export const recordDgiiReportStatusAction = withPermission("ncf.dgii_reports", async (formData, dealerId, userId): Promise<ActionResult> => {
   const kind = formText(formData, "report_kind") as ReportKind;
   const config = REPORT_KINDS[kind];
   if (!config) return { error: "Formato de reporte inválido" };

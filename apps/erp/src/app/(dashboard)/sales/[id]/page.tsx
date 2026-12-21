@@ -15,7 +15,8 @@ import { COMMISSION_STATUS_LABELS, fmtMoney, fmtMoneyDecimal, fmtDate, ORDER_STA
 import { financingLegLabel } from "@/lib/financing-legs";
 import { buildCrmLeadHref } from "@/lib/lead-quote-handoff";
 import { chargeModeLabel } from "@/lib/closing-charges";
-import { canEditModule, canReadDocuments } from "@/lib/permissions";
+import { canReadDocuments } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import { canAuthorizeDelivery } from "@/lib/sale-delivery";
 import { saleAgreementTypeLabel } from "@/lib/sale-agreements";
 import { buildSaleDocumentVariables, buildStructuredFingerprintData } from "@/lib/sale-document-data";
@@ -81,6 +82,7 @@ function OrderStepper({ status }: { status: string }) {
 export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 
@@ -159,7 +161,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     ? await admin.from("lead_vehicle_quotes").select("id, quote_no, lead_id").eq("dealer_id", dealerId).eq("id", order.lead_quote_id).maybeSingle()
     : { data: null };
   const loadedOrderData = await loadSaleDocumentOrderData(admin, dealerId, id);
-  const canManageExceptions = ["owner", "admin", "manager"].includes(session.profile.role);
+  const canManageExceptions = permissions.has("sales.document_exceptions");
   const dbTemplates: PersistedDbTemplateRule[] = (activeTemplates ?? []).map((t) => ({
     code: t.code,
     name: t.name,
@@ -310,8 +312,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   }));
   const activeTradeIn = mappedTradeIns.find((row) => row.status === "active") ?? null;
   const voidedTradeIns = mappedTradeIns.filter((row) => row.status === "void");
-  const canEditSales = canEditModule(session.profile.role, "sales");
-  const canRegisterTradeIn = canEditSales && (order.status === "draft" || order.status === "confirmed") && !activeTradeIn;
+  const canEditSales = permissions.has("sales.documents");
+  const canEditTradeIn = permissions.has("sales.trade_in");
+  const canRegisterTradeIn = canEditTradeIn && (order.status === "draft" || order.status === "confirmed") && !activeTradeIn;
 
   const [{ data: resaleOrder }, { data: tradeInCustomers }, { data: tradeInCandidates }, { data: activeTradeInVehicles }, { data: openVehicleOrders }] = await Promise.all([
     activeTradeIn
@@ -480,7 +483,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         orderId={order.id}
         status={order.status}
         delivery={deliveryView}
-        canEdit={canEditModule(session.profile.role, "sales")}
+        canEdit={permissions.has("sales.delivery")}
         canAuthorize={canAuthorizeDelivery(session.profile.role)}
         pendingAgreements={pendingAgreementViews}
         nowIso={new Date().toISOString()}
@@ -490,7 +493,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         orderId={order.id}
         status={order.status}
         conduce={conduceView}
-        canEdit={canEditModule(session.profile.role, "sales")}
+        canEdit={permissions.has("sales.delivery")}
       />
 
       <div className="grid min-w-0 gap-6 lg:grid-cols-2 [&>*]:min-w-0">
@@ -523,7 +526,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                   <p className="text-xs text-muted-foreground">La tasa quedó fijada al facturar y no se puede modificar.</p>
                 ) : null}
                 {(order.status === "draft" || order.status === "confirmed")
-                  && canEditModule(session.profile.role, "sales")
+                  && permissions.has("sales.edit_context")
                   && exchangeRateMetaIncomplete({ rate: order.exchange_rate, date: order.exchange_rate_date, source: order.exchange_rate_source }) ? (
                   <ExchangeRateMetaForm orderId={order.id} />
                 ) : null}
@@ -725,7 +728,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         orderTotal={Number(order.total ?? 0)}
         dealerFinancedAmount={Number(order.dealer_financed_amount ?? 0)}
         defaultExchangeRate={order.exchange_rate !== null ? Number(order.exchange_rate) : null}
-        canEdit={canEditSales}
+        canEdit={canEditTradeIn}
         activeTradeIn={activeTradeIn}
         voidedTradeIns={voidedTradeIns}
         resaleOrder={resaleOrder ?? null}

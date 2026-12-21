@@ -12,7 +12,7 @@ const CONCEPT_WITHOUT_ACCOUNT_REASON = "El concepto seleccionado aún no tiene c
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
 import { StatusBadge } from "@/components/status-badge";
-import { RoleGate } from "@/components/role-gate";
+import { Can } from "@/components/permissions-context";
 import { HelpLabel } from "@/components/help-label";
 import { isMovementNoticeResolved } from "@/lib/movement-notice";
 import { PAYABLE_STATUS_LABELS, PAYABLE_STATUS_VARIANTS, payableStatusKey } from "@/lib/expense-invoices";
@@ -173,7 +173,7 @@ const accountColumns = (role: string, accountingAccounts: AccountingAccountOptio
     header: "",
     className: "text-right",
     cell: (a) => (
-      <RoleGate role={role} module="finance">
+      <Can permission="finance.bank_accounts">
         <FormDialog
           title="Editar cuenta bancaria"
           action={updateBankAccountAction}
@@ -183,7 +183,7 @@ const accountColumns = (role: string, accountingAccounts: AccountingAccountOptio
         >
           <BankAccountFields account={a} accountingAccounts={accountingAccounts} />
         </FormDialog>
-      </RoleGate>
+      </Can>
     )
   }
 ];
@@ -322,7 +322,7 @@ const txnColumns = (role: string, accountingAccounts: AccountingAccountOption[],
     key: "action",
     header: "Acción",
     cell: (t) => (
-      <RoleGate role={role} module="finance">
+      <Can anyOf={["finance.transactions", "finance.cash_boxes"]}>
         {t.record_status === "voided" ? (
           <span className="text-xs text-muted-foreground" title={t.void_reason ?? undefined}>Anulado</span>
         ) : showPost && !t.has_journal_entry ? (
@@ -343,12 +343,12 @@ const txnColumns = (role: string, accountingAccounts: AccountingAccountOption[],
         <Button asChild size="sm" variant="ghost">
           <Link href={`/finance/movements/${t.id}`}>Detalle</Link>
         </Button>
-      </RoleGate>
+      </Can>
     )
   }
 ];
 
-const boxColumns = (role: string): Column<BoxRow>[] => [
+const boxColumns = (): Column<BoxRow>[] => [
   {
     key: "name",
     header: "Nombre",
@@ -378,7 +378,7 @@ const boxColumns = (role: string): Column<BoxRow>[] => [
     key: "action",
     header: "Acción",
     cell: (b) => (
-      <RoleGate role={role} module="finance">
+      <Can permission="finance.cash_boxes">
         <CashBoxQuickActions
           cashBoxId={b.id}
           name={b.name}
@@ -387,7 +387,7 @@ const boxColumns = (role: string): Column<BoxRow>[] => [
           isOpen={Boolean(b.open_at && !b.closed_at)}
           isActive={b.is_active}
         />
-      </RoleGate>
+      </Can>
     )
   }
 ];
@@ -426,7 +426,7 @@ const receivableColumns = (role: string, cashBoxes: CashBoxOption[], bankAccount
     header: "Cobrar",
     cell: (r) =>
       r.status !== "paid" && r.status !== "cancelled" && r.remaining > 0 && r.next_installment_id ? (
-        <RoleGate role={role} module="finance">
+        <Can permission="finance.receipts">
           <ReceiptDialog
             receivableId={r.id}
             amortizationId={r.next_installment_id}
@@ -437,7 +437,7 @@ const receivableColumns = (role: string, cashBoxes: CashBoxOption[], bankAccount
             cashBoxes={cashBoxes}
             bankAccounts={bankAccounts}
           />
-        </RoleGate>
+        </Can>
       ) : (
         <span className="text-xs text-muted-foreground">{r.status === "paid" ? "Liquidado" : r.status === "cancelled" ? "Cerrada" : "No cobrable"}</span>
       )
@@ -495,18 +495,18 @@ const commissionColumns = (
     header: "Acción",
     cell: (c) =>
       c.status !== "paid" ? (
-        <RoleGate role={role} module="finance">
+        <Can permission="finance.commissions">
           <CommissionPayButton
             commission={c}
             cashBoxes={cashBoxes}
             bankAccounts={bankAccounts}
             today={today}
           />
-        </RoleGate>
+        </Can>
       ) : (
-        <RoleGate role={role} module="finance">
+        <Can permission="finance.commissions">
           <VoidCommissionPaymentButton commission={c} cashBoxes={cashBoxes} />
-        </RoleGate>
+        </Can>
       )
   }
 ];
@@ -538,10 +538,10 @@ const payableColumns = (role: string, cashBoxes: CashBoxOption[], bankAccounts: 
       const isOpen = p.status !== "paid" && p.status !== "cancelled" && p.remaining > 0;
       const editability = payableEditability({ status: p.status, paid: p.paid, supplierTaxDocumentId: p.supplier_tax_document_id });
       return (
-        <RoleGate role={role} module="finance">
-          <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
             {isOpen ? (
               <>
+                <Can permission="finance.supplier_payments">
                 <RecordPayablePayment
                   payableId={p.id}
                   paymentId={p.payment_id}
@@ -553,27 +553,29 @@ const payableColumns = (role: string, cashBoxes: CashBoxOption[], bankAccounts: 
                   bankAccounts={bankAccounts}
                   linkedDocumentId={p.linked_document_id}
                 />
-                <Button asChild size="sm" variant="outline">
-                  <Link href={`/finance/payment-requests?payable_id=${p.id}`}>Solicitar pago</Link>
-                </Button>
+                </Can>
+                <Can permission="finance.payment_requests">
+                  <Button asChild size="sm" variant="outline">
+                    <Link href={`/finance/payment-requests?payable_id=${p.id}`}>Solicitar pago</Link>
+                  </Button>
+                </Can>
               </>
             ) : (
               <span className="text-xs text-muted-foreground">{p.status === "cancelled" ? "Cancelada" : "Pagado"}</span>
             )}
             {isOpen && editability.editable ? (
-              <>
+              <Can permission="finance.payables">
                 <EditPayableDialog
                   payable={{ id: p.id, description: p.description, amount: p.amount, currency: p.currency, due_date: p.due_date, supplier_id: p.supplier_id }}
                   suppliers={suppliers}
                 />
                 <CancelPayableDialog payableId={p.id} />
-              </>
+              </Can>
             ) : null}
             {p.payments.length > 0 ? (
               <PayablePaymentsDialog payments={p.payments} remainingLabel={`Pendiente ${fmtMoney(p.remaining, p.currency)}`} />
             ) : null}
           </div>
-        </RoleGate>
       );
     }
   }
@@ -734,7 +736,7 @@ export function FinanceClient({
           emptyTitle="Sin cuentas bancarias"
           pageSize={10}
           toolbar={
-            <RoleGate role={role} module="finance">
+            <Can permission="finance.bank_accounts">
               <FormDialog
                 title="Nueva cuenta bancaria"
                 action={createBankAccountAction}
@@ -743,7 +745,7 @@ export function FinanceClient({
               >
                 <BankAccountFields accountingAccounts={accountingAccounts} />
               </FormDialog>
-            </RoleGate>
+            </Can>
           }
         />
       </TabsContent>
@@ -797,7 +799,7 @@ export function FinanceClient({
                 </SelectContent>
               </Select>
               {onlyUnposted ? <span className="text-xs text-muted-foreground">{visibleTransactions.length} movimiento(s) sin asiento</span> : null}
-            <RoleGate role={role} module="finance">
+            <Can anyOf={["finance.transactions", "finance.cash_boxes"]}>
               <div className="flex flex-wrap gap-2">
                 <FormDialog
                   title="Nuevo movimiento"
@@ -993,7 +995,7 @@ export function FinanceClient({
                   <Link href="/finance/charges">Cargos bancarios</Link>
                 </Button>
               </div>
-            </RoleGate>
+            </Can>
             </div>
           }
         />
@@ -1002,12 +1004,12 @@ export function FinanceClient({
       <TabsContent value="cashboxes" className="space-y-4">
         <DataTable
           data={boxes}
-          columns={boxColumns(role)}
+          columns={boxColumns()}
           searchKeys={["name", "branch"]}
           emptyTitle="Sin cajas"
           pageSize={10}
           toolbar={
-            <RoleGate role={role} module="finance">
+            <Can permission="finance.cash_boxes">
               <FormDialog
                 title="Nueva caja"
                 description="La caja se crea abierta con su saldo inicial."
@@ -1050,7 +1052,7 @@ export function FinanceClient({
                   <AccountingAccountSelect name="adjustment_account_id" label="Cuenta de ajuste de arqueo" accounts={accountingAccounts} hint="Para sobrantes/faltantes de arqueo." />
                 </div>
               </FormDialog>
-            </RoleGate>
+            </Can>
           }
         />
       </TabsContent>
@@ -1077,7 +1079,7 @@ export function FinanceClient({
             <div className="flex flex-wrap items-center gap-2">
             <Button asChild variant="outline"><Link href="/finance/expenses">Facturas de gasto</Link></Button>
             <Button asChild variant="outline"><Link href="/finance/suppliers">Proveedores</Link></Button>
-            <RoleGate role={role} module="finance">
+            <Can permission="finance.supplier_payments">
               <RecordSupplierBatchPayment
                 batchId={batchId}
                 dealerId={batchDealerId}
@@ -1087,8 +1089,8 @@ export function FinanceClient({
                 bankAccounts={bankAccountOptions}
                 today={today}
               />
-            </RoleGate>
-            <RoleGate role={role} module="finance">
+            </Can>
+            <Can permission="finance.payables">
               <FormDialog
                 title="Nueva cuenta por pagar"
                 action={createPayableAction}
@@ -1141,7 +1143,7 @@ export function FinanceClient({
                   </div>
                 </div>
               </FormDialog>
-            </RoleGate>
+            </Can>
             </div>
           }
         />

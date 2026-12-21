@@ -1,8 +1,8 @@
 import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { PageHeader } from "@/components/page-header";
-import { requireModuleEdit } from "@/lib/module-access";
-import { canViewModule } from "@/lib/permissions";
+import { requirePermissionKey } from "@/lib/module-access";
+import { getPermissions } from "@/lib/user-permissions";
 import { buildEcfReadinessWarnings, certificateValidTo } from "@/lib/ecf-readiness";
 import { quoteListPrice } from "@/lib/consignment-sale-price";
 import { validateLeadQuoteHandoff } from "@/lib/lead-quote-handoff";
@@ -18,7 +18,8 @@ export default async function NewOrderPage({
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const session = await requireModuleEdit("sales");
+  const session = await requirePermissionKey("sales.create");
+  const permissions = await getPermissions();
   const supabase = await createSupabaseServerClient();
   const admin = createSupabaseAdminClient();
   const params = await searchParams;
@@ -254,8 +255,8 @@ export default async function NewOrderPage({
         ecfWarnings={ecfWarnings}
         saleFeeOriginRules={saleFeeOriginRules}
         saleFeePolicyReadError={Boolean(saleFeePolicyError || saleFeePolicyInvalid)}
-        showSettingsLink={canViewModule(session.profile.role, "settings")}
-        showNcfLink={canViewModule(session.profile.role, "ncf")}
+        showSettingsLink={permissions.has("settings.view")}
+        showNcfLink={permissions.has("ncf.view")}
         leadHandoff={leadHandoff}
         leadHandoffError={leadHandoffError}
       />

@@ -1,4 +1,5 @@
 import { requireActiveDealer } from "@autiva/auth";
+import { getPermissions } from "@/lib/user-permissions";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Card, CardContent } from "@autiva/ui/components";
 import { Car, Users, BadgeDollarSign, Wallet, TrendingUp, Wrench } from "lucide-react";
@@ -7,7 +8,7 @@ import { saleTotalDop } from "@/lib/sale-amounts";
 import { ownInventoryValueByCurrency } from "@/lib/inventory-value";
 import { SalesChart, RevenueChart, InventoryPie, WorkshopChart } from "@/components/dashboard-charts";
 import { VEHICLE_STATUS_LABELS } from "@/lib/format";
-import { canAccessCRMForPlan, canViewModule } from "@/lib/permissions";
+import { canAccessCRMForPlan } from "@/lib/permissions";
 
 function lastMonths(n: number) {
   const out: { key: string; label: string }[] = [];
@@ -25,10 +26,11 @@ function lastMonths(n: number) {
 
 export default async function DashboardPage() {
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const supabase = await createSupabaseServerClient();
-  const canInventory = canViewModule(session.profile.role, "inventory");
-  const canSales = canViewModule(session.profile.role, "sales");
-  const canWorkshop = canViewModule(session.profile.role, "workshop");
+  const canInventory = permissions.has("inventory.view");
+  const canSales = permissions.has("sales.view");
+  const canWorkshop = permissions.has("workshop.view");
   const canCRM = canAccessCRMForPlan(session.profile.role, session.dealer?.plan);
 
   const months = lastMonths(6);

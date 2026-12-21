@@ -6,10 +6,9 @@ import { Badge, Button, Input, Label, Select, SelectContent, SelectEmpty, Select
 import { Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
-import { RoleGate } from "@/components/role-gate";
+import { Can, useCan } from "@/components/permissions-context";
 import { HelpLabel } from "@/components/help-label";
 import { fmtMoney } from "@/lib/format";
-import { canEditModule, type Role } from "@/lib/permissions";
 import { AssignMechanicForm, RepairActions, RepairItemsForm } from "./workshop-forms";
 import { ReturnExitDialog } from "@/components/vehicle-exit-dialogs";
 import { repairOrderNeedsConduce } from "@/lib/workshop-orders";
@@ -115,8 +114,7 @@ export function WorkshopClient({
   workshops,
   branches,
   workshopVehicles,
-  workshopFilterOptions,
-  role
+  workshopFilterOptions
 }: {
   orders: OrderRow[];
   items: ItemRow[];
@@ -126,9 +124,10 @@ export function WorkshopClient({
   branches: BranchOption[];
   workshopVehicles: WorkshopVehicleRow[];
   workshopFilterOptions: WorkshopFilterOption[];
-  role: string;
 }) {
-  const canEdit = canEditModule(role as Role, "workshop");
+  const canAssign = useCan("workshop.assign_mechanic");
+  const canItems = useCan("workshop.items");
+  const canStatus = useCan("workshop.status");
   const readonlyCell = <span className="text-xs text-muted-foreground">—</span>;
 
   const orderColumns: Column<OrderRow>[] = [
@@ -159,7 +158,7 @@ export function WorkshopClient({
       cell: (o) => o.exit_id && o.conduce_no ? (
         <div className="space-y-1">
           <Link href={`/conduces/${o.exit_id}`} className="whitespace-nowrap font-medium text-primary hover:underline">{o.conduce_no}</Link>
-          {canEdit && ["ready", "delivered", "cancelled"].includes(o.status) && o.exit_out_at ? (
+          {canStatus && ["ready", "delivered", "cancelled"].includes(o.status) && o.exit_out_at ? (
             <ReturnExitDialog
               exit={{ id: o.exit_id, conduce_no: o.conduce_no, out_at: o.exit_out_at, odometer_out: o.exit_odometer_out }}
               vehicleId={o.vehicle_id}
@@ -169,9 +168,9 @@ export function WorkshopClient({
         </div>
       ) : <Badge variant="outline">Sin conduce</Badge>
     },
-    { key: "assign", header: "Mecánico", mobileFullWidth: true, cell: (o) => canEdit ? <AssignMechanicForm orderId={o.id} mechanics={mechanics} /> : readonlyCell },
-    { key: "items", header: "Partida", mobileFullWidth: true, cell: (o) => canEdit ? <RepairItemsForm orderId={o.id} /> : readonlyCell },
-    { key: "actions", header: "Cambiar estado", mobileFullWidth: true, cell: (o) => canEdit ? <RepairActions orderId={o.id} status={o.status} /> : readonlyCell }
+    { key: "assign", header: "Mecánico", mobileFullWidth: true, cell: (o) => canAssign ? <AssignMechanicForm orderId={o.id} mechanics={mechanics} /> : readonlyCell },
+    { key: "items", header: "Partida", mobileFullWidth: true, cell: (o) => canItems ? <RepairItemsForm orderId={o.id} /> : readonlyCell },
+    { key: "actions", header: "Cambiar estado", mobileFullWidth: true, cell: (o) => canStatus ? <RepairActions orderId={o.id} status={o.status} /> : readonlyCell }
   ];
 
   const itemColumns: Column<ItemRow>[] = [
@@ -199,7 +198,7 @@ export function WorkshopClient({
           emptyTitle="Sin órdenes de reparación"
           pageSize={10}
           toolbar={
-            <RoleGate role={role} module="workshop">
+            <Can permission="workshop.create_order">
               <FormDialog
                 title="Abrir orden de reparación"
                 description="Registra una nueva orden en el taller."
@@ -224,13 +223,13 @@ export function WorkshopClient({
                   </div>
                 </div>
               </FormDialog>
-            </RoleGate>
+            </Can>
           }
         />
       </TabsContent>
 
       <TabsContent value="in-workshops" className="space-y-4">
-        <WorkshopVehiclesTab rows={workshopVehicles} workshops={workshopFilterOptions} mechanics={mechanics} role={role} />
+        <WorkshopVehiclesTab rows={workshopVehicles} workshops={workshopFilterOptions} mechanics={mechanics} canMove={canStatus} />
       </TabsContent>
 
       <TabsContent value="items" className="space-y-4">
@@ -244,7 +243,7 @@ export function WorkshopClient({
       </TabsContent>
 
       <TabsContent value="workshops" className="space-y-4">
-        <WorkshopsTab workshops={workshops} branches={branches} role={role} />
+        <WorkshopsTab workshops={workshops} branches={branches} />
       </TabsContent>
     </Tabs>
   );

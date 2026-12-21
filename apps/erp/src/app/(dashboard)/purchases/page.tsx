@@ -1,12 +1,13 @@
 import { requireActiveDealer } from "@autiva/auth";
+import { getPermissions } from "@/lib/user-permissions";
 import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { PageHeader } from "@/components/page-header";
-import { canEditModule } from "@/lib/permissions";
 import { PurchasesClient } from "./purchases-client";
 
 export default async function PurchasesPage() {
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const supabase = await createSupabaseServerClient();
 
   const [{ data: suppliers }, { data: orders }, { data: auctions }, { data: consignments }, { data: vehicles }] = await Promise.all([
@@ -66,7 +67,7 @@ export default async function PurchasesPage() {
   );
 
   // Finanzas puede no leer cajas ni bancos por RLS: se leen con el cliente de servicio, acotadas al dealer.
-  const canPay = canEditModule(session.profile.role, "finance");
+  const canPay = permissions.has("finance.consignment_settlements");
   const dealerId = session.profile.dealer_id!;
   const admin = canPay ? createSupabaseAdminClient() : null;
   const [{ data: cashBoxes }, { data: bankAccounts }] = admin

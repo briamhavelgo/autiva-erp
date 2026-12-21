@@ -17,7 +17,10 @@ const {
 vi.mock("@autiva/auth", () => ({ requireActiveDealer: requireActiveDealerMock }));
 vi.mock("@autiva/database", () => ({ createSupabaseServerClient: createSupabaseServerClientMock }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn(), useRouter: () => ({ push: routerPushMock }) }));
-vi.mock("@/lib/permissions", () => ({ canEditModule: () => true }));
+vi.mock("@/lib/user-permissions", async () => {
+  const { PERMISSION_KEYS } = await import("@/lib/permission-catalog");
+  return { getPermissions: async () => new Set<string>(PERMISSION_KEYS) };
+});
 vi.mock("@/lib/read-paginated-rows", () => ({ readPaginatedRows: readPaginatedRowsMock }));
 vi.mock("@autiva/ui/components", async () => {
   const { createElement } = await import("react");

@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Button, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@autiva/ui/components";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
-import { RoleGate } from "@/components/role-gate";
+import { Can } from "@/components/permissions-context";
 import { DgiiNcfSequences } from "@/components/dgii-ncf-sequences";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { triggerDownload } from "@/lib/templates/excel-generator";
@@ -111,14 +111,12 @@ export function Ncf606Client({
   documents,
   payments,
   reports,
-  role,
   listPeriod,
   listNotice
 }: {
   documents: SupplierTaxDocumentRow[];
   payments: SupplierTaxPaymentRow[];
   reports: SupplierTax606ReportRow[];
-  role: string;
   /** Mes (AAAA-MM) por el que se filtra la lista de facturas; vacío = las más recientes. */
   listPeriod: string;
   /** Aviso cuando la lista de recientes no muestra todas las facturas. */
@@ -213,7 +211,7 @@ export function Ncf606Client({
       className: "text-right",
       cell: (row) => row.record_status === "voided" ? "-" : (
         <div className="flex justify-end gap-2">
-          <RoleGate role={role} module="ncf">
+          <Can permission="ncf.supplier_tax_documents">
             {row.ncf.startsWith("E") ? (
               <FormDialog
                 title="Registrar estado del e-CF"
@@ -254,7 +252,7 @@ export function Ncf606Client({
                 <Input id={`void-reason-${row.id}`} name="reason" minLength={5} required />
               </div>
             </FormDialog>
-          </RoleGate>
+          </Can>
         </div>
       )
     }

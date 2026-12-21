@@ -24,7 +24,7 @@ async function removeObject(path: string) {
  * Adjunta (o reemplaza) el conduce firmado: PDF o foto, hasta 10 MB. Se valida el tipo, el tamaño
  * y la firma real del archivo. Un conduce anulado no admite evidencia.
  */
-export const uploadSignedConduceAction = withPermission("inventory", async (formData: FormData, dealerId: string, userId: string) => {
+export const uploadSignedConduceAction = withPermission("inventory.exits", async (formData: FormData, dealerId: string, userId: string) => {
   const exitId = String(formData.get("exit_id") ?? "");
   if (!z.uuid().safeParse(exitId).success) return { error: "Conduce inválido" };
   const file = formData.get("file");
@@ -79,7 +79,7 @@ export const uploadSignedConduceAction = withPermission("inventory", async (form
  * Crea el conduce de entrega de una venta facturada, con la venta, el cliente y el vehículo ya enlazados.
  * Hay uno vigente por venta; se cierra solo cuando el administrador autoriza la entrega.
  */
-export const createSaleDeliveryConduceAction = withPermission("sales", async (formData: FormData, dealerId: string) => {
+export const createSaleDeliveryConduceAction = withPermission("sales.delivery", async (formData: FormData, dealerId: string) => {
   const orderId = String(formData.get("order_id") ?? "");
   if (!z.uuid().safeParse(orderId).success) return { error: "Orden no encontrada" };
 

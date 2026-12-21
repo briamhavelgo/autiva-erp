@@ -1,9 +1,9 @@
 import { PageHeader } from "@/components/page-header";
-import { requireModuleEdit } from "@/lib/module-access";
+import { requirePermissionKey } from "@/lib/module-access";
 import { CustomerForm } from "./customer-form";
 
 export default async function NewCustomerPage() {
-  await requireModuleEdit("customers");
+  await requirePermissionKey("customers.create");
   return (
     <div className="w-full">
       <PageHeader

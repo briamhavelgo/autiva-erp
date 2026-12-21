@@ -1,7 +1,7 @@
 import { requireActiveDealer } from "@autiva/auth";
+import { getPermissions } from "@/lib/user-permissions";
 import { createSupabaseServerClient } from "@autiva/database";
 import { redirect } from "next/navigation";
-import { canEditModule } from "@/lib/permissions";
 import { PageHeader } from "@/components/page-header";
 import { readPaginatedRows } from "@/lib/read-paginated-rows";
 import { buildIr17RetentionSummary, computePurchaseItbis, computeSalesItbis, convertTaxAmountToDop } from "@/lib/it1";
@@ -37,9 +37,10 @@ type Ir17Values = {
 
 export default async function DeclaracionesPage({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const dealerId = session.dealer?.id;
   if (!dealerId) redirect("/setup");
-  if (!canEditModule(session.profile.role, "ncf")) redirect("/unauthorized");
+  if (!permissions.has("ncf.dgii_reports")) redirect("/unauthorized");
 
   const { period: rawPeriod } = await searchParams;
   const now = new Date().toISOString().slice(0, 7).replace("-", "");

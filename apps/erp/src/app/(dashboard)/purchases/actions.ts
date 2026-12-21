@@ -24,7 +24,7 @@ function toNull(v: string | undefined): string | null {
 
 const purchaseOrderSupportType = z.enum(["dealer_invoice", "purchase_agreement", "other"]);
 
-export const uploadPurchaseOrderSupportAction = withPermission("purchases", async (formData, dealerId, userId): Promise<ActionResult> => {
+export const uploadPurchaseOrderSupportAction = withPermission("purchases.supports", async (formData, dealerId, userId): Promise<ActionResult> => {
   const purchaseOrderId = String(formData.get("purchase_order_id") ?? "");
   const supportType = purchaseOrderSupportType.safeParse(formData.get("support_type"));
   const reference = String(formData.get("reference") ?? "").trim();
@@ -76,7 +76,7 @@ export const uploadPurchaseOrderSupportAction = withPermission("purchases", asyn
   return { success: "Soporte agregado a la orden" };
 });
 
-export const voidPurchaseOrderSupportAction = withPermission("purchases", async (formData, dealerId, userId): Promise<ActionResult> => {
+export const voidPurchaseOrderSupportAction = withPermission("purchases.supports", async (formData, dealerId, userId): Promise<ActionResult> => {
   const id = String(formData.get("support_document_id") ?? "");
   const reason = String(formData.get("reason") ?? "").trim();
   if (!z.string().uuid().safeParse(id).success) return { error: "Soporte no encontrado" };
@@ -102,7 +102,7 @@ export const voidPurchaseOrderSupportAction = withPermission("purchases", async 
   return { success: "Soporte anulado; el archivo se conserva" };
 });
 
-export const createPurchaseOrderSupportDownloadUrlAction: (previousState: ActionResult, formData: FormData) => Promise<ActionResult> = withPermission("purchases", async (formData, dealerId): Promise<ActionResult> => {
+export const createPurchaseOrderSupportDownloadUrlAction: (previousState: ActionResult, formData: FormData) => Promise<ActionResult> = withPermission("purchases.supports", async (formData, dealerId): Promise<ActionResult> => {
   const id = String(formData.get("support_document_id") ?? "");
   if (!z.string().uuid().safeParse(id).success) return { error: "Soporte no encontrado" };
 
@@ -123,7 +123,7 @@ export const createPurchaseOrderSupportDownloadUrlAction: (previousState: Action
   return { signedUrl: data.signedUrl };
 });
 
-export const createSupplierAction = withPermission("purchases", async (formData, dealerId) => {
+export const createSupplierAction = withPermission("purchases.suppliers", async (formData, dealerId) => {
   const name = String(formData.get("name") ?? "");
   if (name.trim().length < 2) return { error: "Nombre requerido" };
   const isForeign = formData.get("is_foreign") === "on";
@@ -152,7 +152,7 @@ export const createSupplierAction = withPermission("purchases", async (formData,
   return { success: "Proveedor creado" };
 });
 
-export const updateSupplierAction = withPermission("purchases", async (formData, dealerId) => {
+export const updateSupplierAction = withPermission("purchases.suppliers", async (formData, dealerId) => {
   const supplierId = String(formData.get("supplier_id") ?? "");
   if (!supplierId) return { error: "Proveedor no encontrado" };
   const name = String(formData.get("name") ?? "");
@@ -184,7 +184,7 @@ export const updateSupplierAction = withPermission("purchases", async (formData,
   return { success: "Proveedor actualizado" };
 });
 
-export const createPurchaseOrderAction = withPermission("purchases", async (formData, dealerId) => {
+export const createPurchaseOrderAction = withPermission("purchases.create_order", async (formData, dealerId) => {
   const supplierId = String(formData.get("supplier_id") ?? "");
   const total = Number(formData.get("total") ?? 0);
   const currency = String(formData.get("currency") ?? "USD") as Currency;
@@ -226,7 +226,7 @@ export const createPurchaseOrderAction = withPermission("purchases", async (form
   return { success: "Orden de compra creada" };
 });
 
-export const updatePurchaseOrderAction = withPermission("purchases", async (formData, dealerId) => {
+export const updatePurchaseOrderAction = withPermission("purchases.edit_order", async (formData, dealerId) => {
   const purchaseOrderId = String(formData.get("purchase_order_id") ?? "");
   const supplierId = String(formData.get("supplier_id") ?? "");
   const total = Number(formData.get("total") ?? 0);
@@ -277,7 +277,7 @@ export const updatePurchaseOrderAction = withPermission("purchases", async (form
   return { success: "Orden de compra actualizada" };
 });
 
-export const createAuctionAction = withPermission("purchases", async (formData, dealerId) => {
+export const createAuctionAction = withPermission("purchases.auctions", async (formData, dealerId) => {
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase
     .from("auctions")
@@ -299,7 +299,7 @@ export const createAuctionAction = withPermission("purchases", async (formData, 
   return { success: "Subasta registrada" };
 });
 
-export const updateAuctionStatusAction = withPermission("purchases", async (formData, dealerId) => {
+export const updateAuctionStatusAction = withPermission("purchases.auctions", async (formData, dealerId) => {
   const auctionId = String(formData.get("auction_id") ?? "");
   const status = String(formData.get("status") ?? "");
   if (!auctionId) return { error: "Subasta no encontrada" };
@@ -323,7 +323,7 @@ function todayInDealerZone(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santo_Domingo" }).format(new Date());
 }
 
-export const createConsignmentAction = withPermission("purchases", async (formData, dealerId) => {
+export const createConsignmentAction = withPermission("purchases.consignments", async (formData, dealerId) => {
   const vehicleId = String(formData.get("vehicle_id") ?? "");
   if (!vehicleId) return { error: "Selecciona el vehículo" };
   const parsed = parseConsignmentTerms(formData, todayInDealerZone());
@@ -350,7 +350,7 @@ export const createConsignmentAction = withPermission("purchases", async (formDa
   return { success: "Consignación registrada" };
 });
 
-export const updateConsignmentTermsAction = withPermission("purchases", async (formData, dealerId) => {
+export const updateConsignmentTermsAction = withPermission("purchases.consignments", async (formData, dealerId) => {
   const consignmentId = String(formData.get("consignment_id") ?? "");
   if (!consignmentId) return { error: "Consignación no encontrada" };
   const parsed = parseConsignmentTerms(formData, todayInDealerZone());
@@ -383,7 +383,7 @@ export const updateConsignmentTermsAction = withPermission("purchases", async (f
 
 // Calcula y guarda la liquidación al propietario de una unidad consignada ya vendida.
 // El cálculo vive en el RPC (precio de la orden − comisión de la consignación); es idempotente.
-export const createConsignmentSettlementAction = withPermission("finance", async (formData, dealerId, userId) => {
+export const createConsignmentSettlementAction = withPermission("finance.consignment_settlements", async (formData, dealerId, userId) => {
   const consignmentId = String(formData.get("consignment_id") ?? "");
   if (!consignmentId) return { error: "Consignación no encontrada" };
 
@@ -424,7 +424,7 @@ export const createConsignmentSettlementAction = withPermission("finance", async
 });
 
 // Registra un pago (parcial o total) al propietario desde una caja abierta o una cuenta bancaria.
-export const payConsignmentSettlementAction = withPermission("finance", async (formData, dealerId, userId) => {
+export const payConsignmentSettlementAction = withPermission("finance.consignment_settlements", async (formData, dealerId, userId) => {
   const parsed = parseSettlementPayment(formData, todayInDealerZone());
   if (!parsed.ok) return { error: parsed.error };
   const p = parsed.payment;
@@ -452,7 +452,7 @@ export const payConsignmentSettlementAction = withPermission("finance", async (f
 });
 
 // Anula un pago: reversa su movimiento de caja/banco y reabre la liquidación si estaba pagada.
-export const voidConsignmentSettlementPaymentAction = withPermission("finance", async (formData, dealerId, userId) => {
+export const voidConsignmentSettlementPaymentAction = withPermission("finance.consignment_settlements", async (formData, dealerId, userId) => {
   const paymentId = String(formData.get("payment_id") ?? "");
   const reason = String(formData.get("reason") ?? "").trim();
   const reversalCashBoxId = String(formData.get("reversal_cash_box_id") ?? "").trim() || null;
@@ -476,7 +476,7 @@ export const voidConsignmentSettlementPaymentAction = withPermission("finance", 
 });
 
 // Anula una liquidación sin pagos activos (p. ej. se calculó con datos erróneos).
-export const voidConsignmentSettlementAction = withPermission("finance", async (formData, dealerId, userId) => {
+export const voidConsignmentSettlementAction = withPermission("finance.consignment_settlements", async (formData, dealerId, userId) => {
   const settlementId = String(formData.get("settlement_id") ?? "");
   const reason = String(formData.get("reason") ?? "").trim();
   if (!settlementId) return { error: "Liquidación no encontrada" };
@@ -496,7 +496,7 @@ export const voidConsignmentSettlementAction = withPermission("finance", async (
   return { success: "Liquidación anulada" };
 });
 
-export const updateConsignmentStatusAction = withPermission("purchases", async (formData, dealerId) => {
+export const updateConsignmentStatusAction = withPermission("purchases.consignments", async (formData, dealerId) => {
   const consignmentId = String(formData.get("consignment_id") ?? "");
   const status = String(formData.get("status") ?? "");
   if (!consignmentId) return { error: "Consignación no encontrada" };

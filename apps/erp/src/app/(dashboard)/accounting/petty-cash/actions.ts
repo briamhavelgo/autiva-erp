@@ -19,7 +19,7 @@ function optionalPositiveAmount(formData: FormData, field: string): number | nul
   return Number.isFinite(num) ? num : NaN;
 }
 
-export const configurePettyCashBoxAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const configurePettyCashBoxAction = withPermission("finance.petty_cash", async (formData: FormData, dealerId: string, userId: string) => {
   const cashBoxId = String(formData.get("cash_box_id") ?? "").trim();
   const custodianId = String(formData.get("custodian_profile_id") ?? "").trim();
   const supervisorId = optionalUuid(formData, "supervisor_profile_id");
@@ -58,7 +58,7 @@ export const configurePettyCashBoxAction = withPermission("finance", async (form
   return { success: "Caja chica configurada" };
 });
 
-export const createPettyCashDisbursementAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const createPettyCashDisbursementAction = withPermission("finance.petty_cash", async (formData: FormData, dealerId: string, userId: string) => {
   const submissionId = String(formData.get("submission_id") ?? "").trim();
   const boxId = String(formData.get("petty_cash_box_id") ?? "").trim();
   const amount = Number(formData.get("amount") ?? 0);
@@ -103,7 +103,7 @@ export const createPettyCashDisbursementAction = withPermission("finance", async
   return { success: "Vale de caja chica registrado" };
 });
 
-export const returnPettyCashSurplusAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const returnPettyCashSurplusAction = withPermission("finance.petty_cash", async (formData: FormData, dealerId: string, userId: string) => {
   const disbursementId = String(formData.get("disbursement_id") ?? "").trim();
   const returnAmount = Number(formData.get("return_amount") ?? 0);
   if (!UUID_RE.test(disbursementId)) return { error: "Vale inválido" };
@@ -123,7 +123,7 @@ export const returnPettyCashSurplusAction = withPermission("finance", async (for
   return { success: "Sobrante devuelto a caja chica" };
 });
 
-export const formalizePettyCashDisbursementAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const formalizePettyCashDisbursementAction = withPermission("finance.petty_cash", async (formData: FormData, dealerId: string, userId: string) => {
   const disbursementId = String(formData.get("disbursement_id") ?? "").trim();
   const kind = String(formData.get("kind") ?? "").trim();
   const conceptId = optionalUuid(formData, "concept_id");
@@ -156,7 +156,7 @@ export const formalizePettyCashDisbursementAction = withPermission("finance", as
   return { success: "Vale formalizado y contabilizado" };
 });
 
-export const requestPettyCashReplenishmentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const requestPettyCashReplenishmentAction = withPermission("finance.petty_cash", async (formData: FormData, dealerId: string, userId: string) => {
   const boxId = String(formData.get("petty_cash_box_id") ?? "").trim();
   if (!UUID_RE.test(boxId)) return { error: "Caja chica inválida" };
 
@@ -172,7 +172,7 @@ export const requestPettyCashReplenishmentAction = withPermission("finance", asy
   return { success: "Solicitud de reposición enviada" };
 });
 
-export const decidePettyCashReplenishmentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const decidePettyCashReplenishmentAction = withPermission("finance.petty_cash", async (formData: FormData, dealerId: string, userId: string) => {
   const replenishmentId = String(formData.get("replenishment_id") ?? "").trim();
   const decision = String(formData.get("decision") ?? "").trim();
   const reason = String(formData.get("reason") ?? "").trim() || null;
@@ -193,7 +193,7 @@ export const decidePettyCashReplenishmentAction = withPermission("finance", asyn
   return { success: decision === "approved" ? "Reposición aprobada" : "Reposición rechazada" };
 });
 
-export const payPettyCashReplenishmentAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const payPettyCashReplenishmentAction = withPermission("finance.petty_cash", async (formData: FormData, dealerId: string, userId: string) => {
   const replenishmentId = String(formData.get("replenishment_id") ?? "").trim();
   const bankAccountId = String(formData.get("bank_account_id") ?? "").trim();
   const reference = String(formData.get("payment_reference") ?? "").trim() || null;

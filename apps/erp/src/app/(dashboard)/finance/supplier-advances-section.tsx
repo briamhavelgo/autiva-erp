@@ -5,7 +5,7 @@ import { Button, Input, Label } from "@autiva/ui/components";
 import { Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
-import { RoleGate } from "@/components/role-gate";
+import { Can } from "@/components/permissions-context";
 import { StatusBadge } from "@/components/status-badge";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import {
@@ -258,12 +258,12 @@ const advanceColumns = (role: string, payables: AdvancePayableOption[], today: s
     cell: (a) => a.status === "voided" ? (
       <span className="text-xs text-muted-foreground" title={a.void_reason ?? undefined}>Anulado</span>
     ) : (
-      <RoleGate role={role} module="finance">
+      <Can permission="finance.supplier_payments">
         <div className="flex flex-wrap items-center gap-1">
           {a.available > 0 ? <ApplyAdvanceDialog key={`${a.id}:${a.applied}`} advance={a} payables={payables} today={today} /> : null}
           {a.applied === 0 ? <VoidAdvanceDialog advanceId={a.id} /> : null}
         </div>
-      </RoleGate>
+      </Can>
     )
   }
 ];
@@ -301,9 +301,9 @@ export function SupplierAdvancesSection({
         emptyTitle="Sin anticipos a proveedores"
         pageSize={10}
         toolbar={
-          <RoleGate role={role} module="finance">
+          <Can permission="finance.supplier_payments">
             <NewAdvanceDialog advanceId={newAdvanceId} suppliers={suppliers} cashBoxes={cashBoxes} bankAccounts={bankAccounts} today={today} />
-          </RoleGate>
+          </Can>
         }
       />
     </section>

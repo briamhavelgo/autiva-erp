@@ -1,8 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { getPermissions } from "@/lib/user-permissions";
+import { viewKeyOf } from "@/lib/permission-catalog";
 import { getSession } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
-import { canViewModule } from "@/lib/permissions";
 import { fetchConducesReport, toConducesCsv } from "@/lib/conduces-reports";
 import { fetchDealerReservationsReport, fetchReferralsReport, toDealerReservationsCsv, toReferralsCsv } from "@/lib/alliance-reports";
 import { fetchPayablesAgingReport, fetchPayablesStatementReport, toPayablesAgingCsv, toPayablesStatementCsv } from "@/lib/payables-reports";
@@ -41,10 +42,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const report = segment as OperationalReport;
   const config = OPERATIONAL_REPORTS[report];
   const session = await getSession();
+  const permissions = await getPermissions();
   if (!session || !session.dealer || session.dealer.status === "suspended" || !session.profile.is_active) {
     return NextResponse.json({ error: "Sesión no válida." }, { status: 401, headers: { "Cache-Control": "private, no-store" } });
   }
-  if (!canViewModule(session.profile.role, config.module)) {
+  if (!permissions.has(viewKeyOf(config.module))) {
     return NextResponse.json({ error: "No tienes permiso para exportar este reporte." }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }
 

@@ -28,7 +28,7 @@ function toNull(v: string | null | undefined): string | null {
   return v && v.trim() ? v.trim() : null;
 }
 
-export const createCustomerAction = withPermission("customers", async (formData: FormData, dealerId: string) => {
+export const createCustomerAction = withPermission("customers.create", async (formData: FormData, dealerId: string) => {
   const parsed = customerSchema.safeParse({
     full_name: formData.get("full_name"),
     is_company: formData.get("is_company") === "on",
@@ -95,7 +95,7 @@ async function parseCustomerForm(formData: FormData) {
   });
 }
 
-export const updateCustomerAction = withPermission("customers", async (formData: FormData, dealerId: string) => {
+export const updateCustomerAction = withPermission("customers.edit", async (formData: FormData, dealerId: string) => {
   const customerId = String(formData.get("customer_id") ?? "");
   if (!customerId) return { error: "Cliente requerido" };
   const parsed = await parseCustomerForm(formData);
@@ -122,7 +122,7 @@ export const updateCustomerAction = withPermission("customers", async (formData:
   }
 });
 
-export const deleteCustomerAction = withPermission("customers", async (formData: FormData, dealerId: string) => {
+export const deleteCustomerAction = withPermission("customers.delete", async (formData: FormData, dealerId: string) => {
   const customerId = String(formData.get("customer_id") ?? "");
   if (!customerId) return { error: "Cliente requerido" };
   const supabase = await createSupabaseServerClient();
@@ -183,7 +183,7 @@ export async function findCustomerByCedula(cedula: string) {
   return data;
 }
 
-export const verifyCustomerDocumentsAction = withPermission("customers", async (formData: FormData, dealerId: string) => {
+export const verifyCustomerDocumentsAction = withPermission("customers.verify_documents", async (formData: FormData, dealerId: string) => {
   const customerId = String(formData.get("customer_id") ?? "");
   if (!customerId) return { error: "Cliente requerido" };
 
@@ -201,7 +201,7 @@ export const verifyCustomerDocumentsAction = withPermission("customers", async (
   return { success: "Documentos validados" };
 });
 
-export const updateCustomerSatisfactionAction = withPermission("customers", async (formData: FormData, dealerId: string) => {
+export const updateCustomerSatisfactionAction = withPermission("customers.edit", async (formData: FormData, dealerId: string) => {
   const customerId = String(formData.get("customer_id") ?? "");
   const rating = Number(formData.get("rating") ?? 0);
   const feedback = String(formData.get("feedback") ?? "").trim();
@@ -232,7 +232,7 @@ export const updateCustomerSatisfactionAction = withPermission("customers", asyn
   return { success: "Encuesta y garantía post-venta registradas" };
 });
 
-export const importCustomersAction = withPermission("customers", async (formData: FormData, dealerId: string) => {
+export const importCustomersAction = withPermission("customers.import", async (formData: FormData, dealerId: string) => {
   const rawPayload = formData.get("payload");
   if (!rawPayload) return { error: "No se proporcionaron datos de importación." };
 

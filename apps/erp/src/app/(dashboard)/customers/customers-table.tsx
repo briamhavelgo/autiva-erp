@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { StatusBadge } from "@/components/status-badge";
-import { RoleGate } from "@/components/role-gate";
+import { Can } from "@/components/permissions-context";
 import { ExportDropdown } from "@/components/templates/export-dropdown";
 import { ImportWizardDialog } from "@/components/templates/import-wizard-dialog";
 import { formatCedula, formatPhone, formatRnc } from "@/lib/format";
@@ -87,7 +87,7 @@ const columns: Column<CustomerRow>[] = [
   }
 ];
 
-export function CustomersTable({ data, role }: { data: CustomerRow[]; role: string }) {
+export function CustomersTable({ data }: { data: CustomerRow[] }) {
   return (
     <DataTable
       data={data}
@@ -100,18 +100,20 @@ export function CustomersTable({ data, role }: { data: CustomerRow[]; role: stri
       toolbar={
         <div className="flex flex-wrap items-center justify-end gap-2">
           <ExportDropdown type="customers" data={data as never} />
-          <RoleGate role={role} module="customers">
+          <Can permission="customers.import">
             <ImportWizardDialog
               type="customers"
               importAction={async (fd) => importCustomersAction(undefined as never, fd)}
             />
+          </Can>
+          <Can permission="customers.create">
             <Button asChild>
               <Link href="/customers/new">
                 <Plus />
                 Nuevo cliente
               </Link>
             </Button>
-          </RoleGate>
+          </Can>
         </div>
       }
     />

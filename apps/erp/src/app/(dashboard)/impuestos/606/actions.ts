@@ -83,7 +83,7 @@ const documentSchema = z.object({
   ecf_track_id: z.string().trim().max(200)
 });
 
-export const createSupplierTaxDocumentAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
+export const createSupplierTaxDocumentAction = withPermission("ncf.supplier_tax_documents", async (formData, dealerId, userId): Promise<ActionResult> => {
   const ncf = ncfValue(formText(formData, "ncf"));
   const modifiedNcf = ncfValue(formText(formData, "modified_ncf"));
   const rawType = formText(formData, "supplier_document_type");
@@ -317,7 +317,7 @@ export const createSupplierTaxDocumentAction = withPermission("ncf", async (form
   return { success: expense ? "Factura de gasto registrada" : "Factura de proveedor registrada" };
 });
 
-export const voidSupplierTaxDocumentAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
+export const voidSupplierTaxDocumentAction = withPermission("ncf.supplier_tax_documents", async (formData, dealerId, userId): Promise<ActionResult> => {
   const id = formText(formData, "document_id");
   const reason = formText(formData, "reason");
   if (!z.string().uuid().safeParse(id).success || reason.length < 5) return { error: "Indica una razón de anulación de al menos 5 caracteres" };
@@ -336,7 +336,7 @@ export const voidSupplierTaxDocumentAction = withPermission("ncf", async (formDa
 
 const ecfStatusSchema = z.enum(["pending_review", "accepted", "rejected"]);
 
-export const updateSupplierEcfStatusAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
+export const updateSupplierEcfStatusAction = withPermission("ncf.supplier_tax_documents", async (formData, dealerId, userId): Promise<ActionResult> => {
   const id = formText(formData, "document_id");
   const status = ecfStatusSchema.safeParse(formText(formData, "ecf_status"));
   const trackId = formText(formData, "ecf_track_id");
@@ -370,7 +370,7 @@ export const updateSupplierEcfStatusAction = withPermission("ncf", async (formDa
   return { success: "Estado del e-CF registrado manualmente" };
 });
 
-export const voidSupplierTaxPaymentAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
+export const voidSupplierTaxPaymentAction = withPermission("ncf.supplier_tax_documents", async (formData, dealerId, userId): Promise<ActionResult> => {
   const id = formText(formData, "payment_id");
   const reason = formText(formData, "reason");
   if (!z.string().uuid().safeParse(id).success || reason.length < 5) return { error: "Indica una razón de anulación de al menos 5 caracteres" };
@@ -406,7 +406,7 @@ export const voidSupplierTaxPaymentAction = withPermission("ncf", async (formDat
   return { success: "Pago anulado; se conserva para auditoría" };
 });
 
-export const recordSupplierTax606ReportAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
+export const recordSupplierTax606ReportAction = withPermission("ncf.supplier_tax_documents", async (formData, dealerId, userId): Promise<ActionResult> => {
   const reportId = formText(formData, "report_id");
   const prevalidationStatus = formText(formData, "prevalidation_status");
   const submissionStatus = formText(formData, "submission_status");

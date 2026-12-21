@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { requireActiveDealer } from "@autiva/auth";
@@ -16,12 +17,12 @@ import { VehicleProfitabilityCard } from "./vehicle-profitability-card";
 import { VehicleTrackingCard } from "./vehicle-tracking-card";
 import { VehicleCostComponentsCard } from "./cost-components-card";
 import { costComponentDocumentProps, loadVehicleCostDocumentNcfs } from "./vehicle-cost-document-access";
-import { canEditModule, canViewModule } from "@/lib/permissions";
 
 export default async function VehicleDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "inventory")) notFound();
+  const permissions = await getPermissions();
+  if (!permissions.has("inventory.view")) notFound();
   const supabase = await createSupabaseServerClient();
   const admin = createSupabaseAdminClient();
   const dealerId = session.profile.dealer_id!;
@@ -29,7 +30,7 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
   const { data: vehicle } = await admin.from("vehicles").select("*").eq("id", id).eq("dealer_id", dealerId).maybeSingle();
   if (!vehicle) notFound();
 
-  const canValidateFinance = canEditModule(session.profile.role, "finance");
+  const canValidateFinance = permissions.has("finance.profitability");
 
   const [{ data: costs }, { data: exits }, { data: supplier }, { data: tracking }, { data: branches }, { data: originTradeIn }, { data: costComponents }, { data: openCashBoxes }, { data: activeBankAccounts }, { data: costTypes }, { data: workshops }] = await Promise.all([
     admin.from("vehicle_costs").select("*").eq("dealer_id", dealerId).eq("vehicle_id", id).order("date", { ascending: false }),
@@ -285,7 +286,6 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
         <div className="lg:col-span-2 space-y-6">
           <VehicleTrackingCard
             vehicleId={vehicle.id}
-            role={session.profile.role}
             source={vehicle.source}
             events={trackingEvents}
             branches={branches ?? []}
@@ -428,7 +428,7 @@ export default async function VehicleDetailPage({ params }: { params: Promise<{ 
           <CardTitle>Conduces de salida</CardTitle>
         </CardHeader>
         <CardContent>
-          <ExitsTable exits={exitRows} vehicleId={vehicle.id} canVoid={["owner", "admin", "manager"].includes(session.profile.role)} />
+          <ExitsTable exits={exitRows} vehicleId={vehicle.id} canVoid={permissions.has("inventory.void_exit")} />
         </CardContent>
       </Card>
     </div>

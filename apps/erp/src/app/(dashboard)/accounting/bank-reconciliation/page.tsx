@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
@@ -10,7 +11,6 @@ import { hasExceededRowLimit } from "@/lib/bank-reconciliation-pagination";
 import { classifyBankReconciliation } from "@/lib/bank-reconciliation-classification";
 import { loadBankReconciliationData } from "@/lib/bank-reconciliation-data";
 import { buildBankReconciliationSummary } from "@/lib/bank-reconciliation-summary";
-import { canEditModule, canViewModule } from "@/lib/permissions";
 import { BankReconciliationClient } from "./bank-reconciliation-client";
 
 const PAGE_SIZE = 25;
@@ -42,8 +42,9 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
   const matchByReference = params.ref === "1";
   const amountToleranceCents = Math.max(0, Math.round((Number(params.amount_tol ?? "0") || 0) * 100));
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) notFound();
-  const canEdit = canEditModule(session.profile.role, "finance");
+  const permissions = await getPermissions();
+  if (!permissions.has("finance.view")) notFound();
+  const canEdit = permissions.has("finance.bank_reconciliation");
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
   const [{ data: accounts }, { data: concepts }] = await Promise.all([

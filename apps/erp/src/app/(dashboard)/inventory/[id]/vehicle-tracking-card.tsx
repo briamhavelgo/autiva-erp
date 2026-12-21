@@ -24,7 +24,7 @@ import { recordVehicleTrackingStageAction } from "../actions";
 import { useToastAction } from "@/lib/use-toast-action";
 import { fmtDate, fmtMoneyDecimal } from "@/lib/format";
 import { HelpLabel } from "@/components/help-label";
-import { RoleGate } from "@/components/role-gate";
+import { Can } from "@/components/permissions-context";
 import { nextTrackingStage, stagesForSource, VEHICLE_TRACKING_LABELS } from "@/lib/vehicle-tracking";
 
 export interface TrackingEvent {
@@ -37,14 +37,12 @@ export interface TrackingEvent {
 
 export function VehicleTrackingCard({
   vehicleId,
-  role,
   source,
   events,
   branches,
   defaults
 }: {
   vehicleId: string;
-  role: string;
   source: string;
   events: TrackingEvent[];
   branches: { id: string; name: string; is_main: boolean }[];
@@ -81,7 +79,7 @@ export function VehicleTrackingCard({
             {doneCount} de {stages.length} etapas registradas
           </p>
         </div>
-        <RoleGate role={role} module="inventory">
+        <Can permission="inventory.tracking">
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
               <Button size="sm" onClick={() => setStage(next ?? "ready_for_sale")}>
@@ -209,7 +207,7 @@ export function VehicleTrackingCard({
               </form>
             </DialogContent>
           </Dialog>
-        </RoleGate>
+        </Can>
       </div>
 
       <ol className="space-y-4">

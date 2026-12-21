@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
@@ -13,12 +14,12 @@ import {
   parseAccountingStatement,
   parseAccountingStructure
 } from "@/lib/accounting-reports";
-import { canViewModule } from "@/lib/permissions";
 
 export default async function AccountingReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const filters = await searchParams;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) notFound();
+  const permissions = await getPermissions();
+  if (!permissions.has("accounting.view")) notFound();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
   const cashAccountIds = await fetchCashAccountIds(supabase, dealerId);

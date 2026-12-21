@@ -1,11 +1,12 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { fmtDate, fmtMoney, formatCedula, formatPhone } from "@/lib/format";
-import { canEditModule, canReportSuspicion, canViewModule } from "@/lib/permissions";
+import { canReportSuspicion } from "@/lib/permissions";
 import { todayInSantoDomingo } from "@/lib/kyc";
 import { CLAIM_CATEGORY_LABELS, CLAIM_STATUS_LABELS, CLAIM_STATUS_VARIANTS } from "@/lib/claims";
 import { StatusBadge } from "@/components/status-badge";
@@ -35,6 +36,7 @@ interface CustomerOrderRecord {
 export default async function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const supabase = await createSupabaseServerClient();
 
   const { data: customer } = await supabase.from("customers").select("*").eq("id", id).maybeSingle();
@@ -112,8 +114,8 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
     }
   }
 
-  const canViewClaims = canViewModule(session.profile.role, "claims");
-  const canEditClaims = canEditModule(session.profile.role, "claims");
+  const canViewClaims = permissions.has("claims.view");
+  const canEditClaims = permissions.has("claims.create");
   const { data: claims } = canViewClaims
     ? await supabase
         .from("post_sale_claims")

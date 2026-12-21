@@ -10,7 +10,12 @@ const { requireActiveDealerMock, createSupabaseServerClientMock, canViewModuleMo
 
 vi.mock("@autiva/auth", () => ({ requireActiveDealer: requireActiveDealerMock }));
 vi.mock("@autiva/database", () => ({ createSupabaseServerClient: createSupabaseServerClientMock }));
-vi.mock("@/lib/permissions", () => ({ canViewModule: canViewModuleMock, canEditModule: canEditModuleMock }));
+vi.mock("@/lib/user-permissions", () => ({
+  getPermissions: async () => new Set<string>([
+    ...(canViewModuleMock() ? ["accounting.view"] : []),
+    ...(canEditModuleMock() ? ["accounting.event_recovery"] : [])
+  ])
+}));
 vi.mock("@/lib/journal-query", () => ({ fetchJournalEntriesForSources: fetchJournalEntriesMock, accountingFailureMessage: (reason: string) => `Motivo seguro: ${reason}` }));
 vi.mock("@/lib/format", () => ({ fmtDate: (date: string) => date, fmtMoneyDecimal: (amount: number, currency: string) => `${currency} ${amount}` }));
 vi.mock("next/link", () => ({ default: (props: Record<string, unknown>) => <a {...props} /> }));

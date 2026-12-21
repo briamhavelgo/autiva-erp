@@ -1,6 +1,6 @@
 import { requireActiveDealer } from "@autiva/auth";
+import { getPermissions } from "@/lib/user-permissions";
 import { createSupabaseServerClient } from "@autiva/database";
-import { canViewModule } from "@/lib/permissions";
 import {
   BANK_DOCUMENT_KIND_LABELS,
   BANK_DOCUMENT_STATUS_LABELS,
@@ -28,7 +28,8 @@ function pick<T extends string>(value: string | null, allowed: Record<T, string>
 
 export async function GET(request: Request) {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) return privateResponse("No autorizado", { status: 403 });
+  const permissions = await getPermissions();
+  if (!permissions.has("finance.view")) return privateResponse("No autorizado", { status: 403 });
 
   const params = new URL(request.url).searchParams;
   const rawKind = params.get("kind");

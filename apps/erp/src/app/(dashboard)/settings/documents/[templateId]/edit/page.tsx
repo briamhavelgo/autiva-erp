@@ -1,10 +1,10 @@
 import { notFound, redirect } from "next/navigation";
+import { getPermissions } from "@/lib/user-permissions";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { PageHeader } from "@/components/page-header";
 import { extractDocxText } from "@/lib/document-template-studio";
-import { canEditModule, canViewModule } from "@/lib/permissions";
 import { TemplateWordEditor, type EditorTemplateVersionMeta } from "../../template-word-editor";
 
 function isEditableFile(fileName: string, mime: string | null): boolean {
@@ -24,7 +24,8 @@ export default async function EditDocumentTemplatePage({
   searchParams: Promise<{ versionId?: string }>;
 }) {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "settings")) redirect("/");
+  const permissions = await getPermissions();
+  if (!permissions.has("settings.view")) redirect("/");
   const dealerId = session.profile.dealer_id;
   if (!dealerId) redirect("/");
 
@@ -57,7 +58,7 @@ export default async function EditDocumentTemplatePage({
       redirect(`/settings/documents/${existingOverride.id}/edit`);
     }
   }
-  const canEdit = canEditModule(session.profile.role, "settings");
+  const canEdit = permissions.has("settings.document_templates");
 
   const { data: rawVersions } = await supabase
     .from("document_template_versions")

@@ -41,7 +41,7 @@ async function actorRole(userId: string): Promise<string | null> {
   return data?.is_active ? data.role : null;
 }
 
-export const saveAccountingProfileAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const saveAccountingProfileAction = withPermission("accounting.profile", async (formData: FormData, dealerId: string, userId: string) => {
   const parsed = profileSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Completa la configuración contable." };
   const role = await actorRole(userId);
@@ -90,7 +90,7 @@ export const saveAccountingProfileAction = withPermission("finance", async (form
   return { success: "Configuración contable guardada como borrador. Falta activarla." };
 });
 
-export const activateAccountingProfileAction = withPermission("finance", async (formData: FormData, _dealerId: string) => {
+export const activateAccountingProfileAction = withPermission("accounting.profile", async (formData: FormData, _dealerId: string) => {
   const parsed = activationSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Completa la aprobación." };
   if (parsed.data.effective_from > new Date().toISOString().slice(0, 10)) {
@@ -120,7 +120,7 @@ export const activateAccountingProfileAction = withPermission("finance", async (
   return { success: "Perfil contable activo. La contabilidad del dealer queda habilitada." };
 });
 
-export const saveYearCloseResultAccountAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const saveYearCloseResultAccountAction = withPermission("accounting.year_close", async (formData: FormData, dealerId: string, userId: string) => {
   const accountValue = String(formData.get("account_id") ?? "unset");
   const accountId = accountValue === "unset" ? null : z.string().uuid().safeParse(accountValue);
   if (accountId && !accountId.success) return { error: "Cuenta de resultado inválida." };

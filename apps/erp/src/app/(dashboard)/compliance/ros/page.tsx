@@ -21,7 +21,7 @@ import {
 import { loadSuspiciousCases } from "@/lib/suspicious-cases-data";
 import { holidayDates, missingHolidayYears } from "@/lib/holidays";
 import { loadHolidayRows } from "@/lib/holidays-data";
-import { canViewModule } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import { CaseActions } from "./case-actions";
 
 const MONTH_NAMES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -145,7 +145,7 @@ export default async function SuspiciousCasesPage({ searchParams }: { searchPara
   const stats = monthlyStats(cases, month, holidays);
   // Sin feriados cargados para el año de un plazo, solo se descuentan sábados y domingos: se avisa para que no pase inadvertido.
   const missingYears = missingHolidayYears(holidays, [Number(today.slice(0, 4)), ...(stats.deadline ? [Number(stats.deadline.slice(0, 4))] : [])]);
-  const canEditHolidays = canViewModule(session.profile.role, "settings");
+  const canEditHolidays = (await getPermissions()).has("settings.compliance");
 
   return (
     <div className="space-y-6">

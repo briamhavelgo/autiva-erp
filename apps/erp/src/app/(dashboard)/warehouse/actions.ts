@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createSupabaseServerClient } from "@autiva/database";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
+import { getPermissions } from "@/lib/user-permissions";
 import {
   normalizeVin, partDetailsSchema, partEntrySchema, partExitError, partExitSchema, partSchema, partVinSchema,
   vinDiffers, warehouseErrorMessage, warehouseSchema
@@ -23,7 +24,7 @@ function firstIssue(error: z.ZodError): string {
 // ---------------------------------------------------------------------------------------------
 // Almacenes: solo owner, admin o gerente (lo impone RLS).
 // ---------------------------------------------------------------------------------------------
-export const createWarehouseAction = withPermission("warehouse", async (formData, dealerId): Promise<ActionResult> => {
+export const createWarehouseAction = withPermission("warehouse.manage_warehouses", async (formData, dealerId): Promise<ActionResult> => {
   const parsed = warehouseSchema.safeParse({ name: formText(formData, "name"), location: formText(formData, "location") });
   if (!parsed.success) return { error: firstIssue(parsed.error) };
 
@@ -40,7 +41,7 @@ export const createWarehouseAction = withPermission("warehouse", async (formData
   return { success: "Almacén creado" };
 });
 
-export const updateWarehouseAction = withPermission("warehouse", async (formData, dealerId): Promise<ActionResult> => {
+export const updateWarehouseAction = withPermission("warehouse.manage_warehouses", async (formData, dealerId): Promise<ActionResult> => {
   const warehouseId = formText(formData, "warehouse_id");
   if (!z.uuid().safeParse(warehouseId).success) return { error: "Almacén inválido" };
   const parsed = warehouseSchema.safeParse({ name: formText(formData, "name"), location: formText(formData, "location") });
@@ -66,7 +67,7 @@ export const updateWarehouseAction = withPermission("warehouse", async (formData
 // ---------------------------------------------------------------------------------------------
 // Piezas y movimientos: la base valida todo dentro del RPC antes de tocar la existencia.
 // ---------------------------------------------------------------------------------------------
-export const registerPartAction = withPermission("warehouse", async (formData, dealerId): Promise<ActionResult> => {
+export const registerPartAction = withPermission("warehouse.create", async (formData, dealerId): Promise<ActionResult> => {
   const kind = formText(formData, "kind");
   const parsed = partSchema.safeParse({
     warehouse_id: formText(formData, "warehouse_id"),
@@ -104,7 +105,7 @@ export const registerPartAction = withPermission("warehouse", async (formData, d
   return { success: "Pieza registrada con su entrada" };
 });
 
-export const updatePartDetailsAction = withPermission("warehouse", async (formData, dealerId): Promise<ActionResult> => {
+export const updatePartDetailsAction = withPermission("warehouse.edit", async (formData, dealerId): Promise<ActionResult> => {
   const parsed = partDetailsSchema.safeParse({
     part_id: formText(formData, "part_id"),
     name: formText(formData, "name"),
@@ -129,7 +130,7 @@ export const updatePartDetailsAction = withPermission("warehouse", async (formDa
   return { success: "Pieza actualizada" };
 });
 
-export const registerPartEntryAction = withPermission("warehouse", async (formData, dealerId): Promise<ActionResult> => {
+export const registerPartEntryAction = withPermission("warehouse.entry", async (formData, dealerId): Promise<ActionResult> => {
   const parsed = partEntrySchema.safeParse({
     part_id: formText(formData, "part_id"),
     quantity: formText(formData, "quantity") || "1",
@@ -153,7 +154,7 @@ export const registerPartEntryAction = withPermission("warehouse", async (formDa
   return { success: "Entrada registrada" };
 });
 
-export const registerPartExitAction = withPermission("warehouse", async (formData, dealerId): Promise<ActionResult> => {
+export const registerPartExitAction = withPermission("warehouse.exit", async (formData, dealerId): Promise<ActionResult> => {
   const parsed = partExitSchema.safeParse({
     part_id: formText(formData, "part_id"),
     quantity: formText(formData, "quantity") || "1",
@@ -198,7 +199,8 @@ export const registerPartExitAction = withPermission("warehouse", async (formDat
   return { success: "Salida registrada" };
 });
 
-export const reassignPartVinAction = withPermission("warehouse", async (formData, dealerId): Promise<ActionResult> => {
+/** Asignar un chasis a una pieza sin asignar lo hace quien escribe en Almacén; cambiar uno ya asignado exige `warehouse.reassign_vin`. */
+export const reassignPartVinAction = withPermission("warehouse.assign_vin", async (formData, dealerId): Promise<ActionResult> => {
   const parsed = partVinSchema.safeParse({
     part_id: formText(formData, "part_id"),
     vin: formText(formData, "vin"),
@@ -207,6 +209,10 @@ export const reassignPartVinAction = withPermission("warehouse", async (formData
   if (!parsed.success) return { error: firstIssue(parsed.error) };
 
   const supabase = await createSupabaseServerClient();
+  const { data: current } = await supabase.from("warehouse_parts").select("assigned_vin").eq("id", parsed.data.part_id).eq("dealer_id", dealerId).maybeSingle();
+  if (current?.assigned_vin && !(await getPermissions()).has("warehouse.reassign_vin")) {
+    return { error: "No tienes permiso para cambiar el chasis de una pieza ya asignada." };
+  }
   const { data: movementId, error } = await supabase.rpc("reassign_warehouse_part_vin", {
     p_part_id: parsed.data.part_id,
     p_vin: parsed.data.vin ?? "",

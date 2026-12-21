@@ -12,7 +12,7 @@ function field(formData: FormData, name: string): string {
   return typeof value === "string" ? value : "";
 }
 
-export const recordFollowupAttemptAction = withPermission("claims", async (formData, dealerId): Promise<ActionResult> => {
+export const recordFollowupAttemptAction = withPermission("claims.followup", async (formData, dealerId): Promise<ActionResult> => {
   const parsed = followupAttemptSchema.safeParse({
     followup_id: field(formData, "followup_id"),
     outcome: field(formData, "outcome"),

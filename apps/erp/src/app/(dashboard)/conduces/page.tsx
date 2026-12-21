@@ -1,9 +1,9 @@
 import { redirect } from "next/navigation";
+import { getPermissions } from "@/lib/user-permissions";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent } from "@autiva/ui/components";
-import { canEditModule, canViewModule } from "@/lib/permissions";
 import { applyExitFilters, parseExitFilters } from "@/lib/vehicle-exit-filters";
 import { vehicleExitState } from "@/lib/vehicle-exits";
 import { ConducesTable, type ConduceRow } from "./conduces-table";
@@ -11,12 +11,13 @@ import { ConducesTable, type ConduceRow } from "./conduces-table";
 export default async function ConducesPage(props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await props.searchParams;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "inventory")) redirect("/unauthorized");
+  const permissions = await getPermissions();
+  if (!permissions.has("inventory.view")) redirect("/unauthorized");
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
   const filters = parseExitFilters(params);
   const nowIso = new Date().toISOString();
-  const canEdit = canEditModule(session.profile.role, "inventory");
+  const canEdit = permissions.has("inventory.exits");
 
   // La búsqueda por vehículo se resuelve primero a ids, porque el filtro «o» no cruza tablas.
   let vehicleIds: string[] = [];

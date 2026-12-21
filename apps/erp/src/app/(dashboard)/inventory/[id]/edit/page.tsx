@@ -2,13 +2,13 @@ import { notFound } from "next/navigation";
 import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { PageHeader } from "@/components/page-header";
-import { requireModuleEdit } from "@/lib/module-access";
+import { requirePermissionKey } from "@/lib/module-access";
 import { VehicleForm } from "../../new/vehicle-form";
 import { updateVehicleAction } from "../../actions";
 
 export default async function EditVehiclePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const session = await requireModuleEdit("inventory");
+  const session = await requirePermissionKey("inventory.edit");
   const supabase = await createSupabaseServerClient();
   const admin = createSupabaseAdminClient();
   const [{ data: vehicle }, { data: suppliers }, { data: branches }] = await Promise.all([

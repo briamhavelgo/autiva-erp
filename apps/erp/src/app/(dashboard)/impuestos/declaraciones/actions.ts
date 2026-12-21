@@ -11,7 +11,7 @@ const openingBalanceSchema = z.object({
   balance: z.coerce.number().finite().nonnegative().max(999_999_999_999.99)
 });
 
-export const saveIt1OpeningBalanceAction = withPermission("ncf", async (formData, dealerId, userId) => {
+export const saveIt1OpeningBalanceAction = withPermission("ncf.it1_opening", async (formData, dealerId, userId) => {
   const parsed = openingBalanceSchema.safeParse({
     period: formData.get("period"),
     balance: formData.get("balance")

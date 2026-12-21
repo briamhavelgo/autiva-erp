@@ -1,10 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAuthMiddleware } from "@autiva/auth/middleware";
-import { canAccessPath } from "@/lib/module-access-path";
+import { canAccessPathForUser, type PermissionRpcClient } from "@/lib/module-access-path";
 
 const authMiddleware = createAuthMiddleware({
   publicPaths: ["/login", "/suspended", "/unauthorized", "/auth"],
-  canAccess: canAccessPath,
+  canAccess: (role, pathname, { supabase }) => canAccessPathForUser(role, pathname, supabase as unknown as PermissionRpcClient),
   accessDeniedPath: "/unauthorized",
 });
 

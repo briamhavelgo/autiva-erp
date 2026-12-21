@@ -32,7 +32,7 @@ function todayInSantoDomingo(): string {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
-export const updateIssuerAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+export const updateIssuerAction = withPermission("settings.issuer", async (formData: FormData, dealerId: string, userId: string) => {
   const phones = formData.getAll("phone").map((value) => String(value).replace(/\D/g, "")).filter(Boolean);
   const parsed = issuerSchema.safeParse({
     name: formData.get("name"),
@@ -99,7 +99,7 @@ export const updateIssuerAction = withPermission("settings", async (formData: Fo
 
 const MAX_CERT_BYTES = 1024 * 1024;
 
-export const updateEcfCertAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+export const updateEcfCertAction = withPermission("settings.ecf", async (formData: FormData, dealerId: string, userId: string) => {
   const supabase = await createSupabaseServerClient();
 
   const { data: dealer } = await supabase
@@ -163,7 +163,7 @@ export const updateEcfCertAction = withPermission("settings", async (formData: F
   return { success: "Configuración e-CF actualizada" };
 });
 
-export const updateEcfPolicyAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+export const updateEcfPolicyAction = withPermission("settings.ecf", async (formData: FormData, dealerId: string, userId: string) => {
   const mandatoryValue = String(formData.get("ecf_mandatory_at") ?? "").trim();
   const mandatoryAt = mandatoryValue || null;
   if (mandatoryAt && !isDateOnly(mandatoryAt)) return { error: "La fecha de obligatoriedad e-CF no es válida." };
@@ -265,7 +265,7 @@ export const updateEcfPolicyAction = withPermission("settings", async (formData:
   return { success: "Rangos y fecha de obligatoriedad e-CF actualizados" };
 });
 
-export const createEcfContingencyAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+export const createEcfContingencyAction = withPermission("settings.ecf", async (formData: FormData, dealerId: string, userId: string) => {
   const reference = String(formData.get("reference") ?? "").trim();
   const reason = String(formData.get("reason") ?? "").trim();
   const validFrom = String(formData.get("valid_from") ?? "").trim();
@@ -318,7 +318,7 @@ export const createEcfContingencyAction = withPermission("settings", async (form
   return { success: "Autorización de contingencia DGII registrada con su soporte" };
 });
 
-export const revokeEcfContingencyAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+export const revokeEcfContingencyAction = withPermission("settings.ecf", async (formData: FormData, dealerId: string, userId: string) => {
   const authorizationId = String(formData.get("authorization_id") ?? "");
   if (!z.string().uuid().safeParse(authorizationId).success) return { error: "Autorización de contingencia no válida." };
 
@@ -346,7 +346,7 @@ export const revokeEcfContingencyAction = withPermission("settings", async (form
   return { success: "Autorización de contingencia revocada" };
 });
 
-export const updateAlertSettingsAction = withPermission("settings", async (formData: FormData, dealerId: string) => {
+export const updateAlertSettingsAction = withPermission("settings.alerts", async (formData: FormData, dealerId: string) => {
   const parsed = z
     .object({
       low_stock_threshold: z.coerce.number().int().min(0).max(100),
@@ -386,7 +386,7 @@ const saleFeePolicyDraftSchema = z.object({
 const SALE_FEE_ORIGIN_CLASSES = ["imported", "local", "dealer_purchase", "excluded"] as const satisfies readonly SaleFeeOriginClass[];
 const saleFeeOriginFormValue = z.enum(["", ...SALE_FEE_ORIGIN_CLASSES]);
 
-export const createSaleFeePolicyDraftAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+export const createSaleFeePolicyDraftAction = withPermission("settings.fee_policies", async (formData: FormData, dealerId: string, userId: string) => {
   const dateValue = (name: string) => {
     const value = formData.get(name);
     return value === "" || value === null ? null : value;
@@ -468,7 +468,7 @@ const saleFeePolicyActivationSchema = z.object({
   evidence_reference: z.string().trim().min(1, "Indica la referencia del soporte").max(200)
 });
 
-export const activateSaleFeePolicyAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+export const activateSaleFeePolicyAction = withPermission("settings.fee_policies", async (formData: FormData, dealerId: string, userId: string) => {
   const parsed = saleFeePolicyActivationSchema.safeParse({
     version_id: formData.get("version_id"),
     approver_name: formData.get("approver_name"),
@@ -583,7 +583,7 @@ function financialEntityError(message: string): string {
     : message;
 }
 
-export const createFinancialEntityAction = withPermission("settings", async (formData: FormData, dealerId: string) => {
+export const createFinancialEntityAction = withPermission("settings.financial_entities", async (formData: FormData, dealerId: string) => {
   const parsed = financialEntitySchema.safeParse({
     kind: formData.get("kind"),
     name: formData.get("name"),
@@ -610,7 +610,7 @@ export const createFinancialEntityAction = withPermission("settings", async (for
   return { success: "Registro agregado" };
 });
 
-export const renameFinancialEntityAction = withPermission("settings", async (formData: FormData, dealerId: string) => {
+export const renameFinancialEntityAction = withPermission("settings.financial_entities", async (formData: FormData, dealerId: string) => {
   const id = String(formData.get("id") ?? "");
   const name = String(formData.get("name") ?? "").trim();
   const rnc = String(formData.get("rnc") ?? "").trim() || null;
@@ -630,7 +630,7 @@ export const renameFinancialEntityAction = withPermission("settings", async (for
   return { success: "Registro actualizado" };
 });
 
-export const toggleFinancialEntityAction = withPermission("settings", async (formData: FormData, dealerId: string) => {
+export const toggleFinancialEntityAction = withPermission("settings.financial_entities", async (formData: FormData, dealerId: string) => {
   const id = String(formData.get("id") ?? "");
   const isActive = String(formData.get("is_active")) === "true";
   if (!id) return { error: "Registro inválido" };
@@ -649,7 +649,7 @@ export const toggleFinancialEntityAction = withPermission("settings", async (for
   return { success: isActive ? "Registro activado" : "Registro desactivado" };
 });
 
-export const deleteFinancialEntityAction = withPermission("settings", async (formData: FormData, dealerId: string) => {
+export const deleteFinancialEntityAction = withPermission("settings.financial_entities", async (formData: FormData, dealerId: string) => {
   const id = String(formData.get("id") ?? "");
   if (!id) return { error: "Registro inválido" };
 
@@ -686,7 +686,7 @@ async function canManageSaleDocumentPolicy(dealerId: string, userId: string): Pr
   );
 }
 
-export const createSaleDocumentPolicyDraftAction = withPermission("sales", async (formData: FormData, dealerId: string, userId: string) => {
+export const createSaleDocumentPolicyDraftAction = withPermission("sales.document_policies", async (formData: FormData, dealerId: string, userId: string) => {
   if (!(await canManageSaleDocumentPolicy(dealerId, userId))) {
     return { error: "Solo gerencia activa del concesionario puede gestionar políticas documentales." };
   }
@@ -749,7 +749,7 @@ export const createSaleDocumentPolicyDraftAction = withPermission("sales", async
   return { success: `Borrador documental ${modality} v${version} guardado; no afecta las ventas.` };
 });
 
-export const activateSaleDocumentPolicyAction = withPermission("sales", async (formData: FormData, dealerId: string, userId: string) => {
+export const activateSaleDocumentPolicyAction = withPermission("sales.document_policies", async (formData: FormData, dealerId: string, userId: string) => {
   if (!(await canManageSaleDocumentPolicy(dealerId, userId))) {
     return { error: "Solo gerencia activa del concesionario puede gestionar políticas documentales." };
   }

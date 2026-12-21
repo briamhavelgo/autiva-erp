@@ -1,16 +1,17 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
-import { canEditModule, canViewModule } from "@/lib/permissions";
 import { loadYearCloseResultAccountOptions } from "@/lib/accounting-year-close-options";
 import { PeriodsClient } from "./periods-client";
 
 export default async function AccountingPeriodsPage() {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) notFound();
+  const permissions = await getPermissions();
+  if (!permissions.has("accounting.view")) notFound();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 
@@ -55,7 +56,7 @@ export default async function AccountingPeriodsPage() {
         costCenters={costCenters ?? []}
         fiscalYearStartMonth={activeProfile?.fiscal_year_start_month ?? 1}
         baseCurrency={activeProfile?.base_currency ?? "DOP"}
-        canEdit={canEditModule(session.profile.role, "finance")}
+        canEdit={permissions.has("accounting.periods")}
       />
     </div>
   );

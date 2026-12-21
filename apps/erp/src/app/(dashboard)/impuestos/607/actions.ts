@@ -42,7 +42,7 @@ async function verifyFileContent(file: File, mime: string): Promise<boolean> {
   return false;
 }
 
-export const recordSalesTax607ReportAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
+export const recordSalesTax607ReportAction = withPermission("ncf.sales_report", async (formData, dealerId, userId): Promise<ActionResult> => {
   const reportId = formText(formData, "report_id");
   const prevalidationStatus = formText(formData, "prevalidation_status");
   const submissionStatus = formText(formData, "submission_status");

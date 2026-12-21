@@ -9,7 +9,7 @@ import { QuickCreateLabel } from "@/components/quick-create-label";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { mergeCreatedNames } from "@/lib/quick-create";
 import { useToastAction } from "@/lib/use-toast-action";
-import { canEditModule } from "@/lib/permissions";
+import { useCan } from "@/components/permissions-context";
 import { isFinanceMovementSource, isPettyCashSource, pettyCashReversalMessage } from "@/lib/journal-source";
 import { EVENT_SOURCE_LABELS, EVENT_TYPE_LABELS, eventSourceLabel, retryFailedEventsLabel } from "@/lib/accounting-recovery";
 import { rolesForEventType } from "@/lib/accounting-posting";
@@ -293,7 +293,9 @@ function JournalEntryForm({
   );
 }
 
-function EntryRow({ entry, today, accounts, reasons, canEdit }: { entry: JournalEntry; today: string; accounts: AccountOption[]; reasons: string[]; canEdit: boolean }) {
+function EntryRow({ entry, today, accounts, reasons }: { entry: JournalEntry; today: string; accounts: AccountOption[]; reasons: string[] }) {
+  const canJournal = useCan("accounting.journal");
+  const canPost = useCan("accounting.post");
   const post = useToastAction(postJournalEntryAction);
   const reverse = useToastAction(reverseJournalEntryAction);
   const clone = useToastAction(cloneJournalEntryAction);
@@ -329,36 +331,36 @@ function EntryRow({ entry, today, accounts, reasons, canEdit }: { entry: Journal
           </li>
         ))}
       </ul>
-      {canEdit && entry.status === "draft" ? (
+      {(canJournal || canPost) && entry.status === "draft" ? (
         <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={() => setEditing(!editing)}>{editing ? "Cancelar edición" : "Editar"}</Button>
-          <form action={post.submit}>
+          {canJournal ? <Button type="button" size="sm" variant="outline" onClick={() => setEditing(!editing)}>{editing ? "Cancelar edición" : "Editar"}</Button> : null}
+          {canPost ? <form action={post.submit}>
             <input type="hidden" name="entry_id" value={entry.id} />
             <Button type="submit" size="sm" disabled={post.pending}>Contabilizar</Button>
-          </form>
-          <form action={remove.submit} onSubmit={(event) => {
+          </form> : null}
+          {canJournal ? <form action={remove.submit} onSubmit={(event) => {
             if (!window.confirm(`¿Eliminar el borrador #${entry.entry_no}?`)) event.preventDefault();
           }}>
             <input type="hidden" name="entry_id" value={entry.id} />
             <Button type="submit" size="sm" variant="destructive" disabled={remove.pending}>Eliminar</Button>
-          </form>
+          </form> : null}
         </div>
       ) : null}
-      {canEdit ? (
+      {canJournal ? (
         <form action={clone.submit}>
           <input type="hidden" name="entry_id" value={entry.id} />
           <Button type="submit" size="sm" variant="outline" disabled={clone.pending}>Clonar</Button>
         </form>
       ) : null}
-      {canEdit && editing && entry.status === "draft" ? <JournalEntryForm accounts={accounts} reasons={reasons} entry={entry} today={today} onCancel={() => setEditing(false)} /> : null}
-      {canEdit && entry.status === "posted" && (isFinanceMovementSource(entry.source_type) || isPettyCashSource(entry.source_type)) ? (
+      {canJournal && editing && entry.status === "draft" ? <JournalEntryForm accounts={accounts} reasons={reasons} entry={entry} today={today} onCancel={() => setEditing(false)} /> : null}
+      {canPost && entry.status === "posted" && (isFinanceMovementSource(entry.source_type) || isPettyCashSource(entry.source_type)) ? (
         <p className="text-xs text-muted-foreground">
           {isFinanceMovementSource(entry.source_type)
             ? "Nace de un movimiento de Finanzas: para reversarlo, anula el movimiento (o la transferencia) en Finanzas."
             : pettyCashReversalMessage(entry.source_type)}
         </p>
       ) : null}
-      {canEdit && entry.status === "posted" && !isFinanceMovementSource(entry.source_type) && !isPettyCashSource(entry.source_type) ? (
+      {canPost && entry.status === "posted" && !isFinanceMovementSource(entry.source_type) && !isPettyCashSource(entry.source_type) ? (
         <form action={reverse.submit} className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="entry_id" value={entry.id} />
           <div className="space-y-1">
@@ -557,8 +559,7 @@ export function AccountingClient({
   postingRules,
   accountingEvents,
   reconciliationRows = [],
-  failedAccountingEventsCount,
-  role
+  failedAccountingEventsCount
 }: {
   accounts: AccountOption[];
   periods: { id: string; name: string; starts_on: string; ends_on: string; status: string }[];
@@ -568,9 +569,12 @@ export function AccountingClient({
   accountingEvents: AccountingEvent[];
   reconciliationRows?: ReconciliationRow[];
   failedAccountingEventsCount: number | null;
-  role: string | null;
 }) {
-  const canEditAccounting = canEditModule(role, "finance");
+  const canPeriods = useCan("accounting.periods");
+  const canCatalog = useCan("accounting.catalog");
+  const canRules = useCan("accounting.posting_rules");
+  const canRecovery = useCan("accounting.event_recovery");
+  const canJournal = useCan("accounting.journal");
   const [traceFilter, setTraceFilter] = useState("");
   const accountForm = useToastAction(createAccountingAccountAction);
   const [newAccountType, setNewAccountType] = useState("asset");
@@ -605,7 +609,7 @@ export function AccountingClient({
       <Card>
         <CardHeader><CardTitle>Períodos contables</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          {canEditAccounting ? <form action={periodForm.submit} className="flex flex-wrap items-end gap-3">
+          {canPeriods ? <form action={periodForm.submit} className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
               <Label htmlFor="period-name">Nombre</Label>
               <Input id="period-name" name="name" placeholder="2026" required />
@@ -621,9 +625,9 @@ export function AccountingClient({
             <Button type="submit" size="sm" disabled={periodForm.pending}>Crear período</Button>
           </form> : null}
           <ul className="space-y-2 text-sm">
-            {periods.map((period) => <PeriodRow key={period.id} period={period} canEdit={canEditAccounting} />)}
+            {periods.map((period) => <PeriodRow key={period.id} period={period} canEdit={canPeriods} />)}
           </ul>
-          {canEditAccounting && activePeriods.length === 0 ? <p className="text-sm text-muted-foreground">Crea un período abierto antes de contabilizar asientos.</p> : null}
+          {canPeriods && activePeriods.length === 0 ? <p className="text-sm text-muted-foreground">Crea un período abierto antes de contabilizar asientos.</p> : null}
         </CardContent>
       </Card>
 
@@ -636,7 +640,7 @@ export function AccountingClient({
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          {canEditAccounting ? <form action={accountForm.submit} className="flex flex-wrap items-end gap-3">
+          {canCatalog ? <form action={accountForm.submit} className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
               <Label htmlFor="account-code">Código</Label>
               <Input id="account-code" name="code" placeholder="1100" required />
@@ -698,7 +702,7 @@ export function AccountingClient({
             <Button type="submit" size="sm" disabled={accountForm.pending}>Crear cuenta</Button>
           </form> : null}
           <ul className="grid gap-2 text-sm sm:grid-cols-2">
-            {accounts.map((account) => <AccountRow key={account.id} account={account} accounts={accounts} canEdit={canEditAccounting} />)}
+            {accounts.map((account) => <AccountRow key={account.id} account={account} accounts={accounts} canEdit={canCatalog} />)}
           </ul>
         </CardContent>
       </Card>
@@ -706,7 +710,7 @@ export function AccountingClient({
       <Card>
         <CardHeader><CardTitle>Reglas de contabilización</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          {canEditAccounting ? <form action={ruleForm.submit} className="grid gap-3 sm:grid-cols-4">
+          {canRules ? <form action={ruleForm.submit} className="grid gap-3 sm:grid-cols-4">
             <div className="space-y-1">
               <Label htmlFor="rule-event">Evento</Label>
               <Select name="event_type" required value={ruleEvent} onValueChange={(value) => {
@@ -761,7 +765,7 @@ export function AccountingClient({
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm">
             <p className="text-muted-foreground">Eventos fallidos: {failedAccountingEventsCount ?? "No disponible"}</p>
-            {canEditAccounting && failedAccountingEventsCount !== null && failedAccountingEventsCount > 0 ? (
+            {canRecovery && failedAccountingEventsCount !== null && failedAccountingEventsCount > 0 ? (
               <form action={recoverEvents}>
                 <Button type="submit" size="sm" variant="outline" disabled={recoveryPending}>
                   {recoveryPending ? "Procesando lote…" : retryFailedEventsLabel(failedAccountingEventsCount)}
@@ -773,7 +777,7 @@ export function AccountingClient({
             ) : null}
           </div>
           {accountingEvents.length > 0 ? (
-            <ul className="space-y-2">{accountingEvents.map((event) => <EventRow key={event.id} event={event} canEdit={canEditAccounting} />)}</ul>
+            <ul className="space-y-2">{accountingEvents.map((event) => <EventRow key={event.id} event={event} canEdit={canRecovery} />)}</ul>
           ) : <p className="text-sm text-muted-foreground">{failedAccountingEventsCount === null ? "No se pudo consultar el conteo de eventos fallidos." : failedAccountingEventsCount > 0 ? "No hay eventos fallidos entre los 50 más recientes." : "No hay eventos pendientes."}</p>}
         </CardContent>
       </Card>
@@ -781,7 +785,7 @@ export function AccountingClient({
       <Card>
         <CardHeader><CardTitle>Asientos</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          {canEditAccounting ? <JournalEntryForm accounts={postableAccounts} reasons={reasons} today={today} /> : null}
+          {canJournal ? <JournalEntryForm accounts={postableAccounts} reasons={reasons} today={today} /> : null}
 
           <div className="space-y-1">
             <Label htmlFor="trace-filter">Buscar por vehículo, VIN, factura o cliente</Label>
@@ -795,7 +799,7 @@ export function AccountingClient({
 
           {filteredEntries.length > 0 ? (
             <ul className="space-y-3">
-              {filteredEntries.map((entry) => <EntryRow key={entry.id} entry={entry} today={today} accounts={postableAccounts} reasons={reasons} canEdit={canEditAccounting} />)}
+              {filteredEntries.map((entry) => <EntryRow key={entry.id} entry={entry} today={today} accounts={postableAccounts} reasons={reasons} />)}
             </ul>
           ) : <p className="text-sm text-muted-foreground">No hay asientos que coincidan con el filtro.</p>}
         </CardContent>

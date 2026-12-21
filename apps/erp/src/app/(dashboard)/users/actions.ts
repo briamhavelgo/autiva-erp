@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient, type UserRole, sendInvitationEmail } from "@autiva/database";
 import { currentDealerId } from "@autiva/auth";
-import { canManageUsers } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
+import { withPermission } from "@/lib/server-action";
+import { isPermissionKey, type PermissionKey } from "@/lib/permission-catalog";
 
 export interface ActionResult {
   error?: string;
@@ -26,7 +28,7 @@ export async function inviteUserAction(_prev: ActionResult, formData: FormData):
     .eq("id", me.user.id)
     .maybeSingle();
 
-  if (!profile || !canManageUsers(profile.role)) {
+  if (!profile || !(await getPermissions()).has("users.manage")) {
     return { error: "No tienes permisos para invitar usuarios" };
   }
 
@@ -77,7 +79,7 @@ export async function resendInvitationAction(_prev: ActionResult, formData: Form
     .eq("id", me.user.id)
     .maybeSingle();
 
-  if (!profile || !canManageUsers(profile.role)) {
+  if (!profile || !(await getPermissions()).has("users.manage")) {
     return { error: "No tienes permisos para gestionar invitaciones" };
   }
 
@@ -123,7 +125,7 @@ export async function revokeInvitationAction(_prev: ActionResult, formData: Form
     .eq("id", me.user.id)
     .maybeSingle();
 
-  if (!profile || !canManageUsers(profile.role)) {
+  if (!profile || !(await getPermissions()).has("users.manage")) {
     return { error: "No tienes permisos para gestionar invitaciones" };
   }
 
@@ -151,8 +153,7 @@ export async function updateUserRoleAction(_prev: ActionResult, formData: FormDa
   const { data: me } = await supabase.auth.getUser();
   if (!me.user) return { error: "Sin sesión" };
   if (userId === me.user.id) return { error: "No puedes cambiar tu propio rol" };
-  const { data: myProfile } = await supabase.from("profiles").select("role").eq("id", me.user.id).maybeSingle();
-  if (!canManageUsers(myProfile?.role)) return { error: "No tienes permisos para gestionar usuarios" };
+  if (!(await getPermissions()).has("users.manage")) return { error: "No tienes permisos para gestionar usuarios" };
 
   const { data: target } = await supabase.from("profiles").select("dealer_id").eq("id", userId).maybeSingle();
   if (!target || target.dealer_id !== dealerId) return { error: "Usuario no encontrado" };
@@ -174,8 +175,7 @@ export async function toggleUserActiveAction(_prev: ActionResult, formData: Form
   const { data: me } = await supabase.auth.getUser();
   if (!me.user) return { error: "Sin sesión" };
   if (userId === me.user.id) return { error: "No puedes cambiar el estado de tu propia cuenta" };
-  const { data: myProfile } = await supabase.from("profiles").select("role").eq("id", me.user.id).maybeSingle();
-  if (!canManageUsers(myProfile?.role)) return { error: "No tienes permisos para gestionar usuarios" };
+  if (!(await getPermissions()).has("users.manage")) return { error: "No tienes permisos para gestionar usuarios" };
 
   const { data: target } = await supabase.from("profiles").select("dealer_id").eq("id", userId).maybeSingle();
   if (!target || target.dealer_id !== dealerId) return { error: "Usuario no encontrado" };
@@ -189,3 +189,43 @@ export async function toggleUserActiveAction(_prev: ActionResult, formData: Form
   revalidatePath("/users");
   return { success: isActive ? "Usuario activado" : "Usuario desactivado" };
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function permissionKeys(formData: FormData, field: string): PermissionKey[] | null {
+  const values = formData.getAll(field).map(String);
+  if (!values.every(isPermissionKey)) return null;
+  return [...new Set(values as PermissionKey[])];
+}
+
+/** El RPC usa mensajes en español pensados para el usuario; el resto de los errores no se muestran tal cual. */
+function permissionsRpcMessage(error: { code?: string; message: string }): string {
+  if (error.code === "P0001" || error.code === "42501") return error.message;
+  return "No se pudieron guardar los permisos. Inténtalo de nuevo.";
+}
+
+/**
+ * Guarda los ajustes de permisos de un usuario sobre su rol. Las reglas (no editarse a sí mismo, no tocar al owner,
+ * solo el owner modifica a un administrador, no conceder lo que uno no tiene) las impone `admin_set_user_permissions`.
+ */
+export const updateUserPermissionsAction = withPermission("users.manage_permissions", async (formData): Promise<ActionResult> => {
+  const userId = String(formData.get("user_id") ?? "");
+  if (!UUID_RE.test(userId)) return { error: "Usuario no encontrado" };
+  const grants = permissionKeys(formData, "grant");
+  const revokes = permissionKeys(formData, "revoke");
+  const resets = permissionKeys(formData, "reset");
+  if (!grants || !revokes || !resets) return { error: "Hay un permiso que no existe. Recarga la página e inténtalo de nuevo." };
+  if (grants.length + revokes.length + resets.length === 0) return { success: "No había cambios que guardar" };
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.rpc("admin_set_user_permissions", {
+    p_profile_id: userId,
+    p_grants: grants,
+    p_revokes: revokes,
+    p_resets: resets
+  });
+  if (error) return { error: permissionsRpcMessage(error) };
+
+  revalidatePath("/users");
+  return { success: "Permisos actualizados" };
+});

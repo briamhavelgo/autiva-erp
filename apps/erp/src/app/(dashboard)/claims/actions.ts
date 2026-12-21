@@ -7,7 +7,7 @@ import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { currentDealerId, logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
-import { canEditModule } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import { canDecideWarranty, CLAIM_URGENT_REASONS, claimPriorityFor, resolveClaimVehicle, WARRANTY_DECISION_STATUSES, type ClaimOrderLink } from "@/lib/claims";
 
 const CLAIM_URGENT_REASON_VALUES = CLAIM_URGENT_REASONS.map((reason) => reason.value) as [string, ...string[]];
@@ -58,7 +58,7 @@ function validDate(value: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-export const createClaimAction = withPermission("claims", async (formData, dealerId, userId): Promise<ActionResult> => {
+export const createClaimAction = withPermission("claims.create", async (formData, dealerId, userId): Promise<ActionResult> => {
   const parsed = createClaimSchema.safeParse({
     customer_id: formText(formData, "customer_id"),
     vehicle_id: optionalUuid(formText(formData, "vehicle_id")),
@@ -165,7 +165,7 @@ export const createClaimAction = withPermission("claims", async (formData, deale
   redirect("/claims");
 });
 
-export const updateClaimStatusAction = withPermission("claims", async (formData, dealerId, userId): Promise<ActionResult> => {
+export const updateClaimStatusAction = withPermission("claims.status", async (formData, dealerId, userId): Promise<ActionResult> => {
   const parsed = updateClaimSchema.safeParse({
     claim_id: formText(formData, "claim_id"),
     status: formText(formData, "status"),
@@ -269,7 +269,8 @@ async function claimWriterContext(): Promise<{ error: string } | { dealerId: str
         : "El concesionario está en configuración; el owner debe completarla."
     };
   }
-  if (!canEditModule(profile.role, "claims")) return { error: "Acceso denegado. No tienes permisos para este módulo." };
+  const permissions = await getPermissions();
+  if (!["claims.create", "claims.status", "claims.followup"].some((key) => permissions.has(key as "claims.create"))) return { error: "Acceso denegado. No tienes permisos para este módulo." };
   return { dealerId };
 }
 

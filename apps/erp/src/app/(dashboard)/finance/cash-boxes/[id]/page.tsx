@@ -47,7 +47,6 @@ export default async function CashBoxDetailPage({ params }: { params: Promise<{ 
         description={`${box.branches?.name ?? "Sin sucursal"} · ${box.currency} · ${box.is_active ? "Activa" : "Inactiva"}`}
       />
       <CashBoxDetail
-        role={session.profile.role}
         box={{
           id: box.id,
           name: box.name,

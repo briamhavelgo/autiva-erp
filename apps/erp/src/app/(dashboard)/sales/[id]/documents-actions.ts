@@ -15,7 +15,7 @@ import { SALE_DOCUMENT_LABELS } from "@/lib/sale-document-requirements";
 
 const EVIDENCE_CODES = new Set(EXTERNAL_EVIDENCES_CATALOG.map((e) => e.code));
 
-export const uploadSaleDocumentAction = withPermission("sales", async (formData: FormData, dealerId: string, userId: string) => {
+export const uploadSaleDocumentAction = withPermission("sales.documents", async (formData: FormData, dealerId: string, userId: string) => {
   const orderId = String(formData.get("order_id") ?? "");
   if (!orderId) return { error: "Orden no encontrada" };
   const saleDocumentCode = String(formData.get("sale_document_code") ?? "").trim();
@@ -137,7 +137,7 @@ export const uploadSaleDocumentAction = withPermission("sales", async (formData:
   return { success: isExternalEvidence ? "Evidencia adjuntada (pendiente de revisión)" : "Copia cargada (pendiente de revisión)" };
 });
 
-export const reviewSaleDocumentAction = withPermission("sales", async (formData: FormData, dealerId: string, userId: string) => {
+export const reviewSaleDocumentAction = withPermission("sales.review_documents", async (formData: FormData, dealerId: string, userId: string) => {
   const orderId = String(formData.get("order_id") ?? "").trim();
   const submittedDocumentCode = String(formData.get("document_code") ?? "").trim();
   const documentId = String(formData.get("document_id") ?? "").trim();
@@ -204,7 +204,7 @@ export const reviewSaleDocumentAction = withPermission("sales", async (formData:
   return { success: decision === "accepted" ? "Documento revisado y aceptado" : "Documento marcado como rechazado" };
 });
 
-export const updateSaleOperationContextAction = withPermission("sales", async (formData: FormData, dealerId: string) => {
+export const updateSaleOperationContextAction = withPermission("sales.edit_context", async (formData: FormData, dealerId: string) => {
   const orderId = String(formData.get("order_id") ?? "");
   if (!orderId) return { error: "Orden no encontrada" };
 

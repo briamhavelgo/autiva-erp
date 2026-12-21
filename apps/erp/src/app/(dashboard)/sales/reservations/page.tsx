@@ -1,10 +1,10 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { redirect } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
-import { canEditModule } from "@/lib/permissions";
 import { santoDomingoDate } from "@/lib/time-alerts";
 import { fetchOpenExits, openExitOptionSuffix } from "@/lib/vehicle-out";
 import { RESERVABLE_VEHICLE_STATUSES, RESERVATION_RESPONSIBLE_ROLES, vehicleLabel } from "@/lib/vehicle-reservations";
@@ -12,6 +12,7 @@ import { ReservationsClient } from "./reservations-client";
 
 export default async function ReservationsPage() {
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const dealerId = session.dealer?.id;
   if (!dealerId) redirect("/setup");
   const supabase = await createSupabaseServerClient();
@@ -107,7 +108,7 @@ export default async function ReservationsPage() {
         }))}
         responsibles={responsibles}
         currentUserId={session.user.id}
-        canEdit={canEditModule(session.profile.role, "sales")}
+        canEdit={permissions.has("sales.reservations")}
         today={santoDomingoDate()}
       />
     </div>

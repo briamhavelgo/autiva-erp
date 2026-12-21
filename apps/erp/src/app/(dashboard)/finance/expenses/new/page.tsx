@@ -2,14 +2,15 @@ import { redirect } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
-import { canEditModule } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import { SupplierTaxDocumentForm } from "../../../impuestos/606/new/supplier-tax-document-form";
 
 export default async function NewExpenseInvoicePage() {
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const dealerId = session.dealer?.id;
   if (!dealerId) redirect("/setup");
-  if (!canEditModule(session.profile.role, "finance") || !canEditModule(session.profile.role, "ncf")) redirect("/unauthorized");
+  if (!permissions.has("finance.payables") || !permissions.has("ncf.supplier_tax_documents")) redirect("/unauthorized");
   const supabase = await createSupabaseServerClient();
 
   const [suppliersResult, accountsResult, banksResult, boxesResult] = await Promise.all([
