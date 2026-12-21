@@ -20,7 +20,7 @@ export const PERMISSION_TEMPLATES: readonly PermissionTemplate[] = [
       "Ventas y expediente, seguimiento a clientes y reclamaciones, cobros, solicitudes de pago a proveedores, caja chica, " +
       "GPS y pedidos de piezas. Sin Contabilidad, sin crear ni comprar vehículos.",
     permissions: [
-      "sales.view", "sales.create", "sales.confirm", "sales.edit_context", "sales.documents", "sales.review_documents",
+      "sales.view", "sales.create", "sales.edit_context", "sales.documents", "sales.review_documents",
       "sales.delivery", "sales.reservations", "sales.referrals",
       "customers.view", "customers.create", "customers.edit", "customers.verify_documents",
       "claims.view", "claims.create", "claims.status", "claims.followup",
