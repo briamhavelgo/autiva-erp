@@ -34,7 +34,7 @@ export function UserRowActions({
       <form action={roleState.submit} className="flex flex-wrap items-center gap-2">
         <input type="hidden" name="user_id" value={user.id} />
         <div className="flex items-center gap-1">
-          <HelpTooltip text="Rol que tendrá el usuario. Cada rol determina los módulos y acciones que puede utilizar." />
+          <HelpTooltip text="Rol que tendrá el usuario. Cada rol determina los módulos y acciones que puede utilizar. Los ajustes de permisos de la persona se conservan al cambiar el rol: revísalos en «Permisos»." />
           <Select name="role" defaultValue={role} disabled={isSelf}>
             <SelectTrigger className="h-8 w-40" aria-label={`Rol de ${user.full_name}`} disabled={isSelf}><SelectValue /></SelectTrigger>
             <SelectContent>

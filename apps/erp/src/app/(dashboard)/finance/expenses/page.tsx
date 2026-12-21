@@ -5,7 +5,7 @@ import { Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow }
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { fmtDate, fmtMoney } from "@/lib/format";
-import { canEditModule } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import {
   EXPENSE_STATUS_LABELS,
   EXPENSE_STATUS_VALUES,
@@ -49,6 +49,7 @@ interface ExpenseListRow {
 
 export default async function ExpenseInvoicesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const dealerId = session.profile.dealer_id!;
   const rawParams = await searchParams;
   const params = parseExpenseListParams(rawParams);
@@ -130,7 +131,7 @@ export default async function ExpenseInvoicesPage({ searchParams }: { searchPara
     && (!params.supplier || invoice.supplierId === params.supplier)
     && (!kindFilter || invoice.kind === kindFilter));
   const view = paginate(filtered, params.page);
-  const canCreate = canEditModule(session.profile.role, "finance");
+  const canCreate = permissions.has("finance.payables") && permissions.has("ncf.supplier_tax_documents");
 
   const pageHref = (page: number) => {
     const query = new URLSearchParams();

@@ -221,7 +221,7 @@ async function nextOrderNo(supabase: Awaited<ReturnType<typeof createSupabaseSer
   return `OV-${Date.now().toString().slice(-6)}`;
 }
 
-export const createSaleOrderAction = withPermission("sales", async (formData: FormData, dealerId: string, userId: string) => {
+export const createSaleOrderAction = withPermission("sales.create", async (formData: FormData, dealerId: string, userId: string) => {
   const parsed = orderSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
@@ -610,7 +610,7 @@ export const createSaleOrderAction = withPermission("sales", async (formData: Fo
   redirect(`/sales/${orderId}`);
 });
 
-export const confirmSaleOrderAction = withPermission("sales", async (formData: FormData, dealerId: string) => {
+export const confirmSaleOrderAction = withPermission("sales.confirm", async (formData: FormData, dealerId: string) => {
   const orderId = String(formData.get("order_id") ?? "");
   if (!orderId) return { error: "Orden no encontrada" };
   const documentError = await saleDocumentValidationError(orderId, dealerId, "before_confirm");
@@ -630,7 +630,7 @@ export const confirmSaleOrderAction = withPermission("sales", async (formData: F
 
 // Completa la fecha y la fuente de la tasa de una orden en USD anterior a estos campos. No cambia la tasa:
 // los cargos y la permuta de la orden se calcularon con ella. Tras facturar, la base de datos lo rechaza.
-export const registerOrderExchangeRateMetaAction = withPermission("sales", async (formData: FormData, dealerId: string): Promise<ActionResult> => {
+export const registerOrderExchangeRateMetaAction = withPermission("sales.edit_context", async (formData: FormData, dealerId: string): Promise<ActionResult> => {
   const orderId = String(formData.get("order_id") ?? "");
   if (!z.uuid().safeParse(orderId).success) return { error: "Orden no encontrada" };
   const date = String(formData.get("tasa_cambio_fecha") ?? "").trim();
@@ -662,7 +662,7 @@ export const registerOrderExchangeRateMetaAction = withPermission("sales", async
   return { success: "Fecha y fuente de la tasa registradas" };
 });
 
-export const grantSaleDocumentExceptionAction = withPermission("sales", async (
+export const grantSaleDocumentExceptionAction = withPermission("sales.document_exceptions", async (
   formData: FormData,
   dealerId: string,
   userId: string
@@ -708,7 +708,7 @@ export const grantSaleDocumentExceptionAction = withPermission("sales", async (
   return { success: "Excepción documental autorizada." };
 });
 
-export const cancelSaleOrderAction = withPermission("sales", async (formData: FormData, dealerId: string, userId: string) => {
+export const cancelSaleOrderAction = withPermission("sales.cancel", async (formData: FormData, dealerId: string, userId: string) => {
   const orderId = String(formData.get("order_id") ?? "");
   const reason = String(formData.get("reason") ?? "");
   const supabase = await createSupabaseServerClient();
@@ -726,7 +726,7 @@ export const cancelSaleOrderAction = withPermission("sales", async (formData: Fo
   return { success: "Orden cancelada" };
 });
 
-export const emitInvoiceAction = withPermission("sales", async (formData: FormData, dealerId: string) => {
+export const emitInvoiceAction = withPermission("sales.invoice", async (formData: FormData, dealerId: string) => {
   const orderId = String(formData.get("order_id") ?? "");
   if (!orderId) return { error: "Orden no encontrada" };
   const documentError = await saleDocumentValidationError(orderId, dealerId, "before_invoice");
@@ -1071,13 +1071,13 @@ async function authorizeDelivery(orderId: string, dealerId: string): Promise<Act
   return { success: "Entrega autorizada y registrada" };
 }
 
-export const authorizeSaleDeliveryAction = withPermission("sales", async (formData: FormData, dealerId: string): Promise<ActionResult> => {
+export const authorizeSaleDeliveryAction = withPermission("sales.delivery", async (formData: FormData, dealerId: string): Promise<ActionResult> => {
   const orderId = String(formData.get("order_id") ?? "");
   if (!z.uuid().safeParse(orderId).success) return { error: "Orden no encontrada" };
   return authorizeDelivery(orderId, dealerId);
 });
 
-export const saveSaleDeliveryAction = withPermission("sales", async (formData: FormData, dealerId: string): Promise<ActionResult> => {
+export const saveSaleDeliveryAction = withPermission("sales.delivery", async (formData: FormData, dealerId: string): Promise<ActionResult> => {
   const field = (name: string) => {
     const value = formData.get(name);
     return typeof value === "string" ? value : "";
@@ -1158,7 +1158,7 @@ export const saveSaleDeliveryAction = withPermission("sales", async (formData: F
   return { success: "Datos de entrega guardados; falta la autorización del administrador" };
 });
 
-export const registerSaleTradeInAction = withPermission("sales", async (formData: FormData, dealerId: string, userId: string): Promise<ActionResult> => {
+export const registerSaleTradeInAction = withPermission("sales.trade_in", async (formData: FormData, dealerId: string, userId: string): Promise<ActionResult> => {
   const orderId = String(formData.get("order_id") ?? "").trim();
   if (!z.uuid().safeParse(orderId).success) {
     return { error: "Orden de venta inválida." };
@@ -1213,7 +1213,7 @@ export const registerSaleTradeInAction = withPermission("sales", async (formData
   return { success: "Permuta registrada y vinculada a la orden." };
 });
 
-export const voidSaleTradeInAction = withPermission("sales", async (formData: FormData, dealerId: string, userId: string): Promise<ActionResult> => {
+export const voidSaleTradeInAction = withPermission("sales.trade_in", async (formData: FormData, dealerId: string, userId: string): Promise<ActionResult> => {
   const orderId = String(formData.get("order_id") ?? "").trim();
   const reason = String(formData.get("void_reason") ?? "").trim();
   if (!z.uuid().safeParse(orderId).success) {

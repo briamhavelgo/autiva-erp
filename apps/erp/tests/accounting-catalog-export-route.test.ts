@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/user-permissions", async () => (await import("./helpers/session-permissions")).sessionPermissionsModule());
 import * as XLSX from "xlsx";
 
 const { requireActiveDealerMock, createSupabaseServerClientMock } = vi.hoisted(() => ({

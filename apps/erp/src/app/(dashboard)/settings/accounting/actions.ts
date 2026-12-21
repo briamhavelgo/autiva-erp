@@ -20,7 +20,7 @@ function formatIssues(issues: AccountingCatalogIssue[]) {
   return lines.join("\n");
 }
 
-export const importAccountingCatalogAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const importAccountingCatalogAction = withPermission("accounting.catalog", async (formData: FormData, dealerId: string, userId: string) => {
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) {
     return { error: "Selecciona un archivo CSV." };

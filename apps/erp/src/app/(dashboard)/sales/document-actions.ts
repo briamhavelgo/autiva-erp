@@ -10,7 +10,7 @@ const SALE_DOCUMENT_CODES = [
   "declaracion_responsabilidad_recepcion"
 ] as const;
 
-export const emitSaleDocumentAction = withPermission("sales", async (formData) => {
+export const emitSaleDocumentAction = withPermission("sales.documents", async (formData) => {
   const orderId = formData.get("order_id");
   const code = formData.get("document_code");
   if (typeof orderId !== "string" || !orderId || typeof code !== "string" || !SALE_DOCUMENT_CODES.includes(code as typeof SALE_DOCUMENT_CODES[number])) {

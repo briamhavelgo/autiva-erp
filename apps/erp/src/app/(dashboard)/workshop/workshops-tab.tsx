@@ -5,7 +5,8 @@ import { Pencil, Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
 import { useToastAction } from "@/lib/use-toast-action";
-import { canManageWorkshops, WORKSHOP_KINDS, WORKSHOP_KIND_LABELS, WORKSHOP_TEXT_LIMITS, workshopKindLabel, type WorkshopKind } from "@/lib/workshops";
+import { useCan } from "@/components/permissions-context";
+import { WORKSHOP_KINDS, WORKSHOP_KIND_LABELS, WORKSHOP_TEXT_LIMITS, workshopKindLabel, type WorkshopKind } from "@/lib/workshops";
 import { createWorkshopAction, setWorkshopActiveAction, updateWorkshopAction } from "./actions";
 
 export interface WorkshopRow {
@@ -105,8 +106,8 @@ function WorkshopActiveForm({ workshop }: { workshop: WorkshopRow }) {
   );
 }
 
-export function WorkshopsTab({ workshops, branches, role }: { workshops: WorkshopRow[]; branches: BranchOption[]; role: string }) {
-  const canManage = canManageWorkshops(role);
+export function WorkshopsTab({ workshops, branches }: { workshops: WorkshopRow[]; branches: BranchOption[] }) {
+  const canManage = useCan("workshop.manage_workshops");
   const columns: Column<WorkshopRow>[] = [
     {
       key: "name",

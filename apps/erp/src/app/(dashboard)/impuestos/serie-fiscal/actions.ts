@@ -12,7 +12,7 @@ const text = (formData: FormData, name: string) => {
 };
 
 // `update_ncf_sequence` valida los datos, autoriza propietario/admin/SuperAdmin y deja auditoría; la tabla no admite escritura directa.
-export const updateFiscalSeriesAction = withPermission("ncf", async (formData, dealerId): Promise<ActionResult> => {
+export const updateFiscalSeriesAction = withPermission("ncf.series", async (formData, dealerId): Promise<ActionResult> => {
   const sequenceId = text(formData, "sequence_id");
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sequenceId)) return { error: "Serie fiscal no encontrada" };
 
@@ -42,4 +42,4 @@ export const updateFiscalSeriesAction = withPermission("ncf", async (formData, d
   revalidatePath("/impuestos");
   revalidatePath("/impuestos/serie-fiscal");
   return { success: "Serie fiscal actualizada" };
-}, { roles: ["owner", "admin"], allowSuperadmin: true });
+}, { allowSuperadmin: true });

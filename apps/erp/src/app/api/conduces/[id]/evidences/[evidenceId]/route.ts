@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { canViewModule } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import { EXIT_EVIDENCE_BUCKET } from "@/lib/vehicle-exit-evidences";
 
 export const runtime = "nodejs";
@@ -12,7 +12,7 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
 export async function GET(_request: Request, context: { params: Promise<{ id: string; evidenceId: string }> }) {
   const { id, evidenceId } = await context.params;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "inventory")) {
+  if (!(await getPermissions()).has("inventory.view")) {
     return new Response("No autorizado", { status: 403, headers: NO_STORE });
   }
   if (!z.uuid().safeParse(id).success || !z.uuid().safeParse(evidenceId).success) {

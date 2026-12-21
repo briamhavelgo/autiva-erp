@@ -1,4 +1,4 @@
-import { canViewModule, type Module } from "@/lib/permissions";
+import type { Module } from "@/lib/permissions";
 
 export type ReportCategoryId = "sales" | "receivables" | "payables" | "inventory" | "profitability";
 
@@ -181,18 +181,18 @@ export const REPORTS_CATALOG: readonly ReportCatalogItem[] = [
 ];
 
 /** Devuelve los reportes del catálogo visibles para el rol indicado. */
-export function getVisibleReports(role: string | null | undefined): ReportCatalogItem[] {
-  return REPORTS_CATALOG.filter((report) => canViewModule(role, report.module));
+export function getVisibleReports(permissions: ReadonlySet<string>): ReportCatalogItem[] {
+  return REPORTS_CATALOG.filter((report) => permissions.has(`${report.module}.view`));
 }
 
 /** Indica si el rol tiene acceso a al menos un reporte del módulo. */
-export function canViewAnyReport(role: string | null | undefined): boolean {
-  return getVisibleReports(role).length > 0;
+export function canViewAnyReport(permissions: ReadonlySet<string>): boolean {
+  return getVisibleReports(permissions).length > 0;
 }
 
 /** Agrupa los reportes visibles por categoría, omitiendo categorías vacías. */
-export function getVisibleReportCategories(role: string | null | undefined): VisibleReportCategory[] {
-  const visible = getVisibleReports(role);
+export function getVisibleReportCategories(permissions: ReadonlySet<string>): VisibleReportCategory[] {
+  const visible = getVisibleReports(permissions);
   return REPORT_CATEGORIES.map((category) => ({
     ...category,
     reports: visible.filter((report) => report.category === category.id)

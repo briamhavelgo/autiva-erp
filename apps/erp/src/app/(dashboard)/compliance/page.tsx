@@ -15,7 +15,7 @@ import {
 import { ENHANCED_DILIGENCE_CASH_USD } from "@/lib/enhanced-diligence";
 import { REVIEW_STATUS_LABELS, todayInSantoDomingo } from "@/lib/kyc";
 import { canUserReviewSuspicions } from "@/lib/compliance-officer-data";
-import { canViewModule } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import { deadlineStatus } from "@/lib/suspicious-cases";
 import { holidayDates } from "@/lib/holidays";
 import { loadHolidayRows } from "@/lib/holidays-data";
@@ -73,8 +73,9 @@ export default async function CompliancePage({ searchParams }: { searchParams: P
   const rosOverdue = rosStates.filter((state) => state === "overdue").length;
   const training = await loadTrainingStatus(admin, dealerId, Number(today.slice(0, 4)));
   const trainingMissing = training.staffTotal - training.staffCovered;
-  const canOpenSales = canViewModule(role, "sales");
-  const canOpenSettings = canViewModule(role, "settings");
+  const permissions = await getPermissions();
+  const canOpenSales = permissions.has("sales.view");
+  const canOpenSettings = permissions.has("settings.view");
   const threshold = fmtMoneyDecimal(config.cashReportThresholdUsd, "USD");
 
   return (

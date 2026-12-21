@@ -1,16 +1,17 @@
 import { notFound } from "next/navigation";
+import { getPermissions } from "@/lib/user-permissions";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Button } from "@autiva/ui/components";
 import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
-import { canEditModule, canViewModule } from "@/lib/permissions";
 import { AccountingAuxiliaryImportForm, AccountingOpeningImportForm } from "./import-forms";
 
 export default async function AccountingImportsPage() {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) notFound();
-  if (!canEditModule(session.profile.role, "finance")) {
+  const permissions = await getPermissions();
+  if (!permissions.has("accounting.view")) notFound();
+  if (!(permissions.has("accounting.catalog") || permissions.has("accounting.opening"))) {
     return (
       <div className="space-y-6">
         <PageHeader title="Importaciones contables" description="Tu rol solo permite consultar la contabilidad; las importaciones las hace el equipo de finanzas." />

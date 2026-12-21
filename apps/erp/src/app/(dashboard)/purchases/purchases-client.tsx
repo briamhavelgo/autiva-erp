@@ -6,7 +6,7 @@ import { Badge, Button, Input, Select, SelectContent, SelectEmpty, SelectItem, S
 import { Pencil, Plus } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { FormDialog } from "@/components/form-dialog";
-import { RoleGate } from "@/components/role-gate";
+import { Can } from "@/components/permissions-context";
 import { HelpLabel } from "@/components/help-label";
 import { COUNTRIES, countryName } from "@/lib/dgii-609-catalog";
 import { AUCTION_STATUS_LABELS, CONSIGNMENT_STATUS_LABELS, fmtMoney, fmtDate, PURCHASE_STATUS_LABELS } from "@/lib/format";
@@ -369,7 +369,7 @@ const orderColumns = (role: string, suppliers: SupplierRow[]): Column<OrderRow>[
     header: "",
     className: "text-right",
     cell: (o) => (
-      <RoleGate role={role} module="purchases">
+      <Can permission="purchases.edit_order">
         <div className="flex flex-col items-end gap-2">
           <FormDialog
             title={`Gestionar ${o.po_no}`}
@@ -383,12 +383,12 @@ const orderColumns = (role: string, suppliers: SupplierRow[]): Column<OrderRow>[
           </FormDialog>
           <PurchaseOrderSupports order={o} />
         </div>
-      </RoleGate>
+      </Can>
     )
   }
 ];
 
-const auctionColumns = (role: string): Column<AuctionRow>[] => [
+const auctionColumns = (): Column<AuctionRow>[] => [
   { key: "venue", header: "Plataforma", cell: (a) => a.venue },
   { key: "lot_number", header: "Lote", cell: (a) => <span className="font-mono text-xs">{a.lot_number ?? "-"}</span> },
   { key: "auction_date", header: "Fecha", cell: (a) => (a.auction_date ? fmtDate(a.auction_date) : "-") },
@@ -399,7 +399,7 @@ const auctionColumns = (role: string): Column<AuctionRow>[] => [
     header: "",
     className: "text-right",
     cell: (a) => (
-      <RoleGate role={role} module="purchases">
+      <Can permission="purchases.auctions">
         <FormDialog
           title="Gestionar estado de subasta"
           action={updateAuctionStatusAction}
@@ -409,7 +409,7 @@ const auctionColumns = (role: string): Column<AuctionRow>[] => [
         >
           <AuctionStatusFields auction={a} />
         </FormDialog>
-      </RoleGate>
+      </Can>
     )
   }
 ];
@@ -617,7 +617,7 @@ const consignmentColumns = (role: string, cashBoxes: MoneySource[], bankAccounts
     className: "text-right",
     cell: (c) => (
       <>
-      <RoleGate role={role} module="finance">
+      <Can permission="finance.consignment_settlements">
         {c.status === "sold" && !c.settlement && (
           <FormDialog
             title="Liquidar al propietario"
@@ -661,8 +661,8 @@ const consignmentColumns = (role: string, cashBoxes: MoneySource[], bankAccounts
             </div>
           </FormDialog>
         )}
-      </RoleGate>
-      <RoleGate role={role} module="purchases">
+      </Can>
+      <Can permission="purchases.consignments">
         {c.status === "in" && (
           <FormDialog
             title="Condiciones de la consignación"
@@ -686,7 +686,7 @@ const consignmentColumns = (role: string, cashBoxes: MoneySource[], bankAccounts
             <ConsignmentStatusFields consignment={c} />
           </FormDialog>
         )}
-      </RoleGate>
+      </Can>
       </>
     )
   }
@@ -723,7 +723,7 @@ export function PurchasesClient({
       key: "actions",
       header: "",
       cell: (s) => (
-        <RoleGate role={role} module="purchases">
+        <Can permission="purchases.suppliers">
           <div className="flex justify-end">
             <FormDialog
               title="Editar proveedor"
@@ -736,7 +736,7 @@ export function PurchasesClient({
               <SupplierFields supplier={s} />
             </FormDialog>
           </div>
-        </RoleGate>
+        </Can>
       )
     }
   ];
@@ -757,7 +757,7 @@ export function PurchasesClient({
           emptyTitle="Sin órdenes de compra"
           pageSize={10}
           toolbar={
-            <RoleGate role={role} module="purchases">
+            <Can permission="purchases.create_order">
               <FormDialog
                 title="Nueva orden de compra"
                 description="Registra una orden de compra a proveedor."
@@ -767,7 +767,7 @@ export function PurchasesClient({
               >
                 <PurchaseOrderFields suppliers={suppliers} />
               </FormDialog>
-            </RoleGate>
+            </Can>
           }
         />
       </TabsContent>
@@ -775,11 +775,11 @@ export function PurchasesClient({
       <TabsContent value="auctions" className="space-y-4">
         <DataTable
           data={auctions}
-          columns={auctionColumns(role)}
+          columns={auctionColumns()}
           emptyTitle="Sin subastas"
           pageSize={10}
           toolbar={
-            <RoleGate role={role} module="purchases">
+            <Can permission="purchases.auctions">
               <FormDialog
                 title="Registrar subasta"
                 description="Registra una subasta de Copart / Manheim."
@@ -831,7 +831,7 @@ export function PurchasesClient({
                   </div>
                 </div>
               </FormDialog>
-            </RoleGate>
+            </Can>
           }
         />
       </TabsContent>
@@ -843,7 +843,7 @@ export function PurchasesClient({
           emptyTitle="Sin consignaciones"
           pageSize={10}
           toolbar={
-            <RoleGate role={role} module="purchases">
+            <Can permission="purchases.consignments">
               <FormDialog
                 title="Nueva consignación"
                 description="Registra un vehículo a consignación."
@@ -864,7 +864,7 @@ export function PurchasesClient({
                   <ConsignmentTermsFields idPrefix="con-new" />
                 </div>
               </FormDialog>
-            </RoleGate>
+            </Can>
           }
         />
       </TabsContent>
@@ -878,7 +878,7 @@ export function PurchasesClient({
           emptyTitle="Sin proveedores"
           pageSize={10}
           toolbar={
-            <RoleGate role={role} module="purchases">
+            <Can permission="purchases.suppliers">
               <FormDialog
                 title="Nuevo proveedor"
                 description="Registra un proveedor o casa de subasta."
@@ -888,7 +888,7 @@ export function PurchasesClient({
               >
                 <SupplierFields />
               </FormDialog>
-            </RoleGate>
+            </Can>
           }
         />
       </TabsContent>

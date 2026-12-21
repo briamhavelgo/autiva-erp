@@ -6,7 +6,8 @@ import { Menu, Plus } from "lucide-react";
 import { Button } from "@autiva/ui/components";
 import { NotificationBell } from "@/components/notification-bell";
 import { UserMenu } from "@/components/user-menu";
-import { canEditModule, ROLE_LABELS } from "@/lib/permissions";
+import { ROLE_LABELS } from "@/lib/permissions";
+import { useCan } from "@/components/permissions-context";
 
 interface HeaderProps {
   dealerName?: string;
@@ -29,6 +30,8 @@ export function Header({
   avatarUrl,
   onMenuClick
 }: HeaderProps) {
+  const canCreateSale = useCan("sales.create");
+
   return (
     <header className="flex h-14 shrink-0 items-center justify-between border-b bg-card px-4">
       <div className="flex min-w-0 items-center gap-3">
@@ -54,7 +57,7 @@ export function Header({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-        {canEditModule(role, "sales") ? (
+        {canCreateSale ? (
           <Button asChild size="sm" variant="outline" className="hidden sm:inline-flex">
             <Link href="/sales/new">
               <Plus className="h-3.5 w-3.5" />

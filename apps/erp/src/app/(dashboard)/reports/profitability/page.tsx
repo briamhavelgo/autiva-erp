@@ -1,11 +1,11 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { fmtDate, fmtMoney, VEHICLE_SOURCE_LABELS } from "@/lib/format";
-import { canViewModule } from "@/lib/permissions";
 import { fetchProfitabilityReport } from "@/lib/profitability-report";
 
 function scalar(value: string | string[] | undefined) {
@@ -18,7 +18,8 @@ export default async function ProfitabilityReportPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) notFound();
+  const permissions = await getPermissions();
+  if (!permissions.has("finance.view")) notFound();
   const dealerId = session.profile.dealer_id!;
   const params = await searchParams;
   const kind = scalar(params.kind);

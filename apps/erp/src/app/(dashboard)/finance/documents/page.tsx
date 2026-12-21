@@ -75,7 +75,6 @@ export default async function BankDocumentsPage({
       />
       {limitExceeded ? <p role="alert" className="mb-4 text-sm text-destructive">{BANK_DOCUMENTS_LIMIT_MESSAGE}</p> : null}
       <DocumentsClient
-        role={session.profile.role}
         rows={documents?.rows ?? []}
         truncated={documents?.truncated ?? false}
         accounts={accounts ?? []}

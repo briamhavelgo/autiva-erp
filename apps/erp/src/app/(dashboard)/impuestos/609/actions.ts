@@ -111,7 +111,7 @@ function parsePayment(formData: FormData, requireAll: boolean): { error?: string
   };
 }
 
-export const createForeignServicePaymentAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
+export const createForeignServicePaymentAction = withPermission("ncf.foreign_payments", async (formData, dealerId, userId): Promise<ActionResult> => {
   const parsed = parsePayment(formData, true);
   if (parsed.error || !parsed.data) return { error: parsed.error ?? "Datos inválidos" };
 
@@ -146,7 +146,7 @@ export const createForeignServicePaymentAction = withPermission("ncf", async (fo
   return { success: "Pago al exterior registrado" };
 });
 
-export const updateForeignServicePaymentAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
+export const updateForeignServicePaymentAction = withPermission("ncf.foreign_payments", async (formData, dealerId, userId): Promise<ActionResult> => {
   const paymentId = formText(formData, "payment_id");
   if (!paymentId) return { error: "Pago no encontrado" };
   const parsed = parsePayment(formData, true);
@@ -186,7 +186,7 @@ export const updateForeignServicePaymentAction = withPermission("ncf", async (fo
   return { success: "Pago al exterior actualizado" };
 });
 
-export const issueB17FromForeignPaymentAction = withPermission("ncf", async (formData, dealerId): Promise<ActionResult> => {
+export const issueB17FromForeignPaymentAction = withPermission("ncf.foreign_payments", async (formData, dealerId): Promise<ActionResult> => {
   const financePaymentId = formText(formData, "finance_payment_id");
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(financePaymentId)) {
     return { error: "Pago de Finanzas inválido" };
@@ -229,7 +229,7 @@ const b17SequenceSchema = z.object({
   enabled: z.boolean()
 }).refine((value) => value.rangeEnd >= value.rangeStart, { message: "El final del rango debe ser mayor o igual al inicio" });
 
-export const saveB17SequenceAction = withPermission("settings", async (formData, dealerId, userId): Promise<ActionResult> => {
+export const saveB17SequenceAction = withPermission("settings.issuer", async (formData, dealerId, userId): Promise<ActionResult> => {
   const parsed = b17SequenceSchema.safeParse({
     rangeStart: formData.get("range_start"),
     rangeEnd: formData.get("range_end"),
@@ -302,7 +302,7 @@ export const saveB17SequenceAction = withPermission("settings", async (formData,
   return { success: "Rango B17 guardado" };
 });
 
-export const deleteForeignServicePaymentAction = withPermission("ncf", async (formData, dealerId): Promise<ActionResult> => {
+export const deleteForeignServicePaymentAction = withPermission("ncf.foreign_payments", async (formData, dealerId): Promise<ActionResult> => {
   const paymentId = formText(formData, "payment_id");
   if (!paymentId) return { error: "Pago no encontrado" };
 
@@ -335,7 +335,7 @@ export const deleteForeignServicePaymentAction = withPermission("ncf", async (fo
   return { success: "Pago al exterior eliminado" };
 });
 
-export const markPayable609ReportableAction = withPermission("ncf", async (formData, dealerId, userId): Promise<ActionResult> => {
+export const markPayable609ReportableAction = withPermission("ncf.foreign_payments", async (formData, dealerId, userId): Promise<ActionResult> => {
   const payableId = formText(formData, "payable_id");
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(payableId)) {
     return { error: "CxP inválida" };

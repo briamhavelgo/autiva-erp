@@ -7,7 +7,7 @@ import { SalesTable } from "./sales-table";
 
 export default async function SalesPage(props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const searchParams = await props.searchParams;
-  const session = await requireActiveDealer();
+  await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
 
   const page = Number(searchParams?.page) || 1;
@@ -53,7 +53,7 @@ export default async function SalesPage(props: { searchParams: Promise<Record<st
           </Button>
         </div>
       </div>
-      <SalesTable data={rows} role={session.profile.role} totalCount={count ?? 0} />
+      <SalesTable data={rows} totalCount={count ?? 0} />
     </div>
   );
 }

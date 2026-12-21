@@ -9,7 +9,6 @@ import { FormDialog } from "@/components/form-dialog";
 import { ReturnExitDialog } from "@/components/vehicle-exit-dialogs";
 import { toCsv } from "@/lib/csv";
 import { fmtDateTime } from "@/lib/format";
-import { canEditModule, type Role } from "@/lib/permissions";
 import { triggerDownload } from "@/lib/templates/excel-generator";
 import { vehicleExitReasonLabel } from "@/lib/vehicle-exits";
 import {
@@ -97,19 +96,17 @@ export function WorkshopVehiclesTab({
   rows,
   workshops,
   mechanics,
-  role
+  canMove
 }: {
   rows: WorkshopVehicleRow[];
   workshops: WorkshopFilterOption[];
   mechanics: { id: string; full_name: string | null }[];
-  role: string;
+  canMove: boolean;
 }) {
   const [filters, setFilters] = useState<WorkshopVehicleFilters>(DEFAULT_WORKSHOP_VEHICLE_FILTERS);
   const set = <K extends keyof WorkshopVehicleFilters>(key: K, value: WorkshopVehicleFilters[K]) =>
     setFilters((current) => ({ ...current, [key]: value }));
 
-  // Devolver y trasladar son del módulo Taller: quien trabaja aquí no necesita editar inventario.
-  const canMove = canEditModule(role as Role, "workshop");
   // El resumen cuenta todo lo que hay adentro, no solo lo que dejan ver los filtros.
   const kpis = useMemo(() => workshopVehicleKpis(rows), [rows]);
   const visible = useMemo(() => filterWorkshopVehicleRows(rows, filters), [rows, filters]);

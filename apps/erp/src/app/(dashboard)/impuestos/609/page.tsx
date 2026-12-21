@@ -1,8 +1,8 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { redirect } from "next/navigation";
-import { canEditModule } from "@/lib/permissions";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@autiva/ui/components";
 import { fmtDate, fmtMoney } from "@/lib/format";
@@ -15,9 +15,10 @@ const FINANCE_PAYMENT_SELECT = "id, date, amount, currency, note, record_status,
 
 export default async function Ncf609Page({ searchParams }: { searchParams: Promise<{ payment?: string }> }) {
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const dealerId = session.dealer?.id;
   if (!dealerId) redirect("/setup");
-  if (!canEditModule(session.profile.role, "ncf")) redirect("/unauthorized");
+  if (!permissions.has("ncf.foreign_payments")) redirect("/unauthorized");
   const { payment: prefillPaymentId } = await searchParams;
   const supabase = await createSupabaseServerClient();
 

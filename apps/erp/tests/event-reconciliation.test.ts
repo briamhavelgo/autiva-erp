@@ -10,6 +10,11 @@ vi.mock("@autiva/database", () => ({
   createSupabaseServerClient: async () => ({ rpc: rpcMock })
 }));
 
+vi.mock("@/lib/user-permissions", async () => {
+  const { PERMISSION_KEYS } = await import("@/lib/permission-catalog");
+  return { getPermissions: async () => new Set<string>(PERMISSION_KEYS) };
+});
+
 import { GET } from "@/app/api/accounting/event-reconciliation/csv/route";
 import {
   RECONCILIATION_STATUS,

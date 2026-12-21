@@ -5,7 +5,7 @@ import { z } from "zod";
 import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { currentDealerId, logAudit } from "@autiva/auth";
-import { canEditModule } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import { safeClaimFileName, validateClaimAttachment, validateClaimAttachmentMetadata } from "@/lib/claim-attachments";
 import {
   CUSTOMER_ATTACHMENT_BUCKET,
@@ -61,7 +61,7 @@ async function writerContext(): Promise<{ error: string } | { dealerId: string; 
         : "El concesionario está en configuración; el owner debe completarla."
     };
   }
-  if (!canEditModule(profile.role, "customers")) return { error: "Acceso denegado. No tienes permisos para este módulo." };
+  if (!(await getPermissions()).has("customers.edit")) return { error: "Acceso denegado. No tienes permisos para este módulo." };
   return { dealerId, role: profile.role, userId: user.user.id };
 }
 

@@ -50,8 +50,12 @@ interface Props {
   /** Pieza cuyo historial se está viendo. */
   partFilter: { id: string; name: string } | null;
   initialTab: "stock" | "movements";
-  canEdit: boolean;
   canManageWarehouses: boolean;
+  canRegisterPart: boolean;
+  canEditPart: boolean;
+  canEnter: boolean;
+  canExit: boolean;
+  canAssignVin: boolean;
   canChangeVin: boolean;
 }
 
@@ -166,7 +170,7 @@ function ExitFields({ part }: { part: PartRow }) {
 
 export function WarehouseClient({
   warehouses, parts, partsTruncated, movements, movementCount, movementFilters, movementUsers, partFilter, initialTab,
-  canEdit, canManageWarehouses, canChangeVin
+  canManageWarehouses, canRegisterPart, canEditPart, canEnter: mayEnter, canExit, canAssignVin, canChangeVin
 }: Props) {
   // La pestaña es estado local: los filtros del historial cambian la URL y la página se vuelve a cargar sin perderla.
   const [tab, setTab] = useState<string>(initialTab);
@@ -228,18 +232,18 @@ export function WarehouseClient({
     }
   ];
 
-  if (canEdit) {
+  if (mayEnter || canExit || canEditPart || canAssignVin || canChangeVin) {
     partColumns.push({
       key: "actions",
       header: "",
       className: "text-right",
       mobileFullWidth: true,
       cell: (row) => {
-        const canReassign = row.assigned_vin === null || canChangeVin;
-        const canEnter = row.kind === "group" || row.quantity_on_hand === 0;
+        const canReassign = row.assigned_vin === null ? canAssignVin : canChangeVin;
+        const canEnter = mayEnter && (row.kind === "group" || row.quantity_on_hand === 0);
         return (
           <div className="flex flex-wrap justify-end gap-1">
-            {row.quantity_on_hand > 0 ? (
+            {canExit && row.quantity_on_hand > 0 ? (
               <FormDialog
                 trigger={<Button size="sm">Salida</Button>}
                 title="Registrar salida"
@@ -302,27 +306,29 @@ export function WarehouseClient({
                 ) : null}
               </FormDialog>
             ) : null}
-            <FormDialog
-              trigger={<Button variant="ghost" size="sm">Editar</Button>}
-              title="Editar la pieza"
-              description="La existencia y el chasis solo cambian con movimientos."
-              action={updatePartDetailsAction}
-              hiddenInputs={[{ name: "part_id", value: row.id }]}
-              submitLabel="Guardar cambios"
-            >
-              <div className="grid gap-2">
-                <Label htmlFor={`edit-name-${row.id}`}>Descripción *</Label>
-                <Input id={`edit-name-${row.id}`} name="name" required minLength={2} maxLength={160} defaultValue={row.name} />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor={`edit-number-${row.id}`}>Código</Label>
-                <Input id={`edit-number-${row.id}`} name="part_number" maxLength={80} defaultValue={row.part_number ?? ""} />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor={`edit-notes-${row.id}`}>Notas</Label>
-                <Textarea id={`edit-notes-${row.id}`} name="notes" rows={2} maxLength={1000} defaultValue={row.notes ?? ""} />
-              </div>
-            </FormDialog>
+            {canEditPart ? (
+              <FormDialog
+                trigger={<Button variant="ghost" size="sm">Editar</Button>}
+                title="Editar la pieza"
+                description="La existencia y el chasis solo cambian con movimientos."
+                action={updatePartDetailsAction}
+                hiddenInputs={[{ name: "part_id", value: row.id }]}
+                submitLabel="Guardar cambios"
+              >
+                <div className="grid gap-2">
+                  <Label htmlFor={`edit-name-${row.id}`}>Descripción *</Label>
+                  <Input id={`edit-name-${row.id}`} name="name" required minLength={2} maxLength={160} defaultValue={row.name} />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor={`edit-number-${row.id}`}>Código</Label>
+                  <Input id={`edit-number-${row.id}`} name="part_number" maxLength={80} defaultValue={row.part_number ?? ""} />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor={`edit-notes-${row.id}`}>Notas</Label>
+                  <Textarea id={`edit-notes-${row.id}`} name="notes" rows={2} maxLength={1000} defaultValue={row.notes ?? ""} />
+                </div>
+              </FormDialog>
+            ) : null}
           </div>
         );
       }
@@ -421,7 +427,7 @@ export function WarehouseClient({
                   <SelectItem value="all">Todas</SelectItem>
                 </SelectContent>
               </Select>
-              {canEdit ? (
+              {canRegisterPart ? (
                 <FormDialog
                   trigger={<Button>Nueva pieza</Button>}
                   title="Registrar una pieza"

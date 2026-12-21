@@ -1,16 +1,17 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
-import { canEditModule, canViewModule } from "@/lib/permissions";
 import { AccountingClient } from "./accounting-client";
 
 export default async function AccountingPage() {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) notFound();
+  const permissions = await getPermissions();
+  if (!permissions.has("accounting.view")) notFound();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 
@@ -88,10 +89,10 @@ export default async function AccountingPage() {
       <div className="mb-4 flex flex-wrap gap-2">
         <Button asChild variant="outline" size="sm"><Link href="/accounting/settings">Configuración contable</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/periods">Períodos y cierre anual</Link></Button>
-        <Button asChild variant="outline" size="sm"><Link href="/accounting/catalog">{canEditModule(session.profile.role, "finance") ? "Importar catálogo contable" : "Catálogo contable"}</Link></Button>
+        <Button asChild variant="outline" size="sm"><Link href="/accounting/catalog">{permissions.has("accounting.catalog") ? "Importar catálogo contable" : "Catálogo contable"}</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/concepts">Conceptos contables</Link></Button>
         <Button asChild variant="outline" size="sm"><Link href="/accounting/vehicle-cost-types">Tipos de costo</Link></Button>
-        {canEditModule(session.profile.role, "finance") ? (
+        {permissions.has("accounting.catalog") || permissions.has("accounting.opening") ? (
           <Button asChild variant="outline" size="sm"><Link href="/accounting/imports">Importar apertura y auxiliares</Link></Button>
         ) : null}
         <Button asChild variant="outline" size="sm"><Link href="/accounting/journal">Libro diario</Link></Button>
@@ -118,7 +119,6 @@ export default async function AccountingPage() {
         postingRules={postingRules ?? []}
         accountingEvents={accountingEvents ?? []}
         failedAccountingEventsCount={failedAccountingEventsCount}
-        role={session.profile.role}
         reasons={(journalReasons ?? []).map((reason) => reason.name)}
         reconciliationRows={(reconciliationRows ?? []).slice(0, 50)}
         entries={(entries ?? []).map((entry) => {

@@ -1,13 +1,14 @@
 import { notFound } from "next/navigation";
+import { getPermissions } from "@/lib/user-permissions";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
-import { canViewModule } from "@/lib/permissions";
 import { TransactionConceptsClient } from "./concepts-client";
 
 export default async function TransactionConceptsPage() {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) notFound();
+  const permissions = await getPermissions();
+  if (!permissions.has("finance.view")) notFound();
 
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
@@ -64,7 +65,6 @@ export default async function TransactionConceptsPage() {
         <p role="alert" className="text-sm text-destructive">No se pudieron cargar los datos de aprobación de conceptos contables.</p>
       ) : (
         <TransactionConceptsClient
-          role={session.profile.role}
           currentProfileId={session.profile.id}
           concepts={concepts ?? []}
           accounts={accounts ?? []}

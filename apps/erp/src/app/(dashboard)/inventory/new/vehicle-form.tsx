@@ -26,6 +26,7 @@ import {
 import { createVehicleAction, createQuickSupplierAction } from "../actions";
 import { getBancoCentralRateAction } from "@/lib/banco-central";
 import { ImageUploader } from "@/components/image-uploader";
+import { MAX_VEHICLE_PHOTOS } from "@/lib/vehicle-photos";
 import { HelpLabel } from "@/components/help-label";
 import { calcularImpuestosVehiculo, calcularPrecioCompraDealer, CO2_OPTIONS, getCo2OptionValue } from "@/lib/dgii-tax";
 import { fmtMoneyDecimal } from "@/lib/format";
@@ -853,7 +854,7 @@ export function VehicleForm({
           title="Material comercial"
           description="Agrega fotos y notas que ayuden a presentar y dar seguimiento al vehículo."
         >
-          <ImageUploader existingPhotos={vehicle?.photos} maxPhotos={5} />
+          <ImageUploader existingPhotos={vehicle?.photos} maxPhotos={MAX_VEHICLE_PHOTOS} />
 
           <div className="grid gap-2">
             <HelpLabel htmlFor="description" help="Información adicional útil para ventas, inventario o taller, como accesorios, daños o condiciones especiales.">Descripción</HelpLabel>

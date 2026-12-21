@@ -1,4 +1,5 @@
 import { renderToBuffer } from "@react-pdf/renderer";
+import { getPermissions } from "@/lib/user-permissions";
 import { z } from "zod";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
@@ -14,7 +15,6 @@ import {
 } from "@/lib/conduce-pdf-data";
 import { isInternalMoveReason } from "@/lib/vehicle-exits";
 import { formatPhoneList, formatRnc } from "@/lib/format";
-import { canViewModule } from "@/lib/permissions";
 
 export const runtime = "nodejs";
 
@@ -24,7 +24,8 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "inventory")) {
+  const permissions = await getPermissions();
+  if (!permissions.has("inventory.view")) {
     return new Response("No autorizado", { status: 403, headers: NO_STORE });
   }
   if (!z.uuid().safeParse(id).success) {

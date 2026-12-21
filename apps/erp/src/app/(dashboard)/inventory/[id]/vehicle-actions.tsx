@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@autiva/ui/components";
-import { addVehicleCostAction, createExitAction, deleteVehicleAction, updateVehicleStatusAction } from "../actions";
+import { createExitAction, deleteVehicleAction, updateVehicleStatusAction } from "../actions";
 import { ExitMovementFields, ExitReasonFields, ExitStateBadge, ReturnExitDialog, VoidExitDialog, formatFuel, formatKm, type ExitRow, type WorkshopOption } from "@/components/vehicle-exit-dialogs";
 import { useToastAction } from "@/lib/use-toast-action";
 import { fmtDateTime, VEHICLE_STATUS_LABELS } from "@/lib/format";
@@ -12,7 +12,6 @@ import { HelpLabel } from "@/components/help-label";
 
 export function VehicleActions({ vehicle, workshops }: { vehicle: { id: string; status: string }; workshops: WorkshopOption[] }) {
   const status = useToastAction(updateVehicleStatusAction);
-  const cost = useToastAction(addVehicleCostAction);
   const exit = useToastAction(createExitAction);
   const remove = useToastAction(deleteVehicleAction);
 
@@ -46,55 +45,6 @@ export function VehicleActions({ vehicle, workshops }: { vehicle: { id: string; 
             </Select>
           </div>
           <Button type="submit" size="sm" disabled={status.pending}>Aplicar</Button>
-        </form>
-      </section>
-
-      <section className="rounded-lg border p-4">
-        <h3 className="mb-3 text-sm font-semibold">Registrar costo directo</h3>
-        <form action={cost.submit} className="grid gap-3 md:grid-cols-4">
-          <input type="hidden" name="vehicle_id" value={vehicle.id} />
-          <div className="grid min-w-0 gap-2">
-             <HelpLabel htmlFor="cost-type" help="Categoría del costo directo que se agregará al vehículo, como flete, aduana, seguro, reparación o transporte.">Tipo</HelpLabel>
-            <Select name="type" defaultValue="Flete Marítimo">
-              <SelectTrigger className="w-full min-w-0"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="Flete Marítimo">Flete Marítimo / Exterior</SelectItem>
-                <SelectItem value="Gastos Aduanales">Gastos Aduanales / DGA</SelectItem>
-                <SelectItem value="Seguro de Carga">Seguro de Carga</SelectItem>
-                <SelectItem value="Grúa / Transporte">Grúa / Transporte Local</SelectItem>
-                <SelectItem value="Comisión de Subasta">Comisión de Subasta</SelectItem>
-                <SelectItem value="Reparación / Piezas">Reparación / Piezas</SelectItem>
-                <SelectItem value="Detailing / Limpieza">Detailing / Limpieza</SelectItem>
-                <SelectItem value="Gestoría / Traspaso">Gestoría / Traspaso</SelectItem>
-                <SelectItem value="Otro">Otro gasto directo</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="grid gap-2">
-             <HelpLabel htmlFor="cost-amount" help="Valor del costo directo en la moneda seleccionada.">Monto</HelpLabel>
-            <Input id="cost-amount" name="amount" type="number" min={0} step="0.01" required />
-          </div>
-          <div className="grid gap-2">
-             <HelpLabel help="Moneda en la que se registró el costo directo.">Moneda</HelpLabel>
-            <Select name="currency" defaultValue="DOP">
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="DOP">DOP</SelectItem>
-                <SelectItem value="USD">USD</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="grid gap-2">
-             <HelpLabel htmlFor="cost-date" help="Fecha en la que se incurrió en el costo.">Fecha</HelpLabel>
-            <Input id="cost-date" name="date" type="date" />
-          </div>
-          <div className="md:col-span-4 grid gap-2">
-             <HelpLabel htmlFor="cost-note" help="Detalle opcional que ayuda a identificar o justificar el costo.">Nota</HelpLabel>
-            <Input id="cost-note" name="note" />
-          </div>
-          <div>
-            <Button type="submit" size="sm" disabled={cost.pending}>Registrar costo</Button>
-          </div>
         </form>
       </section>
 

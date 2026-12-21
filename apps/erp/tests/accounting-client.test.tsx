@@ -1,9 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AccountingClient } from "@/app/(dashboard)/accounting/accounting-client";
+import { PermissionsProvider } from "@/components/permissions-context";
+import { resolvePermissions } from "@/lib/effective-permissions";
+
+const permissionsOf = (role: string) => [...resolvePermissions(role)];
 
 function renderAccountingClient(role: string) {
   return renderToStaticMarkup(
+    <PermissionsProvider permissions={permissionsOf(role)}>
     <AccountingClient
       accounts={[]}
       periods={[]}
@@ -12,8 +17,8 @@ function renderAccountingClient(role: string) {
       postingRules={[{ id: "rule-1", event_type: "sale_credit", role: "fees_payable", side: "credit", account_id: "account-1" }]}
       accountingEvents={[{ id: "event-1", event_type: "sale_credit", source_type: "invoice_revenue", source_id: "invoice-1", status: "failed", attempts: 1, created_at: "2026-01-01" }]}
       failedAccountingEventsCount={1}
-      role={role}
     />
+    </PermissionsProvider>
   );
 }
 
@@ -38,6 +43,7 @@ function entryFrom(sourceType: string | null) {
 
 function renderWithEntry(sourceType: string | null, role = "finance") {
   return renderToStaticMarkup(
+    <PermissionsProvider permissions={permissionsOf(role)}>
     <AccountingClient
       accounts={[]}
       periods={[]}
@@ -46,14 +52,15 @@ function renderWithEntry(sourceType: string | null, role = "finance") {
       postingRules={[]}
       accountingEvents={[]}
       failedAccountingEventsCount={0}
-      role={role}
     />
+    </PermissionsProvider>
   );
 }
 
 describe("AccountingClient", () => {
   it("muestra eventos superseded como reemplazados, sin pendiente ni reintento, y conserva retry para failed", () => {
     const html = renderToStaticMarkup(
+      <PermissionsProvider permissions={permissionsOf("finance")}>
       <AccountingClient
         accounts={[]}
         periods={[]}
@@ -71,8 +78,8 @@ describe("AccountingClient", () => {
           entry_no: null, reconciliation_status: "superseded"
         }]}
         failedAccountingEventsCount={1}
-        role="finance"
       />
+      </PermissionsProvider>
     );
 
     expect(html).toContain("Reemplazado por factura");
@@ -135,6 +142,7 @@ describe("AccountingClient: períodos, cuentas y asientos", () => {
 
   function render(role: string) {
     return renderToStaticMarkup(
+      <PermissionsProvider permissions={permissionsOf(role)}>
       <AccountingClient
         accounts={[
           { id: "a-1", code: "1101", name: "Caja General", type: "asset", is_active: true, is_postable: true, parent_id: null },
@@ -146,8 +154,8 @@ describe("AccountingClient: períodos, cuentas y asientos", () => {
         postingRules={[]}
         accountingEvents={[]}
         failedAccountingEventsCount={0}
-        role={role}
       />
+      </PermissionsProvider>
     );
   }
 

@@ -1,9 +1,9 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { fmtDate, fmtMoneyDecimal } from "@/lib/format";
-import { canViewModule } from "@/lib/permissions";
 import { entryTotals, fromCents, sourceTypeLabel } from "@/lib/journal-ledger";
 import { fetchJournalPage } from "@/lib/journal-query";
 
@@ -14,7 +14,8 @@ import { fetchJournalPage } from "@/lib/journal-query";
 export async function JournalLinkPanel({ orderId, vehicleId }: { orderId?: string; vehicleId?: string }) {
   if (!orderId && !vehicleId) return null;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) return null;
+  const permissions = await getPermissions();
+  if (!permissions.has("accounting.view")) return null;
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 

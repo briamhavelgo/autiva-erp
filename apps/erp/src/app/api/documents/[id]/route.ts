@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { getPermissions } from "@/lib/user-permissions";
 import { getSession, logAudit } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { canViewModule } from "@/lib/permissions";
 import { logDeniedDocumentDownload } from "@/lib/document-download-audit";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await getSession();
+  const permissions = await getPermissions();
   if (!session || !session.dealer || session.dealer.status === "suspended" || !session.profile.is_active) {
     await logDeniedDocumentDownload({
       dealerId: session?.profile?.dealer_id ?? null,
@@ -33,8 +34,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: "No se encontró el documento." }, { status: 404, headers: { "Cache-Control": "private, no-store" } });
   }
 
-  const canViewOfficeDocument = canViewModule(session.profile.role, "branches");
-  const canViewSaleDocument = document.sale_order_id !== null && canViewModule(session.profile.role, "sales");
+  const canViewOfficeDocument = permissions.has("branches.view");
+  const canViewSaleDocument = document.sale_order_id !== null && permissions.has("sales.view");
   if (!canViewOfficeDocument && !canViewSaleDocument) {
     await logDeniedDocumentDownload({ dealerId, actorId: session.user.id, documentId: id, reason: "missing_permission" });
     return NextResponse.json({ error: "No tienes permiso para ver este documento." }, { status: 403, headers: { "Cache-Control": "private, no-store" } });

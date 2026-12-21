@@ -34,8 +34,8 @@ vi.mock("@/lib/server-action", () => ({
 import { matchBankLineAction, resolveDuplicateBankStatementMatchAction } from "@/app/(dashboard)/accounting/bank-reconciliation/actions";
 
 describe("bank reconciliation actions", () => {
-  it("protege la resolución con permiso finance", () => {
-    expect(mocks.withPermission).toHaveBeenCalledWith("finance", expect.any(Function));
+  it("protege la resolución con el permiso finance.bank_reconciliation", () => {
+    expect(mocks.withPermission).toHaveBeenCalledWith("finance.bank_reconciliation", expect.any(Function));
   });
 
   it("rechaza conciliar una transacción anulada sin mutar la línea", async () => {

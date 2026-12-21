@@ -2,7 +2,7 @@ import Link from "next/link";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { fmtDate } from "@/lib/format";
-import { canEditModule } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 import { canViewCustomerAttachments } from "@/lib/customer-attachments";
 import { loadKycContext } from "@/lib/kyc-data";
 import { DILIGENCE_LABELS, REVIEW_STATUS_LABELS, RISK_LEVEL_LABELS, diligenceFor, reviewStatus, todayInSantoDomingo, type RiskLevel } from "@/lib/kyc";
@@ -22,7 +22,7 @@ export async function KycSummaryCard({ customerId, dealerId, role }: { customerI
 
   const status = reviewStatus(context.profile?.next_review_on, todayInSantoDomingo());
   const level = context.effectiveLevel;
-  const canEdit = canEditModule(role, "customers");
+  const canEdit = (await getPermissions()).has("customers.kyc");
 
   return (
     <Card>

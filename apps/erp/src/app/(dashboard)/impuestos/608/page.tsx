@@ -1,16 +1,17 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { redirect } from "next/navigation";
-import { canEditModule } from "@/lib/permissions";
 import { DgiiReportPanel } from "@/components/dgii-report-panel";
 import { recordDgiiReportStatusAction } from "../dgii-report-actions";
 
 export default async function Ncf608Page() {
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const dealerId = session.dealer?.id;
   if (!dealerId) redirect("/setup");
-  if (!canEditModule(session.profile.role, "ncf")) redirect("/unauthorized");
+  if (!permissions.has("ncf.dgii_reports")) redirect("/unauthorized");
   const supabase = await createSupabaseServerClient();
 
   const { data: reports, error: reportsError } = await supabase.from("sales_tax_608_reports")

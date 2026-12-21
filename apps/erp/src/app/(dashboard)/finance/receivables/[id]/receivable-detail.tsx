@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Button, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { DataTable, type Column } from "@/components/data-table";
-import { RoleGate } from "@/components/role-gate";
+import { Can } from "@/components/permissions-context";
 import { StatusBadge } from "@/components/status-badge";
 import { fmtDate, fmtMoneyDecimal } from "@/lib/format";
 import { installmentSettlement } from "@/lib/receivable-installments";
@@ -72,7 +72,7 @@ const installmentColumns = (role: string, receivableId: string, currency: string
     cell: (a) => {
       const settlement = installmentSettlement(a.status, a.remaining);
       return settlement === "collectible" ? (
-        <RoleGate role={role} module="finance">
+        <Can permission="finance.receipts">
           <ReceiptDialog
             receivableId={receivableId}
             amortizationId={a.id}
@@ -83,7 +83,7 @@ const installmentColumns = (role: string, receivableId: string, currency: string
             cashBoxes={cashBoxes}
             bankAccounts={bankAccounts}
           />
-        </RoleGate>
+        </Can>
       ) : <span className="text-xs text-muted-foreground">{settlement === "adjusted" ? "Ajustada" : settlement === "paid" ? "Saldada" : "No cobrable"}</span>;
     }
   }
@@ -125,9 +125,9 @@ const receiptColumns = (role: string, receivableId: string, currency: string): C
     header: "Anular",
     cell: (r) =>
       r.canVoid ? (
-        <RoleGate role={role} module="finance">
+        <Can permission="finance.void_receipts">
           <VoidReceiptDialog receiptId={r.receiptId} paymentId={r.paymentId} receivableId={receivableId} />
-        </RoleGate>
+        </Can>
       ) : (
         <span className="text-xs text-muted-foreground">No anulable</span>
       )

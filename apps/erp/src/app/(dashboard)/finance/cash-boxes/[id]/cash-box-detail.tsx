@@ -2,7 +2,7 @@
 
 import { Button, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { DataTable, type Column } from "@/components/data-table";
-import { RoleGate } from "@/components/role-gate";
+import { Can } from "@/components/permissions-context";
 import { StatusBadge } from "@/components/status-badge";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import {
@@ -59,7 +59,7 @@ interface BoxDetail {
   adjustment_account_id: string | null;
 }
 
-const movementColumns = (canVoid: boolean, role: string): Column<MovementRow>[] => [
+const movementColumns = (canVoid: boolean): Column<MovementRow>[] => [
   { key: "date", header: "Fecha", sortValue: (m) => m.date, cell: (m) => <span className="whitespace-nowrap text-xs">{fmtDate(m.date)}</span> },
   {
     key: "type",
@@ -111,9 +111,9 @@ const movementColumns = (canVoid: boolean, role: string): Column<MovementRow>[] 
       ) : m.origin_type === "automatic" ? (
         <Button size="sm" variant="outline" disabled title="Se anula desde su operación de origen">Anular</Button>
       ) : canVoid ? (
-        <RoleGate role={role} module="finance">
+        <Can permission="finance.transactions">
           <VoidTransactionButton transactionId={m.id} />
-        </RoleGate>
+        </Can>
       ) : (
         <span className="text-xs text-muted-foreground">Caja cerrada</span>
       )
@@ -140,14 +140,12 @@ const auditColumns = (currency: string): Column<AuditRow>[] => [
 ];
 
 export function CashBoxDetail({
-  role,
   box,
   branches,
   accountingAccounts,
   movements,
   audits
 }: {
-  role: string;
   box: BoxDetail;
   branches: BranchOption[];
   accountingAccounts: AccountingAccountOption[];
@@ -180,7 +178,7 @@ export function CashBoxDetail({
             </div>
           </div>
 
-          <RoleGate role={role} module="finance">
+          <Can permission="finance.cash_boxes">
             <div className="flex flex-wrap gap-2">
               {!box.is_active ? <ToggleCashBoxActiveButton cashBoxId={box.id} isActive={false} /> : null}
               {box.is_active && !isOpen ? <OpenCashBoxButton cashBoxId={box.id} name={box.name} /> : null}
@@ -204,7 +202,7 @@ export function CashBoxDetail({
               />
               {box.is_active && !isOpen ? <ToggleCashBoxActiveButton cashBoxId={box.id} isActive /> : null}
             </div>
-          </RoleGate>
+          </Can>
         </CardContent>
       </Card>
 
@@ -212,7 +210,7 @@ export function CashBoxDetail({
         <h2 className="text-sm font-semibold">Movimientos</h2>
         <DataTable
           data={movements}
-          columns={movementColumns(isOpen, role)}
+          columns={movementColumns(isOpen)}
           searchKeys={["counterparty", "note", "type"]}
           emptyTitle="Sin movimientos"
           pageSize={12}

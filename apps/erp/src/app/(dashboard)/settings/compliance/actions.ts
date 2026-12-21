@@ -12,7 +12,7 @@ import { parseTrainingSettings } from "@/lib/compliance-training";
 
 // Ajustes de cumplimiento PLA/FT del concesionario. Solo el dueño y el administrador los cambian (módulo de configuración).
 // Se escribe desde el servidor: la tabla no admite escrituras directas desde el navegador.
-export const saveComplianceSettingsAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+export const saveComplianceSettingsAction = withPermission("settings.compliance", async (formData: FormData, dealerId: string, userId: string) => {
   const parsed = parseComplianceSettings(formData, todayInSantoDomingo());
   if ("error" in parsed) return { error: parsed.error };
   const input = parsed.value;
@@ -69,7 +69,7 @@ export const saveComplianceSettingsAction = withPermission("settings", async (fo
  * Agrega un día no laborable propio (por ejemplo, uno decretado después de publicar el calendario). Los feriados
  * oficiales los carga el sistema y no se editan aquí. Los plazos de los ROS se calculan con estos días.
  */
-export const addHolidayAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+export const addHolidayAction = withPermission("settings.compliance", async (formData: FormData, dealerId: string, userId: string) => {
   const parsed = parseHolidayInput(formData.get("holiday_on"), formData.get("name"));
   if ("error" in parsed) return { error: parsed.error };
 
@@ -89,7 +89,7 @@ export const addHolidayAction = withPermission("settings", async (formData: Form
   return { success: "Día no laborable agregado" };
 });
 
-export const removeHolidayAction = withPermission("settings", async (formData: FormData, dealerId: string) => {
+export const removeHolidayAction = withPermission("settings.compliance", async (formData: FormData, dealerId: string) => {
   const holidayId = String(formData.get("holiday_id") ?? "");
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(holidayId)) return { error: "Día inválido" };
 
@@ -115,7 +115,7 @@ export const removeHolidayAction = withPermission("settings", async (formData: F
  * Ajustes de la capacitación anual (Norma 02-2018, art. 9): horas mínimas del oficial, capacitaciones generales al año y
  * qué roles cuentan como personal. Solo se tocan esas columnas; el resto de la configuración de cumplimiento sigue igual.
  */
-export const saveTrainingSettingsAction = withPermission("settings", async (formData: FormData, dealerId: string, userId: string) => {
+export const saveTrainingSettingsAction = withPermission("settings.compliance", async (formData: FormData, dealerId: string, userId: string) => {
   const text = (name: string) => {
     const value = formData.get(name);
     return typeof value === "string" ? value : null;

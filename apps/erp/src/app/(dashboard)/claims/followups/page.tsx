@@ -1,10 +1,10 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { redirect } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Button } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
-import { canEditModule } from "@/lib/permissions";
 import { santoDomingoDate } from "@/lib/time-alerts";
 import { fmtDate } from "@/lib/format";
 import { FollowupsClient, type FollowupItem } from "./followups-client";
@@ -14,6 +14,7 @@ const FOLLOWUP_SELECT =
 
 export default async function FollowupsPage() {
   const session = await requireActiveDealer();
+  const permissions = await getPermissions();
   const dealerId = session.dealer?.id;
   if (!dealerId) redirect("/setup");
   const supabase = await createSupabaseServerClient();
@@ -82,7 +83,7 @@ export default async function FollowupsPage() {
       <FollowupsClient
         pending={(pending ?? []).map(toItem)}
         closed={(closed ?? []).map(toItem)}
-        canEdit={canEditModule(session.profile.role, "claims")}
+        canEdit={permissions.has("claims.followup")}
         today={santoDomingoDate()}
       />
     </div>

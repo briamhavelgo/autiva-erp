@@ -7,7 +7,7 @@ import Link from "next/link";
 import { Plus, Car } from "lucide-react";
 import { DataTable, type Column } from "@/components/data-table";
 import { StatusBadge } from "@/components/status-badge";
-import { RoleGate } from "@/components/role-gate";
+import { Can } from "@/components/permissions-context";
 import { ExportDropdown } from "@/components/templates/export-dropdown";
 import { ImportWizardDialog } from "@/components/templates/import-wizard-dialog";
 import { fmtDateTime, fmtMoney, VEHICLE_STATUS_LABELS, VEHICLE_STATUS_VARIANTS } from "@/lib/format";
@@ -148,7 +148,7 @@ const columns: Column<VehicleRow>[] = [
   }
 ];
 
-export function InventoryTable({ data, role, totalCount, status, onlyOut = false, outCount = 0 }: { data: VehicleRow[]; role: string; totalCount?: number; status?: string | null; onlyOut?: boolean; outCount?: number }) {
+export function InventoryTable({ data, totalCount, status, onlyOut = false, outCount = 0 }: { data: VehicleRow[]; totalCount?: number; status?: string | null; onlyOut?: boolean; outCount?: number }) {
   const router = useRouter();
   // Cada filtro conserva el otro: estado y «Fuera» se combinan.
   const listUrl = (next: { status?: string | null; onlyOut?: boolean }) => {
@@ -196,18 +196,20 @@ export function InventoryTable({ data, role, totalCount, status, onlyOut = false
             Fuera{outCount > 0 ? ` (${outCount})` : ""}
           </Button>
           <ExportDropdown type="inventory" data={data as never} />
-          <RoleGate role={role} module="inventory">
+          <Can permission="inventory.import">
             <ImportWizardDialog
               type="inventory"
               importAction={async (fd) => importVehiclesAction(undefined as never, fd)}
             />
+          </Can>
+          <Can permission="inventory.create">
             <Button asChild>
               <Link href="/inventory/new">
                 <Plus />
                 Nuevo vehículo
               </Link>
             </Button>
-          </RoleGate>
+          </Can>
         </div>
       }
     />

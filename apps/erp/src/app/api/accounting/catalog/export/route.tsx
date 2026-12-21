@@ -1,8 +1,8 @@
 import { renderToBuffer } from "@react-pdf/renderer";
+import { getPermissions } from "@/lib/user-permissions";
 import * as XLSX from "xlsx";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { canViewModule } from "@/lib/permissions";
 import { readPaginatedRows } from "@/lib/read-paginated-rows";
 import {
   buildCatalogRows,
@@ -24,7 +24,8 @@ function privateResponse(body: BodyInit | null, init: ResponseInit = {}): Respon
 
 export async function GET(request: Request) {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) return privateResponse("No autorizado", { status: 403 });
+  const permissions = await getPermissions();
+  if (!permissions.has("accounting.view")) return privateResponse("No autorizado", { status: 403 });
 
   const params = new URL(request.url).searchParams;
   const format = params.get("format") ?? "pdf";

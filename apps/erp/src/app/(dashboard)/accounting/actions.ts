@@ -86,7 +86,7 @@ function isCsvFile(file: FormDataEntryValue | null): file is File {
   return file instanceof File && file.size > 0 && file.size <= MAX_IMPORT_BYTES;
 }
 
-export const importAccountingOpeningAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const importAccountingOpeningAction = withPermission("accounting.opening", async (formData: FormData, dealerId: string, userId: string) => {
   const file = formData.get("file");
   const cutDate = String(formData.get("cut_date") ?? "");
   if (!isCsvFile(file)) return { error: "Selecciona un CSV de hasta 2 MB." };
@@ -126,7 +126,7 @@ export const importAccountingOpeningAction = withPermission("finance", async (fo
   return { success: `Apertura importada: ${parsed.rows.length} línea(s)` };
 });
 
-export const importAccountingAuxiliariesAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const importAccountingAuxiliariesAction = withPermission("accounting.opening", async (formData: FormData, dealerId: string, userId: string) => {
   const file = formData.get("file");
   const periodId = String(formData.get("period_id") ?? "");
   if (!isCsvFile(file)) return { error: "Selecciona un CSV de hasta 2 MB." };
@@ -188,7 +188,7 @@ function parentGroupMismatch(parent: { code: string; name: string; group_key?: s
     "Una cuenta debe colgar de otra del mismo tipo.";
 }
 
-export const createAccountingAccountAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const createAccountingAccountAction = withPermission("accounting.catalog", async (formData: FormData, dealerId: string, userId: string) => {
   const code = String(formData.get("code") ?? "").trim();
   const name = String(formData.get("name") ?? "").trim();
   const rawGroup = String(formData.get("group_key") ?? formData.get("type") ?? "").trim();
@@ -260,7 +260,7 @@ export const createAccountingAccountAction = withPermission("finance", async (fo
   return { success: "Cuenta contable creada", account: { id: data.id, code, name } };
 });
 
-export const updateAccountingAccountAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const updateAccountingAccountAction = withPermission("accounting.catalog", async (formData: FormData, dealerId: string, userId: string) => {
   const accountId = String(formData.get("account_id") ?? "").trim();
   const name = formData.has("name") ? String(formData.get("name") ?? "").trim() : undefined;
   const parentValue = String(formData.get("parent_id") ?? "").trim();
@@ -352,7 +352,7 @@ export const updateAccountingAccountAction = withPermission("finance", async (fo
   return { success: "Cuenta contable actualizada" };
 });
 
-export const cloneAccountingAccountAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const cloneAccountingAccountAction = withPermission("accounting.catalog", async (formData: FormData, dealerId: string, userId: string) => {
   const sourceAccountId = String(formData.get("source_account_id") ?? "").trim();
   const code = String(formData.get("code") ?? "").trim();
   const name = String(formData.get("name") ?? "").trim();
@@ -378,7 +378,7 @@ export const cloneAccountingAccountAction = withPermission("finance", async (for
   return { success: `Cuenta ${code} · ${name} clonada` };
 });
 
-export const createAccountingPeriodAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const createAccountingPeriodAction = withPermission("accounting.periods", async (formData: FormData, dealerId: string) => {
   const name = String(formData.get("name") ?? "").trim();
   const startsOn = String(formData.get("starts_on") ?? "");
   const endsOn = String(formData.get("ends_on") ?? "");
@@ -421,7 +421,7 @@ export const createAccountingPeriodAction = withPermission("finance", async (for
   return { success: "Período contable creado" };
 });
 
-export const closeAccountingPeriodAction = withPermission("finance", async (formData: FormData, _dealerId: string) => {
+export const closeAccountingPeriodAction = withPermission("accounting.periods", async (formData: FormData, _dealerId: string) => {
   const periodId = String(formData.get("period_id") ?? "");
   const reason = String(formData.get("reason") ?? "").trim();
   if (!periodId) return { error: "Período no encontrado" };
@@ -436,7 +436,7 @@ export const closeAccountingPeriodAction = withPermission("finance", async (form
   return { success: "Período cerrado" };
 });
 
-export const previewAccountingPeriodCloseAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const previewAccountingPeriodCloseAction = withPermission("accounting.periods", async (formData: FormData, dealerId: string, userId: string) => {
   if (!(await isActiveDealerActor(userId, dealerId))) {
     return { error: "Tu usuario no está activo en este concesionario." };
   }
@@ -453,7 +453,7 @@ export const previewAccountingPeriodCloseAction = withPermission("finance", asyn
   };
 });
 
-export const reopenAccountingPeriodAction = withPermission("finance", async (formData: FormData, _dealerId: string) => {
+export const reopenAccountingPeriodAction = withPermission("accounting.periods", async (formData: FormData, _dealerId: string) => {
   const periodId = String(formData.get("period_id") ?? "");
   const reason = String(formData.get("reason") ?? "").trim();
   if (!periodId) return { error: "Período no encontrado" };
@@ -468,7 +468,7 @@ export const reopenAccountingPeriodAction = withPermission("finance", async (for
   return { success: "Período reabierto" };
 });
 
-export const generateFiscalYearPeriodsAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const generateFiscalYearPeriodsAction = withPermission("accounting.periods", async (formData: FormData, dealerId: string, userId: string) => {
   const fiscalYear = Number.parseInt(String(formData.get("fiscal_year") ?? ""), 10);
   const includeAdjustment = formData.get("include_adjustment") === "true" || formData.get("include_adjustment") === "on";
   if (!Number.isInteger(fiscalYear) || fiscalYear < 2000 || fiscalYear > 9999) {
@@ -525,7 +525,7 @@ async function isActiveDealerActor(userId: string, dealerId: string): Promise<bo
   return data?.is_active === true && data.dealer_id === dealerId;
 }
 
-export const previewAccountingYearCloseAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const previewAccountingYearCloseAction = withPermission("accounting.year_close", async (formData: FormData, dealerId: string, userId: string) => {
   if (!(await isActiveDealerActor(userId, dealerId))) {
     return { error: "Tu usuario no está activo en este concesionario." };
   }
@@ -558,7 +558,7 @@ export const previewAccountingYearCloseAction = withPermission("finance", async 
   return { success: "Vista previa del cierre anual calculada", preview: data as unknown as YearClosePreview };
 });
 
-export const closeAccountingYearAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const closeAccountingYearAction = withPermission("accounting.year_close", async (formData: FormData, dealerId: string, userId: string) => {
   if (!(await isActiveDealerActor(userId, dealerId))) {
     return { error: "Tu usuario no está activo en este concesionario." };
   }
@@ -599,7 +599,7 @@ export const closeAccountingYearAction = withPermission("finance", async (formDa
   return { success: `Cierre anual ${fiscalYear} ejecutado` };
 });
 
-export const createCostCenterAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const createCostCenterAction = withPermission("accounting.catalog", async (formData: FormData, dealerId: string, userId: string) => {
   const name = String(formData.get("name") ?? "").trim();
   const budgetRaw = String(formData.get("budget") ?? "").trim();
   const currency = String(formData.get("currency") ?? "DOP");
@@ -621,7 +621,7 @@ export const createCostCenterAction = withPermission("finance", async (formData:
   return { success: "Centro de costo creado" };
 });
 
-export const toggleCostCenterAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const toggleCostCenterAction = withPermission("accounting.catalog", async (formData: FormData, dealerId: string, userId: string) => {
   const id = String(formData.get("cost_center_id") ?? "").trim();
   const isActive = formData.get("is_active") === "true";
   if (!id) return { error: "Centro de costo no encontrado" };
@@ -642,7 +642,7 @@ export const toggleCostCenterAction = withPermission("finance", async (formData:
   return { success: isActive ? "Centro de costo activado" : "Centro de costo desactivado" };
 });
 
-export const createJournalEntryAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const createJournalEntryAction = withPermission("accounting.journal", async (formData: FormData, dealerId: string) => {
   const entryDate = String(formData.get("entry_date") ?? "");
   const description = String(formData.get("description") ?? "").trim();
   const reasonValue = String(formData.get("reason") ?? "").trim();
@@ -705,7 +705,7 @@ export const createJournalEntryAction = withPermission("finance", async (formDat
   return { success: `Asiento creado en borrador${await duplicateDocumentNotice(supabase, dealerId, documentNumber, entryId)}` };
 });
 
-export const updateJournalEntryAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const updateJournalEntryAction = withPermission("accounting.journal", async (formData: FormData, dealerId: string) => {
   const entryId = String(formData.get("entry_id") ?? "");
   const entryDate = String(formData.get("entry_date") ?? "");
   const description = String(formData.get("description") ?? "").trim();
@@ -758,7 +758,7 @@ export const updateJournalEntryAction = withPermission("finance", async (formDat
   return { success: `Borrador actualizado${await duplicateDocumentNotice(supabase, dealerId, documentNumber, entryId)}` };
 });
 
-export const deleteJournalEntryAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const deleteJournalEntryAction = withPermission("accounting.journal", async (formData: FormData, dealerId: string) => {
   const entryId = String(formData.get("entry_id") ?? "");
   if (!entryId) return { error: "Asiento no encontrado" };
   const supabase = await createSupabaseServerClient();
@@ -771,7 +771,7 @@ export const deleteJournalEntryAction = withPermission("finance", async (formDat
   return { success: "Borrador eliminado" };
 });
 
-export const createJournalReasonAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const createJournalReasonAction = withPermission("accounting.journal", async (formData: FormData, dealerId: string, userId: string) => {
   const name = String(formData.get("name") ?? "").trim();
   if (!name) return { error: "Motivo requerido" };
   const { data: created, error } = await createSupabaseAdminClient().from("journal_reasons").insert({ dealer_id: dealerId, name, created_by: userId }).select("id").single();
@@ -781,7 +781,7 @@ export const createJournalReasonAction = withPermission("finance", async (formDa
   return { success: "Motivo creado", reason: name };
 });
 
-export const cloneJournalEntryAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const cloneJournalEntryAction = withPermission("accounting.journal", async (formData: FormData, dealerId: string) => {
   const entryId = String(formData.get("entry_id") ?? "");
   if (!entryId) return { error: "Asiento no encontrado" };
   const supabase = await createSupabaseServerClient();
@@ -811,7 +811,7 @@ export const cloneJournalEntryAction = withPermission("finance", async (formData
   return { success: "Asiento clonado en borrador" };
 });
 
-export const postJournalEntryAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const postJournalEntryAction = withPermission("accounting.post", async (formData: FormData, dealerId: string) => {
   const entryId = String(formData.get("entry_id") ?? "");
   if (!entryId) return { error: "Asiento no encontrado" };
 
@@ -824,7 +824,7 @@ export const postJournalEntryAction = withPermission("finance", async (formData:
   return { success: "Asiento contabilizado" };
 });
 
-export const saveAccountingPostingRuleAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const saveAccountingPostingRuleAction = withPermission("accounting.posting_rules", async (formData: FormData, dealerId: string) => {
   const eventType = String(formData.get("event_type") ?? "").trim();
   const role = String(formData.get("role") ?? "").trim();
   const accountId = String(formData.get("account_id") ?? "").trim();
@@ -845,7 +845,7 @@ export const saveAccountingPostingRuleAction = withPermission("finance", async (
   return { success: "Regla guardada" };
 });
 
-export const retryAccountingEventAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const retryAccountingEventAction = withPermission("accounting.event_recovery", async (formData: FormData, dealerId: string) => {
   const eventId = String(formData.get("event_id") ?? "");
   if (!eventId) return { error: "Evento no encontrado" };
 
@@ -910,7 +910,7 @@ async function resolveAccountingDocumentPath(
 export const retryDocumentAccountingEventAction: (
   previousState: RetryAccountingEventState,
   formData: FormData
-) => Promise<RetryAccountingEventState> = withPermission("finance", async (formData: FormData, dealerId: string) => {
+) => Promise<RetryAccountingEventState> = withPermission("accounting.event_recovery", async (formData: FormData, dealerId: string) => {
   const eventId = String(formData.get("event_id") ?? "").trim();
   const sourceType = String(formData.get("source_type") ?? "").trim();
   const sourceId = String(formData.get("source_id") ?? "").trim();
@@ -968,7 +968,7 @@ export const retryDocumentAccountingEventAction: (
   }
 });
 
-export const recoverFailedAccountingEventsAction = withPermission("finance", async (_formData: FormData, dealerId: string, userId: string) => {
+export const recoverFailedAccountingEventsAction = withPermission("accounting.event_recovery", async (_formData: FormData, dealerId: string, userId: string) => {
   let result: AccountingRecoveryResult;
   try {
     const response = await createSupabaseAdminClient().rpc("recover_failed_accounting_events", {
@@ -1007,7 +1007,7 @@ export const recoverFailedAccountingEventsAction = withPermission("finance", asy
     : { success: message, recovery: result };
 });
 
-export const reverseJournalEntryAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const reverseJournalEntryAction = withPermission("accounting.post", async (formData: FormData, dealerId: string) => {
   const entryId = String(formData.get("entry_id") ?? "");
   const reversalDate = String(formData.get("reversal_date") ?? "");
   const reason = String(formData.get("reason") ?? "").trim();

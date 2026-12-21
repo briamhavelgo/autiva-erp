@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { getPermissions } from "@/lib/user-permissions";
 import { getSession, logAudit } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
-import { canViewModule } from "@/lib/permissions";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -11,11 +11,12 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await getSession();
+  const permissions = await getPermissions();
   if (!session) return NextResponse.redirect(new URL("/login", request.url), { headers: NO_STORE });
   if (!session.dealer || session.dealer.status === "suspended" || !session.profile.is_active) {
     return NextResponse.json({ error: "Sin permisos para este concesionario" }, { status: 403, headers: NO_STORE });
   }
-  if (!canViewModule(session.profile.role, "sales")) {
+  if (!permissions.has("sales.view")) {
     return NextResponse.json({ error: "No tienes permiso para ver las reservas." }, { status: 403, headers: NO_STORE });
   }
   if (!UUID_RE.test(id)) return NextResponse.json({ error: "No se encontró el archivo." }, { status: 404, headers: NO_STORE });

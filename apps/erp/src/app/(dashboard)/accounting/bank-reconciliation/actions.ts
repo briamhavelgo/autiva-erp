@@ -15,7 +15,7 @@ function reconciliationErrorMessage(error: { code?: string | null; message?: str
   return fallback;
 }
 
-export const importBankStatementAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const importBankStatementAction = withPermission("finance.bank_reconciliation", async (formData: FormData, dealerId: string, userId: string) => {
   const bankAccountId = String(formData.get("bank_account_id") ?? "").trim();
   const timezone = String(formData.get("timezone") ?? "America/Santo_Domingo").trim() || "America/Santo_Domingo";
   const dateFormatRaw = String(formData.get("date_format") ?? "auto").trim();
@@ -112,7 +112,7 @@ export const importBankStatementAction = withPermission("finance", async (formDa
   };
 });
 
-export const matchBankLineAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const matchBankLineAction = withPermission("finance.bank_reconciliation", async (formData: FormData, dealerId: string, userId: string) => {
   const rawLines = [
     ...formData.getAll("line_ids").map((v) => String(v)),
     ...String(formData.get("line_id") ?? "").split(",")
@@ -149,7 +149,7 @@ export const matchBankLineAction = withPermission("finance", async (formData: Fo
   return { success: lineIds.length > 1 || transactionIds.length > 1 ? "Emparejamiento múltiple conciliado" : "Línea conciliada" };
 });
 
-export const unmatchBankLineAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const unmatchBankLineAction = withPermission("finance.bank_reconciliation", async (formData: FormData, dealerId: string, userId: string) => {
   const lineId = String(formData.get("line_id") ?? "").trim();
   const reason = String(formData.get("reason") ?? "").trim() || null;
   if (!UUID_RE.test(lineId)) return { error: "Línea inválida" };
@@ -176,7 +176,7 @@ export const unmatchBankLineAction = withPermission("finance", async (formData: 
   return { success: "Línea devuelta a pendiente" };
 });
 
-export const discardBankLineAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const discardBankLineAction = withPermission("finance.bank_reconciliation", async (formData: FormData, dealerId: string, userId: string) => {
   const lineId = String(formData.get("line_id") ?? "").trim();
   const note = String(formData.get("review_note") ?? "").trim();
   if (!lineId) return { error: "Línea no encontrada" };
@@ -228,7 +228,7 @@ export const discardBankLineAction = withPermission("finance", async (formData: 
   return { success: "Línea descartada con motivo registrado" };
 });
 
-export const resolveDuplicateBankStatementMatchAction = withPermission("finance", async (formData: FormData, dealerId: string) => {
+export const resolveDuplicateBankStatementMatchAction = withPermission("finance.bank_reconciliation", async (formData: FormData, dealerId: string) => {
   const lineId = String(formData.get("line_id") ?? "").trim();
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(lineId)) {
     return { error: "Identificador de línea inválido" };
@@ -249,7 +249,7 @@ export const resolveDuplicateBankStatementMatchAction = withPermission("finance"
   return { success: `Duplicado resuelto; ${data} ${data === 1 ? "línea liberada" : "líneas liberadas"}` };
 });
 
-export const reverseBankImportAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const reverseBankImportAction = withPermission("finance.bank_reconciliation", async (formData: FormData, dealerId: string, userId: string) => {
   const importId = String(formData.get("import_id") ?? "").trim();
   const reason = String(formData.get("reversal_reason") ?? "").trim();
   if (!UUID_RE.test(importId)) return { error: "Importación no encontrada" };
@@ -275,7 +275,7 @@ export const reverseBankImportAction = withPermission("finance", async (formData
   return { success: "Importación revertida" };
 });
 
-export const closeBankReconciliationAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const closeBankReconciliationAction = withPermission("finance.bank_reconciliation", async (formData: FormData, dealerId: string, userId: string) => {
   const bankAccountId = String(formData.get("bank_account_id") ?? "").trim();
   const periodMonth = String(formData.get("period_month") ?? "").trim();
   const cutoffDate = String(formData.get("cutoff_date") ?? "").trim();
@@ -313,7 +313,7 @@ export const closeBankReconciliationAction = withPermission("finance", async (fo
   return { success: `Conciliación de ${periodMonth} cerrada` };
 });
 
-export const reopenBankReconciliationAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const reopenBankReconciliationAction = withPermission("finance.bank_reconciliation", async (formData: FormData, dealerId: string, userId: string) => {
   const bankAccountId = String(formData.get("bank_account_id") ?? "").trim();
   const periodMonth = String(formData.get("period_month") ?? "").trim();
   const reason = String(formData.get("reason") ?? "").trim();
@@ -342,7 +342,7 @@ export const reopenBankReconciliationAction = withPermission("finance", async (f
   return { success: `Conciliación de ${periodMonth} reabierta` };
 });
 
-export const createBankChargeCreditFromLineAction = withPermission("finance", async (formData: FormData, dealerId: string, userId: string) => {
+export const createBankChargeCreditFromLineAction = withPermission("finance.bank_reconciliation", async (formData: FormData, dealerId: string, userId: string) => {
   const lineId = String(formData.get("line_id") ?? "").trim();
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(lineId)) {
     return { error: "Identificador de línea inválido" };

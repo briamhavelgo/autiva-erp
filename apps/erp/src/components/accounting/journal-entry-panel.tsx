@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
+import { getPermissions } from "@/lib/user-permissions";
 import Link from "next/link";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { RetryAccountingEventButton } from "@/components/accounting/retry-accounting-event-button";
 import { fmtDate, fmtMoneyDecimal } from "@/lib/format";
-import { canEditModule, canViewModule } from "@/lib/permissions";
 import { entryTotals, fromCents, SOURCE_TYPE_LABELS } from "@/lib/journal-ledger";
 import { accountingFailureMessage, fetchJournalEntriesForSources } from "@/lib/journal-query";
 
@@ -35,7 +35,8 @@ export async function JournalEntryPanel({
   journalHref: string;
 }): Promise<ReactNode> {
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) return null;
+  const permissions = await getPermissions();
+  if (!permissions.has("accounting.view")) return null;
 
   const validSources = (Array.isArray(sources) ? sources : []).filter((source): source is { sourceType: string; sourceId: string } =>
     Boolean(source) && typeof source.sourceType === "string" &&
@@ -95,7 +96,7 @@ export async function JournalEntryPanel({
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant="destructive">No se pudo contabilizar</Badge>
                       <span>{accountingFailureMessage(event.failureReason ?? "unknown")}</span>
-                      {canEditModule(session.profile.role, "finance") ? <RetryAccountingEventButton eventId={event.id} sourceType={source.sourceType} sourceId={source.sourceId} /> : null}
+                      {permissions.has("accounting.event_recovery") ? <RetryAccountingEventButton eventId={event.id} sourceType={source.sourceType} sourceId={source.sourceId} /> : null}
                     </div>
                   ) : null}
                   {event.status === "processed" ? (

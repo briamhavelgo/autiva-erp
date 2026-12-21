@@ -1,11 +1,11 @@
 import Link from "next/link";
+import { getPermissions } from "@/lib/user-permissions";
 import { notFound } from "next/navigation";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { fmtDate, fmtMoneyDecimal } from "@/lib/format";
-import { canViewModule } from "@/lib/permissions";
 import { entryTotals, fromCents, SOURCE_TYPE_LABELS, sourceLink, sourceTypeLabel } from "@/lib/journal-ledger";
 import { fetchJournalPage, JOURNAL_PAGE_SIZE, sourceKey } from "@/lib/journal-query";
 
@@ -22,7 +22,8 @@ function href(base: string, params: Params, overrides: Params): string {
 export default async function JournalPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) notFound();
+  const permissions = await getPermissions();
+  if (!permissions.has("accounting.view")) notFound();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
 

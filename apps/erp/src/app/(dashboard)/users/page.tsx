@@ -2,14 +2,16 @@ import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { PageHeader } from "@/components/page-header";
 import { UsersClient } from "./users-client";
-import { canManageUsers } from "@/lib/permissions";
+import { getPermissions } from "@/lib/user-permissions";
 
 export default async function UsersPage() {
   const session = await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
-  const canManage = canManageUsers(session.profile.role);
+  const permissions = await getPermissions();
+  const canManage = permissions.has("users.manage");
+  const canManagePermissions = permissions.has("users.manage_permissions");
 
-  const [{ data: users }, invitationResult] = await Promise.all([
+  const [{ data: users }, invitationResult, overrideResult] = await Promise.all([
     supabase
       .from("profiles")
       .select("id, full_name, role, is_active, created_at")
@@ -20,9 +22,16 @@ export default async function UsersPage() {
           .select("id, email, role, token, status, expires_at, created_at")
           .eq("status", "pending")
           .order("created_at", { ascending: false })
-      : Promise.resolve({ data: [] })
+      : Promise.resolve({ data: [] }),
+    canManagePermissions
+      ? supabase.from("profile_permission_overrides").select("profile_id, permission, granted")
+      : Promise.resolve({ data: [] as { profile_id: string; permission: string; granted: boolean }[] })
   ]);
   const invitations = invitationResult.data ?? [];
+  const overridesByUser: Record<string, Record<string, boolean>> = {};
+  for (const row of overrideResult.data ?? []) {
+    (overridesByUser[row.profile_id] ??= {})[row.permission] = row.granted;
+  }
 
   const landingUrl = process.env.NEXT_PUBLIC_LANDING_URL ?? "http://localhost:3000";
 
@@ -34,6 +43,10 @@ export default async function UsersPage() {
         invitations={(invitations ?? []) as never}
         canManage={canManage}
         currentUserId={session.profile.id}
+        currentUserRole={session.profile.role}
+        canManagePermissions={canManagePermissions}
+        overridesByUser={overridesByUser}
+        actorPermissions={[...permissions]}
         landingUrl={landingUrl}
       />
     </div>

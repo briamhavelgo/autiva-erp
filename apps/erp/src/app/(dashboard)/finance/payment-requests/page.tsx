@@ -1,9 +1,10 @@
 import { notFound } from "next/navigation";
+import { getPermissions } from "@/lib/user-permissions";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { JournalEntryPanel } from "@/components/accounting/journal-entry-panel";
 import { PageHeader } from "@/components/page-header";
-import { canApprovePayments, canConfigurePaymentPolicy, canEditModule, canViewModule } from "@/lib/permissions";
+import { canApprovePayments, canConfigurePaymentPolicy } from "@/lib/permissions";
 import { PaymentRequestsClient } from "./payment-requests-client";
 
 export default async function PaymentRequestsPage({
@@ -13,10 +14,11 @@ export default async function PaymentRequestsPage({
 }) {
   const params = await searchParams;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) notFound();
+  const permissions = await getPermissions();
+  if (!permissions.has("finance.view")) notFound();
 
   const dealerId = session.profile.dealer_id!;
-  const canEdit = canEditModule(session.profile.role, "finance");
+  const canEdit = (permissions.has("finance.payment_requests") || permissions.has("finance.validate_payment_requests") || permissions.has("finance.execute_payment_requests"));
   const canApprove = canApprovePayments(session.profile.role);
   const canConfigurePolicy = canConfigurePaymentPolicy(session.profile.role);
   const supabase = await createSupabaseServerClient();

@@ -8,7 +8,7 @@ import { WorkshopClient } from "./workshop-client";
 const HISTORY_DAYS = 90;
 
 export default async function WorkshopPage() {
-  const session = await requireActiveDealer();
+  await requireActiveDealer();
   const supabase = await createSupabaseServerClient();
   const now = new Date();
   const historySince = new Date(now.getTime() - HISTORY_DAYS * 86_400_000).toISOString();
@@ -80,7 +80,6 @@ export default async function WorkshopPage() {
     <div>
       <PageHeader title="Taller" description="Órdenes de reparación, vehículos en talleres, partidas, mecánicos y talleres" />
       <WorkshopClient
-        role={session.profile.role}
         orders={(orders ?? []).map((o) => ({
           id: o.id,
           vehicle_id: o.vehicle_id,

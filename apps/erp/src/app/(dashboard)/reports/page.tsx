@@ -2,13 +2,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { requireActiveDealer } from "@autiva/auth";
+import { getPermissions } from "@/lib/user-permissions";
 import { Card, CardDescription, CardHeader, CardTitle } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { getVisibleReportCategories } from "@/lib/reports-catalog";
 
 export default async function ReportsCatalogPage() {
-  const session = await requireActiveDealer();
-  const categories = getVisibleReportCategories(session.profile.role);
+  await requireActiveDealer();
+  const categories = getVisibleReportCategories(await getPermissions());
   if (categories.length === 0) notFound();
 
   return (

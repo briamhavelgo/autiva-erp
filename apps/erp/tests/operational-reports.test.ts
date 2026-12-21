@@ -3,6 +3,7 @@ import {
   buildReportExportHref,
   buildReceivablesStatementRows,
   daysOverdue,
+  eventTimestamp,
   fetchReceivablesStatementReport,
   groupReceivablesAging,
   mergeVehicleHistoryEvents,
@@ -116,6 +117,16 @@ const historyEvent = (event: Partial<VehicleHistoryEvent> & Pick<VehicleHistoryE
 });
 
 describe("reportes operativos CSV", () => {
+  it("muestra las fechas sin hora en el mismo día calendario de la zona del dealer", () => {
+    const rendered = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Santo_Domingo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(new Date(eventTimestamp("2026-12-10")));
+    expect(rendered).toBe("2026-12-10");
+  });
+
   it("mantiene los encabezados de los diez CSV iguales a los de sus tablas", () => {
     const csvByReport = {
       sales: toSalesCsv([]),

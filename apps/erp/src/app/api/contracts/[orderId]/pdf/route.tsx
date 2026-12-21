@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { getPermissions } from "@/lib/user-permissions";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient, decryptPii } from "@autiva/database";
@@ -8,7 +9,6 @@ import { documentFileName } from "@/lib/document-file-name";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { financingLegLabel } from "@/lib/financing-legs";
 import { chargeModeLabel } from "@/lib/closing-charges";
-import { canEditModule, canViewModule } from "@/lib/permissions";
 import { groupSaleOrderFees } from "@/lib/sale-fee-presentation";
 import { createSupabaseArtifactStore, generateSaleDocumentArtifact } from "@/lib/sale-document-artifacts";
 import { documentModelInfo } from "@/lib/sale-document-model";
@@ -27,10 +27,11 @@ export async function POST(request: Request, context: { params: Promise<{ orderI
 async function handleContractPdf(request: Request, params: Promise<{ orderId: string }>, shouldGenerate: boolean) {
   const { orderId } = await params;
   const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "sales")) {
+  const permissions = await getPermissions();
+  if (!permissions.has("sales.view")) {
     return new Response("No autorizado", { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }
-  if (shouldGenerate && !canEditModule(session.profile.role, "sales")) {
+  if (shouldGenerate && !permissions.has("sales.documents")) {
     return new Response("No autorizado", { status: 403, headers: { "Cache-Control": "private, no-store" } });
   }
   const supabase = await createSupabaseServerClient();

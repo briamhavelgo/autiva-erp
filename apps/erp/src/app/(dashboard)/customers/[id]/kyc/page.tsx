@@ -1,10 +1,11 @@
+import { getPermissions } from "@/lib/user-permissions";
 import { notFound } from "next/navigation";
 import { decryptPii } from "@autiva/database";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
 import { PageHeader } from "@/components/page-header";
 import { CustomerAttachmentsSection } from "@/components/customer-attachments-section";
-import { requireModuleEdit } from "@/lib/module-access";
+import { requirePermissionKey } from "@/lib/module-access";
 import { fmtDate } from "@/lib/format";
 import { loadKycContext } from "@/lib/kyc-data";
 import { loadKycHistory } from "@/lib/kyc-history-data";
@@ -46,7 +47,7 @@ function safeDecrypt(value: string | null): string {
 
 export default async function CustomerKycPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const session = await requireModuleEdit("customers");
+  const session = await requirePermissionKey("customers.kyc");
   const dealerId = session.profile.dealer_id;
   if (!dealerId) notFound();
   const supabase = await createSupabaseServerClient();
@@ -69,7 +70,7 @@ export default async function CustomerKycPage({ params }: { params: Promise<{ id
   });
 
   // El efectivo de las ventas lo lee el servicio: solo se muestra a quien puede entrar al panel de cumplimiento.
-  const enhancedCases = canViewModule(session.profile.role, "compliance")
+  const enhancedCases = (await getPermissions()).has("compliance.view")
     ? await loadCustomerEnhancedCases(createSupabaseAdminClient(), dealerId, customer.id, today, config.referenceExchangeRate)
     : [];
   const diligenceGaps = enhancedDiligenceGaps(

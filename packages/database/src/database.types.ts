@@ -5530,6 +5530,45 @@ export type Database = {
           },
         ]
       }
+      permission_catalog: {
+        Row: { module: string; permission: string }
+        Insert: { module: string; permission: string }
+        Update: { module?: string; permission?: string }
+        Relationships: []
+      }
+      role_permission_defaults: {
+        Row: { permission: string; role: Database["public"]["Enums"]["user_role"] }
+        Insert: { permission: string; role: Database["public"]["Enums"]["user_role"] }
+        Update: { permission?: string; role?: Database["public"]["Enums"]["user_role"] }
+        Relationships: []
+      }
+      profile_permission_overrides: {
+        Row: {
+          dealer_id: string
+          granted: boolean
+          permission: string
+          profile_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          dealer_id: string
+          granted: boolean
+          permission: string
+          profile_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          dealer_id?: string
+          granted?: boolean
+          permission?: string
+          profile_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           avatar_url: string | null
@@ -9289,6 +9328,7 @@ export type Database = {
           document_ref: string | null
           exchange_rate: number | null
           id: string
+          incurred_at: string
           journal_entry_id: string | null
           notes: string | null
           payment_channel: string | null
@@ -9316,6 +9356,7 @@ export type Database = {
           document_ref?: string | null
           exchange_rate?: number | null
           id?: string
+          incurred_at?: string
           journal_entry_id?: string | null
           notes?: string | null
           payment_channel?: string | null
@@ -9343,6 +9384,7 @@ export type Database = {
           document_ref?: string | null
           exchange_rate?: number | null
           id?: string
+          incurred_at?: string
           journal_entry_id?: string | null
           notes?: string | null
           payment_channel?: string | null
@@ -11014,6 +11056,12 @@ export type Database = {
         Returns: { invoice_id: string; ncf: string; ecf: boolean }
       }
       is_superadmin: { Args: never; Returns: boolean }
+      has_permission: { Args: { p_permission: string }; Returns: boolean }
+      my_permissions: { Args: never; Returns: string[] }
+      admin_set_user_permissions: {
+        Args: { p_profile_id: string; p_grants?: string[]; p_revokes?: string[]; p_resets?: string[] }
+        Returns: undefined
+      }
       next_encf: {
         Args: { p_dealer: string; p_type: string }
         Returns: string

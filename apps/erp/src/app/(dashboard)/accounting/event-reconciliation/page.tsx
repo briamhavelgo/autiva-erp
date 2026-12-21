@@ -1,8 +1,8 @@
 import { notFound } from "next/navigation";
+import { getPermissions } from "@/lib/user-permissions";
 import { requireActiveDealer } from "@autiva/auth";
 import { createSupabaseServerClient } from "@autiva/database";
 import { Card, CardContent, CardHeader, CardTitle } from "@autiva/ui/components";
-import { canViewModule } from "@/lib/permissions";
 import { filterEventReconciliationRows, type EventReconciliationRow } from "@/lib/event-reconciliation";
 import { EventReconciliationClient, type VoidedWithLiveEntry } from "./event-reconciliation-client";
 
@@ -49,8 +49,9 @@ async function loadVoidedWithLiveEntry(supabase: Awaited<ReturnType<typeof creat
 
 export default async function EventReconciliationPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
-  const session = await requireActiveDealer();
-  if (!canViewModule(session.profile.role, "finance")) notFound();
+  await requireActiveDealer();
+  const permissions = await getPermissions();
+  if (!permissions.has("accounting.view")) notFound();
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.rpc("get_accounting_event_reconciliation", {
     p_from: params.from || null,
