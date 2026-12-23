@@ -118,7 +118,7 @@ describe("sale fee policy settings actions", () => {
           consignment: "excluded"
         },
         rules: {
-          imported: { proposal: "informational" },
+          imported: { proposal: "additional" },
           local: { proposal: "no_automatic_charge" },
           dealer_purchase: { proposal: "included", requirements: ["supporting_evidence", "agreed_price"] },
           additional: { proposal: "additional", requirements: ["reason", "finance_approval"], currently_blocked: true }

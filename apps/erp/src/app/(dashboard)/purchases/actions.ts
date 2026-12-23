@@ -11,6 +11,7 @@ import { parseConsignmentTerms } from "@/lib/consignment-terms";
 import { validateSaleFeePolicyEvidenceFile } from "@/lib/sale-fee-policy-evidence";
 import { parseSettlementPayment, settlementErrorMessage } from "@/lib/consignment-settlement";
 import { withPermission } from "@/lib/server-action";
+import { revalidateVehicle } from "@/lib/vehicle-revalidation";
 
 export interface ActionResult {
   error?: string;
@@ -346,7 +347,7 @@ export const createConsignmentAction = withPermission("purchases.consignments", 
   }
   await logAudit({ action: "create", entity: "consignment", entityId: data?.id, dealerId });
   revalidatePath("/purchases");
-  revalidatePath("/inventory");
+  revalidateVehicle(vehicleId);
   return { success: "Consignación registrada" };
 });
 
@@ -508,7 +509,7 @@ export const updateConsignmentStatusAction = withPermission("purchases.consignme
   const supabase = await createSupabaseServerClient();
   const { data: current, error: currentError } = await supabase
     .from("consignments")
-    .select("id, status")
+    .select("id, status, vehicle_id")
     .eq("id", consignmentId)
     .eq("dealer_id", dealerId)
     .maybeSingle();
@@ -527,6 +528,6 @@ export const updateConsignmentStatusAction = withPermission("purchases.consignme
   if (error || !data) return { error: error?.message ?? "Consignación no encontrada" };
   await logAudit({ action: "status_change", entity: "consignment", entityId: consignmentId, dealerId, meta: { status } });
   revalidatePath("/purchases");
-  revalidatePath("/inventory");
+  revalidateVehicle(current.vehicle_id);
   return { success: "Estado de consignación actualizado" };
 });

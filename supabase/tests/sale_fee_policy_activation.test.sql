@@ -111,7 +111,7 @@ insert into fee_activation_rules values (
       "consignment":"excluded"
     },
     "rules":{
-      "imported":{"proposal":"informational"},
+      "imported":{"proposal":"additional"},
       "local":{"proposal":"no_automatic_charge"},
       "dealer_purchase":{"proposal":"included","requirements":["supporting_evidence","agreed_price"]},
       "additional":{"proposal":"additional","requirements":["reason","finance_approval"],"currently_blocked":true}
@@ -474,7 +474,7 @@ select throws_ok(
     'f8444444-4444-4444-8444-444444444441',
     'f8444444-4444-4444-8444-444444444454',
     jsonb_build_object(
-      'order_no', 'FEE-ACT-ADDITIONAL',
+      'order_no', 'FEE-ACT-NON-CHARGEABLE',
       'customer_id', 'f8444444-4444-4444-8444-444444444471',
       'vehicle_id', 'f8444444-4444-4444-8444-444444444462',
       'sale_currency', 'DOP', 'sale_type', 'financed',
@@ -484,10 +484,10 @@ select throws_ok(
       'expected_vehicle_updated_at', (select updated_at from public.vehicles where id = 'f8444444-4444-4444-8444-444444444462')
     ),
     null, null, null, null,
-    '[{"concept":"co2","amount":10,"currency":"DOP","mode":"additional","base_amount":10}]'::jsonb
+    '[{"concept":"co2","amount":10,"currency":"DOP","mode":"informational","base_amount":10}]'::jsonb
   )$$,
-  '23514', null,
-  'active sale RPC keeps additional charges blocked'
+  '23514', 'Los cargos de vehículos importados deben ser cobrables',
+  'active sale RPC rejects informational imported fees'
 );
 select lives_ok(
   $$select public.create_sale_order_with_initial_payment_and_fees(
@@ -529,9 +529,21 @@ select lives_ok(
       'expected_vehicle_updated_at', (select updated_at from public.vehicles where id = 'f8444444-4444-4444-8444-444444444462')
     ),
     null, null, null, null,
-    '[{"concept":"placa","amount":10,"currency":"DOP","mode":"informational","base_amount":10,"policy_version":"client-value","sort_order":1}]'::jsonb
+    '[{"concept":"placa","amount":10,"currency":"DOP","mode":"additional","base_amount":10,"policy_version":"client-value","sort_order":1}]'::jsonb
   )$$,
-  'imported vehicle sale stores informational charges'
+  'imported vehicle sale stores chargeable charges'
+);
+select is(
+  (select placa_amount from public.sale_orders where order_no = 'FEE-ACT-IMPORT'),
+  10.00::numeric,
+  'chargeable imported fees populate the order charge columns'
+);
+select is(
+  (select mode from public.sale_order_fees
+   where sale_order_id = (select id from public.sale_orders where order_no = 'FEE-ACT-IMPORT')
+     and concept = 'placa'),
+  'additional'::text,
+  'imported fee lines persist the chargeable mode'
 );
 select is(
   (select policy_version from public.sale_order_fees

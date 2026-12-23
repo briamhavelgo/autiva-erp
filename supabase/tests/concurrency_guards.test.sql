@@ -147,7 +147,7 @@ select
     "review_status":"pending_professional_review","concept_origin_mapping":"complete",
     "effective":false,"origin_rules":{"purchase":"local","import":"imported","dealer_purchase":"dealer_purchase"},
     "rules":{
-      "imported":{"proposal":"informational"},
+      "imported":{"proposal":"additional"},
       "local":{"proposal":"no_automatic_charge"},
       "dealer_purchase":{"proposal":"included","requirements":["supporting_evidence","agreed_price"]},
       "additional":{"proposal":"additional","requirements":["reason","finance_approval"],"currently_blocked":true}
@@ -167,7 +167,7 @@ select fee_policy_v2_id, dealer_id, 2, 'draft',
     "review_status":"pending_professional_review","concept_origin_mapping":"complete",
     "effective":false,"origin_rules":{"purchase":"local","import":"imported","dealer_purchase":"dealer_purchase"},
     "rules":{
-      "imported":{"proposal":"informational"},
+      "imported":{"proposal":"additional"},
       "local":{"proposal":"no_automatic_charge"},
       "dealer_purchase":{"proposal":"included","requirements":["supporting_evidence","agreed_price"]},
       "additional":{"proposal":"additional","requirements":["reason","finance_approval"],"currently_blocked":true}
@@ -182,7 +182,7 @@ select fee_policy_v3_id, dealer_id, 3, 'draft',
     "review_status":"pending_professional_review","concept_origin_mapping":"complete",
     "effective":false,"origin_rules":{"purchase":"local","import":"imported","dealer_purchase":"dealer_purchase"},
     "rules":{
-      "imported":{"proposal":"informational"},
+      "imported":{"proposal":"additional"},
       "local":{"proposal":"no_automatic_charge"},
       "dealer_purchase":{"proposal":"included","requirements":["supporting_evidence","agreed_price"]},
       "additional":{"proposal":"additional","requirements":["reason","finance_approval"],"currently_blocked":true}
@@ -314,7 +314,7 @@ create function pg_temp.cg_sale_sql(
   p_order_no text,
   p_vehicle_id uuid,
   p_policy_id uuid,
-  p_fee_mode text default 'informational'
+  p_fee_mode text default 'additional'
 )
 returns text
 language sql stable

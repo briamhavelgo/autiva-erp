@@ -7,7 +7,7 @@ export const SALE_FEE_POLICY_DRAFT_RULES = {
   concept_origin_mapping: "incomplete",
   effective: false,
   rules: {
-    imported: { proposal: "informational" },
+    imported: { proposal: "additional" },
     local: { proposal: "no_automatic_charge" },
     dealer_purchase: {
       proposal: "included",
@@ -50,4 +50,21 @@ export function resolveSaleFeeOrigin(source: string, rules: Pick<SaleFeePolicyRu
   return Object.prototype.hasOwnProperty.call(rules.origin_rules, source)
     ? rules.origin_rules[source] ?? null
     : null;
+}
+
+export type SaleFeeChargeMode = "additional" | "included" | "none";
+
+/**
+ * Cómo se cobran las tasas DGII calculadas del vehículo (placa, marbete, CO2):
+ * - `additional`: se cobran como líneas exentas sumadas al precio del vehículo; el total es el precio de lista.
+ * - `included`: ya están dentro del precio pactado y no se suman otra vez.
+ * - `none`: el vehículo no genera cargos automáticos.
+ * Sin política activa se usa la clasificación por defecto del origen (importados → `additional`).
+ */
+export function resolveSaleFeeChargeMode(source: string, policyOrigin?: SaleFeeOriginClass | null): SaleFeeChargeMode {
+  if (policyOrigin === "imported") return "additional";
+  if (policyOrigin === "dealer_purchase") return "included";
+  if (policyOrigin === "local" || policyOrigin === "excluded") return "none";
+  if (source === "dealer_purchase") return "included";
+  return DEFAULT_ORIGIN_CLASSES.get(source) === "imported" ? "additional" : "none";
 }

@@ -4,7 +4,8 @@ import {
   latestTrackingStage,
   nextTrackingStage,
   stagesForSource,
-  statusForStage
+  statusForStage,
+  trackingStageFormValues
 } from "../src/lib/vehicle-tracking";
 
 describe("vehicle tracking", () => {
@@ -52,5 +53,50 @@ describe("vehicle tracking", () => {
     expect(latestTrackingStage(["customs", "acquisition"])).toBe("customs");
     expect(latestTrackingStage(["ready_for_sale", "arrival"])).toBe("ready_for_sale");
     expect(latestTrackingStage([])).toBeNull();
+  });
+});
+
+describe("trackingStageFormValues", () => {
+  it("precarga los datos guardados al corregir una etapa existente", () => {
+    expect(trackingStageFormValues({
+      occurred_at: "2026-12-10",
+      reference: "BL-001",
+      notes: "Llegó con rayón en la puerta",
+      cost: { amount: 1250.5, currency: "USD", type: "Flete marítimo" }
+    }, "2026-12-21")).toEqual({
+      occurred_at: "2026-12-10",
+      reference: "BL-001",
+      notes: "Llegó con rayón en la puerta",
+      cost_amount: "1250.5",
+      cost_currency: "USD",
+      cost_concept: "Flete marítimo"
+    });
+  });
+
+  it("arranca en la fecha de hoy y vacío cuando la etapa es nueva", () => {
+    expect(trackingStageFormValues(null, "2026-12-21")).toEqual({
+      occurred_at: "2026-12-21",
+      reference: "",
+      notes: "",
+      cost_amount: "",
+      cost_currency: "DOP",
+      cost_concept: ""
+    });
+  });
+
+  it("una etapa guardada sin costo deja el costo vacío en DOP y recorta la fecha", () => {
+    expect(trackingStageFormValues({
+      occurred_at: "2026-12-10T00:00:00Z",
+      reference: null,
+      notes: null,
+      cost: null
+    }, "2026-12-21")).toEqual({
+      occurred_at: "2026-12-10",
+      reference: "",
+      notes: "",
+      cost_amount: "",
+      cost_currency: "DOP",
+      cost_concept: ""
+    });
   });
 });
