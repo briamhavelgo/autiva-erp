@@ -10819,6 +10819,7 @@ export type Database = {
           created_at: string
         }[]
       }
+      admin_delete_user: { Args: { p_uid: string }; Returns: undefined }
       admin_reset_password: { Args: { p_password: string; p_uid: string }; Returns: undefined }
       admin_set_user_active: { Args: { p_active: boolean; p_uid: string }; Returns: undefined }
       admin_toggle_superadmin: { Args: { p_active: boolean; p_uid: string }; Returns: undefined }

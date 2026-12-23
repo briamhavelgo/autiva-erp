@@ -19,7 +19,7 @@ import {
   SelectValue
 } from "@autiva/ui/components";
 import { USER_ROLE_LABELS, USER_ROLES } from "@/lib/format";
-import { assignUserAction, resetPasswordAction, setUserActiveAction, toggleSuperadminAction, type AdminActionResult } from "./actions";
+import { assignUserAction, deleteUserAction, resetPasswordAction, setUserActiveAction, toggleSuperadminAction, type AdminActionResult } from "./actions";
 
 const initial: AdminActionResult = {};
 
@@ -51,18 +51,30 @@ export function UserRowActions({
   const [superState, superAction, superPending] = useActionState(toggleSuperadminAction, initial);
   const [resetState, resetAction, resetPending] = useActionState(resetPasswordAction, initial);
   const [assignState, assignAction, assignPending] = useActionState(assignUserAction, initial);
+  const [deleteState, deleteAction, deletePending] = useActionState(deleteUserAction, initial);
   const [open, setOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   useToast(activeState);
   useToast(superState);
   useToast(resetState);
   useToast(assignState);
+  useToast(deleteState);
 
   useEffect(() => {
     if (resetState.success) setOpen(false);
   }, [resetState]);
 
+  useEffect(() => {
+    if (deleteState.success || deleteState.error) setDeleteOpen(false);
+  }, [deleteState]);
+
   const isSelf = user.id === currentUserId;
+  const deleteBlockedReason = isSelf
+    ? "No puedes eliminar tu propia cuenta"
+    : user.is_superadmin
+      ? "Quita primero el acceso de superadmin"
+      : undefined;
 
   return (
     <div className="flex items-center justify-end gap-2">
@@ -132,6 +144,39 @@ export function UserRowActions({
               </Button>
               <Button type="submit" disabled={resetPending}>
                 {resetPending ? "Guardando…" : "Restablecer"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <Button
+          type="button"
+          size="sm"
+          variant="destructive"
+          disabled={deletePending || Boolean(deleteBlockedReason)}
+          title={deleteBlockedReason}
+          onClick={() => setDeleteOpen(true)}
+        >
+          Eliminar
+        </Button>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Eliminar usuario</DialogTitle>
+            <DialogDescription>
+              Vas a eliminar a {user.full_name || user.email}. No se puede deshacer. Si tiene historial registrado
+              (caja chica, solicitudes de pago, autorizaciones e-CF…) el sistema no lo permitirá: desactívalo en su lugar.
+            </DialogDescription>
+          </DialogHeader>
+          <form action={deleteAction}>
+            <input type="hidden" name="user_id" value={user.id} />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setDeleteOpen(false)}>
+                Cancelar
+              </Button>
+              <Button type="submit" variant="destructive" disabled={deletePending}>
+                {deletePending ? "Eliminando…" : "Eliminar usuario"}
               </Button>
             </DialogFooter>
           </form>
