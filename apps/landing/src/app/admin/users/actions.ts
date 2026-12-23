@@ -34,6 +34,23 @@ export async function setUserActiveAction(_prev: AdminActionResult, formData: Fo
   return { success: "Usuario actualizado" };
 }
 
+const deleteUserSchema = z.object({
+  user_id: z.string().uuid("Usuario inválido")
+});
+
+export async function deleteUserAction(_prev: AdminActionResult, formData: FormData): Promise<AdminActionResult> {
+  const parsed = deleteUserSchema.safeParse({ user_id: formData.get("user_id") });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.rpc("admin_delete_user", { p_uid: parsed.data.user_id });
+  if (error) return { error: error.message };
+
+  revalidatePath("/admin/users");
+  revalidatePath("/admin");
+  return { success: "Usuario eliminado" };
+}
+
 export async function toggleSuperadminAction(_prev: AdminActionResult, formData: FormData): Promise<AdminActionResult> {
   const parsed = userIdSchema.safeParse({
     user_id: formData.get("user_id"),
