@@ -1,7 +1,7 @@
 create extension if not exists pgtap with schema extensions;
 
 begin;
-select plan(13);
+select plan(16);
 
 insert into public.dealers (id, name, slug, status)
 values ('e5555555-5555-4555-8555-000000000001', 'Eliminar usuarios', 'eliminar-usuarios', 'active');
@@ -21,7 +21,8 @@ from (values
   ('e5555555-5555-4555-8555-000000000012'::uuid, 'du-admin@example.test',  '{"provider":"email","providers":["email"]}'),
   ('e5555555-5555-4555-8555-000000000013'::uuid, 'du-sales@example.test',  '{"provider":"email","providers":["email"]}'),
   ('e5555555-5555-4555-8555-000000000014'::uuid, 'du-hist@example.test',   '{"provider":"email","providers":["email"]}'),
-  ('e5555555-5555-4555-8555-000000000015'::uuid, 'du-super2@example.test', '{"provider":"email","providers":["email"],"superadmin":true}')
+  ('e5555555-5555-4555-8555-000000000015'::uuid, 'du-super2@example.test', '{"provider":"email","providers":["email"],"superadmin":true}'),
+  ('e5555555-5555-4555-8555-000000000016'::uuid, 'du-cost@example.test',   '{"provider":"email","providers":["email"]}')
 ) as u(id, email, meta);
 
 select set_config('autiva.bypass_profile_trigger', 'true', true);
@@ -30,7 +31,8 @@ from (values
   ('e5555555-5555-4555-8555-000000000011'::uuid, 'owner'),
   ('e5555555-5555-4555-8555-000000000012'::uuid, 'admin'),
   ('e5555555-5555-4555-8555-000000000013'::uuid, 'sales'),
-  ('e5555555-5555-4555-8555-000000000014'::uuid, 'finance')
+  ('e5555555-5555-4555-8555-000000000014'::uuid, 'finance'),
+  ('e5555555-5555-4555-8555-000000000016'::uuid, 'finance')
 ) as v(id, role)
 where p.id = v.id;
 select set_config('autiva.bypass_profile_trigger', 'false', true);
@@ -38,6 +40,20 @@ select set_config('autiva.bypass_profile_trigger', 'false', true);
 -- Historial: el usuario `hist` es aprobador de conceptos, y esa relación impide borrarlo.
 insert into public.transaction_concept_approvers (dealer_id, profile_id, designated_by)
 values ('e5555555-5555-4555-8555-000000000001', 'e5555555-5555-4555-8555-000000000014', 'e5555555-5555-4555-8555-000000000012');
+
+-- Historial protegido por un trigger de inmutabilidad (no por una clave foránea RESTRICT): el usuario `cost` creó un
+-- componente de costo validado; poner su autoría en NULL lo rechaza `guard_validated_cost_component`.
+insert into public.vehicles (id, dealer_id, stock_no, vin, make, model, year, source, status)
+values ('e5555555-5555-4555-8555-000000000021', 'e5555555-5555-4555-8555-000000000001',
+        'STK-DU-1', '1HGBH41JXMN109137', 'Honda', 'Civic', 2023, 'dealer_purchase', 'available');
+insert into public.vehicle_cost_components (
+  id, dealer_id, vehicle_id, concept, amount, currency, base_amount, capitalization,
+  validation_status, accounting_status, created_by
+) values (
+  'e5555555-5555-4555-8555-000000000031', 'e5555555-5555-4555-8555-000000000001',
+  'e5555555-5555-4555-8555-000000000021', 'repair', 100, 'DOP', 100, 'capitalize',
+  'validated', 'pending', 'e5555555-5555-4555-8555-000000000016'
+);
 
 -- ------------------------------ el dueño y el administrador no pueden borrar a nadie -----------------
 set local role authenticated;
@@ -79,6 +95,10 @@ select throws_ok(
   $$select public.admin_delete_user('e5555555-5555-4555-8555-000000000014')$$,
   'P0001', 'El usuario tiene historial registrado y no se puede eliminar. Desactívalo en su lugar.', 'un usuario con historial no se elimina');
 
+select throws_ok(
+  $$select public.admin_delete_user('e5555555-5555-4555-8555-000000000016')$$,
+  'P0001', 'El usuario tiene historial registrado y no se puede eliminar. Desactívalo en su lugar.', 'un trigger de inmutabilidad también da el mensaje de desactivarlo');
+
 select lives_ok(
   $$select public.admin_delete_user('e5555555-5555-4555-8555-000000000013')$$,
   'el superadmin elimina a un usuario sin historial');
@@ -89,6 +109,9 @@ select is((select count(*)::int from public.profiles where id = 'e5555555-5555-4
 select is(
   (select meta ->> 'email' from public.audit_logs where entity = 'users' and action = 'delete' and entity_id = 'e5555555-5555-4555-8555-000000000013'),
   'du-sales@example.test', 'la bitácora conserva el correo del usuario eliminado');
+
+select is((select count(*)::int from auth.users where id = 'e5555555-5555-4555-8555-000000000016'), 1, 'el usuario protegido por el trigger sigue existiendo');
+select is((select count(*)::int from public.audit_logs where entity = 'users' and action = 'delete' and entity_id = 'e5555555-5555-4555-8555-000000000016'), 0, 'el intento rechazado no deja fila de bitácora');
 
 select * from finish();
 rollback;
