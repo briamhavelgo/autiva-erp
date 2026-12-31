@@ -11,7 +11,7 @@ import { submitFormInTransition } from "@/lib/form-submit";
 import { fmtMoney } from "@/lib/format";
 import { PAYMENT_TERMS } from "@/lib/expense-invoices";
 import { supplierProposal } from "@/lib/supplier-profile";
-import { QUICK_PAYMENT_METHODS } from "@/lib/supplier-payment";
+import { ISR_RETENTION_TYPES, QUICK_PAYMENT_METHODS } from "@/lib/supplier-payment";
 import { DOCUMENT_KIND_LABELS, supplierDocumentKind } from "@/lib/supplier-credit-note";
 import type { PendingVehiclePurchase, VehiclePurchasePrefill } from "@/lib/vehicle-purchase-606";
 import { createSupplierTaxDocumentAction } from "../actions";
@@ -67,11 +67,16 @@ export function SupplierTaxDocumentForm({
     accounts: { id: string; code: string; name: string }[];
     bankAccounts: { id: string; name: string; currency: string }[];
     cashBoxes: { id: string; name: string; currency: string }[];
+    postingRules: { eventType: string; role: string; side: string; account: string | null }[];
   } | null;
 }) {
   const router = useRouter();
   const { state, submit, pending } = useToastAction(createSupplierTaxDocumentAction);
   const [, startTransition] = useTransition();
+  const [currency, setCurrency] = useState(prefill?.currency ?? "DOP");
+  const [amounts, setAmounts] = useState({ subtotal: prefill?.amountGoods ?? 0, itbis: prefill?.itbis ?? 0, taxes: 0, tip: 0, itbisToCost: 0 });
+  const [expenseAccountId, setExpenseAccountId] = useState("");
+  const [retentions, setRetentions] = useState({ itbis: 0, isr: 0 });
   // Se envía con onSubmit y no con <form action>: React 19 reinicia los campos no controlados al completar la acción
   // y el usuario perdía proveedor, cuenta, fecha y montos cuando el servidor rechazaba el envío (H-05 QA 2026-12-16).
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -129,6 +134,26 @@ export function SupplierTaxDocumentForm({
   const documentKind = supplierDocumentKind(ncf);
   const isNote = documentKind !== "invoice";
   const isCreditNote = documentKind === "credit_note";
+  const total = amounts.subtotal + amounts.itbis + amounts.taxes + amounts.tip;
+  const previewAmounts: Record<string, number> = {
+    inventory: amounts.subtotal + amounts.itbisToCost + amounts.taxes + amounts.tip,
+    tax_receivable: Math.max(amounts.itbis - amounts.itbisToCost, 0),
+    accounts_payable: total - retentions.itbis - retentions.isr
+  };
+  const expenseAccount = expense?.accounts.find((account) => account.id === expenseAccountId);
+  const preview = expense?.postingRules
+    .filter((rule) => rule.eventType === (isCreditNote ? "supplier_credit_note" : "purchase_credit"))
+    .map((rule) => ({
+      ...rule,
+      account: rule.role === "inventory" ? (expenseAccount ? `${expenseAccount.code} · ${expenseAccount.name}` : null) : rule.account,
+      amount: previewAmounts[rule.role] ?? 0
+    }))
+    .filter((line) => line.amount > 0) ?? [];
+  if (expense && documentKind === "invoice") {
+    const liability = expense.postingRules.find((rule) => rule.eventType === "supplier_payment_withholding" && rule.role === "withholding_payable")?.account ?? null;
+    if (retentions.itbis > 0) preview.push({ eventType: "purchase_credit", role: "invoice_itbis_retained", side: "credit", account: liability ? `${liability} · ITBIS` : null, amount: retentions.itbis });
+    if (retentions.isr > 0) preview.push({ eventType: "purchase_credit", role: "invoice_isr_retained", side: "credit", account: liability ? `${liability} · ISR` : null, amount: retentions.isr });
+  }
 
   useEffect(() => {
     if (state.success) router.replace(expense ? "/finance/expenses" : "/impuestos/606");
@@ -158,7 +183,18 @@ export function SupplierTaxDocumentForm({
           Precargado desde <b>{prefill.poNo}</b> · {prefill.vehicleLabel}. Revisa los importes contra la factura y adjunta el soporte del proveedor antes de guardar.
         </section>
       ) : null}
-      <form onSubmit={handleSubmit} className="space-y-8">
+      <form onSubmit={handleSubmit} onChange={(event) => {
+        const fields = new FormData(event.currentTarget);
+        const money = (name: string) => Number(fields.get(name)) || 0;
+        setRetentions({ itbis: money("invoice_itbis_retained"), isr: money("invoice_isr_retained") });
+        setAmounts({
+          subtotal: money("amount_goods") + money("amount_services"),
+          itbis: money("itbis_facturado"),
+          taxes: money("isc") + money("other_taxes"),
+          tip: money("legal_tip"),
+          itbisToCost: money("itbis_to_cost")
+        });
+      }} className="space-y-8">
       {expense ? <input type="hidden" name="expense_mode" value="1" /> : null}
       {state.error ? <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{state.error}</p> : null}
       <section className="space-y-4 rounded-lg border p-4 sm:p-5">
@@ -274,7 +310,7 @@ export function SupplierTaxDocumentForm({
         <div className="grid gap-4 md:grid-cols-3">
           <div className="grid gap-2">
             <HelpLabel help="Selecciona la moneda que figura en el comprobante.">Moneda</HelpLabel>
-            <Select name="currency" defaultValue={prefill?.currency ?? "DOP"}>
+            <Select name="currency" value={currency} onValueChange={(value) => setCurrency(value === "USD" ? "USD" : "DOP")}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent><SelectItem value="DOP">DOP</SelectItem><SelectItem value="USD">USD</SelectItem></SelectContent>
             </Select>
@@ -301,23 +337,49 @@ export function SupplierTaxDocumentForm({
           <MoneyInput id="other-taxes" name="other_taxes" label="Otros impuestos o tasas" />
           <MoneyInput id="legal-tip" name="legal_tip" label="Propina legal" />
         </div>
+        <dl className="grid gap-3 rounded-md border p-3 text-sm sm:grid-cols-5">
+          <div><dt>Subtotal</dt><dd>{fmtMoney(amounts.subtotal, currency)}</dd></div>
+          <div><dt>ITBIS</dt><dd>{fmtMoney(amounts.itbis, currency)}</dd></div>
+          <div><dt>ISC y otros impuestos</dt><dd>{fmtMoney(amounts.taxes, currency)}</dd></div>
+          <div><dt>Propina legal</dt><dd>{fmtMoney(amounts.tip, currency)}</dd></div>
+          <div className="font-semibold"><dt>Total</dt><dd>{fmtMoney(total, currency)}</dd></div>
+        </dl>
         <p className="text-xs text-muted-foreground">DGII mantiene inactivos los campos de percepción de ITBIS e ISR hasta que una norma establezca ese régimen; por eso el 606 los reporta en cero.</p>
       </section>
 
       {expense ? (
         <section className="space-y-4 rounded-lg border p-4 sm:p-5">
+          <label className="grid gap-1 text-sm">
+            Nota o descripción
+            <textarea name="note" maxLength={1000} rows={2} className="rounded-md border bg-background p-2" />
+          </label>
+          {documentKind === "invoice" ? (
+            <fieldset className="grid gap-3 rounded-md border p-3 sm:grid-cols-3">
+              <legend className="px-1 font-medium">Retenciones aplicadas al registrar</legend>
+              <MoneyInput id="invoice-itbis-retained" name="invoice_itbis_retained" label="ITBIS retenido" />
+              <MoneyInput id="invoice-isr-retained" name="invoice_isr_retained" label="ISR retenido" />
+              <label className="grid gap-1 text-sm">
+                Tipo de retención ISR
+                <select name="invoice_isr_retention_type" required={retentions.isr > 0} className="h-9 rounded-md border bg-background px-2">
+                  <option value="">Selecciona un tipo</option>
+                  {ISR_RETENTION_TYPES.map(({ value, label }) => <option value={value} key={value}>{label}</option>)}
+                </select>
+              </label>
+              <p className="text-sm sm:col-span-3">Neto por pagar: <strong>{fmtMoney(total - retentions.itbis - retentions.isr, currency)}</strong></p>
+            </fieldset>
+          ) : null}
           <div>
             <h2 className="font-semibold">Cuenta de gasto y pago</h2>
             <p className="text-sm text-muted-foreground">
               {isCreditNote
                 ? "Al guardar se registra el asiento inverso de la compra: cuentas por pagar contra la cuenta de gasto y el ITBIS adelantado. No se crea cuenta por pagar ni condición de pago."
-                : "Al guardar se crea la cuenta por pagar por el total de la factura y el asiento: la cuenta de gasto y el ITBIS adelantado contra cuentas por pagar. Las retenciones se aplican al pagar."}
+                : "Al guardar se registra el asiento de la factura y se crea la cuenta por pagar. Si indicas retenciones al registrar, la cuenta por pagar queda por el importe neto."}
             </p>
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             <div className="grid gap-2">
               <HelpLabel help="Cuenta contable del gasto. El ITBIS llevado al costo, el ISC, los otros impuestos y la propina se suman a este gasto.">Cuenta de gasto *</HelpLabel>
-              <Select name="expense_account_id">
+              <Select name="expense_account_id" value={expenseAccountId} onValueChange={setExpenseAccountId}>
                 <SelectTrigger><SelectValue placeholder="Elige la cuenta de gasto" /></SelectTrigger>
                 <SelectContent>
                   {expense.accounts.length
@@ -385,7 +447,7 @@ export function SupplierTaxDocumentForm({
                     </>
                   )}
                 </div>
-                <p className="text-xs text-muted-foreground">Sin retenciones: si la factura lleva retención, déjala a crédito y regístrala al pagar desde Por pagar.</p>
+                 <p className="text-xs text-muted-foreground">El pago inmediato se registra por el total neto de las retenciones indicadas.</p>
               </div>
             ) : null}
             {!isCreditNote && paymentTerms === "custom" ? (
@@ -398,7 +460,25 @@ export function SupplierTaxDocumentForm({
         </section>
       ) : null}
 
-      <div className="flex flex-wrap gap-3">
+       {expense ? (
+         <section className="space-y-2 rounded-lg border p-4">
+           <h2 className="font-semibold">Vista previa del asiento</h2>
+           <p className="text-sm text-muted-foreground">Estimación del asiento de la factura. Un pago de contado genera un asiento separado.</p>
+           {preview.length ? (
+             <table className="w-full text-sm">
+               <thead><tr className="border-b text-left"><th>Cuenta</th><th className="text-right">Débito</th><th className="text-right">Crédito</th></tr></thead>
+               <tbody>{preview.map((line) => (
+                 <tr key={line.role}>
+                   <td>{line.account ?? (line.role === "inventory" ? "Selecciona la cuenta de gasto" : "Cuenta contable sin configurar")}</td>
+                   <td className="text-right">{line.side === "debit" ? fmtMoney(line.amount, currency) : "—"}</td>
+                   <td className="text-right">{line.side === "credit" ? fmtMoney(line.amount, currency) : "—"}</td>
+                 </tr>
+               ))}</tbody>
+             </table>
+           ) : <p className="text-sm text-muted-foreground">{total > 0 ? "No hay reglas contables disponibles para este comprobante." : "Introduce los importes del comprobante."}</p>}
+         </section>
+       ) : null}
+       <div className="flex flex-wrap gap-3">
         <Button type="submit" disabled={pending}>{pending ? "Guardando…" : isNote ? `Registrar ${DOCUMENT_KIND_LABELS[documentKind].toLowerCase()}` : expense ? "Registrar factura de gasto" : "Guardar factura de proveedor"}</Button>
         <Button type="button" variant="outline" onClick={() => router.back()}>Volver</Button>
       </div>

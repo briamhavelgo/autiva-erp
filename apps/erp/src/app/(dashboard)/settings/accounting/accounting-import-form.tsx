@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ChangeEvent } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
 import { useActionState } from "react";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@autiva/ui/components";
 import { ACCOUNTING_CATALOG_HEADERS, parseAccountingCatalogCsv, type KnownAccountingAccount } from "@/lib/accounting-catalog-import";
@@ -10,9 +10,12 @@ import { importAccountingCatalogAction } from "./actions";
 export function AccountingCatalogImportForm({ knownAccounts }: { knownAccounts: KnownAccountingAccount[] }) {
   const [state, submit, pending] = useActionState(importAccountingCatalogAction, {});
   const [preview, setPreview] = useState<ReturnType<typeof parseAccountingCatalogCsv> | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const canImport = preview !== null && preview.rows.length > 0 && preview.errors.length === 0;
 
   async function previewFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
+    setPreview(null);
     if (!file) {
       setPreview(null);
       return;
@@ -21,7 +24,10 @@ export function AccountingCatalogImportForm({ knownAccounts }: { knownAccounts: 
       setPreview({ rows: [], errors: [{ line: 1, message: "El archivo supera el máximo de 2 MB." }] });
       return;
     }
-    setPreview(parseAccountingCatalogCsv(await file.text(), knownAccounts));
+    const content = await file.text();
+    if (fileInput.current?.files?.[0] === file) {
+      setPreview(parseAccountingCatalogCsv(content, knownAccounts));
+    }
   }
 
   return (
@@ -49,6 +55,7 @@ export function AccountingCatalogImportForm({ knownAccounts }: { knownAccounts: 
             <Label htmlFor="accounting-catalog-file">Archivo CSV</Label>
             <Input
               id="accounting-catalog-file"
+              ref={fileInput}
               name="file"
               type="file"
               accept=".csv,text/csv"
@@ -56,7 +63,7 @@ export function AccountingCatalogImportForm({ knownAccounts }: { knownAccounts: 
               onChange={previewFile}
             />
           </div>
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" disabled={pending || !canImport}>
             {pending ? "Importando…" : "Importar catálogo"}
           </Button>
         </form>

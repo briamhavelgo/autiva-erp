@@ -20,6 +20,7 @@ export default async function NewSupplierTaxDocumentPage({ searchParams }: { sea
   if (!dealerId) redirect("/setup");
   if (!permissions.has("ncf.supplier_tax_documents")) redirect("/unauthorized");
   const { purchase_order: prefillOrderId } = await searchParams;
+  if (!prefillOrderId) redirect("/finance/expenses/new");
   const supabase = await createSupabaseServerClient();
 
   const [suppliersResult, ordersResult, vehicleOrdersResult, documentsResult] = await Promise.all([
@@ -38,7 +39,8 @@ export default async function NewSupplierTaxDocumentPage({ searchParams }: { sea
   const vehicleOrders = (vehicleOrdersResult.data ?? []) as unknown as VehiclePurchaseOrderRow[];
   const pendingPurchases = findPendingVehiclePurchases(vehicleOrders, documentsResult.data ?? []);
   const prefillOrder = prefillOrderId ? vehicleOrders.find((order) => order.id === prefillOrderId) ?? null : null;
-  const prefill = prefillOrder ? buildVehiclePurchasePrefill(prefillOrder) : null;
+  if (!prefillOrder) redirect("/impuestos/606");
+  const prefill = buildVehiclePurchasePrefill(prefillOrder);
 
   return (
     <div className="space-y-6">

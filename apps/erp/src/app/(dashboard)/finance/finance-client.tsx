@@ -612,6 +612,8 @@ export function FinanceClient({
   supplierOptions,
   supplierPayables = [],
   initialTab = "accounts",
+  movementOrigin,
+  movementBankAccountId,
   branches,
   cashBoxOptions,
   bankAccountOptions,
@@ -647,6 +649,8 @@ export function FinanceClient({
   supplierPayables?: SupplierOpenPayables[];
   /** Pestaña con la que abre Finanzas (por ejemplo `?tab=payables`). */
   initialTab?: string;
+  movementOrigin: string;
+  movementBankAccountId: string;
   branches: BranchOption[];
   cashBoxOptions: CashBoxOption[];
   bankAccountOptions: BankAccountOption[];
@@ -751,6 +755,25 @@ export function FinanceClient({
       </TabsContent>
 
       <TabsContent value="transactions" className="space-y-4">
+        <form action="/finance" method="get" className="flex flex-wrap items-end gap-3">
+          <input type="hidden" name="tab" value="transactions" />
+          <label className="grid gap-1 text-sm">
+            Origen
+            <select name="origin" defaultValue={movementOrigin} className="h-9 rounded-md border bg-background px-2">
+              <option value="all">Todos</option>
+              <option value="bank">Banco</option>
+              <option value="cash">Caja</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm">
+            Cuenta bancaria (solo Banco)
+            <select name="bank_account_id" defaultValue={movementBankAccountId} className="h-9 rounded-md border bg-background px-2">
+              <option value="">Todas</option>
+              {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+            </select>
+          </label>
+          <Button type="submit" variant="outline" size="sm">Filtrar movimientos</Button>
+        </form>
         <ListCapNotice truncated={truncated.transactions} cap={listCap} noun="movimientos" />
         {movementNotice && !movementNoticeResolved ? (
           <div

@@ -6,6 +6,7 @@ import { createSupabaseServerClient, encryptPii } from "@autiva/database";
 import { createSupabaseAdminClient } from "@autiva/database/supabase-admin";
 import { logAudit } from "@autiva/auth";
 import { withPermission } from "@/lib/server-action";
+import { getPermissions } from "@/lib/user-permissions";
 import { validateDocument } from "@/lib/document-validation";
 import { isValidDgiiNcf } from "@/lib/dgii-606";
 import { manualSupplierDocumentNcfError } from "@/lib/manual-supplier-document";
@@ -185,6 +186,7 @@ export const createSupplierTaxDocumentAction = withPermission("ncf.supplier_tax_
   let expense: { accountId: string; paymentMode: "credit" | "cash" | null; dueDate: string | null } | null = null;
   let quickPayment: { form: number; method: string; bankAccountId: string | null; cashBoxId: string | null; reference: string | null } | null = null;
   if (formText(formData, "expense_mode") === "1") {
+    if (!(await getPermissions()).has("finance.payables")) return { error: "No tienes permiso para registrar facturas de gasto" };
     if (document.purchase_order_id) return { error: "Las compras de vehículos con orden de compra se registran desde Impuestos → 606" };
     if (!document.supplier_id) return { error: "Elige o crea el proveedor: sin él no se puede pagar la factura" };
     const accountId = nullableUuid(formText(formData, "expense_account_id"));
@@ -220,13 +222,32 @@ export const createSupplierTaxDocumentAction = withPermission("ncf.supplier_tax_
       quickPayment = { form: kind.form, method: source.method, bankAccountId: source.bankAccountId, cashBoxId: source.cashBoxId, reference: payReference };
     }
   }
+  if (!expense && !document.purchase_order_id) return { error: "Registra las facturas de gasto desde Finanzas → Gastos" };
+  const note = expense ? formText(formData, "note") || null : null;
+  if (note && note.length > 1000) return { error: "La descripción admite hasta 1000 caracteres" };
+  const itbisRetained = Number(formText(formData, "invoice_itbis_retained") || 0);
+  const isrRetained = Number(formText(formData, "invoice_isr_retained") || 0);
+  const isrRetentionType = isrRetained > 0 ? Number(formText(formData, "invoice_isr_retention_type")) : null;
+  if (![itbisRetained, isrRetained].every((amount) => Number.isFinite(amount) && amount >= 0 && /^\d+(?:\.\d{1,2})?$/.test(String(amount)))
+    || (isrRetentionType !== null && (!Number.isInteger(isrRetentionType) || isrRetentionType < 1 || isrRetentionType > 9))) {
+    return { error: "Introduce importes de retención válidos y selecciona el tipo de ISR si corresponde." };
+  }
+
+  const adminSupabase = createSupabaseAdminClient();
+  const activeNcf = () => adminSupabase.from("supplier_tax_documents").select("id")
+    .eq("dealer_id", dealerId).eq("record_status", "active").eq("ncf", ncf).limit(1);
+  const duplicates = await Promise.all([
+    document.supplier_id ? activeNcf().eq("supplier_id", document.supplier_id) : Promise.resolve(null),
+    supplierDocumentHash ? activeNcf().eq("supplier_document_hash", supplierDocumentHash) : activeNcf().is("supplier_document_hash", null)
+  ]);
+  if (duplicates.some((result) => result?.error)) return { error: "No se pudo verificar si el NCF ya existe" };
+  if (duplicates.some((result) => result?.data?.length)) return { error: "Ese NCF ya está registrado para este proveedor" };
 
   const id = randomUUID();
   const path = `${dealerId}/${id}/source.${file.extension}`;
   const { error: uploadError } = await supabase.storage.from("tax-documents").upload(path, fileValue, { contentType: file.mime, upsert: false });
   if (uploadError) return { error: `No se pudo guardar la factura soporte: ${uploadError.message}` };
 
-  const adminSupabase = createSupabaseAdminClient();
   const supplierDocumentType = document.supplier_document_type;
   const { error } = await adminSupabase.from("supplier_tax_documents").insert({
     id,
@@ -238,6 +259,10 @@ export const createSupplierTaxDocumentAction = withPermission("ncf.supplier_tax_
     supplier_document_enc: supplierDocumentEnc,
     supplier_document_hash: supplierDocumentHash,
     ncf,
+    note,
+    invoice_itbis_retained: itbisRetained,
+    invoice_isr_retained: isrRetained,
+    invoice_isr_retention_type: isrRetentionType,
     modified_ncf: modifiedNcf || null,
     issue_date: document.issue_date,
     expense_type: document.expense_type,

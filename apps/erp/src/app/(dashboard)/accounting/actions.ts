@@ -702,6 +702,7 @@ export const createJournalEntryAction = withPermission("accounting.journal", asy
 
   await logAudit({ action: "create", entity: "journal_entry", entityId: entryId, meta: { entry_date: entryDate, currency, amount: debitTotal }, dealerId });
   revalidatePath("/accounting");
+  revalidatePath("/accounting/journal");
   return { success: `Asiento creado en borrador${await duplicateDocumentNotice(supabase, dealerId, documentNumber, entryId)}` };
 });
 
@@ -755,6 +756,7 @@ export const updateJournalEntryAction = withPermission("accounting.journal", asy
   if (error) return { error: error.message };
   await logAudit({ action: "update", entity: "journal_entry", entityId: entryId, meta: { entry_date: entryDate, currency, amount: debitTotal }, dealerId });
   revalidatePath("/accounting");
+  revalidatePath("/accounting/journal");
   return { success: `Borrador actualizado${await duplicateDocumentNotice(supabase, dealerId, documentNumber, entryId)}` };
 });
 

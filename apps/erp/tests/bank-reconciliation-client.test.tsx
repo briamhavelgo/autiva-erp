@@ -53,6 +53,8 @@ const props = {
     inTransit: 0,
     inTransitCents: 0,
     priorInTransitCents: 0,
+    depositsInTransitCents: 0,
+    outstandingChecksCents: 0,
     reconciledCount: 0,
     conflictCount: 1,
     currency: "DOP"

@@ -17,6 +17,7 @@ export type BankReconciliationTransaction = {
   type: string;
   amount: number;
   recordStatus: string;
+  documentKind?: string;
   note?: string | null;
   counterparty?: string | null;
 };
@@ -50,6 +51,8 @@ export type BankReconciliationSummary = {
   differenceCents: number | null;
   inTransitCents: number;
   priorInTransitCents: number;
+  depositsInTransitCents: number;
+  outstandingChecksCents: number;
   counts: ReturnType<typeof summarizeBankReconciliation>;
   classifications: Map<string, BankReconciliationClassification>;
   monthlyTransactions: BankReconciliationTransaction[];
@@ -112,11 +115,16 @@ export function buildBankReconciliationSummary(
   const priorInTransit = activeTransactions
     .filter(({ date, id }) => date < monthStart && classifications.get(id) === "sin vínculo")
     .sort(compareTransactions);
-  const inTransitCents = monthlyTransactions
-    .filter(({ id }) => classifications.get(id) === "sin vínculo")
-    .reduce((total, transaction) => total + signedCents(transaction), 0);
+  const monthlyInTransit = monthlyTransactions.filter(({ id }) => classifications.get(id) === "sin vínculo");
+  const inTransitCents = monthlyInTransit.reduce((total, transaction) => total + signedCents(transaction), 0);
   const priorInTransitCents = priorInTransit
     .reduce((total, transaction) => total + signedCents(transaction), 0);
+  const pendingAtCutoff = [...priorInTransit, ...monthlyInTransit];
+  const depositsInTransitCents = pendingAtCutoff.filter(({ type, documentKind }) =>
+    type === "income" && (documentKind ?? "standard") === "standard")
+    .reduce((total, transaction) => total + signedCents(transaction), 0);
+  const outstandingChecksCents = pendingAtCutoff.filter(({ type, documentKind }) => type === "expense" && documentKind === "check")
+    .reduce((total, transaction) => total - signedCents(transaction), 0);
 
   const exactSavedBalance = input.reconciliation?.cutoffDate === cutoffDate
     ? input.reconciliation.statementBalanceCents
@@ -142,6 +150,8 @@ export function buildBankReconciliationSummary(
     differenceCents: statementBalanceCents === null ? null : statementBalanceCents - bookBalanceCents,
     inTransitCents,
     priorInTransitCents,
+    depositsInTransitCents,
+    outstandingChecksCents,
     counts,
     classifications,
     monthlyTransactions,
