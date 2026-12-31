@@ -42,9 +42,9 @@ export async function GET(request: Request) {
     accounts = await readPaginatedRows<CatalogAccount>((from, to) => {
       const base = supabase
         .from("accounting_accounts")
-        .select("id, parent_id, code, name, group_key, level, is_postable, is_active, is_current, cash_flow_category")
+        .select("id, parent_id, code, name, group_key, category, level, is_postable, is_active, is_current, cash_flow_category")
         .eq("dealer_id", dealerId);
-      const filtered = status === "active" ? base.eq("is_active", true) : base;
+      const filtered = status === "active" && format === "xlsx" ? base.eq("is_active", true) : base;
       return filtered.order("code").range(from, to);
     }, 1000, MAX_ACCOUNTS);
     if (accounts.length > MAX_ACCOUNTS) {
@@ -67,7 +67,8 @@ export async function GET(request: Request) {
         }
       });
     }
-    const pdf = await renderToBuffer(<AccountingCatalogPdf rows={rows} statusLabel={statusLabel} />);
+    const accountCodes = new Map(accounts.map(({ id, code }) => [id, code]));
+    const pdf = await renderToBuffer(<AccountingCatalogPdf rows={rows} statusLabel={statusLabel} accountCodes={accountCodes} />);
     return privateResponse(new Uint8Array(pdf), {
       headers: {
         "Content-Type": "application/pdf",
