@@ -26,6 +26,7 @@ export async function GET(request: Request) {
       from,
       to,
       sourceType: url.searchParams.get("source_type") ?? undefined,
+      status: url.searchParams.get("status") || "all",
       accountId: url.searchParams.get("account_id") ?? undefined,
       orderId: url.searchParams.get("order_id") ?? undefined,
       vehicleId: url.searchParams.get("vehicle_id") ?? undefined,

@@ -1,7 +1,5 @@
 import { Document, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import {
-  catalogCashFlowLabel,
-  catalogCurrentLabel,
   catalogGroupLabel,
   type CatalogRow
 } from "@/lib/accounting-catalog-export";
@@ -16,19 +14,23 @@ const styles = StyleSheet.create({
   alternateRow: { backgroundColor: "#f8fafc" },
   headerRow: { backgroundColor: "#e8eef3", fontWeight: 700 },
   level: { width: "6%", padding: 3 },
-  code: { width: "13%", padding: 3 },
-  name: { width: "31%", padding: 3 },
-  group: { width: "13%", padding: 3 },
-  postable: { width: "9%", padding: 3 },
-  current: { width: "10%", padding: 3 },
-  cashFlow: { width: "10%", padding: 3 },
-  status: { width: "8%", padding: 3 },
+  code: { width: "14%", padding: 3 },
+  name: { width: "39%", padding: 3 },
+  group: { width: "11%", padding: 3 },
+  postable: { width: "8%", padding: 3 },
+  category: { width: "9%", padding: 3 },
+  parent: { width: "13%", padding: 3 },
   empty: { marginTop: 16, color: "#64748b" },
   footer: { position: "absolute", right: 34, bottom: 20, color: "#64748b", fontSize: 7 }
 });
 
-export function AccountingCatalogPdf({ rows, statusLabel }: { rows: CatalogRow[]; statusLabel: string }) {
+export function AccountingCatalogPdf({ rows, statusLabel, accountCodes }: {
+  rows: CatalogRow[];
+  statusLabel: string;
+  accountCodes?: ReadonlyMap<string, string>;
+}) {
   const generatedAt = new Date().toLocaleString("es-DO");
+  const codes = accountCodes ?? new Map(rows.map((row) => [row.id, row.code]));
 
   return (
     <Document title="Catálogo de cuentas">
@@ -41,25 +43,23 @@ export function AccountingCatalogPdf({ rows, statusLabel }: { rows: CatalogRow[]
         {rows.length > 0 ? (
           <View style={styles.table}>
             <View style={[styles.row, styles.headerRow]} fixed>
-              <Text style={styles.level}>Nivel</Text>
-              <Text style={styles.code}>Código</Text>
+              <Text style={styles.code}>Identificador</Text>
               <Text style={styles.name}>Nombre</Text>
               <Text style={styles.group}>Grupo</Text>
-              <Text style={styles.postable}>Imput.</Text>
-              <Text style={styles.current}>Corriente</Text>
-              <Text style={styles.cashFlow}>Flujo</Text>
-              <Text style={styles.status}>Estado</Text>
+              <Text style={styles.level}>Nivel</Text>
+              <Text style={styles.postable}>Tipo</Text>
+              <Text style={styles.category}>Categoría</Text>
+              <Text style={styles.parent}>Cuenta Padre</Text>
             </View>
             {rows.map((row, index) => (
-              <View key={row.id} style={[styles.row, index % 2 === 1 ? styles.alternateRow : {}]}>
-                <Text style={styles.level}>{row.level}</Text>
+              <View key={row.id} wrap={false} style={[styles.row, index % 2 === 1 ? styles.alternateRow : {}]}>
                 <Text style={styles.code}>{row.code}</Text>
-                <Text style={styles.name}>{`${"  ".repeat(row.depth)}${row.name}`}</Text>
+                <Text style={styles.name}>{row.name}</Text>
                 <Text style={styles.group}>{catalogGroupLabel(row.group_key)}</Text>
+                <Text style={styles.level}>{row.level}</Text>
                 <Text style={styles.postable}>{row.is_postable ? "Detalle" : "General"}</Text>
-                <Text style={styles.current}>{catalogCurrentLabel(row)}</Text>
-                <Text style={styles.cashFlow}>{catalogCashFlowLabel(row.cash_flow_category)}</Text>
-                <Text style={styles.status}>{row.is_active ? "Activa" : "Inactiva"}</Text>
+                <Text style={styles.category}>{row.category === "auxiliar" ? "Auxiliar" : "Control"}</Text>
+                <Text style={styles.parent}>{row.parent_id ? codes.get(row.parent_id) : ""}</Text>
               </View>
             ))}
           </View>

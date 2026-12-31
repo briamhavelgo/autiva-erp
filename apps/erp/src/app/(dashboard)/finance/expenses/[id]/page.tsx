@@ -127,6 +127,7 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
               : status ? <StatusBadge value={status} labels={EXPENSE_STATUS_LABELS} variants={EXPENSE_STATUS_VARIANTS} /> : null}
         </CardHeader>
         <CardContent>
+          {document.note ? <p className="mb-4 whitespace-pre-wrap text-sm"><strong>Nota o descripción:</strong> {document.note}</p> : null}
           {applicationsTruncated ? <p role="alert" className="mb-4 rounded-md bg-muted p-3 text-sm text-muted-foreground">El historial de aplicaciones está truncado; los saldos mostrados provienen del saldo consolidado.</p> : null}
           {isCreditNote && applicationsResult.error ? <p role="alert" className="mb-4 rounded-md bg-muted p-3 text-sm text-muted-foreground">No se pudo cargar el historial de aplicaciones; los saldos mostrados provienen del saldo consolidado.</p> : null}
           {noteBalanceUnavailable ? <p role="alert" className="mb-4 rounded-md bg-muted p-3 text-sm text-muted-foreground">No se pudo cargar el saldo consolidado de esta nota de crédito.</p> : null}
@@ -141,7 +142,9 @@ export default async function ExpenseInvoiceDetailPage({ params }: { params: Pro
             ) : <Field label="Vence">{payable?.due_date ? fmtDate(payable.due_date) : "-"}</Field>}
             <Field label="Tipo de bienes y servicios">{String(document.expense_type).padStart(2, "0")} · {EXPENSE_TYPE_LABELS[document.expense_type] ?? ""}</Field>
             <Field label="Cuenta de gasto">{expenseAccount ?? "-"}</Field>
-            <Field label={isCreditNote ? "Total de la nota de crédito" : kind === "debit_note" ? "Total de la nota de débito" : "Total de la factura"}>{fmtMoney(amount, currency)}</Field>
+            <Field label={isCreditNote ? "Total de la nota de crédito" : kind === "debit_note" ? "Total de la nota de débito" : "Total de la factura"}>{fmtMoney(isCreditNote ? amount : supplierDocumentTotal(document), currency)}</Field>
+            {document.invoice_itbis_retained > 0 ? <Field label="ITBIS retenido al registrar">{fmtMoney(document.invoice_itbis_retained, currency)}</Field> : null}
+            {document.invoice_isr_retained > 0 ? <Field label="ISR retenido al registrar">{fmtMoney(document.invoice_isr_retained, currency)}</Field> : null}
             <Field label="Aplicado">{!payable && !isCreditNote || noteBalanceUnavailable || document.record_status === "voided" ? "-" : fmtMoney(settled, currency)}</Field>
             <Field label={isCreditNote ? "Crédito disponible" : "Pendiente"}>
               {!payable && !isCreditNote || document.record_status === "voided" || noteBalanceUnavailable || status === "voided" ? "-" : fmtMoney(isCreditNote && noteBalance ? Number(noteBalance.available_amount) : Math.max(amount - settled, 0), currency)}

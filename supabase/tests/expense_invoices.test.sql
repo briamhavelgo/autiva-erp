@@ -2,7 +2,7 @@ create extension if not exists pgtap with schema extensions;
 
 -- Facturas de gasto: la factura del 606 crea su cuenta por pagar y su asiento con la cuenta de gasto elegida.
 begin;
-select plan(22);
+select plan(25);
 
 insert into public.dealers (id, name, slug, status) values
   ('b9707707-0000-4000-8000-000000000001', 'Gastos A', 'gastos-a', 'active'),
@@ -263,6 +263,40 @@ select is(
   (select status::text from public.payables where supplier_tax_document_id = 'b9707707-0000-4000-8000-000000000407'),
   'cancelled',
   'anular la factura cancela su cuenta por pagar'
+);
+
+insert into public.supplier_tax_documents (
+  id, dealer_id, supplier_id, supplier_name, supplier_document_type, supplier_document_enc,
+  supplier_document_hash, ncf, issue_date, expense_type, amount_services, itbis_facturado,
+  source_file_path, source_mime, currency, exchange_rate, default_payment_form, created_by,
+  expense_account_id, payment_mode, note, invoice_itbis_retained, invoice_isr_retained,
+  invoice_isr_retention_type
+) values (
+  'b9707707-0000-4000-8000-000000000409', 'b9707707-0000-4000-8000-000000000001',
+  'b9707707-0000-4000-8000-000000000301', 'Edeeste de prueba', 1, 'enc-gasto-a', 'hash-gasto-a',
+  'B0100000509', '2026-11-13', 2, 1000, 180, 'prueba/retenciones.pdf', 'application/pdf',
+  'DOP', 1, 4, 'b9707707-0000-4000-8000-000000000010',
+  'b9707707-0000-4000-8000-000000000104', 'credit', 'Gasto con retenciones', 50, 30, 1
+);
+
+select is(
+  (select amount from public.payables where supplier_tax_document_id = 'b9707707-0000-4000-8000-000000000409'),
+  1100::numeric, 'CxP registra el neto de ambas retenciones'
+);
+select is(
+  (select description from public.payables where supplier_tax_document_id = 'b9707707-0000-4000-8000-000000000409'),
+  'Gasto con retenciones', 'CxP conserva la nota de la factura'
+);
+select results_eq(
+  $$select a.code, sum(l.debit)::numeric, sum(l.credit)::numeric
+    from public.journal_entries e
+    join public.journal_lines l on l.entry_id = e.id
+    join public.accounting_accounts a on a.id = l.account_id
+    where e.source_type = 'supplier_tax_document' and e.source_id = 'b9707707-0000-4000-8000-000000000409'
+    group by a.code order by a.code$$,
+  $$values ('1300'::text, 180::numeric, 0::numeric), ('2100', 0, 1100),
+    ('2400', 0, 80), ('6100', 1000, 0)$$,
+  'el asiento carga gasto e ITBIS y acredita CxP neto y las retenciones'
 );
 
 select * from finish();

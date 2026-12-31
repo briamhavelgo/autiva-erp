@@ -84,7 +84,7 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
             .order("posted_on", { ascending: false }).order("line_no", { ascending: false })
             .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1),
           supabase.from("bank_reconciliations")
-            .select("status, cutoff_date, statement_balance_cents, reopen_reason")
+            .select("status, cutoff_date, statement_balance_cents, reopen_reason, deposits_in_transit_cents, outstanding_checks_cents")
             .eq("dealer_id", dealerId).eq("bank_account_id", selectedAccountId).eq("period_month", month)
             .maybeSingle(),
           readPaginatedRows((offset, end) => supabase.from("transactions")
@@ -105,6 +105,8 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
     }
   }
   const cutoffDate = summaryModel?.cutoffDate ?? to;
+  const savedCutoff = reconciliationRow?.status === "closed" && reconciliationRow.cutoff_date === cutoffDate
+    ? reconciliationRow : null;
 
   if (hasExceededRowLimit([transactions.length], MAX_ROWS)) {
     return (
@@ -235,6 +237,8 @@ export default async function BankReconciliationPage({ searchParams }: { searchP
           inTransit: summaryCounts.inTransit,
           inTransitCents: summaryModel?.inTransitCents ?? 0,
           priorInTransitCents: summaryModel?.priorInTransitCents ?? 0,
+          depositsInTransitCents: savedCutoff?.deposits_in_transit_cents ?? summaryModel?.depositsInTransitCents ?? 0,
+          outstandingChecksCents: savedCutoff?.outstanding_checks_cents ?? summaryModel?.outstandingChecksCents ?? 0,
           reconciledCount: summaryCounts.reconciledCount,
           conflictCount: summaryCounts.conflictCount,
           currency: selectedAccount?.currency ?? "DOP"

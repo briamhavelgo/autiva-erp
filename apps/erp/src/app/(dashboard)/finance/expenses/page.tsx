@@ -31,6 +31,8 @@ import {
 const selectClass = "h-9 rounded-md border bg-background px-3 text-sm";
 
 interface ExpenseListRow {
+  note: string | null;
+  grossAmount: number;
   id: string;
   kind: SupplierDocumentKind;
   ncf: string;
@@ -60,7 +62,7 @@ export default async function ExpenseInvoicesPage({ searchParams }: { searchPara
   const [documentsResult, totalsResult, suppliersResult, creditNoteApplications] = await Promise.all([
     supabase
       .from("supplier_tax_documents")
-      .select("id, ncf, issue_date, supplier_id, supplier_name, currency, record_status, document_kind, expense_account_id, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip, payables(id, amount, status, due_date)")
+      .select("id, ncf, note, issue_date, supplier_id, supplier_name, currency, record_status, document_kind, expense_account_id, amount_goods, amount_services, itbis_facturado, isc, other_taxes, legal_tip, payables(id, amount, status, due_date)")
       .eq("dealer_id", dealerId)
       .order("issue_date", { ascending: false })
       .order("created_at", { ascending: false })
@@ -99,6 +101,8 @@ export default async function ExpenseInvoicesPage({ searchParams }: { searchPara
       id: document.id,
       kind,
       ncf: document.ncf,
+      note: document.note,
+      grossAmount: supplierDocumentTotal(document),
       issueDate: document.issue_date,
       supplierId: document.supplier_id,
       supplierName: document.supplier_name,
@@ -202,9 +206,11 @@ export default async function ExpenseInvoicesPage({ searchParams }: { searchPara
                 <TableCell>{fmtDate(invoice.issueDate)}</TableCell>
                 <TableCell>{invoice.supplierId ? <Link href={`/finance/suppliers/${invoice.supplierId}`} className="underline-offset-4 hover:underline">{invoice.supplierName}</Link> : invoice.supplierName}</TableCell>
                 <TableCell><StatusBadge value={invoice.kind} labels={DOCUMENT_KIND_LABELS} variants={DOCUMENT_KIND_VARIANTS} /></TableCell>
-                <TableCell className="font-mono text-xs">{invoice.ncf}</TableCell>
+                 <TableCell><span className="font-mono text-xs">{invoice.ncf}</span>
+                   {invoice.note ? <p className="max-w-48 truncate text-xs text-muted-foreground" title={invoice.note}>{invoice.note}</p> : null}
+                 </TableCell>
                 <TableCell>{invoice.account ?? "-"}</TableCell>
-                <TableCell className="text-right">{invoice.kind === "credit_note" ? `-${fmtMoney(invoice.amount, invoice.currency)}` : fmtMoney(invoice.amount, invoice.currency)}</TableCell>
+                 <TableCell className="text-right">{invoice.kind === "credit_note" ? `-${fmtMoney(invoice.grossAmount, invoice.currency)}` : fmtMoney(invoice.grossAmount, invoice.currency)}</TableCell>
                 <TableCell className="text-right">
                   {invoice.status === "voided" ? "-" : invoice.kind === "credit_note"
                     ? <span title="Crédito disponible para aplicar">{fmtMoney(Math.max(invoice.amount - invoice.settled, 0), invoice.currency)} a favor</span>

@@ -145,6 +145,9 @@ type SupplierTaxDocumentRecord = {
   itbis_facturado: number;
   itbis_proportionality: number;
   itbis_to_cost: number;
+  invoice_itbis_retained: number;
+  invoice_isr_retained: number;
+  invoice_isr_retention_type: number | null;
   itbis_perceived: number;
   isr_perceived: number;
   isc: number;
@@ -193,7 +196,7 @@ async function generateExport(
   let issuedDocuments: SupplierTaxDocumentRecord[];
   try {
     issuedDocuments = await readPaginatedRows<SupplierTaxDocumentRecord>((from, to) => supabase.from("supplier_tax_documents")
-      .select("id, dealer_id, supplier_name, supplier_document_enc, supplier_document_type, ncf, modified_ncf, issue_date, expense_type, currency, exchange_rate, amount_services, amount_goods, itbis_facturado, itbis_proportionality, itbis_to_cost, itbis_perceived, isr_perceived, isc, other_taxes, legal_tip, default_payment_form, ecf_status, source_file_path, record_status")
+      .select("id, dealer_id, supplier_name, supplier_document_enc, supplier_document_type, ncf, modified_ncf, issue_date, expense_type, currency, exchange_rate, amount_services, amount_goods, itbis_facturado, itbis_proportionality, itbis_to_cost, itbis_perceived, isr_perceived, isc, other_taxes, legal_tip, default_payment_form, ecf_status, source_file_path, record_status, invoice_itbis_retained, invoice_isr_retained, invoice_isr_retention_type")
       .eq("dealer_id", dealerId)
       .eq("record_status", "active")
       .gte("issue_date", startDate)
@@ -239,7 +242,7 @@ async function generateExport(
   if (lateRetentionIds.length) {
     for (const idBatch of splitIntoChunks(lateRetentionIds, 250)) {
       const { data: lateDocuments, error } = await supabase.from("supplier_tax_documents")
-        .select("id, dealer_id, supplier_name, supplier_document_enc, supplier_document_type, ncf, modified_ncf, issue_date, expense_type, currency, exchange_rate, amount_services, amount_goods, itbis_facturado, itbis_proportionality, itbis_to_cost, itbis_perceived, isr_perceived, isc, other_taxes, legal_tip, default_payment_form, ecf_status, source_file_path, record_status")
+         .select("id, dealer_id, supplier_name, supplier_document_enc, supplier_document_type, ncf, modified_ncf, issue_date, expense_type, currency, exchange_rate, amount_services, amount_goods, itbis_facturado, itbis_proportionality, itbis_to_cost, itbis_perceived, isr_perceived, isc, other_taxes, legal_tip, default_payment_form, ecf_status, source_file_path, record_status, invoice_itbis_retained, invoice_isr_retained, invoice_isr_retention_type")
         .eq("dealer_id", dealerId)
         .eq("record_status", "active")
         .in("id", idBatch);
@@ -267,6 +270,9 @@ async function generateExport(
       itbis_facturado: document.itbis_facturado,
       itbis_proportionality: document.itbis_proportionality,
       itbis_to_cost: document.itbis_to_cost,
+      invoice_itbis_retained: document.invoice_itbis_retained,
+      invoice_isr_retained: document.invoice_isr_retained,
+      invoice_isr_retention_type: document.invoice_isr_retention_type,
       itbis_perceived: document.itbis_perceived,
       isr_perceived: document.isr_perceived,
       isc: document.isc,

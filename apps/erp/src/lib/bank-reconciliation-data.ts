@@ -30,7 +30,7 @@ export async function loadBankReconciliationData({
       .eq("id", bankAccountId)
       .maybeSingle(),
     readPaginatedRows((from, to) => supabase.from("transactions")
-      .select("id, date, created_at, type, amount, record_status, note, counterparty")
+      .select("id, date, created_at, type, amount, record_status, note, counterparty, document_kind")
       .eq("dealer_id", dealerId)
       .eq("bank_account_id", bankAccountId)
       .lte("date", monthEnd)
@@ -117,6 +117,7 @@ export async function loadBankReconciliationData({
     type: row.type,
     amount: Number(row.amount),
     recordStatus: row.record_status,
+    documentKind: row.document_kind,
     note: row.note,
     counterparty: row.counterparty
   }));
