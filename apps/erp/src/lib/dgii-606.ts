@@ -1,4 +1,7 @@
 export interface Dgii606Document {
+  invoice_itbis_retained?: number;
+  invoice_isr_retained?: number;
+  invoice_isr_retention_type?: number | null;
   id: string;
   supplier_name: string;
   supplier_document: string | null;
@@ -200,15 +203,27 @@ export function buildDgii606Report(input: {
     const services = toDopCents(document.amount_services, document.currency, document.exchange_rate, "Monto facturado en servicios");
     const goods = toDopCents(document.amount_goods, document.currency, document.exchange_rate, "Monto facturado en bienes");
     const itbis = toDopCents(document.itbis_facturado, document.currency, document.exchange_rate, "ITBIS facturado");
-    const itbisRetained = b17 ? 0n : payment.itbisRetained;
+    const invoiceItbis = issuedThisPeriod ? toDopCents(document.invoice_itbis_retained ?? 0, document.currency, document.exchange_rate, "ITBIS retenido al registrar") : 0n;
+    const invoiceIsr = issuedThisPeriod ? toDopCents(document.invoice_isr_retained ?? 0, document.currency, document.exchange_rate, "ISR retenido al registrar") : 0n;
+    const invoiceRetentionDate = invoiceItbis > 0n || invoiceIsr > 0n ? dateField(document.issue_date, "Fecha retención") : "";
+    if (invoiceRetentionDate && payment.hasWithholding && invoiceRetentionDate !== payment.paymentDate) {
+      throw new Dgii606ValidationError([`${document.ncf}: el 606 no admite dos fechas de retención para un comprobante en el mismo período.`]);
+    }
+    const paymentDate = invoiceRetentionDate || payment.paymentDate;
+    const itbisRetained = b17 ? 0n : payment.itbisRetained + invoiceItbis;
     const proportionality = b17 ? 0n : toDopCents(document.itbis_proportionality, document.currency, document.exchange_rate, "ITBIS sujeto a proporcionalidad");
     const toCost = b17 ? 0n : toDopCents(document.itbis_to_cost, document.currency, document.exchange_rate, "ITBIS llevado al costo");
     const advance = itbis - toCost;
     if (advance < 0n || proportionality > itbis) throw new Dgii606ValidationError([`${document.ncf}: desglose de ITBIS inconsistente.`]);
-    const retentionType = b17 ? "" : payment.isrRetentionType === null ? "" : padCode(payment.isrRetentionType);
-    const isrRetained = b17 ? 0n : payment.isrRetained;
+    const invoiceIsrType = invoiceIsr > 0n ? document.invoice_isr_retention_type : null;
+    if (invoiceIsrType && payment.isrRetentionType && invoiceIsrType !== payment.isrRetentionType) {
+      throw new Dgii606ValidationError([`${document.ncf}: el 606 no admite dos tipos de retención ISR en el mismo período.`]);
+    }
+    const isrType = invoiceIsrType ?? payment.isrRetentionType;
+    const retentionType = b17 || isrType === null ? "" : padCode(isrType);
+    const isrRetained = b17 ? 0n : payment.isrRetained + invoiceIsr;
     if (isrRetained > 0n && !retentionType) throw new Dgii606ValidationError([`${document.ncf}: la retención ISR requiere su tipo.`]);
-    if ((itbisRetained > 0n || isrRetained > 0n) && !payment.paymentDate) throw new Dgii606ValidationError([`${document.ncf}: las retenciones requieren fecha de pago.`]);
+    if ((itbisRetained > 0n || isrRetained > 0n) && !paymentDate) throw new Dgii606ValidationError([`${document.ncf}: las retenciones requieren fecha de pago.`]);
 
     const values = [
       supplierDocument,
@@ -217,7 +232,7 @@ export function buildDgii606Report(input: {
       document.ncf,
       document.modified_ncf ?? "",
       dateField(document.issue_date, "Fecha comprobante"),
-      payment.paymentDate,
+      paymentDate,
       money(services, "Monto facturado en servicios"),
       money(goods, "Monto facturado en bienes"),
       money(services + goods, "Total monto facturado"),

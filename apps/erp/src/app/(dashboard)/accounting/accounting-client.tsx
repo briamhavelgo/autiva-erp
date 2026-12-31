@@ -165,14 +165,14 @@ interface JournalLineDraft {
   memo: string;
 }
 
-function JournalEntryForm({
+export function JournalEntryForm({
   accounts,
   reasons,
   entry,
   today,
   onCancel
 }: {
-  accounts: AccountOption[];
+  accounts: Pick<AccountOption, "id" | "code" | "name">[];
   reasons: string[];
   entry?: JournalEntry;
   today: string;
@@ -199,6 +199,16 @@ function JournalEntryForm({
   const debitTotal = lines.reduce((sum, line) => sum + (Number(line.debit) || 0), 0);
   const creditTotal = lines.reduce((sum, line) => sum + (Number(line.credit) || 0), 0);
   const difference = Math.round((debitTotal - creditTotal) * 100) / 100;
+  const missingAccount = lines.findIndex((line) => !line.account_id);
+  const validationMessage = missingAccount >= 0
+    ? `Selecciona la cuenta de la línea ${missingAccount + 1}.`
+    : lines.some((line) => (Number(line.debit) > 0) === (Number(line.credit) > 0))
+      ? "Cada línea debe tener un débito o un crédito positivo."
+      : difference !== 0
+        ? "El asiento debe estar balanceado."
+        : currency === "USD" && !(Number(exchangeRate) > 0)
+          ? "Indica una tasa de cambio positiva."
+          : null;
   const action = entry ? update : create;
   const setLine = (index: number, key: keyof JournalLineDraft, value: string) =>
     setLines((current) => current.map((line, row) => row === index ? { ...line, [key]: value } : line));
@@ -228,7 +238,7 @@ function JournalEntryForm({
           </div>
           <div className="space-y-1">
             <Label htmlFor={`${entry?.id ?? "new"}-document-number`}>N.º de documento</Label>
-            <Input id={`${entry?.id ?? "new"}-document-number`} name="document_number" defaultValue={entry?.document_number ?? ""} />
+            <Input id={`${entry?.id ?? "new"}-document-number`} name="document_number" placeholder="Automático si se deja vacío" defaultValue={entry?.document_number ?? ""} />
           </div>
           <div className="space-y-1">
             <Label htmlFor={`${entry?.id ?? "new"}-currency`}>Moneda</Label>
@@ -275,11 +285,12 @@ function JournalEntryForm({
           <p>Débito {fmtMoney(debitTotal, currency)} · Crédito {fmtMoney(creditTotal, currency)} · <span className={difference === 0 ? "text-emerald-600" : "text-destructive"}>Diferencia {fmtMoney(Math.abs(difference), currency)}</span></p>
           <div className="flex gap-2">
             {onCancel ? <Button type="button" size="sm" variant="outline" onClick={onCancel}>Cancelar</Button> : null}
-            <Button type="submit" size="sm" disabled={action.pending || difference !== 0 || debitTotal <= 0 || lines.some((line) => !line.account_id)}>
+            <Button type="submit" size="sm" disabled={action.pending || validationMessage !== null} aria-describedby={validationMessage ? `${entry?.id ?? "new"}-entry-validation` : undefined}>
               {entry ? "Guardar cambios" : "Guardar asiento"}
             </Button>
           </div>
         </div>
+        {validationMessage ? <p id={`${entry?.id ?? "new"}-entry-validation`} className="text-sm text-muted-foreground">{validationMessage}</p> : null}
       </form>
       <NewJournalReasonDialog
         open={reasonDialogOpen}

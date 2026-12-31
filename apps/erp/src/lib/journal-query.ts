@@ -7,6 +7,7 @@ import { toCents, uniqueIds, type LedgerInputLine, type ResolvedSource } from ".
  */
 
 export interface JournalFilters {
+  status?: string;
   from?: string;
   to?: string;
   sourceType?: string;
@@ -312,6 +313,12 @@ export interface GeneralLedgerAccountBlock {
 
 const MAX_EXPORT_ENTRIES = 10_000;
 
+function journalStatuses(status: string | undefined) {
+  if (status === "all") return ["draft", "posted", "reversed"];
+  if (status === "draft" || status === "posted" || status === "reversed") return [status];
+  return ["posted", "reversed"];
+}
+
 async function fetchMatchingJournalEntryIds(
   supabase: SupabaseClient,
   dealerId: string,
@@ -328,7 +335,7 @@ async function fetchMatchingJournalEntryIds(
         .from("journal_entries")
         .select("id, entry_no, entry_date, description, status, source_type, source_id, vehicle_id")
         .eq("dealer_id", dealerId)
-        .in("status", ["posted", "reversed"])
+        .in("status", journalStatuses(filters.status))
         .in("id", batch);
       if (filters.from) query = query.gte("entry_date", filters.from);
       if (filters.to) query = query.lte("entry_date", filters.to);
@@ -350,7 +357,7 @@ async function fetchMatchingJournalEntryIds(
         .from("journal_entries")
         .select("id, entry_no, entry_date, description, status, source_type, source_id")
         .eq("dealer_id", dealerId)
-        .in("status", ["posted", "reversed"])
+        .in("status", journalStatuses(filters.status))
         .in("source_id", batch);
       if (filters.from) query = query.gte("entry_date", filters.from);
       if (filters.to) query = query.lte("entry_date", filters.to);
@@ -365,7 +372,7 @@ async function fetchMatchingJournalEntryIds(
         .from("journal_entries")
         .select("id, entry_no, entry_date, description, status, source_type, source_id")
         .eq("dealer_id", dealerId)
-        .in("status", ["posted", "reversed"])
+        .in("status", journalStatuses(filters.status))
         .eq("vehicle_id", filters.vehicleId!);
       if (filters.from) vQuery = vQuery.gte("entry_date", filters.from);
       if (filters.to) vQuery = vQuery.lte("entry_date", filters.to);
@@ -482,7 +489,7 @@ export async function fetchJournalPage(
     .from("journal_entries")
     .select("id, entry_no, entry_date, description, status, source_type, source_id", { count: "exact" })
     .eq("dealer_id", dealerId)
-    .in("status", ["posted", "reversed"])
+    .in("status", journalStatuses(filters.status))
     .order("entry_date", { ascending: false })
     .order("id", { ascending: true });
   if (filters.from) query = query.gte("entry_date", filters.from);
@@ -536,7 +543,7 @@ export async function fetchJournalForExport(
       .from("journal_entries")
       .select("id, entry_no, entry_date, description, status, source_type, source_id")
       .eq("dealer_id", dealerId)
-      .in("status", ["posted", "reversed"])
+      .in("status", journalStatuses(filters.status))
       .order("entry_date", { ascending: false })
       .order("id", { ascending: true });
     if (filters.from) query = query.gte("entry_date", filters.from);

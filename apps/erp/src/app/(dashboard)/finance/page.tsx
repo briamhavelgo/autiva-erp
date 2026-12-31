@@ -20,10 +20,23 @@ export default async function FinancePage({ searchParams }: { searchParams?: Pro
   const session = await requireActiveDealer();
   const dealerId = session.profile.dealer_id!;
   const supabase = await createSupabaseServerClient();
+  const origin = params.origin === "bank" || params.origin === "cash" ? params.origin : "all";
+  const bankAccountId = origin === "bank" && typeof params.bank_account_id === "string" &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(params.bank_account_id)
+    ? params.bank_account_id : "";
 
   const [{ data: accounts }, { data: txns, truncated: txnsTruncated }, { data: boxes }, { data: receivables, truncated: receivablesTruncated }, { data: payables, truncated: payablesTruncated }, { data: costCenters }, { data: suppliers }, { data: taxDocuments }, { data: commissions }, { data: branches }, { data: accountingAccounts }, { data: payablePayments }, { data: paymentEvents }, { data: concepts }, { data: payableSettlementTotals, error: payableSettlementTotalsError }, { data: openSupplierPayables }, { data: paymentBatches }, { count: pendingPaymentRequestsCount }, { count: activeConceptApprovers }] = await Promise.all([
     supabase.from("bank_accounts").select("*").order("name"),
-    readCappedRows((from, to) => supabase.from("transactions").select("*, bank_accounts(name), cash_boxes(name)").order("created_at", { ascending: false }).order("id").range(from, to), FINANCE_LIST_CAP),
+    readCappedRows((from, to) => {
+      let query = supabase.from("transactions").select("*, bank_accounts(name), cash_boxes(name)").eq("dealer_id", dealerId);
+      if (origin === "bank") {
+        query = bankAccountId ? query.eq("bank_account_id", bankAccountId) : query.not("bank_account_id", "is", null);
+        query = query.or("type.neq.income,sale_order_id.is.null");
+        query = query.or("origin_type.neq.automatic,category.is.null,category.not.ilike.Ventas");
+      }
+      if (origin === "cash") query = query.not("cash_box_id", "is", null);
+      return query.order("created_at", { ascending: false }).order("id").range(from, to);
+    }, FINANCE_LIST_CAP),
     supabase.from("cash_boxes").select("*, branches(name)").order("name"),
     readCappedRows((from, to) => supabase.from("receivables").select("*, sale_orders(order_no, sale_currency), customers(full_name)").eq("dealer_id", dealerId).order("created_at", { ascending: false }).order("id").range(from, to), FINANCE_LIST_CAP),
     readCappedRows((from, to) => supabase.from("payables").select("*, suppliers(name)").order("created_at", { ascending: false }).order("id").range(from, to), FINANCE_LIST_CAP),
@@ -212,6 +225,10 @@ export default async function FinancePage({ searchParams }: { searchParams?: Pro
   for (const row of originRows) {
     originsByTransaction.set(row.transaction_id, [...(originsByTransaction.get(row.transaction_id) ?? []), row]);
   }
+  const displayedTransactions = (txns ?? []).filter((transaction) =>
+    origin !== "bank" || transaction.type !== "income" ||
+    !originsByTransaction.get(transaction.id)?.some((row) =>
+      row.origin_kind === "receivable_payment" || (row.origin_kind === "payment" && row.sale_order_id !== null)));
 
   const costCenterOptions = costCenters ?? [];
   const supplierOptions = (suppliers ?? []).map((s) => ({ id: s.id, name: s.name }));
@@ -299,7 +316,7 @@ export default async function FinancePage({ searchParams }: { searchParams?: Pro
           scope: concept.scope as "banco" | "caja" | "gasto",
           direction: concept.direction as "entrada" | "salida"
         }))}
-        txns={(txns ?? []).map((t) => ({
+        txns={displayedTransactions.map((t) => ({
           origin: summarizeMovementOrigin({
             originType: t.origin_type,
             transferGroupId: t.transfer_group_id,
@@ -412,6 +429,8 @@ export default async function FinancePage({ searchParams }: { searchParams?: Pro
         supplierOptions={supplierOptions}
         supplierPayables={summarizeOpenPayablesBySupplier(supplierOptions, openSupplierPayables ?? [], paidByPayable)}
         initialTab={financeTabFromParam(params.tab)}
+        movementOrigin={origin}
+        movementBankAccountId={bankAccountId}
         branches={(branches ?? []).map((b) => ({ id: b.id, name: b.name, is_main: b.is_main }))}
         cashBoxOptions={cashBoxOptions}
         bankAccountOptions={bankAccountOptions}

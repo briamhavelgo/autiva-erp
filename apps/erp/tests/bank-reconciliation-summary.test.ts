@@ -52,6 +52,22 @@ describe("buildBankReconciliationSummary", () => {
     expect(result.priorInTransitCents).toBe(600);
   });
 
+  it("includes older pending checks without treating other expenses as checks", () => {
+    const input = fixture();
+    input.transactions.push({
+      id: "check", date: "2026-10-15", createdAt: "2026-10-15T12:00:00Z",
+      type: "expense", amount: 7, recordStatus: "active", documentKind: "check"
+    }, {
+      id: "bank-credit", date: "2026-11-12", createdAt: "2026-11-12T12:00:00Z",
+      type: "income", amount: 12, recordStatus: "active", documentKind: "bank_credit"
+    });
+
+    const result = buildBankReconciliationSummary(input, "2026-11-15");
+
+    expect(result.depositsInTransitCents).toBe(3001);
+    expect(result.outstandingChecksCents).toBe(700);
+  });
+
   it("uses the end of month cutoff and excludes voided and pre-month movements from detail", () => {
     const result = buildBankReconciliationSummary(fixture(), "2026-11-30");
 

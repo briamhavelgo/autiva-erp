@@ -28,6 +28,17 @@ const baseDocument: Dgii606Document = {
 };
 
 describe("buildDgii606Text", () => {
+  it("reports invoice retentions on the issuance date without a cash payment", () => {
+    const text = buildDgii606Text({
+      issuerDocument: "999999992",
+      period: "202609",
+      documents: [{ ...baseDocument, invoice_itbis_retained: 5.4, invoice_isr_retained: 10, invoice_isr_retention_type: 2 }],
+      payments: []
+    });
+    const detail = text.split("\r\n")[1]?.split("|");
+    expect([detail?.[6], detail?.[11], detail?.[16], detail?.[17]]).toEqual(["20260920", "5.40", "02", "10.00"]);
+  });
+
   it("creates the pipe-delimited header and the 23 fields in the DGII order", () => {
     const text = buildDgii606Text({ issuerDocument: "999999992", period: "202609", documents: [baseDocument], payments: [] });
     const [header, detail] = text.trimEnd().split("\r\n");

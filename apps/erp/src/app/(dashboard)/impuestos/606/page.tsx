@@ -86,7 +86,7 @@ export default async function Ncf606Page({ searchParams }: { searchParams: Promi
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Compras DGII · 606" description="Registra facturas de proveedor y prepara el archivo mensual de compras." createHref="/impuestos/606/new" createLabel="Registrar factura" />
+      <PageHeader title="Compras DGII · 606" description="Consulta los comprobantes y prepara el archivo mensual de compras." createHref="/finance/expenses/new" createLabel="Registrar factura de gasto" />
       {pendingVehiclePurchases.length ? (
         <section className="rounded-lg border border-warning/30 bg-warning/5 p-4">
           <h2 className="text-sm font-semibold">Compras de vehículos sin comprobante 606</h2>

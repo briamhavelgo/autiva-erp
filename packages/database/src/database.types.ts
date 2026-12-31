@@ -1030,6 +1030,8 @@ export type Database = {
           dealer_id: string
           id: string
           in_transit_cents: number
+          deposits_in_transit_cents: number | null
+          outstanding_checks_cents: number | null
           period_month: string
           reconciled_cents: number
           reopen_reason: string | null
@@ -1049,6 +1051,8 @@ export type Database = {
           dealer_id: string
           id?: string
           in_transit_cents?: number
+          deposits_in_transit_cents?: number | null
+          outstanding_checks_cents?: number | null
           period_month: string
           reconciled_cents?: number
           reopen_reason?: string | null
@@ -1068,6 +1072,8 @@ export type Database = {
           dealer_id?: string
           id?: string
           in_transit_cents?: number
+          deposits_in_transit_cents?: number | null
+          outstanding_checks_cents?: number | null
           period_month?: string
           reconciled_cents?: number
           reopen_reason?: string | null
@@ -8419,6 +8425,10 @@ export type Database = {
       }
       supplier_tax_documents: {
         Row: {
+          invoice_itbis_retained: number
+          invoice_isr_retained: number
+          invoice_isr_retention_type: number | null
+          note: string | null
           document_kind: string
           modified_document_id: string | null
           amount_goods: number
@@ -8462,6 +8472,10 @@ export type Database = {
           voided_by: string | null
         }
         Insert: {
+          note?: string | null
+          invoice_itbis_retained?: number
+          invoice_isr_retained?: number
+          invoice_isr_retention_type?: number | null
           document_kind?: string
           modified_document_id?: string | null
           amount_goods?: number
@@ -8505,6 +8519,10 @@ export type Database = {
           voided_by?: string | null
         }
         Update: {
+          note?: string | null
+          invoice_itbis_retained?: number
+          invoice_isr_retained?: number
+          invoice_isr_retention_type?: number | null
           document_kind?: string
           modified_document_id?: string | null
           amount_goods?: number
